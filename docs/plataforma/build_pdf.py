@@ -35,45 +35,58 @@ from reportlab.platypus import (
 OUT = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).with_name("Agent-Platform-Alternatives.pdf")
 
 FONTS = Path("C:/Windows/Fonts")
-pdfmetrics.registerFont(TTFont("Body", str(FONTS / "arial.ttf")))
-pdfmetrics.registerFont(TTFont("Body-Bold", str(FONTS / "arialbd.ttf")))
-pdfmetrics.registerFont(TTFont("Body-Italic", str(FONTS / "ariali.ttf")))
-pdfmetrics.registerFont(TTFont("Body-BoldItalic", str(FONTS / "arialbi.ttf")))
+for name, file in [("Body", "calibri.ttf"), ("Body-Bold", "calibrib.ttf"), ("Body-Italic", "calibrii.ttf"), ("Body-BoldItalic", "calibriz.ttf"),
+                   ("Head", "georgia.ttf"), ("Head-Bold", "georgiab.ttf"), ("Head-Italic", "georgiai.ttf")]:
+    pdfmetrics.registerFont(TTFont(name, str(FONTS / file)))
 pdfmetrics.registerFontFamily("Body", normal="Body", bold="Body-Bold", italic="Body-Italic", boldItalic="Body-BoldItalic")
+pdfmetrics.registerFontFamily("Head", normal="Head", bold="Head-Bold", italic="Head-Italic", boldItalic="Head-Bold")
 
-NAVY = colors.HexColor("#14284B")
-BLUE = colors.HexColor("#2F6FDE")
-LIGHT = colors.HexColor("#EAF1FD")
-GREEN = colors.HexColor("#1E8E5A")
-GREEN_L = colors.HexColor("#E6F5EC")
-AMBER = colors.HexColor("#B7791F")
-AMBER_L = colors.HexColor("#FFF4DB")
-RED = colors.HexColor("#C0392B")
-GREY = colors.HexColor("#5B6573")
-RULE = colors.HexColor("#D5DBE5")
+# Restrained palette: graphite ink, one teal accent, muted semantic colours.
+NAVY = colors.HexColor("#1C2B36")      # ink
+BLUE = colors.HexColor("#0B6477")      # accent (teal)
+LIGHT = colors.HexColor("#E9F2F4")     # accent tint
+GREEN = colors.HexColor("#2F7D5C")
+GREEN_L = colors.HexColor("#E7F2EC")
+AMBER = colors.HexColor("#9A6B14")
+AMBER_L = colors.HexColor("#F8F1E0")
+RED = colors.HexColor("#9E3B30")
+GREY = colors.HexColor("#5F6B76")
+RULE = colors.HexColor("#D9DEE3")
+PAPER = colors.HexColor("#F3F5F7")
+TEXT = colors.HexColor("#222A33")
 
 W, H = A4
 M = 20 * mm
 
 S = {
-    "body": ParagraphStyle("body", fontName="Body", fontSize=9.6, leading=14, textColor=colors.HexColor("#1F2937"), spaceAfter=6, alignment=TA_LEFT),
-    "h1": ParagraphStyle("h1", fontName="Body-Bold", fontSize=18, leading=22, textColor=NAVY, spaceBefore=4, spaceAfter=8),
-    "h2": ParagraphStyle("h2", fontName="Body-Bold", fontSize=12.5, leading=16, textColor=BLUE, spaceBefore=10, spaceAfter=4),
-    "h3": ParagraphStyle("h3", fontName="Body-Bold", fontSize=10.3, leading=14, textColor=NAVY, spaceBefore=6, spaceAfter=2),
-    "bullet": ParagraphStyle("bullet", fontName="Body", fontSize=9.6, leading=14, leftIndent=12, bulletIndent=2, spaceAfter=2, textColor=colors.HexColor("#1F2937")),
-    "cell": ParagraphStyle("cell", fontName="Body", fontSize=8.2, leading=10.6, textColor=colors.HexColor("#1F2937")),
-    "cellb": ParagraphStyle("cellb", fontName="Body-Bold", fontSize=8.2, leading=10.6, textColor=colors.HexColor("#1F2937")),
-    "cellh": ParagraphStyle("cellh", fontName="Body-Bold", fontSize=8.2, leading=10.6, textColor=colors.white),
-    "note": ParagraphStyle("note", fontName="Body-Italic", fontSize=8.2, leading=11, textColor=GREY, spaceAfter=6),
-    "callout": ParagraphStyle("callout", fontName="Body", fontSize=9.6, leading=14, textColor=colors.HexColor("#1F2937")),
-    "toc": ParagraphStyle("toc", fontName="Body", fontSize=10.5, leading=19, textColor=NAVY),
-    "cover_t": ParagraphStyle("cover_t", fontName="Body-Bold", fontSize=30, leading=36, textColor=colors.white),
-    "cover_s": ParagraphStyle("cover_s", fontName="Body", fontSize=13, leading=19, textColor=colors.HexColor("#CFE0FF")),
-    "cover_m": ParagraphStyle("cover_m", fontName="Body", fontSize=9.5, leading=14, textColor=colors.HexColor("#CFE0FF")),
+    "body": ParagraphStyle("body", fontName="Body", fontSize=10, leading=14.5, textColor=TEXT, spaceAfter=6, alignment=TA_LEFT),
+    "h1": ParagraphStyle("h1", fontName="Head", fontSize=21, leading=26, textColor=NAVY),
+    "h2": ParagraphStyle("h2", fontName="Body-Bold", fontSize=13, leading=17, textColor=BLUE, spaceBefore=12, spaceAfter=5),
+    "h3": ParagraphStyle("h3", fontName="Body-Bold", fontSize=10.5, leading=14, textColor=NAVY, spaceBefore=8, spaceAfter=3),
+    "bullet": ParagraphStyle("bullet", fontName="Body", fontSize=10, leading=14.5, leftIndent=13, bulletIndent=2, spaceAfter=3, textColor=TEXT),
+    "cell": ParagraphStyle("cell", fontName="Body", fontSize=8.8, leading=11.2, textColor=TEXT),
+    "cellb": ParagraphStyle("cellb", fontName="Body-Bold", fontSize=8.8, leading=11.2, textColor=NAVY),
+    "cellh": ParagraphStyle("cellh", fontName="Body-Bold", fontSize=8.8, leading=11.2, textColor=colors.white),
+    "cellhd": ParagraphStyle("cellhd", fontName="Body-Bold", fontSize=8.2, leading=10.5, textColor=BLUE),
+    "note": ParagraphStyle("note", fontName="Body-Italic", fontSize=8.6, leading=11.5, textColor=GREY, spaceAfter=6),
+    "callout": ParagraphStyle("callout", fontName="Body", fontSize=10, leading=14.5, textColor=TEXT),
+    "calloutl": ParagraphStyle("calloutl", fontName="Body-Bold", fontSize=8.2, leading=11, textColor=BLUE),
+    "toc": ParagraphStyle("toc", fontName="Body", fontSize=11, leading=22, textColor=NAVY),
+    "cover_k": ParagraphStyle("cover_k", fontName="Body-Bold", fontSize=9, leading=13, textColor=BLUE, spaceAfter=14),
+    "cover_t": ParagraphStyle("cover_t", fontName="Head", fontSize=33, leading=40, textColor=NAVY),
+    "cover_s": ParagraphStyle("cover_s", fontName="Body", fontSize=14, leading=20, textColor=GREY),
+    "cover_m": ParagraphStyle("cover_m", fontName="Body", fontSize=9.5, leading=14, textColor=GREY),
 }
 
 
-def P(text: str, style: str = "body") -> Paragraph:
+def P(text: str, style: str = "body"):
+    if style == "h1":
+        num, _, title = text.partition(". ")
+        label = f'<font color="#0B6477">{num}</font>&nbsp;&nbsp;{title}' if num.isdigit() else text
+        t = Table([[Paragraph(label, S["h1"])]], colWidths=[W - 2 * M])
+        t.setStyle(TableStyle([("LINEBELOW", (0, 0), (-1, -1), 1.2, BLUE), ("LEFTPADDING", (0, 0), (-1, -1), 0),
+                               ("BOTTOMPADDING", (0, 0), (-1, -1), 7), ("TOPPADDING", (0, 0), (-1, -1), 0)]))
+        return KeepTogether([t, Spacer(1, 10)])
     return Paragraph(text, S[style])
 
 
@@ -85,37 +98,35 @@ def table(rows: list[list[str]], widths: list[float], bold_first: bool = True, z
     data = []
     for i, row in enumerate(rows):
         if i == 0:
-            data.append([Paragraph(c, S["cellh"]) for c in row])
+            data.append([Paragraph(c.upper() if c else c, S["cellhd"]) for c in row])
         else:
             data.append([Paragraph(c, S["cellb"] if (bold_first and j == 0) else S["cell"]) for j, c in enumerate(row)])
     t = Table(data, colWidths=[w * mm for w in widths], repeatRows=1)
     style = [
-        ("BACKGROUND", (0, 0), (-1, 0), NAVY),
+        ("BACKGROUND", (0, 0), (-1, 0), PAPER),
+        ("LINEBELOW", (0, 0), (-1, 0), 1.0, NAVY),
         ("VALIGN", (0, 0), (-1, -1), "TOP"),
-        ("LINEBELOW", (0, 0), (-1, -1), 0.4, RULE),
-        ("TOPPADDING", (0, 0), (-1, -1), 4),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
-        ("LEFTPADDING", (0, 0), (-1, -1), 5),
-        ("RIGHTPADDING", (0, 0), (-1, -1), 5),
+        ("LINEBELOW", (0, 1), (-1, -1), 0.4, RULE),
+        ("TOPPADDING", (0, 0), (-1, -1), 5),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+        ("LEFTPADDING", (0, 0), (-1, -1), 6),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 6),
     ]
-    if zebra:
-        for r in range(2, len(rows), 2):
-            style.append(("BACKGROUND", (0, r), (-1, r), colors.HexColor("#F6F8FB")))
     t.setStyle(TableStyle(style))
     return t
 
 
 def callout(title: str, body: str, tone: str = "blue") -> Table:
     bg, bar = {"blue": (LIGHT, BLUE), "green": (GREEN_L, GREEN), "amber": (AMBER_L, AMBER)}[tone]
-    inner = [Paragraph(f"<b>{title}</b>", S["callout"]), Spacer(1, 2), Paragraph(body, S["callout"])]
+    inner = [Paragraph(title.upper(), ParagraphStyle("cl", parent=S["calloutl"], textColor=bar)), Spacer(1, 3), Paragraph(body, S["callout"])]
     t = Table([[inner]], colWidths=[W - 2 * M])
     t.setStyle(TableStyle([
         ("BACKGROUND", (0, 0), (-1, -1), bg),
-        ("LINEBEFORE", (0, 0), (0, -1), 3, bar),
-        ("LEFTPADDING", (0, 0), (-1, -1), 10),
-        ("RIGHTPADDING", (0, 0), (-1, -1), 10),
-        ("TOPPADDING", (0, 0), (-1, -1), 7),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
+        ("LINEBEFORE", (0, 0), (0, -1), 3.5, bar),
+        ("LEFTPADDING", (0, 0), (-1, -1), 12),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 12),
+        ("TOPPADDING", (0, 0), (-1, -1), 9),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 9),
     ]))
     return t
 
@@ -134,27 +145,27 @@ def cost_chart() -> Drawing:
         ("GitLab Duo (20 devs)", 1323, 3554, RED),
     ]
     w = W - 2 * M
-    rh = 17
-    h = len(rows) * rh + 34
+    rh = 18
+    h = len(rows) * rh + 36
     d = Drawing(w, h)
-    left, right, axis_max = 175, w - 10, 1200.0
+    left, right, axis_max = 185, w - 14, 1200.0
     scale = (right - left) / axis_max
     for v in (0, 300, 600, 900, 1200):
         x = left + v * scale
-        d.add(Line(x, 14, x, h - 18, strokeColor=RULE, strokeWidth=0.5))
-        d.add(String(x, 4, f"${v:,}", fontName="Body", fontSize=6.5, fillColor=GREY, textAnchor="middle"))
+        d.add(Line(x, 14, x, h - 20, strokeColor=RULE, strokeWidth=0.5))
+        d.add(String(x, 4, f"${v:,}", fontName="Body", fontSize=7, fillColor=GREY, textAnchor="middle"))
     for i, (name, lo, hi, col) in enumerate(rows):
-        y = h - 22 - (i + 1) * rh + 4
-        d.add(String(left - 6, y + 3, name, fontName="Body", fontSize=7.2, fillColor=colors.HexColor("#1F2937"), textAnchor="end"))
+        y = h - 24 - (i + 1) * rh + 4
+        d.add(String(left - 7, y + 2.5, name, fontName="Body", fontSize=8, fillColor=TEXT, textAnchor="end"))
         x_lo, x_hi = left + min(lo, axis_max) * scale, left + min(hi, axis_max) * scale
-        d.add(Rect(left, y, max(x_hi - left, 1), 9, fillColor=colors.Color(col.red, col.green, col.blue, alpha=0.28), strokeColor=None))
+        d.add(Rect(left, y, max(x_hi - left, 1), 9, fillColor=colors.Color(col.red, col.green, col.blue, alpha=0.25), strokeColor=None))
         d.add(Rect(left, y, max(x_lo - left, 1), 9, fillColor=col, strokeColor=None))
         label = f"${lo:,}–{hi:,}" + ("  (off scale)" if hi > axis_max else "")
         if hi > axis_max:
-            d.add(String(left + 6, y + 2, label, fontName="Body-Bold", fontSize=6.5, fillColor=colors.white))
+            d.add(String(left + 6, y + 2, label, fontName="Body-Bold", fontSize=7, fillColor=colors.white))
         else:
-            d.add(String(x_hi + 4, y + 1.5, label, fontName="Body", fontSize=6.5, fillColor=GREY))
-    d.add(String(0, h - 8, "Estimated monthly cost, USD (solid = low estimate, light = high estimate)", fontName="Body-Bold", fontSize=7.5, fillColor=NAVY))
+            d.add(String(x_hi + 4, y + 1.8, label, fontName="Body", fontSize=7, fillColor=GREY))
+    d.add(String(0, h - 9, "Estimated monthly cost, USD (solid = low estimate, light = high estimate)", fontName="Body-Bold", fontSize=8.5, fillColor=NAVY))
     return d
 
 
@@ -162,25 +173,50 @@ def cost_chart() -> Drawing:
 
 def cover(canvas, doc):
     canvas.saveState()
-    canvas.setFillColor(NAVY)
+    canvas.setFillColor(colors.HexColor("#FBFCFD"))
     canvas.rect(0, 0, W, H, stroke=0, fill=1)
     canvas.setFillColor(BLUE)
-    canvas.rect(0, H - 14 * mm, W, 14 * mm, stroke=0, fill=1)
-    canvas.rect(M, 42 * mm, 24 * mm, 1.2 * mm, stroke=0, fill=1)
+    canvas.rect(0, 0, 9 * mm, H, stroke=0, fill=1)
+    canvas.setFillColor(NAVY)
+    canvas.rect(9 * mm, 0, 1.2 * mm, H, stroke=0, fill=1)
+    canvas.setStrokeColor(RULE)
+    canvas.line(M + 6 * mm, 78 * mm, W - M, 78 * mm)
+    canvas.setFont("Body-Bold", 8.5)
+    canvas.setFillColor(GREY)
+    canvas.drawString(M + 6 * mm, H - 22 * mm, "ENGINEERING PLATFORM")
+    meta = [("Version", "2.0"), ("Date", "30 November 2026"), ("Status", "For decision"), ("Audience", "Engineering leadership, architecture, security"),
+            ("Scope", "Options, costs, hosting, models and implementation plan")]
+    y = 68 * mm
+    for k, v in meta:
+        canvas.setFont("Body-Bold", 8.5)
+        canvas.setFillColor(BLUE)
+        canvas.drawString(M + 6 * mm, y, k.upper())
+        canvas.setFont("Body", 10)
+        canvas.setFillColor(NAVY)
+        canvas.drawString(M + 36 * mm, y, v)
+        y -= 7 * mm
+    canvas.setFont("Body-Italic", 8.5)
+    canvas.setFillColor(GREY)
+    canvas.drawString(M + 6 * mm, 20 * mm, "Planning document. Nothing described here has been tested in a production tenant, subscription or GitHub organisation.")
     canvas.restoreState()
 
 
 def chrome(canvas, doc):
     canvas.saveState()
     canvas.setStrokeColor(RULE)
-    canvas.line(M, H - 14 * mm, W - M, H - 14 * mm)
-    canvas.setFont("Body", 7.5)
+    canvas.setLineWidth(0.6)
+    canvas.line(M, H - 15 * mm, W - M, H - 15 * mm)
+    canvas.setFont("Body-Bold", 7.6)
+    canvas.setFillColor(BLUE)
+    canvas.drawString(M, H - 12 * mm, "AGENT PLATFORM FOR CODE, TESTS AND DOCUMENTATION")
+    canvas.setFont("Body", 7.6)
     canvas.setFillColor(GREY)
-    canvas.drawString(M, H - 11 * mm, "Agent Platform for Code, Tests and Documentation: Options, Proposals and Plan")
-    canvas.drawRightString(W - M, H - 11 * mm, "Version 2.0 · 30 November 2026")
-    canvas.line(M, 14 * mm, W - M, 14 * mm)
-    canvas.drawString(M, 9 * mm, "Planning document. Estimates, not measurements. Verify prices before committing a budget.")
-    canvas.drawRightString(W - M, 9 * mm, f"Page {doc.page}")
+    canvas.drawRightString(W - M, H - 12 * mm, "Version 2.0  ·  30 November 2026")
+    canvas.line(M, 15 * mm, W - M, 15 * mm)
+    canvas.drawString(M, 10.5 * mm, "Planning document. Estimates, not measurements. Verify prices before committing a budget.")
+    canvas.setFont("Body-Bold", 8)
+    canvas.setFillColor(NAVY)
+    canvas.drawRightString(W - M, 10.5 * mm, f"{doc.page}")
     canvas.restoreState()
 
 
@@ -193,14 +229,14 @@ def phase(num: str, title: str, goal: str, steps: list[tuple[str, str]], deliver
     """One implementation phase: header bar, goal, numbered steps (what + why), deliverable, exit test."""
     head = Table([[Paragraph(f"<b>{num}</b>", S["cellh"]), Paragraph(f"<b>{title}</b>", S["cellh"]), Paragraph(effort, S["cellh"])]],
                  colWidths=[16 * mm, 118 * mm, 36 * mm])
-    head.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), NAVY), ("TOPPADDING", (0, 0), (-1, -1), 5),
-                              ("BOTTOMPADDING", (0, 0), (-1, -1), 5), ("LEFTPADDING", (0, 0), (-1, -1), 7),
-                              ("ALIGN", (2, 0), (2, 0), "RIGHT")]))
+    head.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), BLUE), ("TOPPADDING", (0, 0), (-1, -1), 6),
+                              ("BOTTOMPADDING", (0, 0), (-1, -1), 6), ("LEFTPADDING", (0, 0), (-1, -1), 8),
+                              ("RIGHTPADDING", (0, 0), (-1, -1), 8), ("ALIGN", (2, 0), (2, 0), "RIGHT")]))
     rows = [["#", "What you do", "Why it matters"]] + [[str(i), a, b] for i, (a, b) in enumerate(steps, 1)]
     body = table(rows, [8, 92, 70], bold_first=False)
     foot = Table([[Paragraph(f"<b>Deliverable.</b> {deliverable}", S["cell"]), Paragraph(f"<b>Done when.</b> {done}", S["cell"])]],
                  colWidths=[85 * mm, 85 * mm])
-    foot.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), GREEN_L), ("VALIGN", (0, 0), (-1, -1), "TOP"),
+    foot.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), LIGHT), ("LINEBEFORE", (0, 0), (0, -1), 3, BLUE), ("VALIGN", (0, 0), (-1, -1), "TOP"),
                               ("TOPPADDING", (0, 0), (-1, -1), 5), ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
                               ("LEFTPADDING", (0, 0), (-1, -1), 7), ("RIGHTPADDING", (0, 0), (-1, -1), 7)]))
     return [KeepTogether([head, Spacer(1, 2), P(f"<b>Goal.</b> {goal}", "body")]), body, Spacer(1, 2), foot, Spacer(1, 12)]
@@ -209,18 +245,18 @@ def phase(num: str, title: str, goal: str, steps: list[tuple[str, str]], deliver
 def category(name: str, question: str, mvp: str, long: str, alts: str, why: str) -> list:
     t = Table([
         [Paragraph(f"<b>{name}</b>", S["cellh"]), Paragraph(question, S["cellh"])],
-        [Paragraph("<b>MVP / PoC</b>", S["cellb"]), Paragraph(mvp, S["cell"])],
+        [Paragraph("<b>MVP / PoC</b>", ParagraphStyle("mv", parent=S["cellb"], textColor=BLUE)), Paragraph(mvp, S["cell"])],
         [Paragraph("<b>Long term</b>", S["cellb"]), Paragraph(long, S["cell"])],
         [Paragraph("<b>Alternatives</b>", S["cellb"]), Paragraph(alts, S["cell"])],
         [Paragraph("<b>Why</b>", S["cellb"]), Paragraph(why, S["cell"])],
     ], colWidths=[26 * mm, 144 * mm])
     t.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (-1, 0), NAVY), ("BACKGROUND", (0, 1), (0, 1), GREEN_L), ("BACKGROUND", (1, 1), (1, 1), GREEN_L),
-        ("BACKGROUND", (0, 2), (1, 2), LIGHT), ("VALIGN", (0, 0), (-1, -1), "TOP"), ("LINEBELOW", (0, 0), (-1, -1), 0.4, RULE),
-        ("TOPPADDING", (0, 0), (-1, -1), 4), ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
-        ("LEFTPADDING", (0, 0), (-1, -1), 6), ("RIGHTPADDING", (0, 0), (-1, -1), 6),
+        ("BACKGROUND", (0, 0), (-1, 0), BLUE), ("BACKGROUND", (0, 1), (1, 1), LIGHT),
+        ("BACKGROUND", (0, 2), (1, 2), PAPER), ("VALIGN", (0, 0), (-1, -1), "TOP"), ("LINEBELOW", (0, 0), (-1, -1), 0.4, RULE),
+        ("TOPPADDING", (0, 0), (-1, -1), 5), ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+        ("LEFTPADDING", (0, 0), (-1, -1), 7), ("RIGHTPADDING", (0, 0), (-1, -1), 7),
     ]))
-    return [KeepTogether([t, Spacer(1, 8)])]
+    return [KeepTogether([t, Spacer(1, 9)])]
 
 
 def build() -> None:
@@ -230,7 +266,7 @@ def build() -> None:
         author="Engineering Platform Team", subject="Architecture options, proposals per category, costs and implementation plan",
     )
     frame = Frame(M, 20 * mm, W - 2 * M, H - 42 * mm, id="f", leftPadding=0, rightPadding=0, topPadding=0, bottomPadding=0)
-    cover_frame = Frame(M, 45 * mm, W - 2 * M, H - 110 * mm, id="c", leftPadding=0, rightPadding=0, topPadding=0, bottomPadding=0)
+    cover_frame = Frame(M + 6 * mm, 90 * mm, W - 2 * M - 6 * mm, H - 125 * mm, id="c", leftPadding=0, rightPadding=0, topPadding=0, bottomPadding=0)
     doc.addPageTemplates([
         PageTemplate(id="cover", frames=[cover_frame], onPage=cover),
         PageTemplate(id="body", frames=[frame], onPage=chrome),
@@ -238,12 +274,10 @@ def build() -> None:
     s: list = []
 
     # ------------------------------------------------------------ cover
-    s += [Spacer(1, 40 * mm), P("Agent Platform for Code, Tests and Documentation", "cover_t"), Spacer(1, 8),
+    s += [Spacer(1, 22 * mm), P("DECISION DOCUMENT", "cover_k"),
+          P("Agent Platform for Code, Tests and Documentation", "cover_t"), Spacer(1, 14),
           P("Options, proposals per category, costs and step-by-step implementation plan for a Microsoft Agent Framework platform "
             "reachable from VS Code, Teams and GitHub", "cover_s"),
-          Spacer(1, 62 * mm),
-          P("Version 2.0 · 30 November 2026<br/>Status: for decision. Planning document; nothing described here has been tested in a production tenant, "
-            "subscription or GitHub organisation.", "cover_m"),
           NextPageTemplate("body"), PageBreak()]
 
     # ------------------------------------------------------------ contents
@@ -252,13 +286,19 @@ def build() -> None:
            "Step-by-step implementation plan", "Cost comparison", "Hosting alternatives in detail", "Model alternatives in detail",
            "Risks and mitigations", "Conclusion: MVP / PoC and long term", "Appendix: assumptions and sources"]
     for n, t in enumerate(toc, 1):
-        s.append(P(f"<b>{n}.</b>&nbsp;&nbsp;{t}", "toc"))
+        s.append(P(f'<font color="#0B6477"><b>{n:02d}</b></font>&nbsp;&nbsp;&nbsp;{t}', "toc"))
     s += [Spacer(1, 10),
           callout("How to read this document",
                   "Sections 1 and 10 are enough to make a decision. Section 2 explains the architecture diagram element by element. "
                   "Section 4 gives one concrete proposal for each decision (hosting, models, entry points and so on), once for the MVP and once for the long term. "
                   "Section 5 is the step-by-step build plan. Sections 6 to 9 hold the evidence. A deeper implementation guide (in Spanish) is in "
-                  "<i>docs/plataforma</i> in the project repository.")]
+                  "<i>docs/plataforma</i> in the project repository."),
+          Spacer(1, 14), P("Document control", "h3"),
+          table([["Item", "Detail"],
+                 ["Version", "2.0, 30 November 2026"],
+                 ["Status", "For decision"],
+                 ["Basis of figures", "Vendor list prices checked on 10 November 2026; usage figures are estimates"],
+                 ["Recommended review", "At the end of the MVP (week 6) and then every six months"]], [40, 130])]
     s.append(PageBreak())
 
     # ------------------------------------------------------------ 1 Executive summary
@@ -567,7 +607,7 @@ def build() -> None:
                "Dashboards, alerts, runbook, kill switch and a documented support path.",
                "A model swap and a full shutdown are both rehearsed successfully.",
                "2 weeks")
-    s.append(PageBreak())
+    s.append(Spacer(1, 6))
 
     # ------------------------------------------------------------ 6 Cost
     s += [P("6. Cost comparison", "h1"),
@@ -600,7 +640,7 @@ def build() -> None:
                   "At this volume the model is a small part of the total; the difference between sensible model sets is tens of dollars a month. "
                   "Usage is what matters: automatic review on every PR doubles token cost, heavy daily use triples it, and an agent loop without caps "
                   "can multiply it by ten. Iteration and token caps are worth more than any price optimisation.", "amber"),
-          PageBreak()]
+          Spacer(1, 16)]
 
     # ------------------------------------------------------------ 7 Hosting
     s += [P("7. Hosting alternatives in detail", "h1"),
