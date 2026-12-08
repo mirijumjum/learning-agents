@@ -1,0 +1,7 @@
+# HTTPS en la red local. Cambiar el nombre por el que registre IT en el DNS interno.
+# "tls internal" crea una CA propia: hay que instalar su certificado raiz en los PCs y en el runner
+# (o sustituirlo por un certificado de la CA de la empresa: tls /ruta/cert.pem /ruta/clave.pem).
+devfactory.lan {
+	tls internal
+	reverse_proxy 127.0.0.1:8080
+}

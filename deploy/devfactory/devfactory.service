@@ -1,0 +1,25 @@
+# /etc/systemd/system/devfactory.service
+[Unit]
+Description=DevFactory agents API
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+User=devfactory
+Group=devfactory
+# Needed to start the sandbox containers. Being in the docker group is equivalent to root:
+# prefer rootless Docker for this user if your IT team allows it (see docs/servidor-local/06-seguridad.md).
+SupplementaryGroups=docker
+EnvironmentFile=/etc/devfactory/devfactory.env
+WorkingDirectory=/var/lib/devfactory
+ExecStart=/opt/devfactory/.venv/bin/devfactory serve
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/devfactory
+
+[Install]
+WantedBy=multi-user.target

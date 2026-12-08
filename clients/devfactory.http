@@ -1,0 +1,26 @@
+### Para el cliente HTTP de Visual Studio 2022 (17.5+) o la extension REST Client de VS Code.
+### No guardes el token real en este fichero.
+@url = https://devfactory.lan
+@token = PEGA_AQUI_TU_TOKEN
+@job = ID_DEL_TRABAJO
+
+### Estado del servidor
+GET {{url}}/healthz
+
+### Nuevo trabajo
+POST {{url}}/v1/jobs
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "prompt": "Un programa de linea de comandos que convierta temperaturas y rechace valores bajo el cero absoluto",
+  "languages": ["en", "fr"]
+}
+
+### Progreso y resultado
+GET {{url}}/v1/jobs/{{job}}
+Authorization: Bearer {{token}}
+
+### Descargar ficheros
+GET {{url}}/v1/jobs/{{job}}/artifacts.zip
+Authorization: Bearer {{token}}

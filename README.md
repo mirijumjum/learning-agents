@@ -1,5 +1,9 @@
 # learning-agents · `agent-lab`
 
+> **DevFactory** (rama `feature/devfactory-servidor-local`): agentes que convierten un prompt en tarea,
+> código, tests y documentación multilingüe en un servidor local. Ver
+> [docs/servidor-local](docs/servidor-local/README.md).
+
 A tiny CLI to learn **[Microsoft Agent Framework](https://github.com/microsoft/agent-framework)** (Python)
 by building something concrete: three AI agents in a workflow that **write a function, write tests for it,
 and run them**, looping back with feedback until the tests pass.

@@ -1,0 +1,46 @@
+# Copiar a .github/workflows/devfactory.yml en un repositorio PRIVADO.
+# Necesita un runner autoalojado dentro de la red local, con la etiqueta "devfactory":
+# los runners de GitHub en la nube no pueden llegar a un servidor de la red interna.
+#
+# Secretos/variables del repositorio:
+#   secrets.DEVFACTORY_API_TOKEN   token del servidor
+#   vars.DEVFACTORY_URL            por ejemplo https://devfactory.lan
+name: DevFactory
+
+on:
+  workflow_dispatch:
+    inputs:
+      task:
+        description: "Que hay que construir"
+        required: true
+      languages:
+        description: "Traducciones de la documentacion"
+        default: "en,fr"
+
+permissions:
+  contents: read
+
+jobs:
+  generate:
+    runs-on: [self-hosted, devfactory]
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Pedir el trabajo al servidor y esperar
+        shell: pwsh
+        # Los textos del usuario entran como variables de entorno, nunca interpolados en el script.
+        env:
+          TASK: ${{ inputs.task }}
+          LANGS: ${{ inputs.languages }}
+          DEVFACTORY_URL: ${{ vars.DEVFACTORY_URL }}
+          DEVFACTORY_API_TOKEN: ${{ secrets.DEVFACTORY_API_TOKEN }}
+        run: ./clients/devfactory.ps1 -Prompt $env:TASK -Languages $env:LANGS -Out result
+
+      - name: Guardar el resultado
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: devfactory-result
+          path: result/
+          if-no-files-found: ignore
