@@ -15,6 +15,7 @@ un servidor prestado en el trabajo, accesible solo desde la red local.
 | [04-agentes.md](04-agentes.md) | Los ocho agentes, el flujo y la API |
 | [05-uso.md](05-uso.md) | Desde Visual Studio, VS Code, GitHub Actions y línea de comandos |
 | [06-seguridad-y-operacion.md](06-seguridad-y-operacion.md) | Riesgos, protecciones, copias, problemas habituales |
+| [07-copilot-agent.md](07-copilot-agent.md) | (English) GitHub Copilot as the agent: coding agent, CLI or SDK, instead of or inside DevFactory |
 
 ## Resumen de la decisión
 
