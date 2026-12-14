@@ -1,0 +1,248 @@
+"""Convierte Manual-Instalacion-Gratuita.md en un PDF (portada, indice, tablas, codigo, figuras).
+
+Uso:  python diagramas.py && python build_pdf.py
+Necesita: pip install reportlab pymupdf   (fuentes Calibri y Consolas de Windows)
+El .md es la fuente unica; este script solo maneja el subconjunto de Markdown que usa el manual.
+"""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+from reportlab.lib import colors
+from reportlab.lib.pagesizes import A4
+from reportlab.lib.styles import ParagraphStyle
+from reportlab.lib.units import mm
+from reportlab.lib.utils import ImageReader, simpleSplit
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.ttfonts import TTFont
+from reportlab.platypus import (BaseDocTemplate, Frame, Image, KeepTogether, PageBreak, PageTemplate, Paragraph,
+                                Preformatted, Spacer, Table, TableStyle)
+from reportlab.platypus.tableofcontents import TableOfContents
+
+HERE = Path(__file__).parent
+SRC = HERE / "Manual-Instalacion-Gratuita.md"
+OUT = HERE / "Manual-Instalacion-Gratuita.pdf"
+
+FONTS = Path("C:/Windows/Fonts")
+for name, file in [("Body", "calibri.ttf"), ("Body-Bold", "calibrib.ttf"), ("Body-Italic", "calibrii.ttf"),
+                   ("Body-BoldItalic", "calibriz.ttf"), ("Mono", "consola.ttf")]:
+    pdfmetrics.registerFont(TTFont(name, str(FONTS / file)))
+pdfmetrics.registerFontFamily("Body", normal="Body", bold="Body-Bold", italic="Body-Italic", boldItalic="Body-BoldItalic")
+
+INK = colors.HexColor("#14171F")
+NAVY = colors.HexColor("#2B4C7E")
+SLATE = colors.HexColor("#4B5563")
+STONE = colors.HexColor("#D9DDE3")
+SAND = colors.HexColor("#F3F4F6")
+AMBER_BG, AMBER = colors.HexColor("#FBEBCB"), colors.HexColor("#8A5A00")
+CODE_BG = colors.HexColor("#F1F3F6")
+
+PAGE_W, PAGE_H = A4
+MARGIN = 20 * mm
+FRAME_W = PAGE_W - 2 * MARGIN
+
+S = {
+    "body": ParagraphStyle("body", fontName="Body", fontSize=10.5, leading=14.5, textColor=INK, spaceAfter=5),
+    "h2": ParagraphStyle("h2", fontName="Body-Bold", fontSize=16, leading=20, textColor=NAVY, spaceBefore=14, spaceAfter=6,
+                         keepWithNext=True),
+    "h3": ParagraphStyle("h3", fontName="Body-Bold", fontSize=12.5, leading=16, textColor=INK, spaceBefore=11, spaceAfter=4,
+                         keepWithNext=True),
+    "cell": ParagraphStyle("cell", fontName="Body", fontSize=9, leading=11.5, textColor=INK),
+    "cellh": ParagraphStyle("cellh", fontName="Body-Bold", fontSize=9, leading=11.5, textColor=colors.white),
+    "li": ParagraphStyle("li", parent=None, fontName="Body", fontSize=10.5, leading=14.5, textColor=INK, leftIndent=14,
+                         bulletIndent=2, spaceAfter=2),
+    "quote": ParagraphStyle("quote", fontName="Body", fontSize=10, leading=13.5, textColor=INK),
+    "title": ParagraphStyle("title", fontName="Body-Bold", fontSize=26, leading=32, textColor=NAVY),
+    "meta": ParagraphStyle("meta", fontName="Body", fontSize=11.5, leading=17, textColor=SLATE),
+    "toc0": ParagraphStyle("toc0", fontName="Body-Bold", fontSize=10.5, leading=15, leftIndent=0),
+    "toc1": ParagraphStyle("toc1", fontName="Body", fontSize=9.5, leading=13, leftIndent=14),
+    "tochead": ParagraphStyle("tochead", fontName="Body-Bold", fontSize=18, leading=24, textColor=NAVY, spaceAfter=10),
+}
+
+
+def inline(text: str) -> str:
+    """Markdown en linea -> marcado de Paragraph."""
+    text = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    text = re.sub(r"!\[[^\]]*\]\([^)]*\)", "", text)
+    text = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", text)
+    text = re.sub(r"`([^`]+)`", lambda m: f'<font name="Mono" size="9" color="#7A2E12">{m.group(1)}</font>', text)
+    text = re.sub(r"\*\*([^*]+)\*\*", r"<b>\1</b>", text)
+    text = re.sub(r"(?<![\w*])\*([^*]+)\*(?![\w*])", r"<i>\1</i>", text)
+    return text
+
+
+def split_row(line: str) -> list[str]:
+    line = line.strip()
+    if line.startswith("|"):
+        line = line[1:]
+    if line.endswith("|") and not line.endswith("\\|"):
+        line = line[:-1]
+    cells = re.split(r"(?<!\\)\|", line)
+    return [c.strip().replace("\\|", "|") for c in cells]
+
+
+def make_table(rows: list[list[str]]) -> Table:
+    ncols = len(rows[0])
+    data = []
+    for i, row in enumerate(rows):
+        row = (row + [""] * ncols)[:ncols]
+        style = S["cellh"] if i == 0 else S["cell"]
+        data.append([Paragraph(inline(c), style) for c in row])
+    # anchos proporcionales al contenido, con minimo y maximo
+    weights = []
+    for c in range(ncols):
+        longest = max(len(re.sub(r"[`*]", "", r[c])) if c < len(r) else 0 for r in rows)
+        weights.append(min(max(longest, 8), 60))
+    total = sum(weights)
+    widths = [FRAME_W * w / total for w in weights]
+    t = Table(data, colWidths=widths, repeatRows=1)
+    t.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), NAVY),
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, SAND]),
+        ("LINEBELOW", (0, 0), (-1, -1), 0.4, STONE),
+        ("BOX", (0, 0), (-1, -1), 0.6, STONE),
+        ("LEFTPADDING", (0, 0), (-1, -1), 5), ("RIGHTPADDING", (0, 0), (-1, -1), 5),
+        ("TOPPADDING", (0, 0), (-1, -1), 3.5), ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+    ]))
+    return t
+
+
+def make_code(lines: list[str]) -> Table:
+    wrapped: list[str] = []
+    for ln in lines:
+        while len(ln) > 104:
+            cut = ln.rfind(" ", 60, 104)
+            cut = cut if cut > 0 else 104
+            wrapped.append(ln[:cut])
+            ln = "    " + ln[cut:].lstrip()
+        wrapped.append(ln)
+    pre = Preformatted("\n".join(wrapped), ParagraphStyle("code", fontName="Mono", fontSize=8.2, leading=10.6, textColor=INK))
+    t = Table([[pre]], colWidths=[FRAME_W])
+    t.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), CODE_BG), ("BOX", (0, 0), (-1, -1), 0.5, STONE),
+                           ("LEFTPADDING", (0, 0), (-1, -1), 8), ("TOPPADDING", (0, 0), (-1, -1), 6),
+                           ("BOTTOMPADDING", (0, 0), (-1, -1), 6)]))
+    return t
+
+
+def make_quote(text: str) -> Table:
+    t = Table([[Paragraph(inline(text), S["quote"])]], colWidths=[FRAME_W])
+    t.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), AMBER_BG), ("LINEBEFORE", (0, 0), (0, -1), 3, AMBER),
+                           ("LEFTPADDING", (0, 0), (-1, -1), 10), ("TOPPADDING", (0, 0), (-1, -1), 6),
+                           ("BOTTOMPADDING", (0, 0), (-1, -1), 6)]))
+    return t
+
+
+def make_image(path: Path) -> Image:
+    w, h = ImageReader(str(path)).getSize()
+    width = FRAME_W
+    img = Image(str(path), width=width, height=width * h / w)
+    img.hAlign = "CENTER"
+    return img
+
+
+class Doc(BaseDocTemplate):
+    def __init__(self, filename: str) -> None:
+        super().__init__(filename, pagesize=A4, leftMargin=MARGIN, rightMargin=MARGIN, topMargin=MARGIN, bottomMargin=22 * mm,
+                         title="Manual de instalacion de DevFactory sin coste de licencias", author="")
+        frame = Frame(MARGIN, 22 * mm, FRAME_W, PAGE_H - MARGIN - 22 * mm, id="f", leftPadding=0, rightPadding=0,
+                      topPadding=0, bottomPadding=0)
+        self.addPageTemplates([PageTemplate(id="p", frames=[frame], onPage=self._furniture)])
+
+    def _furniture(self, canvas, doc) -> None:
+        if doc.page == 1:
+            return
+        canvas.saveState()
+        canvas.setFont("Body", 8.5)
+        canvas.setFillColor(SLATE)
+        canvas.drawString(MARGIN, 12 * mm, "DevFactory - Manual de instalación sin coste de licencias")
+        canvas.drawRightString(PAGE_W - MARGIN, 12 * mm, f"Página {doc.page}")
+        canvas.restoreState()
+
+    def afterFlowable(self, flowable) -> None:
+        if isinstance(flowable, Paragraph) and flowable.style.name in ("h2", "h3"):
+            level = 0 if flowable.style.name == "h2" else 1
+            text = flowable.getPlainText()
+            key = f"h{self.seq.nextf('toc')}"
+            self.canv.bookmarkPage(key)
+            self.notify("TOCEntry", (level, text, self.page, key))
+
+
+def parse(md: str) -> list:
+    lines = md.splitlines()
+    story: list = []
+    title, meta = "", []
+    i = 0
+    cover_done = False
+    while i < len(lines):
+        ln = lines[i]
+        if ln.startswith("# ") and not title:
+            title = ln[2:].strip()
+            i += 1
+            continue
+        if not cover_done and title and ln.startswith("## "):
+            cover_done = True
+            story += [Spacer(1, 60 * mm), Paragraph(inline(title), S["title"]), Spacer(1, 10 * mm)]
+            for m in meta:
+                story.append(Paragraph(inline(m), S["meta"]))
+            story.append(PageBreak())
+            toc = TableOfContents()
+            toc.levelStyles = [S["toc0"], S["toc1"]]
+            toc.dotsMinLevel = 0
+            story += [Paragraph("Índice", S["tochead"]), toc, PageBreak()]
+        if not cover_done:
+            if ln.strip():
+                meta.append(ln.strip())
+            i += 1
+            continue
+        if ln.startswith("```"):
+            code = []
+            i += 1
+            while i < len(lines) and not lines[i].startswith("```"):
+                code.append(lines[i])
+                i += 1
+            i += 1
+            story += [make_code(code), Spacer(1, 6)]
+            continue
+        if ln.startswith("## "):
+            story.append(Paragraph(inline(ln[3:]), S["h2"]))
+        elif ln.startswith("### "):
+            story.append(Paragraph(inline(ln[4:]), S["h3"]))
+        elif ln.startswith("!["):
+            story += [make_image(HERE / re.match(r"!\[[^\]]*\]\(([^)]+)\)", ln).group(1)), Spacer(1, 6)]
+        elif ln.startswith("|"):
+            rows = []
+            while i < len(lines) and lines[i].startswith("|"):
+                if not re.match(r"^\|[\s:|-]+\|?$", lines[i]):
+                    rows.append(split_row(lines[i]))
+                i += 1
+            story += [make_table(rows), Spacer(1, 8)]
+            continue
+        elif ln.startswith(">"):
+            quote = []
+            while i < len(lines) and lines[i].startswith(">"):
+                quote.append(lines[i].lstrip("> ").strip())
+                i += 1
+            story += [make_quote(" ".join(quote)), Spacer(1, 8)]
+            continue
+        elif re.match(r"^\d+\. ", ln):
+            n = re.match(r"^(\d+)\. (.*)", ln)
+            story.append(Paragraph(inline(n.group(2)), S["li"], bulletText=f"{n.group(1)}."))
+        elif ln.startswith("- "):
+            story.append(Paragraph(inline(ln[2:]), S["li"], bulletText="\u2022"))
+        elif ln.strip():
+            story.append(Paragraph(inline(ln), S["body"]))
+        i += 1
+    return story
+
+
+def main() -> None:
+    story = parse(SRC.read_text(encoding="utf-8"))
+    Doc(str(OUT)).multiBuild(story)
+    print(OUT)
+
+
+if __name__ == "__main__":
+    main()
