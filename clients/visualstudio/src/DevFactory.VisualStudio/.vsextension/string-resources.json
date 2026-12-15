@@ -1,0 +1,13 @@
+{
+  "DevFactory.Menu": "DevFactory",
+  "DevFactory.OpenPanel": "Abrir el panel de DevFactory",
+  "DevFactory.Ask": "Preguntar sobre este código…",
+  "DevFactory.Explain": "Explicar la selección",
+  "DevFactory.Propose": "Proponer un cambio…",
+  "DevFactory.Tests": "Generar pruebas",
+  "DevFactory.Fix": "Corregir un error…",
+  "DevFactory.Document": "Documentar",
+  "DevFactory.Review": "Revisar mis cambios sin confirmar",
+  "DevFactory.FullTask": "Nueva tarea completa…",
+  "DevFactory.AddFile": "Añadir este archivo al contexto"
+}

@@ -1,11 +1,24 @@
 """HTTP API used by Visual Studio, VS Code, GitHub Actions and the command line.
 
     GET  /healthz                     no authentication
-    POST /v1/jobs                     {"prompt": "...", "languages": ["en", "fr"]}
+    GET  /v1/info                     no authentication: how to sign in, which actions exist
+    GET  /v1/whoami                   who the server thinks you are
+    POST /v1/assist/ask               answer a question about some files           (immediate)
+    POST /v1/assist/propose           propose changes to some files                (immediate)
+    POST /v1/assist/review            review a diff                                (immediate)
+    POST /v1/jobs                     {"prompt": "...", "languages": ["en", "fr"]}  (queued)
+    GET  /v1/jobs                     your latest jobs
     GET  /v1/jobs/{id}                status, progress and result
+    POST /v1/jobs/{id}/cancel         stop a queued or running job
     GET  /v1/jobs/{id}/artifacts.zip  task.txt, report.txt and the project
 
-Jobs run one at a time: a single GPU serves one agent chain well, not several.
+Authentication (DEVFACTORY_FOUNDRY_AUTH):
+    user     "Authorization: Bearer <the developer's Foundry token>". The server checks it with Foundry,
+             uses it for the model calls of that request and never stores it. It keeps no Foundry secret.
+    service  "Authorization: Bearer <DEVFACTORY_API_TOKEN>"; the server uses its own Foundry credentials.
+    mixed    both: the API token means a service caller (GitHub Actions), anything else a user token.
+
+Jobs run one at a time; assistant requests run alongside them, a few at a time.
 """
 
 from __future__ import annotations
@@ -25,14 +38,20 @@ from pathlib import Path
 
 from aiohttp import web
 
+from devfactory import assist, foundry
 from devfactory.config import ConfigError, Settings, parse_languages
-from devfactory.llm import ClientFactory, make_client_factory
+from devfactory.files import FileProtocolError
+from devfactory.llm import BudgetExceeded, ClientFactory, make_client_factory
 from devfactory.workflow import run_job
 
 log = logging.getLogger("devfactory")
 
+VERSION = "2"
 MAX_PROMPT_CHARS = 20_000
 MAX_QUEUED = 20
+MAX_LISTED = 50
+OPEN_PATHS = ("/healthz", "/v1/info")
+SERVICE_USER = "service"
 _JOB_ID = re.compile(r"[0-9a-f]{32}")
 
 
@@ -40,8 +59,28 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
+def _error(status: int, message: str, **extra: object) -> web.Response:
+    return web.json_response({"error": message, **extra}, status=status)
+
+
+def _upstream_status(exc: BaseException) -> int | None:
+    """HTTP status of the model provider's error, if one is buried in the exception chain."""
+    seen = 0
+    current: BaseException | None = exc
+    while current is not None and seen < 10:
+        status = getattr(current, "status_code", None)
+        if isinstance(status, int):
+            return status
+        for arg in getattr(current, "args", ()):
+            if isinstance(arg, BaseException) and isinstance(getattr(arg, "status_code", None), int):
+                return arg.status_code
+        current = current.__cause__ or current.__context__
+        seen += 1
+    return None
+
+
 class JobStore:
-    """One folder per job; job.json is the record, so jobs survive a restart."""
+    """One folder per job; job.json is the record, so jobs survive a restart. Tokens are never saved."""
 
     def __init__(self, data_dir: Path) -> None:
         self.root = data_dir / "jobs"
@@ -78,15 +117,33 @@ def zip_job(folder: Path) -> bytes:
 
 
 class Service:
-    def __init__(self, settings: Settings, client_factory: ClientFactory) -> None:
+    def __init__(self, settings: Settings, client_factory: ClientFactory | None, user_check: foundry.UserCheck) -> None:
         self.settings = settings
-        self.client_factory = client_factory
+        self.client_factory = client_factory  # None: no model access of its own (user mode)
+        self.user_check = user_check
         self.store = JobStore(settings.data_dir)
         self.queue: asyncio.Queue[str] = asyncio.Queue()
+        self.job_tokens: dict[str, str] = {}  # in memory only, until the job ends
+        self.running: tuple[str, asyncio.Task] | None = None
+        self.cancelling: set[str] = set()
+        self.assist_slots = asyncio.Semaphore(max(1, settings.assist_concurrency))
 
+    def factory_for(self, token: str | None) -> ClientFactory:
+        if token and self.settings.provider == "foundry":
+            return make_client_factory(self.settings, user_token=token)
+        if self.client_factory is None:
+            raise ConfigError("This server has no Foundry credentials of its own: sign in to Foundry from the IDE.")
+        return self.client_factory
+
+    # --- Jobs ------------------------------------------------------------------
     def recover(self) -> None:
         for job in self.store.all():
-            if job["status"] == "queued":
+            if job["status"] == "queued" and job.get("auth") == "user":
+                # The developer's token was only in memory.
+                job.update(status="error", error="The server restarted before this job ran: send it again.",
+                           finished=_now())
+                self.store.save(job)
+            elif job["status"] == "queued":
                 self.queue.put_nowait(job["id"])
             elif job["status"] == "running":
                 job.update(status="error", error="The server restarted during this job.", finished=_now())
@@ -96,16 +153,31 @@ class Service:
         while True:
             job_id = await self.queue.get()
             try:
-                await self._process(job_id)
+                job = self.store.load(job_id)
+                if job is None or job["status"] != "queued":
+                    continue
+                task = asyncio.create_task(self._process(job))
+                self.running = (job_id, task)
+                try:
+                    await task
+                except asyncio.CancelledError:
+                    if job_id not in self.cancelling:
+                        raise  # the server is stopping
+                    job = self.store.load(job_id) or job
+                    job.update(status="cancelled", finished=_now())
+                    self.store.save(job)
+            except asyncio.CancelledError:
+                raise
             except Exception:  # the worker must outlive any single job
                 log.exception("job %s could not be processed", job_id)
             finally:
+                self.running = None
+                self.cancelling.discard(job_id)
+                self.job_tokens.pop(job_id, None)
                 self.queue.task_done()
 
-    async def _process(self, job_id: str) -> None:
-        job = self.store.load(job_id)
-        if job is None:
-            return
+    async def _process(self, job: dict) -> None:
+        job_id = job["id"]
         job.update(status="running", started=_now())
         self.store.save(job)
 
@@ -116,7 +188,8 @@ class Service:
 
         settings = dataclasses.replace(self.settings, translate_to=tuple(job["languages"]))
         try:
-            result = await run_job(job["prompt"], settings, self.client_factory, self.store.path(job_id), progress)
+            factory = self.factory_for(self.job_tokens.get(job_id))
+            result = await run_job(job["prompt"], settings, factory, self.store.path(job_id), progress)
         except Exception as exc:
             log.exception("job %s failed", job_id)
             job.update(status="error", error=f"{type(exc).__name__}: {exc}"[:2000])
@@ -125,67 +198,207 @@ class Service:
         job["finished"] = _now()
         self.store.save(job)
 
-    # --- HTTP ----------------------------------------------------------------
+    # --- HTTP: general -------------------------------------------------------
     async def health(self, request: web.Request) -> web.Response:
         return web.json_response({"ok": True, "enabled": self.settings.enabled, "queued": self.queue.qsize()})
 
+    async def info(self, request: web.Request) -> web.Response:
+        s = self.settings
+        body: dict[str, object] = {
+            "name": "DevFactory",
+            "version": VERSION,
+            "auth": s.foundry_auth,
+            "enabled": s.enabled,
+            "kinds": list(assist.KINDS),
+            "languages": list(parse_languages(list(s.translate_to)) or ()),
+        }
+        if s.accepts_user_tokens:
+            base = s.foundry_url.rstrip("/")
+            body["foundry"] = {
+                "url": base,
+                "authorize_url": base + "/multipass/api/oauth2/authorize",
+                "token_url": base + "/multipass/api/oauth2/token",
+                "client_id": s.foundry_oauth_client_id,
+                "scopes": s.foundry_oauth_scopes,
+                "redirect_uri": s.foundry_oauth_redirect_uri,
+            }
+        return web.json_response(body)
+
+    async def whoami(self, request: web.Request) -> web.Response:
+        models = {"strong": self.settings.model_strong, "fast": self.settings.model_fast or self.settings.model_strong}
+        return web.json_response({
+            "user": request["user"],
+            "auth": "foundry" if request.get("foundry_token") else "service",
+            "provider": self.settings.provider,
+            "models": models,
+        })
+
+    async def _json(self, request: web.Request) -> dict:
+        try:
+            body = await request.json()
+        except (ValueError, UnicodeDecodeError):
+            raise web.HTTPBadRequest(text='{"error": "Send a JSON object."}', content_type="application/json")
+        if not isinstance(body, dict):
+            raise web.HTTPBadRequest(text='{"error": "Send a JSON object."}', content_type="application/json")
+        return body
+
+    # --- HTTP: assistant -----------------------------------------------------
+    async def _assist(self, request: web.Request, name: str, action) -> web.Response:
+        if not self.settings.enabled:
+            return _error(503, "The agents are switched off.")
+        body = await self._json(request)
+        try:
+            factory = self.factory_for(request.get("foundry_token"))
+            async with self.assist_slots:
+                result = await action(self.settings, factory, body)
+        except assist.AssistError as exc:
+            return _error(400, str(exc))
+        except FileProtocolError as exc:
+            return _error(502, f"The model's answer could not be used: {exc}")
+        except BudgetExceeded as exc:
+            return _error(413, str(exc))
+        except ConfigError as exc:
+            return _error(503, str(exc))
+        except Exception as exc:
+            status = _upstream_status(exc)
+            if status == 401:
+                return _error(401, "Foundry rejected your sign-in: sign in again.", auth="foundry")
+            if status == 403:
+                return _error(403, "Foundry does not let you use this model.")
+            if status == 429:
+                return _error(429, "Foundry's usage limit was reached: try again in a minute.")
+            log.exception("assist %s failed", name)
+            return _error(502, f"The model service failed ({type(exc).__name__}).")
+        tokens = result[1] if isinstance(result, tuple) else result.tokens
+        files = body.get("files") if isinstance(body.get("files"), list) else []
+        log.info("assist %s by %s: %d files, %d tokens", name, request["user"], len(files), tokens)
+        if isinstance(result, tuple):
+            return web.json_response({"answer": result[0], "tokens": tokens})
+        return web.json_response(dataclasses.asdict(result))
+
+    async def assist_ask(self, request: web.Request) -> web.Response:
+        return await self._assist(request, "ask", assist.ask)
+
+    async def assist_propose(self, request: web.Request) -> web.Response:
+        return await self._assist(request, "propose", assist.propose)
+
+    async def assist_review(self, request: web.Request) -> web.Response:
+        return await self._assist(request, "review", assist.review)
+
+    # --- HTTP: jobs ------------------------------------------------------------
     async def create(self, request: web.Request) -> web.Response:
         if not self.settings.enabled:
-            return web.json_response({"error": "The agents are switched off."}, status=503)
+            return _error(503, "The agents are switched off.")
         if self.queue.qsize() >= MAX_QUEUED:
-            return web.json_response({"error": "The queue is full, try later."}, status=429)
+            return _error(429, "The queue is full, try later.")
         try:
             body = await request.json()
             prompt = body["prompt"].strip()
             languages = parse_languages(body.get("languages", list(self.settings.translate_to)))
         except ConfigError as exc:
-            return web.json_response({"error": str(exc)}, status=400)
+            return _error(400, str(exc))
         except (ValueError, KeyError, TypeError, AttributeError):
-            return web.json_response({"error": 'Send JSON like {"prompt": "...", "languages": ["en"]}'}, status=400)
+            return _error(400, 'Send JSON like {"prompt": "...", "languages": ["en"]}')
         if not 0 < len(prompt) <= MAX_PROMPT_CHARS:
-            return web.json_response({"error": f"The prompt must have 1 to {MAX_PROMPT_CHARS} characters."}, status=400)
+            return _error(400, f"The prompt must have 1 to {MAX_PROMPT_CHARS} characters.")
+        token = request.get("foundry_token")
+        if token is None and self.client_factory is None:
+            return _error(401, "Sign in to Foundry from the IDE.", auth="foundry")
 
         job = {
             "id": uuid.uuid4().hex,
             "status": "queued",
             "created": _now(),
+            "user": request["user"],
+            "auth": "user" if token else "service",
             "prompt": prompt,
             "languages": list(languages),
             "progress": [],
         }
         self.store.save(job)
+        if token:
+            self.job_tokens[job["id"]] = token
         self.queue.put_nowait(job["id"])
         return web.json_response({"id": job["id"], "status": "queued"}, status=202)
 
+    def _visible(self, request: web.Request, job: dict) -> bool:
+        return request["user"] == SERVICE_USER or job.get("user") == request["user"]
+
     def _find(self, request: web.Request) -> dict:
         job = self.store.load(request.match_info["job_id"])
-        if job is None:
+        if job is None or not self._visible(request, job):
             raise web.HTTPNotFound(text='{"error": "No such job."}', content_type="application/json")
         return job
+
+    async def list_jobs(self, request: web.Request) -> web.Response:
+        jobs = [j for j in self.store.all() if self._visible(request, j)][-MAX_LISTED:]
+        fields = ("id", "status", "created", "started", "finished", "user", "languages", "error")
+        summary = [{**{k: j.get(k) for k in fields}, "prompt": j["prompt"][:300]} for j in reversed(jobs)]
+        return web.json_response({"jobs": summary})
 
     async def show(self, request: web.Request) -> web.Response:
         return web.json_response(self._find(request))
 
+    async def cancel(self, request: web.Request) -> web.Response:
+        job = self._find(request)
+        if job["status"] == "queued":
+            job.update(status="cancelled", finished=_now())
+            self.store.save(job)
+            self.job_tokens.pop(job["id"], None)
+        elif job["status"] == "running" and self.running and self.running[0] == job["id"]:
+            self.cancelling.add(job["id"])
+            self.running[1].cancel()
+        else:
+            return _error(409, f"The job is already {job['status']}.")
+        return web.json_response({"id": job["id"], "status": "cancelling"}, status=202)
+
     async def artifacts(self, request: web.Request) -> web.Response:
         job = self._find(request)
-        if job["status"] not in ("done", "error"):
-            return web.json_response({"error": "The job has not finished."}, status=409)
+        if job["status"] not in ("done", "error", "cancelled"):
+            return _error(409, "The job has not finished.")
         data = await asyncio.to_thread(zip_job, self.store.path(job["id"]))
         headers = {"Content-Disposition": f'attachment; filename="devfactory-{job["id"][:8]}.zip"'}
         return web.Response(body=data, content_type="application/zip", headers=headers)
 
 
-def create_app(settings: Settings, client_factory: ClientFactory | None = None) -> web.Application:
+def create_app(
+    settings: Settings,
+    client_factory: ClientFactory | None = None,
+    user_check: foundry.UserCheck | None = None,
+) -> web.Application:
     settings.check_server()
-    service = Service(settings, client_factory or make_client_factory(settings))
+    if client_factory is None and (settings.accepts_service_callers or settings.provider != "foundry"):
+        client_factory = make_client_factory(settings)
+    check = user_check or foundry.UserCheck(settings.foundry_url, settings.foundry_whoami_path)
+    service = Service(settings, client_factory, check)
+
+    def bearer(request: web.Request) -> str:
+        header = request.headers.get("Authorization", "")
+        return header[7:].strip() if header[:7].lower() == "bearer " else ""
 
     @web.middleware
     async def authenticate(request: web.Request, handler):
-        if settings.api_token and request.path != "/healthz":
-            expected = f"Bearer {settings.api_token}".encode()
-            if not hmac.compare_digest(request.headers.get("Authorization", "").encode(), expected):
-                return web.json_response({"error": "Missing or wrong token."}, status=401)
-        return await handler(request)
+        if request.path in OPEN_PATHS:
+            return await handler(request)
+        token = bearer(request)
+        is_api_token = bool(settings.api_token) and hmac.compare_digest(token.encode(), settings.api_token.encode())
+        open_service = not settings.api_token and not (settings.accepts_user_tokens and token)
+        if settings.accepts_service_callers and (is_api_token or open_service):
+            request["user"], request["foundry_token"] = SERVICE_USER, None
+            return await handler(request)
+        if settings.accepts_user_tokens and token:
+            try:
+                user = await service.user_check.user(token)
+            except Exception as exc:
+                log.warning("cannot check a Foundry token: %s", type(exc).__name__)
+                return _error(502, "Foundry could not be reached to check your sign-in.")
+            if user is None:
+                return _error(401, "Foundry rejected your sign-in: sign in again.", auth="foundry")
+            request["user"], request["foundry_token"] = user, token
+            return await handler(request)
+        if settings.accepts_user_tokens:
+            return _error(401, "Sign in to Foundry from the IDE.", auth="foundry")
+        return _error(401, "Missing or wrong token.")
 
     async def background(app: web.Application):
         service.recover()
@@ -195,16 +408,24 @@ def create_app(settings: Settings, client_factory: ClientFactory | None = None) 
         with contextlib.suppress(asyncio.CancelledError):
             await worker
 
-    app = web.Application(middlewares=[authenticate], client_max_size=128 * 1024)
+    app = web.Application(middlewares=[authenticate], client_max_size=settings.max_request_bytes)
     app.add_routes(
         [
             web.get("/healthz", service.health),
+            web.get("/v1/info", service.info),
+            web.get("/v1/whoami", service.whoami),
+            web.post("/v1/assist/ask", service.assist_ask),
+            web.post("/v1/assist/propose", service.assist_propose),
+            web.post("/v1/assist/review", service.assist_review),
             web.post("/v1/jobs", service.create),
+            web.get("/v1/jobs", service.list_jobs),
             web.get("/v1/jobs/{job_id}", service.show),
+            web.post("/v1/jobs/{job_id}/cancel", service.cancel),
             web.get("/v1/jobs/{job_id}/artifacts.zip", service.artifacts),
         ]
     )
     app.cleanup_ctx.append(background)
+    app["service"] = service
     return app
 
 

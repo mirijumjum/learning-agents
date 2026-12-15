@@ -17,6 +17,8 @@ un servidor prestado en el trabajo, accesible solo desde la red local.
 | [06-seguridad-y-operacion.md](06-seguridad-y-operacion.md) | Riesgos, protecciones, copias, problemas habituales |
 | [manual/Manual-Instalacion-Gratuita.md](manual/Manual-Instalacion-Gratuita.md) ([PDF](manual/Manual-Instalacion-Gratuita.pdf)) | Manual formal paso a paso para instalarlo en un servidor existente sin coste de licencias, con diagramas de comunicación |
 | [07-copilot-agent.md](07-copilot-agent.md) | (English) GitHub Copilot as the agent: coding agent, CLI or SDK, instead of or inside DevFactory |
+| [08-foundry-y-extensiones.md](08-foundry-y-extensiones.md) | **Arquitectura final**: modelos de Palantir Foundry, runner de GitHub Actions en el servidor y extensiones propias para Visual Studio y VS Code, paso a paso |
+| [09-extension-visual-studio.md](09-extension-visual-studio.md) | **Extensión de Visual Studio completa**: preguntar, proponer y aplicar cambios, pruebas, revisión; cada desarrollador inicia sesión en Foundry y no queda ningún secreto en los PC ni en el servidor |
 
 ## Resumen de la decisión
 
@@ -62,5 +64,9 @@ $env:DEVFACTORY_MODEL_STRONG = "qwen3:8b"
 | Script PowerShell y `devfactory submit` | Probados contra un servidor local con el modelo simulado, sin HTTPS |
 | Flujo completo con un modelo real | Probado en un PC con `qwen3:8b` (RTX 3060 de 12 GB, contexto de 4.096): termina en 3 a 6 min, pero los tests generados **no pasan** (una vez 17 de 29 fallaron; otra, dos ficheros no se podían importar). Un modelo de 8B no es suficiente |
 | Proveedores `anthropic`, `openai`, `azure` | Escritos, **sin probar** |
+| Proveedor `foundry` (Palantir AIP) | Probado contra un Foundry simulado (`tests/test_devfactory_foundry.py`), **sin probar contra uno real** |
+| API del asistente (`/v1/assist/*`) y login de Foundry por desarrollador | Probados con tests automáticos contra un Foundry simulado (`tests/test_devfactory_assist.py`), **sin probar contra uno real** |
+| Extensión de Visual Studio ([`clients/visualstudio`](../../clients/visualstudio)) | Compila sin avisos y genera el `.vsix`; 30 tests de la parte que no depende de Visual Studio, uno de ellos contra el servidor real; interfaz dibujada con WPF fuera de Visual Studio. **No probada aún dentro de Visual Studio** |
+| Extensión de VS Code | Código de partida en [08-foundry-y-extensiones.md](08-foundry-y-extensiones.md): pasa la comprobación de tipos de TypeScript; no probada en el IDE ni adaptada aún a la API del asistente |
 | Sandbox `docker`, systemd, Caddy, workflow de GitHub Actions | Escritos, **sin probar** |
 | Modelos grandes de la versión A | **Sin probar**: no hay hardware |

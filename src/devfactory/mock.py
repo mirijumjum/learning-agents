@@ -6,6 +6,8 @@ The first version of the code has a deliberate bug so the fix loop can be seen.
 
 from __future__ import annotations
 
+import re
+
 from agent_framework import BaseChatClient, ChatResponse, Message
 
 _TASK = """\
@@ -76,6 +78,8 @@ class MockClient(BaseChatClient):
         return ChatResponse(messages=[Message(role="assistant", contents=[self._answer(prompt)])], model="mock")
 
     def _answer(self, prompt: str) -> str:
+        if self.role.startswith("assist_"):
+            return self._assist(prompt)
         if self.role == "analyst":
             return _TASK
         if self.role == "coder":
@@ -90,3 +94,18 @@ class MockClient(BaseChatClient):
         if self.role == "translator":
             return prompt.split("\n", 1)[0] + "\n\n(mock translation)"
         return f"# Mock {self.role}\n\nUsage: `python -m app 2 3`"
+
+    def _assist(self, prompt: str) -> str:
+        if self.role == "assist_ask":
+            return "Mock answer to: " + prompt.split("\n")[1]
+        if self.role == "assist_review":
+            target = re.search(r"^\+\+\+ b/(.+)$", prompt, re.MULTILINE)
+            path = target.group(1) if target else "unknown.txt"
+            return f"FINDING: {path}:1 | warning | Mock finding\n\nSUMMARY:\nMock review."
+        # assist_propose: append a line to the first file. "MOCK-BROKEN" in the instruction makes the
+        # first answer unreadable, to exercise the retry.
+        if "MOCK-BROKEN" in prompt and "could not be used" not in prompt:
+            return "SUMMARY:\nBroken.\n=== FILE: x.cs ===\nnot closed"
+        first = re.search(r"^=== FILE: (.+?) ===\n(.*?)^=== END FILE ===", prompt, re.DOTALL | re.MULTILINE)
+        path, content = first.groups() if first else ("new.txt", "")
+        return f"SUMMARY:\nMock change.\n\n=== FILE: {path} ===\n{content}// changed by mock\n=== END FILE ===\n"

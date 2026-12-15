@@ -1,0 +1,318 @@
+"""The IDE assistant: answer a question, propose changes to files, review a diff.
+
+Unlike a job, a request here is answered in the same HTTP call and nothing is written to disk:
+the files arrive in the request, the proposal leaves in the response, and the developer decides in
+the IDE what to apply.
+"""
+
+from __future__ import annotations
+
+import difflib
+import re
+from dataclasses import dataclass, field
+
+from devfactory.config import Settings
+from devfactory.files import FileProtocolError
+from devfactory.llm import ClientFactory, Meter, ask_agent, make_agent
+
+KINDS = {
+    "edit": "Make the change the instruction describes.",
+    "tests": "Write or extend automated tests for the code, with the test framework the project already uses. "
+    "Do not change the code under test unless the instruction says so.",
+    "fix": "Find and fix the bug or the compiler/test error described. Explain the cause in the summary.",
+    "refactor": "Improve the structure without changing behaviour. Mention any risk in the summary.",
+    "document": "Add or improve documentation comments and, if asked, documentation files. Do not change behaviour.",
+}
+MAX_FILES = 60
+MAX_HISTORY = 10
+
+_BAD_CHARS = re.compile(r'[\x00-\x1f<>:"|?*]')
+_FILE = re.compile(r"^=== FILE: *(.+?) *===[ \t]*\n(.*?)^=== END FILE ===[ \t]*$", re.DOTALL | re.MULTILINE)
+_OPENING = re.compile(r"^=== FILE:", re.MULTILINE)
+_DELETE = re.compile(r"^=== DELETE: *(.+?) *===[ \t]*$", re.MULTILINE)
+_THINK = re.compile(r"<think>.*?</think>", re.DOTALL)
+_FENCE = re.compile(r"\A\s*```[\w+#.-]*[ \t]*\n(.*?)\n?```\s*\Z", re.DOTALL)
+_FINDING = re.compile(r"^FINDING: *(.+?):(\d+) *\| *(error|warning|info) *\| *(.+?) *$", re.MULTILINE | re.IGNORECASE)
+
+
+class AssistError(ValueError):
+    """The request is not valid. The message goes back to the IDE."""
+
+
+@dataclass
+class SourceFile:
+    path: str
+    content: str
+
+
+@dataclass
+class Selection:
+    path: str
+    text: str
+    start_line: int = 0
+    end_line: int = 0
+
+
+@dataclass
+class Change:
+    path: str
+    action: str  # "modify" | "create" | "delete"
+    content: str = ""
+    diff: str = ""
+
+
+@dataclass
+class Proposal:
+    summary: str
+    changes: list[Change] = field(default_factory=list)
+    tokens: int = 0
+
+
+@dataclass
+class Finding:
+    path: str
+    line: int
+    severity: str
+    message: str
+
+
+@dataclass
+class Review:
+    summary: str
+    findings: list[Finding] = field(default_factory=list)
+    tokens: int = 0
+
+
+# --- Input validation ---------------------------------------------------------
+def check_repo_path(path: object) -> str:
+    """A relative path inside the project: no '..', no drive or root, no .git, no odd characters.
+
+    Spaces and non-ASCII letters are allowed: Visual Studio projects often have them.
+    """
+    if not isinstance(path, str):
+        raise AssistError("Every path must be text.")
+    candidate = path.strip().replace("\\", "/")
+    parts = candidate.split("/")
+    if (
+        not candidate
+        or candidate.startswith("/")
+        or _BAD_CHARS.search(candidate)
+        or any(part in ("", ".", "..") or part != part.strip() or part.endswith(".") for part in parts)
+        or any(part.lower() == ".git" for part in parts)
+    ):
+        raise AssistError(f"Path {path!r} is not allowed: use a relative path inside the project.")
+    return "/".join(parts)
+
+
+def _text(body: dict, name: str, *, required: bool = True, limit: int = 20_000) -> str:
+    value = body.get(name, "")
+    if not isinstance(value, str):
+        raise AssistError(f"'{name}' must be text.")
+    value = value.strip()
+    if required and not value:
+        raise AssistError(f"'{name}' is required.")
+    if len(value) > limit:
+        raise AssistError(f"'{name}' is longer than {limit} characters.")
+    return value
+
+
+def parse_files(body: dict, settings: Settings, *, required: bool) -> list[SourceFile]:
+    items = body.get("files", [])
+    if not isinstance(items, list) or len(items) > MAX_FILES:
+        raise AssistError(f"'files' must be a list of at most {MAX_FILES} files.")
+    files: list[SourceFile] = []
+    seen: set[str] = set()
+    total = 0
+    for item in items:
+        if not isinstance(item, dict) or not isinstance(item.get("content"), str):
+            raise AssistError('Every file must look like {"path": "...", "content": "..."}.')
+        path = check_repo_path(item.get("path"))
+        if path.lower() in seen:
+            raise AssistError(f"File {path!r} is repeated.")
+        seen.add(path.lower())
+        content = item["content"].replace("\r\n", "\n")
+        total += len(content)
+        files.append(SourceFile(path, content))
+    if total > settings.max_context_chars:
+        raise AssistError(f"The files add up to {total} characters; the limit is {settings.max_context_chars}.")
+    if required and not files:
+        raise AssistError("Send at least one file.")
+    return files
+
+
+def parse_selection(body: dict) -> Selection | None:
+    raw = body.get("selection")
+    if raw is None:
+        return None
+    if not isinstance(raw, dict):
+        raise AssistError("'selection' must be an object.")
+    start, end = raw.get("start_line", 0), raw.get("end_line", 0)
+    if not isinstance(start, int) or not isinstance(end, int):
+        raise AssistError("'start_line' and 'end_line' must be numbers.")
+    return Selection(check_repo_path(raw.get("path")), _text(raw, "text", limit=100_000), start, end)
+
+
+def parse_history(body: dict) -> list[dict[str, str]]:
+    raw = body.get("history", [])
+    if not isinstance(raw, list) or len(raw) > MAX_HISTORY:
+        raise AssistError(f"'history' must be a list of at most {MAX_HISTORY} earlier rounds.")
+    rounds = []
+    for item in raw:
+        if not isinstance(item, dict):
+            raise AssistError('Every round must look like {"instruction": "...", "summary": "..."}.')
+        rounds.append({"instruction": _text(item, "instruction"), "summary": _text(item, "summary", required=False)})
+    return rounds
+
+
+# --- Prompts ------------------------------------------------------------------
+def render_files(files: list[SourceFile]) -> str:
+    blocks = []
+    for f in files:
+        content = f.content if f.content.endswith("\n") else f.content + "\n"
+        blocks.append(f"=== FILE: {f.path} ===\n{content}=== END FILE ===")
+    return "\n".join(blocks)
+
+
+def _selection_text(selection: Selection | None) -> str:
+    if selection is None:
+        return ""
+    where = f" (lines {selection.start_line}-{selection.end_line})" if selection.start_line else ""
+    return f"SELECTED FRAGMENT in {selection.path}{where}:\n<<<\n{selection.text}\n>>>\n\n"
+
+
+def ask_prompt(question: str, files: list[SourceFile], selection: Selection | None) -> str:
+    return f"QUESTION:\n{question}\n\n{_selection_text(selection)}FILES:\n{render_files(files) or '(none)'}"
+
+
+def propose_prompt(
+    instruction: str, kind: str, files: list[SourceFile], selection: Selection | None, history: list[dict[str, str]]
+) -> str:
+    earlier = ""
+    if history:
+        lines = [f"- Round {i}: {r['instruction']}" + (f" -> {r['summary']}" if r["summary"] else "")
+                 for i, r in enumerate(history, 1)]
+        earlier = "EARLIER ROUNDS (the files below already include them):\n" + "\n".join(lines) + "\n\n"
+    return (
+        f"KIND OF CHANGE: {kind}. {KINDS[kind]}\n\nINSTRUCTION:\n{instruction}\n\n{earlier}"
+        f"{_selection_text(selection)}FILES YOU MAY CHANGE:\n{render_files(files)}"
+    )
+
+
+def review_prompt(diff: str, files: list[SourceFile], request: str) -> str:
+    extra = f"REQUEST:\n{request}\n\n" if request else ""
+    context = f"\n\nFULL FILES FOR CONTEXT:\n{render_files(files)}" if files else ""
+    return f"{extra}DIFF:\n{diff}{context}"
+
+
+# --- Answers ------------------------------------------------------------------
+def _clean_body(body: str) -> str:
+    fenced = _FENCE.match(body)
+    body = fenced.group(1) if fenced else body
+    body = body.rstrip()
+    return body + "\n" if body else ""
+
+
+def unified_diff(path: str, before: str, after: str) -> str:
+    return "".join(
+        difflib.unified_diff(
+            before.splitlines(keepends=True), after.splitlines(keepends=True), f"a/{path}", f"b/{path}"
+        )
+    )
+
+
+def parse_proposal(answer: str, files: list[SourceFile]) -> Proposal:
+    answer = _THINK.sub("", answer).replace("\r\n", "\n")
+    blocks = _FILE.findall(answer)
+    deletes = _DELETE.findall(answer)
+    if len(_OPENING.findall(answer)) != len(blocks):
+        raise FileProtocolError("A file block is not closed with '=== END FILE ===' (the answer may be cut off).")
+    first = min([m.start() for m in (_OPENING.search(answer), _DELETE.search(answer)) if m] or [len(answer)])
+    summary = answer[:first].strip()
+    summary = re.sub(r"^SUMMARY:\s*", "", summary, flags=re.IGNORECASE).strip()
+
+    originals = {f.path.lower(): f for f in files}
+    changes: list[Change] = []
+    touched: set[str] = set()
+    for raw_path, body in blocks:
+        try:
+            path = check_repo_path(raw_path.strip().strip("`"))
+        except AssistError as exc:
+            raise FileProtocolError(str(exc)) from exc
+        if path.lower() in touched:
+            raise FileProtocolError(f"File {path!r} appears twice in the answer.")
+        touched.add(path.lower())
+        content = _clean_body(body)
+        original = originals.get(path.lower())
+        if original is None:
+            changes.append(Change(path, "create", content, unified_diff(path, "", content)))
+        elif content.rstrip("\n") != original.content.rstrip("\n"):
+            # Keep the developer's spelling of the path (case) so the IDE finds the file.
+            changes.append(Change(original.path, "modify", content, unified_diff(original.path, original.content, content)))
+    for raw_path in deletes:
+        original = originals.get(raw_path.strip().strip("`").replace("\\", "/").lower())
+        if original is None:
+            raise FileProtocolError(f"Cannot delete {raw_path!r}: it is not one of the files you received.")
+        if original.path.lower() not in touched:
+            touched.add(original.path.lower())
+            changes.append(Change(original.path, "delete", "", unified_diff(original.path, original.content, "")))
+    if not changes and not summary:
+        raise FileProtocolError("The answer has neither a summary nor file blocks.")
+    return Proposal(summary or "(no summary)", changes)
+
+
+def parse_review(answer: str) -> Review:
+    answer = _THINK.sub("", answer).replace("\r\n", "\n").strip()
+    findings = []
+    for path, line, severity, message in _FINDING.findall(answer):
+        try:
+            clean = check_repo_path(path.strip().strip("`"))
+        except AssistError:
+            continue  # a finding about a path we cannot point to is still in the summary text
+        findings.append(Finding(clean, int(line), severity.lower(), message))
+    summary = _FINDING.sub("", answer)
+    summary = re.sub(r"^\s*SUMMARY:\s*", "", summary.strip(), flags=re.IGNORECASE).strip()
+    return Review(summary or "(no summary)", findings)
+
+
+# --- Running ------------------------------------------------------------------
+async def ask(settings: Settings, factory: ClientFactory, body: dict) -> tuple[str, int]:
+    question = _text(body, "question")
+    files = parse_files(body, settings, required=False)
+    selection = parse_selection(body)
+    meter = Meter(settings.max_tokens_per_job)
+    agent = make_agent(settings, factory, "assist_ask")
+    answer = await ask_agent(agent, ask_prompt(question, files, selection), meter)
+    return _THINK.sub("", answer).strip(), meter.used
+
+
+async def propose(settings: Settings, factory: ClientFactory, body: dict) -> Proposal:
+    instruction = _text(body, "instruction")
+    kind = body.get("kind", "edit")
+    if kind not in KINDS:
+        raise AssistError(f"'kind' must be one of: {', '.join(KINDS)}")
+    files = parse_files(body, settings, required=True)
+    selection = parse_selection(body)
+    history = parse_history(body)
+    meter = Meter(settings.max_tokens_per_job)
+    agent = make_agent(settings, factory, "assist_propose")
+    prompt = propose_prompt(instruction, kind, files, selection, history)
+    answer = await ask_agent(agent, prompt, meter)
+    try:
+        proposal = parse_proposal(answer, files)
+    except FileProtocolError as exc:
+        # One retry with the reason: models sometimes cut a block or echo a forbidden path.
+        retry = f"{prompt}\n\nYour previous answer could not be used: {exc}\nAnswer again in the exact format."
+        proposal = parse_proposal(await ask_agent(agent, retry, meter), files)
+    proposal.tokens = meter.used
+    return proposal
+
+
+async def review(settings: Settings, factory: ClientFactory, body: dict) -> Review:
+    diff = _text(body, "diff", limit=settings.max_context_chars)
+    request = _text(body, "request", required=False)
+    files = parse_files(body, settings, required=False)
+    meter = Meter(settings.max_tokens_per_job)
+    agent = make_agent(settings, factory, "assist_review")
+    result = parse_review(await ask_agent(agent, review_prompt(diff, files, request), meter))
+    result.tokens = meter.used
+    return result

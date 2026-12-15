@@ -1,0 +1,57 @@
+namespace DevFactory.Core.Tests;
+
+/// <summary>
+/// Against a real DevFactory server with the mock model. Runs only when DEVFACTORY_TEST_SERVER is set,
+/// for example: DEVFACTORY_PROVIDER=mock devfactory serve, then DEVFACTORY_TEST_SERVER=http://127.0.0.1:8080.
+/// </summary>
+public class ServerEndToEndTests
+{
+    private static readonly string? Url = Environment.GetEnvironmentVariable("DEVFACTORY_TEST_SERVER");
+
+    [Fact]
+    public async Task Ask_propose_refine_review_and_jobs()
+    {
+        if (Url is null)
+        {
+            return;
+        }
+        using var service = new DevFactoryService(new ClientSettings { ServerUrl = Url });
+        var info = await service.ConnectAsync(default);
+        Assert.Equal("DevFactory", info.Name);
+        Assert.Contains("tests", info.Kinds);
+
+        var file = new SourceFile("src/Calc.cs", "class Calc\r\n{\r\n}\r\n");
+        var answer = await service.Client.AskAsync(new AskRequest("What is Calc?", [file], null), default);
+        Assert.StartsWith("Mock answer", answer.Answer);
+
+        var conversation = new ProposalConversation(Kinds.Edit, [file], new Selection("src/Calc.cs", "class Calc", 1, 1));
+        conversation.Accept("Add a method", await service.Client.ProposeAsync(conversation.Request("Add a method"), default));
+        var change = Assert.Single(conversation.Changes);
+        Assert.Equal("modify", change.Action);
+        Assert.EndsWith("// changed by mock\n", change.Change.Content);
+
+        conversation.Accept("Again", await service.Client.ProposeAsync(conversation.Request("Again"), default));
+        Assert.Equal(2, conversation.Changes.Single().Change.Content.Split("// changed by mock").Length - 1);
+
+        var review = await service.Client.ReviewAsync(new ReviewRequest(DiffText.NewFile("src/Calc.cs", "x"), "", []), default);
+        Assert.Equal("src/Calc.cs", review.Findings.Single().Path);
+
+        var job = await service.Client.CreateJobAsync(new JobRequest("An adder", ["en"]), default);
+        Assert.Equal("queued", job.Status);
+        Assert.Contains((await service.Client.ListJobsAsync(default)).Jobs, j => j.Id == job.Id);
+        for (var i = 0; i < 120; i++)
+        {
+            var state = await service.Client.GetJobAsync(job.Id, default);
+            if (state.Status is "done" or "error")
+            {
+                Assert.Equal("done", state.Status);
+                Assert.NotEmpty(state.Progress);
+                var zip = await service.Client.DownloadArtifactsAsync(job.Id, default);
+                Assert.True(zip.Length > 100);
+                return;
+            }
+            await Task.Delay(500);
+        }
+        Assert.Fail("The job did not finish.");
+    }
+}
