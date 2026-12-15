@@ -20,6 +20,7 @@ Guía para implementar, paso a paso, la plataforma del diagrama de arquitectura:
 | [04-modelos.md](04-modelos.md) | Qué modelo para cada agente: OpenAI, Anthropic, abiertos, enrutado por coste |
 | [05-casos-de-uso.md](05-casos-de-uso.md) | Casos de uso reales con entrada, flujo, salida y métrica de éxito |
 | [06-seguridad-y-riesgos.md](06-seguridad-y-riesgos.md) | Permisos, datos, inyección de prompts, auditoría, riesgos del proyecto |
+| [MVP-Local-Server.md](MVP-Local-Server.md) | **(English)** Definición del MVP y plan de 5 semanas con el backend en un servidor local |
 
 ## El diagrama, en una tabla
 
