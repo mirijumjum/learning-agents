@@ -22,8 +22,18 @@ from reportlab.platypus import (BaseDocTemplate, Frame, Image, KeepTogether, Pag
 from reportlab.platypus.tableofcontents import TableOfContents
 
 HERE = Path(__file__).parent
-SRC = HERE / "Manual-Instalacion-Gratuita.md"
-OUT = HERE / "Manual-Instalacion-Gratuita.pdf"
+import argparse
+
+_ap = argparse.ArgumentParser()
+_ap.add_argument("src", nargs="?", default=str(HERE / "Manual-Instalacion-Gratuita.md"))
+_ap.add_argument("out", nargs="?")
+_ap.add_argument("--footer", default="DevFactory - Manual de instalación sin coste de licencias")
+_ap.add_argument("--page", default="Página")
+_ap.add_argument("--toc", default="Índice")
+_ARGS = _ap.parse_args()
+SRC = Path(_ARGS.src).resolve()
+OUT = Path(_ARGS.out).resolve() if _ARGS.out else SRC.with_suffix(".pdf")
+BASE = SRC.parent
 
 FONTS = Path("C:/Windows/Fonts")
 for name, file in [("Body", "calibri.ttf"), ("Body-Bold", "calibrib.ttf"), ("Body-Italic", "calibrii.ttf"),
@@ -90,13 +100,25 @@ def make_table(rows: list[list[str]]) -> Table:
         row = (row + [""] * ncols)[:ncols]
         style = S["cellh"] if i == 0 else S["cell"]
         data.append([Paragraph(inline(c), style) for c in row])
-    # anchos proporcionales al contenido, con minimo y maximo
-    weights = []
+    # anchos: cada columna cabe su palabra mas larga; el resto se reparte segun el contenido
+    def plain(c: str) -> str:
+        return re.sub(r"[`*]", "", c)
+
+    def width(c: str, bold: bool) -> float:
+        return pdfmetrics.stringWidth(plain(c), "Body-Bold" if bold else "Body", 9)
+
+    nat, minw = [], []
     for c in range(ncols):
-        longest = max(len(re.sub(r"[`*]", "", r[c])) if c < len(r) else 0 for r in rows)
-        weights.append(min(max(longest, 8), 60))
-    total = sum(weights)
-    widths = [FRAME_W * w / total for w in weights]
+        cells = [r[c] if c < len(r) else "" for r in rows]
+        nat.append(min(max(width(x, i == 0) for i, x in enumerate(cells)) + 12, 0.5 * FRAME_W))
+        minw.append(max(max((width(w, i == 0) for w in plain(x).split()), default=0) for i, x in enumerate(cells)) + 12)
+    if sum(nat) <= FRAME_W:
+        extra = (FRAME_W - sum(nat)) / ncols
+        widths = [n + extra for n in nat]
+    else:
+        spare = FRAME_W - sum(minw)
+        room = sum(n - m for n, m in zip(nat, minw)) or 1
+        widths = [m + spare * (n - m) / room for n, m in zip(nat, minw)]
     t = Table(data, colWidths=widths, repeatRows=1)
     t.setStyle(TableStyle([
         ("BACKGROUND", (0, 0), (-1, 0), NAVY),
@@ -157,8 +179,8 @@ class Doc(BaseDocTemplate):
         canvas.saveState()
         canvas.setFont("Body", 8.5)
         canvas.setFillColor(SLATE)
-        canvas.drawString(MARGIN, 12 * mm, "DevFactory - Manual de instalación sin coste de licencias")
-        canvas.drawRightString(PAGE_W - MARGIN, 12 * mm, f"Página {doc.page}")
+        canvas.drawString(MARGIN, 12 * mm, _ARGS.footer)
+        canvas.drawRightString(PAGE_W - MARGIN, 12 * mm, f"{_ARGS.page} {doc.page}")
         canvas.restoreState()
 
     def afterFlowable(self, flowable) -> None:
@@ -191,7 +213,7 @@ def parse(md: str) -> list:
             toc = TableOfContents()
             toc.levelStyles = [S["toc0"], S["toc1"]]
             toc.dotsMinLevel = 0
-            story += [Paragraph("Índice", S["tochead"]), toc, PageBreak()]
+            story += [Paragraph(_ARGS.toc, S["tochead"]), toc, PageBreak()]
         if not cover_done:
             if ln.strip():
                 meta.append(ln.strip())
@@ -211,7 +233,7 @@ def parse(md: str) -> list:
         elif ln.startswith("### "):
             story.append(Paragraph(inline(ln[4:]), S["h3"]))
         elif ln.startswith("!["):
-            story += [make_image(HERE / re.match(r"!\[[^\]]*\]\(([^)]+)\)", ln).group(1)), Spacer(1, 6)]
+            story += [make_image(BASE / re.match(r"!\[[^\]]*\]\(([^)]+)\)", ln).group(1)), Spacer(1, 6)]
         elif ln.startswith("|"):
             rows = []
             while i < len(lines) and lines[i].startswith("|"):

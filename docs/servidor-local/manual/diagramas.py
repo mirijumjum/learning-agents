@@ -87,13 +87,14 @@ class Fig:
             self.d.add(Rect(lx, self._y(y + 4), wd, size + 5, fillColor=WHITE, strokeColor=None))
         self.text(x, y, s, size, False, color, anchor, mono)
 
-    def save(self, name: str, scale: float = 2.6) -> Path:
-        IMG.mkdir(exist_ok=True)
+    def save(self, name: str, scale: float = 2.6, out_dir: Path | None = None) -> Path:
+        target = out_dir or IMG
+        target.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory() as tmp:
             pdf = Path(tmp) / "d.pdf"
             renderPDF.drawToFile(self.d, str(pdf))
             doc = fitz.open(str(pdf))
-            out = IMG / f"{name}.png"
+            out = target / f"{name}.png"
             doc[0].get_pixmap(matrix=fitz.Matrix(scale, scale)).save(str(out))
             doc.close()
         return out
