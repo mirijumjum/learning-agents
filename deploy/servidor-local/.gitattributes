@@ -1,0 +1,2 @@
+# Se usa en Linux (bash, Docker): siempre con saltos de linea LF, tambien si se clona en Windows.
+* text=auto eol=lf

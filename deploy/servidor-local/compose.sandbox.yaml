@@ -1,0 +1,27 @@
+# Activa el sandbox de Docker para las tareas completas (ejecutar las pruebas generadas).
+#
+#   docker compose -f compose.yaml -f compose.sandbox.yaml up -d
+#   (install.sh --with-sandbox lo deja configurado en .env con COMPOSE_FILE)
+#
+# AVISO: dar el socket de Docker al contenedor de la API equivale a darle root en el servidor.
+# Las pruebas generadas se ejecutan en contenedores sin red, de solo lectura y sin privilegios, pero un
+# fallo en la propia API permitiria controlar Docker. Mejor Docker rootless si IT lo permite
+# (docs/servidor-local/06-seguridad-y-operacion.md). Sin este fichero, las tareas completas se hacen
+# igual, pero sus pruebas no se ejecutan, y el asistente del IDE no se ve afectado.
+services:
+  devfactory:
+    environment:
+      DEVFACTORY_SANDBOX: docker
+      DEVFACTORY_SANDBOX_IMAGE: devfactory/sandbox:local
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    group_add:
+      - ${DOCKER_GID:?install.sh rellena DOCKER_GID en .env}
+
+  # Solo para construir la imagen donde se ejecutan las pruebas (no se queda en marcha).
+  sandbox-image:
+    profiles: [build]
+    build:
+      context: ../devfactory
+      dockerfile: sandbox.Dockerfile
+    image: devfactory/sandbox:local

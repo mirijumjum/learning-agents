@@ -1,0 +1,86 @@
+# DevFactory en el servidor local: la API de agentes, HTTPS y el runner de GitHub Actions.
+#
+#   cd deploy/servidor-local
+#   sudo ./scripts/install.sh              # la primera vez (prepara la configuracion y arranca)
+#   docker compose ps                      # estado
+#
+# Ver README.md de esta carpeta.
+name: devfactory
+
+services:
+  # La API de agentes (src/devfactory). Sale a Internet solo para hablar con Foundry.
+  devfactory:
+    build:
+      context: ../..
+      dockerfile: deploy/servidor-local/images/devfactory.Dockerfile
+    image: devfactory/server:local
+    env_file: config/devfactory.env
+    environment:
+      DEVFACTORY_HOST: 0.0.0.0
+      DEVFACTORY_PORT: "8080"
+      # Misma ruta dentro y fuera: el sandbox pide a Docker montar las carpetas de las tareas por su ruta.
+      DEVFACTORY_DATA_DIR: ${DEVFACTORY_DATA:-/var/lib/devfactory}
+    volumes:
+      - ${DEVFACTORY_DATA:-/var/lib/devfactory}:${DEVFACTORY_DATA:-/var/lib/devfactory}
+    expose:
+      - "8080"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+    logging: &logging
+      driver: json-file
+      options: {max-size: "20m", max-file: "5"}
+
+  # HTTPS para los PC y las extensiones. Unico servicio con puertos abiertos.
+  caddy:
+    image: caddy:2
+    ports:
+      - "443:443"
+      - "80:80"
+    environment:
+      DEVFACTORY_DOMAIN: ${DEVFACTORY_DOMAIN:?Define DEVFACTORY_DOMAIN en .env}
+    volumes:
+      - ./config/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      devfactory:
+        condition: service_healthy
+    restart: unless-stopped
+    logging: *logging
+
+  # Runner autoalojado de GitHub Actions. Ejecuta los workflows de github/workflows y habla con la API
+  # por la red interna (http://devfactory:8080). Sin el socket de Docker: un workflow no puede
+  # salir de su contenedor.
+  runner:
+    profiles: [runner]
+    build:
+      context: ../..
+      dockerfile: deploy/servidor-local/images/runner.Dockerfile
+    image: devfactory/runner:local
+    env_file: config/runner.env
+    environment:
+      DEVFACTORY_URL: http://devfactory:8080
+    volumes:
+      - runner-state:/runner-state
+      - runner-work:/home/runner/_work
+    depends_on:
+      devfactory:
+        condition: service_healthy
+    restart: unless-stopped
+    logging: *logging
+
+volumes:
+  caddy-data:
+  caddy-config:
+  runner-state:
+  runner-work:

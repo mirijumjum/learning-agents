@@ -19,6 +19,7 @@ un servidor prestado en el trabajo, accesible solo desde la red local.
 | [07-copilot-agent.md](07-copilot-agent.md) | (English) GitHub Copilot as the agent: coding agent, CLI or SDK, instead of or inside DevFactory |
 | [08-foundry-y-extensiones.md](08-foundry-y-extensiones.md) | **Arquitectura final**: modelos de Palantir Foundry, runner de GitHub Actions en el servidor y extensiones propias para Visual Studio y VS Code, paso a paso |
 | [09-extension-visual-studio.md](09-extension-visual-studio.md) | **Extensión de Visual Studio completa**: preguntar, proponer y aplicar cambios, pruebas, revisión; cada desarrollador inicia sesión en Foundry y no queda ningún secreto en los PC ni en el servidor |
+| [../../deploy/servidor-local](../../deploy/servidor-local/README.md) | **Despliegue en el servidor**: docker compose con la API, HTTPS (Caddy) y el runner de GitHub Actions, workflows de revisión y propuesta, scripts de instalación, actualización y copias |
 
 ## Resumen de la decisión
 
@@ -69,4 +70,5 @@ $env:DEVFACTORY_MODEL_STRONG = "qwen3:8b"
 | Extensión de Visual Studio ([`clients/visualstudio`](../../clients/visualstudio)) | Compila sin avisos y genera el `.vsix`; 30 tests de la parte que no depende de Visual Studio, uno de ellos contra el servidor real; interfaz dibujada con WPF fuera de Visual Studio. **No probada aún dentro de Visual Studio** |
 | Extensión de VS Code | Código de partida en [08-foundry-y-extensiones.md](08-foundry-y-extensiones.md): pasa la comprobación de tipos de TypeScript; no probada en el IDE ni adaptada aún a la API del asistente |
 | Sandbox `docker`, systemd, Caddy, workflow de GitHub Actions | Escritos, **sin probar** |
+| Despliegue con docker compose ([`deploy/servidor-local`](../../deploy/servidor-local)) | `devfactory-action` probado contra la API real y un GitHub simulado; compose, workflows y plantillas con tests de coherencia; imágenes y arranque **sin probar** (sin Docker en el equipo de desarrollo) |
 | Modelos grandes de la versión A | **Sin probar**: no hay hardware |
