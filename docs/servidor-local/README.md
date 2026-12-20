@@ -19,6 +19,7 @@ un servidor prestado en el trabajo, accesible solo desde la red local.
 | [07-copilot-agent.md](07-copilot-agent.md) | (English) GitHub Copilot as the agent: coding agent, CLI or SDK, instead of or inside DevFactory |
 | [08-foundry-y-extensiones.md](08-foundry-y-extensiones.md) | **Arquitectura final**: modelos de Palantir Foundry, runner de GitHub Actions en el servidor y extensiones propias para Visual Studio y VS Code, paso a paso |
 | [09-extension-visual-studio.md](09-extension-visual-studio.md) | **Extensión de Visual Studio completa**: preguntar, proponer y aplicar cambios, pruebas, revisión; cada desarrollador inicia sesión en Foundry y no queda ningún secreto en los PC ni en el servidor |
+| [modelos-abiertos/Modelos-Abiertos-Servidor.md](modelos-abiertos/Modelos-Abiertos-Servidor.md) ([PDF](modelos-abiertos/Modelos-Abiertos-Servidor.pdf)) · [English](modelos-abiertos/Open-Models-Server.md) ([PDF](modelos-abiertos/Open-Models-Server.pdf)) | **Modelos gratuitos de pesos abiertos**: qué hardware pide cada uno, opciones por presupuesto con pros y contras, licencias, coste por token frente a Palantir Foundry y las tres mejores propuestas |
 | [../../deploy/servidor-local](../../deploy/servidor-local/README.md) | **Despliegue en el servidor**: docker compose con la API, HTTPS (Caddy) y el runner de GitHub Actions, workflows de revisión y propuesta, scripts de instalación, actualización y copias |
 
 ## Resumen de la decisión

@@ -30,6 +30,7 @@ _ap.add_argument("out", nargs="?")
 _ap.add_argument("--footer", default="DevFactory - Manual de instalación sin coste de licencias")
 _ap.add_argument("--page", default="Página")
 _ap.add_argument("--toc", default="Índice")
+_ap.add_argument("--title", default="Manual de instalacion de DevFactory sin coste de licencias")
 _ARGS = _ap.parse_args()
 SRC = Path(_ARGS.src).resolve()
 OUT = Path(_ARGS.out).resolve() if _ARGS.out else SRC.with_suffix(".pdf")
@@ -168,7 +169,7 @@ def make_image(path: Path) -> Image:
 class Doc(BaseDocTemplate):
     def __init__(self, filename: str) -> None:
         super().__init__(filename, pagesize=A4, leftMargin=MARGIN, rightMargin=MARGIN, topMargin=MARGIN, bottomMargin=22 * mm,
-                         title="Manual de instalacion de DevFactory sin coste de licencias", author="")
+                         title=_ARGS.title, author="")
         frame = Frame(MARGIN, 22 * mm, FRAME_W, PAGE_H - MARGIN - 22 * mm, id="f", leftPadding=0, rightPadding=0,
                       topPadding=0, bottomPadding=0)
         self.addPageTemplates([PageTemplate(id="p", frames=[frame], onPage=self._furniture)])
