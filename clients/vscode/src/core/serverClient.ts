@@ -1,0 +1,164 @@
+import type {
+  AskRequest, AskResponse, Job, JobRequest, JobSummary, Proposal, ProposeRequest, Review, ReviewRequest, ServerInfo, WhoAmI,
+} from "./models";
+
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+    /** The server asked for a (new) Foundry sign-in. */
+    readonly needsSignIn = false,
+  ) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+
+export class CancelledError extends Error {
+  constructor() {
+    super("Cancelado.");
+    this.name = "CancelledError";
+  }
+}
+
+/**
+ * Gives the bearer token for the server: the developer's Foundry token (user mode), the API token
+ * (service mode) or nothing. `forceRefresh` is true after the server rejected the last one.
+ */
+export type TokenProvider = (forceRefresh: boolean) => Promise<string | undefined>;
+
+const LOOPBACK = new Set(["127.0.0.1", "localhost", "[::1]", "::1"]);
+
+export function isLoopback(url: URL): boolean {
+  return LOOPBACK.has(url.hostname.toLowerCase());
+}
+
+/** The server address, refused if the token would travel in clear text beyond this machine. */
+export function checkServerUrl(address: string): URL {
+  let url: URL;
+  try {
+    url = new URL(address.trim());
+  } catch {
+    throw new Error(`«${address}» no es una dirección válida (ejemplo: https://devfactory.lan).`);
+  }
+  if (url.protocol === "https:" || (url.protocol === "http:" && isLoopback(url))) {
+    return url;
+  }
+  throw new Error("Usa https:// para un servidor en otra máquina (http:// solo para localhost): el token de Foundry viaja en cada petición.");
+}
+
+/** Talks to the DevFactory server. Never logs or stores the token it sends. */
+export class ServerClient {
+  readonly baseUrl: string;
+
+  constructor(
+    address: string,
+    private readonly tokens: TokenProvider,
+    private readonly fetchImpl: typeof fetch = fetch,
+    private readonly timeoutMs = 10 * 60_000, // a large proposal can take minutes
+  ) {
+    this.baseUrl = checkServerUrl(address).toString().replace(/\/+$/, "") + "/";
+  }
+
+  info(signal?: AbortSignal): Promise<ServerInfo> {
+    return this.json("GET", "v1/info", undefined, signal, false);
+  }
+
+  whoami(signal?: AbortSignal): Promise<WhoAmI> {
+    return this.json("GET", "v1/whoami", undefined, signal);
+  }
+
+  ask(request: AskRequest, signal?: AbortSignal): Promise<AskResponse> {
+    return this.json("POST", "v1/assist/ask", request, signal);
+  }
+
+  propose(request: ProposeRequest, signal?: AbortSignal): Promise<Proposal> {
+    return this.json("POST", "v1/assist/propose", request, signal);
+  }
+
+  review(request: ReviewRequest, signal?: AbortSignal): Promise<Review> {
+    return this.json("POST", "v1/assist/review", request, signal);
+  }
+
+  createJob(request: JobRequest, signal?: AbortSignal): Promise<JobSummary> {
+    return this.json("POST", "v1/jobs", request, signal);
+  }
+
+  listJobs(signal?: AbortSignal): Promise<{ jobs: JobSummary[] }> {
+    return this.json("GET", "v1/jobs", undefined, signal);
+  }
+
+  getJob(id: string, signal?: AbortSignal): Promise<Job> {
+    return this.json("GET", `v1/jobs/${encodeURIComponent(id)}`, undefined, signal);
+  }
+
+  cancelJob(id: string, signal?: AbortSignal): Promise<JobSummary> {
+    return this.json("POST", `v1/jobs/${encodeURIComponent(id)}/cancel`, {}, signal);
+  }
+
+  async downloadArtifacts(id: string, signal?: AbortSignal): Promise<Uint8Array> {
+    const response = await this.send("GET", `v1/jobs/${encodeURIComponent(id)}/artifacts.zip`, undefined, signal, true);
+    return new Uint8Array(await response.arrayBuffer());
+  }
+
+  private async json<T>(method: string, path: string, body: unknown, signal: AbortSignal | undefined, authenticate = true): Promise<T> {
+    const response = await this.send(method, path, body, signal, authenticate);
+    const text = await response.text();
+    if (!text) {
+      throw new ApiError(response.status, "El servidor envió una respuesta vacía.");
+    }
+    return JSON.parse(text) as T;
+  }
+
+  private async send(method: string, path: string, body: unknown, signal: AbortSignal | undefined, authenticate: boolean): Promise<Response> {
+    for (let attempt = 0; ; attempt++) {
+      const headers: Record<string, string> = { Accept: "application/json" };
+      if (body !== undefined) {
+        headers["Content-Type"] = "application/json";
+      }
+      if (authenticate) {
+        const token = await this.tokens(attempt > 0);
+        if (token) {
+          headers.Authorization = `Bearer ${token}`;
+        }
+      }
+      const timeout = AbortSignal.timeout(this.timeoutMs);
+      let response: Response;
+      try {
+        response = await this.fetchImpl(this.baseUrl + path, {
+          method,
+          headers,
+          body: body === undefined ? undefined : JSON.stringify(body),
+          signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+        });
+      } catch (error) {
+        if (signal?.aborted) {
+          throw new CancelledError();
+        }
+        if (timeout.aborted) {
+          throw new ApiError(408, "El servidor tardó demasiado en responder.");
+        }
+        const reason = error instanceof Error ? ((error.cause as Error | undefined)?.message ?? error.message) : String(error);
+        throw new ApiError(0, `No se puede conectar con el servidor de DevFactory en ${this.baseUrl}: ${reason}`);
+      }
+      if (response.ok) {
+        return response;
+      }
+      const { message, signIn } = await readError(response);
+      if (response.status === 401 && authenticate && attempt === 0) {
+        continue; // once more with a refreshed token: it may have just expired
+      }
+      throw new ApiError(response.status, message, signIn || response.status === 401);
+    }
+  }
+}
+
+async function readError(response: Response): Promise<{ message: string; signIn: boolean }> {
+  const text = await response.text().catch(() => "");
+  try {
+    const body = JSON.parse(text) as { error?: string; auth?: string };
+    return { message: `${response.status}: ${body.error ?? text}`, signIn: body.auth === "foundry" };
+  } catch {
+    return { message: `${response.status}: ${text.slice(0, 300)}`, signIn: false };
+  }
+}

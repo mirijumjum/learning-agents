@@ -1,0 +1,118 @@
+{
+  "name": "devfactory",
+  "displayName": "DevFactory",
+  "description": "Los agentes de DevFactory en VS Code: preguntar, proponer cambios, revisar y tareas completas, con el servidor local y los modelos de Palantir Foundry.",
+  "version": "0.1.0",
+  "publisher": "devfactory-local",
+  "private": true,
+  "license": "UNLICENSED",
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "AI",
+    "Other"
+  ],
+  "main": "./out/extension.js",
+  "activationEvents": [],
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "devfactory",
+          "title": "DevFactory",
+          "icon": "media/devfactory.svg"
+        }
+      ]
+    },
+    "views": {
+      "devfactory": [
+        {
+          "type": "webview",
+          "id": "devfactory.panel",
+          "name": "Asistente"
+        }
+      ]
+    },
+    "commands": [
+      { "command": "devfactory.openPanel", "title": "Abrir el panel", "category": "DevFactory", "icon": "$(hubot)" },
+      { "command": "devfactory.ask", "title": "Preguntar sobre este código", "category": "DevFactory" },
+      { "command": "devfactory.explain", "title": "Explicar este código", "category": "DevFactory" },
+      { "command": "devfactory.propose", "title": "Proponer un cambio", "category": "DevFactory" },
+      { "command": "devfactory.tests", "title": "Generar tests", "category": "DevFactory" },
+      { "command": "devfactory.fix", "title": "Corregir un error", "category": "DevFactory" },
+      { "command": "devfactory.refactor", "title": "Refactorizar", "category": "DevFactory" },
+      { "command": "devfactory.document", "title": "Documentar", "category": "DevFactory" },
+      { "command": "devfactory.reviewChanges", "title": "Revisar mis cambios (git)", "category": "DevFactory" },
+      { "command": "devfactory.fullTask", "title": "Tarea completa en el servidor", "category": "DevFactory" },
+      { "command": "devfactory.addFile", "title": "Añadir al contexto", "category": "DevFactory" },
+      { "command": "devfactory.connect", "title": "Conectar con el servidor", "category": "DevFactory" },
+      { "command": "devfactory.signIn", "title": "Iniciar sesión en Foundry", "category": "DevFactory" },
+      { "command": "devfactory.signOut", "title": "Cerrar sesión de Foundry", "category": "DevFactory" },
+      { "command": "devfactory.setApiToken", "title": "Guardar el token de la API (modo servicio)", "category": "DevFactory" }
+    ],
+    "submenus": [
+      { "id": "devfactory.editor", "label": "DevFactory" }
+    ],
+    "menus": {
+      "editor/context": [
+        { "submenu": "devfactory.editor", "group": "1_devfactory@1" }
+      ],
+      "devfactory.editor": [
+        { "command": "devfactory.ask", "group": "1_ask@1" },
+        { "command": "devfactory.explain", "group": "1_ask@2" },
+        { "command": "devfactory.propose", "group": "2_change@1" },
+        { "command": "devfactory.tests", "group": "2_change@2" },
+        { "command": "devfactory.fix", "group": "2_change@3" },
+        { "command": "devfactory.refactor", "group": "2_change@4" },
+        { "command": "devfactory.document", "group": "2_change@5" },
+        { "command": "devfactory.reviewChanges", "group": "3_review@1" },
+        { "command": "devfactory.fullTask", "group": "3_review@2" },
+        { "command": "devfactory.addFile", "group": "4_context@1" }
+      ],
+      "explorer/context": [
+        { "command": "devfactory.addFile", "when": "!explorerResourceIsFolder", "group": "7_devfactory@1" }
+      ],
+      "view/title": [
+        { "command": "devfactory.connect", "when": "view == devfactory.panel", "group": "navigation@1" }
+      ]
+    },
+    "configuration": {
+      "title": "DevFactory",
+      "properties": {
+        "devfactory.serverUrl": {
+          "type": "string",
+          "default": "http://localhost:8080",
+          "markdownDescription": "Dirección del servidor de DevFactory, por ejemplo `https://devfactory.lan`. `http://` solo se acepta para este mismo equipo."
+        },
+        "devfactory.rememberSignIn": {
+          "type": "boolean",
+          "default": true,
+          "description": "Recordar la sesión de Foundry entre reinicios (se guarda cifrada en el almacén seguro del sistema)."
+        },
+        "devfactory.languages": {
+          "type": "string",
+          "default": "en",
+          "description": "Idiomas a los que se traduce la documentación en las tareas completas, separados por comas."
+        },
+        "devfactory.saveAfterApply": {
+          "type": "boolean",
+          "default": false,
+          "description": "Guardar los archivos al aplicar una propuesta. Si no, quedan modificados sin guardar y se puede deshacer con Ctrl+Z."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "compile": "tsc -p .",
+    "watch": "tsc -w -p .",
+    "test": "tsc -p . && node --test \"out/test/*.test.js\"",
+    "package": "vsce package --no-dependencies --allow-missing-repository --skip-license -o devfactory.vsix"
+  },
+  "devDependencies": {
+    "@types/node": "^20.11.0",
+    "@types/vscode": "~1.90.0",
+    "@vscode/vsce": "^3.2.0",
+    "typescript": "^5.6.0"
+  }
+}

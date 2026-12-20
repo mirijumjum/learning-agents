@@ -1,0 +1,356 @@
+body {
+  padding: 0 12px 16px;
+  color: var(--vscode-foreground);
+  font-family: var(--vscode-font-family);
+  font-size: var(--vscode-font-size);
+}
+
+section {
+  margin: 12px 0;
+}
+
+h3 {
+  margin: 0 0 6px;
+  font-size: 1em;
+  font-weight: 600;
+}
+
+h4 {
+  margin: 10px 0 4px;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+button {
+  border: 1px solid var(--vscode-button-border, transparent);
+  border-radius: 2px;
+  padding: 4px 10px;
+  color: var(--vscode-button-foreground);
+  background: var(--vscode-button-background);
+  font: inherit;
+  cursor: pointer;
+}
+
+button:hover {
+  background: var(--vscode-button-hoverBackground);
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+button.secondary {
+  color: var(--vscode-button-secondaryForeground);
+  background: var(--vscode-button-secondaryBackground);
+}
+
+button.secondary:hover {
+  background: var(--vscode-button-secondaryHoverBackground);
+}
+
+button.link,
+button.icon {
+  padding: 2px 4px;
+  color: var(--vscode-textLink-foreground);
+  background: transparent;
+}
+
+button.icon {
+  color: var(--vscode-descriptionForeground);
+}
+
+button.link:hover,
+button.icon:hover {
+  background: var(--vscode-toolbar-hoverBackground);
+}
+
+button.small {
+  padding: 1px 8px;
+}
+
+button:focus-visible,
+select:focus,
+textarea:focus,
+a:focus-visible {
+  outline: 1px solid var(--vscode-focusBorder);
+  outline-offset: 1px;
+}
+
+select,
+textarea {
+  box-sizing: border-box;
+  width: 100%;
+  border: 1px solid var(--vscode-input-border, var(--vscode-dropdown-border, transparent));
+  color: var(--vscode-input-foreground);
+  background: var(--vscode-input-background);
+  font: inherit;
+}
+
+select {
+  padding: 3px 4px;
+  color: var(--vscode-dropdown-foreground);
+  background: var(--vscode-dropdown-background);
+}
+
+textarea {
+  margin-top: 6px;
+  padding: 6px;
+  resize: vertical;
+}
+
+textarea::placeholder {
+  color: var(--vscode-input-placeholderForeground);
+}
+
+a {
+  color: var(--vscode-textLink-foreground);
+  text-decoration: none;
+}
+
+a:hover {
+  text-decoration: underline;
+}
+
+code,
+pre {
+  font-family: var(--vscode-editor-font-family);
+  font-size: var(--vscode-editor-font-size);
+}
+
+code {
+  padding: 0 2px;
+  border-radius: 3px;
+  background: var(--vscode-textCodeBlock-background);
+}
+
+pre {
+  overflow-x: auto;
+  margin: 0;
+  padding: 8px;
+  border-radius: 3px;
+  background: var(--vscode-textCodeBlock-background);
+}
+
+pre code {
+  padding: 0;
+  background: none;
+}
+
+.connection {
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--vscode-panel-border, var(--vscode-widget-border, transparent));
+}
+
+.dot::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--vscode-descriptionForeground);
+}
+
+.dot.on::before {
+  background: var(--vscode-testing-iconPassed, #3fb950);
+}
+
+.dot.warn::before {
+  background: var(--vscode-editorWarning-foreground, #d29922);
+}
+
+.dot.off::before {
+  background: var(--vscode-errorForeground, #f85149);
+}
+
+.context {
+  margin-top: 8px;
+}
+
+.context .check {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.file {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 2px 0 2px 22px;
+}
+
+.file code,
+.change-head a {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.status,
+.question,
+.state {
+  color: var(--vscode-descriptionForeground);
+}
+
+.error {
+  color: var(--vscode-errorForeground);
+}
+
+.warning {
+  color: var(--vscode-editorWarning-foreground);
+}
+
+.spinner::before {
+  content: "";
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 6px;
+  border: 2px solid var(--vscode-progressBar-background);
+  border-right-color: transparent;
+  border-radius: 50%;
+  vertical-align: -1px;
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spinner::before {
+    animation: none;
+  }
+}
+
+.result {
+  padding-top: 8px;
+  border-top: 1px solid var(--vscode-panel-border, var(--vscode-widget-border, transparent));
+}
+
+.result-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.md p {
+  margin: 6px 0;
+  line-height: 1.45;
+}
+
+.md ul,
+.md ol {
+  margin: 4px 0;
+  padding-left: 20px;
+}
+
+.code {
+  position: relative;
+  margin: 6px 0;
+}
+
+.code .copy {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  padding: 0 6px;
+  opacity: 0;
+}
+
+.code:hover .copy,
+.code .copy:focus-visible {
+  opacity: 1;
+}
+
+.changes,
+.findings,
+.jobs {
+  margin: 6px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.change,
+.findings li,
+.jobs li {
+  margin: 4px 0;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--vscode-widget-border, transparent);
+}
+
+.change.applied,
+.change.discarded {
+  opacity: 0.65;
+}
+
+.change-head,
+.change-foot,
+.jobs li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.change-foot {
+  justify-content: space-between;
+  margin-top: 4px;
+}
+
+.change-foot .row {
+  margin-top: 0;
+}
+
+.counts .add {
+  color: var(--vscode-gitDecoration-addedResourceForeground, #3fb950);
+}
+
+.counts .del {
+  color: var(--vscode-gitDecoration-deletedResourceForeground, #f85149);
+}
+
+.badge {
+  flex-shrink: 0;
+  padding: 0 5px;
+  border-radius: 8px;
+  color: var(--vscode-badge-foreground);
+  background: var(--vscode-badge-background);
+  font-size: 0.85em;
+}
+
+.badge.warn,
+.badge.warning,
+.badge.delete {
+  color: var(--vscode-editor-background);
+  background: var(--vscode-editorWarning-foreground);
+}
+
+.badge.error {
+  color: var(--vscode-editor-background);
+  background: var(--vscode-errorForeground);
+}
+
+.findings .message {
+  margin-top: 2px;
+  line-height: 1.4;
+}
+
+.findings a {
+  margin-left: 6px;
+}
+
+.progress {
+  max-height: 180px;
+  overflow-y: auto;
+  white-space: pre-wrap;
+}
