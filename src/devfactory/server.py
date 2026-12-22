@@ -4,6 +4,7 @@
     GET  /v1/info                     no authentication: how to sign in, which actions exist
     GET  /v1/whoami                   who the server thinks you are
     POST /v1/assist/ask               answer a question about some files           (immediate)
+    POST /v1/assist/ask/stream        the same, sent as it is written (NDJSON)     (immediate)
     POST /v1/assist/propose           propose changes to some files                (immediate)
     POST /v1/assist/review            review a diff                                (immediate)
     POST /v1/jobs                     {"prompt": "...", "languages": ["en", "fr"]}  (queued)
@@ -61,6 +62,27 @@ def _now() -> str:
 
 def _error(status: int, message: str, **extra: object) -> web.Response:
     return web.json_response({"error": message, **extra}, status=status)
+
+
+def _assist_failure(exc: BaseException, name: str) -> tuple[int, str, dict[str, object]]:
+    """HTTP status, message and extra fields for an assistant request that failed."""
+    if isinstance(exc, assist.AssistError):
+        return 400, str(exc), {}
+    if isinstance(exc, FileProtocolError):
+        return 502, f"The model's answer could not be used: {exc}", {}
+    if isinstance(exc, BudgetExceeded):
+        return 413, str(exc), {}
+    if isinstance(exc, ConfigError):
+        return 503, str(exc), {}
+    status = _upstream_status(exc)
+    if status == 401:
+        return 401, "Foundry rejected your sign-in: sign in again.", {"auth": "foundry"}
+    if status == 403:
+        return 403, "Foundry does not let you use this model.", {}
+    if status == 429:
+        return 429, "Foundry's usage limit was reached: try again in a minute.", {}
+    log.error("assist %s failed", name, exc_info=exc)
+    return 502, f"The model service failed ({type(exc).__name__}).", {}
 
 
 def _upstream_status(exc: BaseException) -> int | None:
@@ -210,6 +232,7 @@ class Service:
             "auth": s.foundry_auth,
             "enabled": s.enabled,
             "kinds": list(assist.KINDS),
+            "features": ["ask_stream"],
             "languages": list(parse_languages(list(s.translate_to)) or ()),
         }
         if s.accepts_user_tokens:
@@ -251,24 +274,9 @@ class Service:
             factory = self.factory_for(request.get("foundry_token"))
             async with self.assist_slots:
                 result = await action(self.settings, factory, body)
-        except assist.AssistError as exc:
-            return _error(400, str(exc))
-        except FileProtocolError as exc:
-            return _error(502, f"The model's answer could not be used: {exc}")
-        except BudgetExceeded as exc:
-            return _error(413, str(exc))
-        except ConfigError as exc:
-            return _error(503, str(exc))
         except Exception as exc:
-            status = _upstream_status(exc)
-            if status == 401:
-                return _error(401, "Foundry rejected your sign-in: sign in again.", auth="foundry")
-            if status == 403:
-                return _error(403, "Foundry does not let you use this model.")
-            if status == 429:
-                return _error(429, "Foundry's usage limit was reached: try again in a minute.")
-            log.exception("assist %s failed", name)
-            return _error(502, f"The model service failed ({type(exc).__name__}).")
+            status, message, extra = _assist_failure(exc, name)
+            return _error(status, message, **extra)
         tokens = result[1] if isinstance(result, tuple) else result.tokens
         files = body.get("files") if isinstance(body.get("files"), list) else []
         log.info("assist %s by %s: %d files, %d tokens", name, request["user"], len(files), tokens)
@@ -278,6 +286,40 @@ class Service:
 
     async def assist_ask(self, request: web.Request) -> web.Response:
         return await self._assist(request, "ask", assist.ask)
+
+    async def assist_ask_stream(self, request: web.Request) -> web.StreamResponse:
+        """Like assist/ask, answered as it is written: one JSON object per line (application/x-ndjson).
+
+        {"delta": "text"} ... then {"done": true, "tokens": n}, or {"error": "...", "status": n} if it fails
+        once started. Errors found before anything is sent are ordinary JSON responses.
+        """
+        if not self.settings.enabled:
+            return _error(503, "The agents are switched off.")
+        body = await self._json(request)
+        try:
+            stream = assist.AskStream(self.settings, self.factory_for(request.get("foundry_token")), body)
+        except Exception as exc:
+            status, message, extra = _assist_failure(exc, "ask")
+            return _error(status, message, **extra)
+        response = web.StreamResponse(headers={"Content-Type": "application/x-ndjson", "Cache-Control": "no-cache"})
+        await response.prepare(request)
+
+        async def send(item: dict) -> None:
+            await response.write((json.dumps(item, ensure_ascii=False) + "\n").encode("utf-8"))
+
+        async with self.assist_slots:
+            try:
+                async for piece in stream.pieces():
+                    await send({"delta": piece})
+                await send({"done": True, "tokens": stream.meter.used})
+                log.info("assist ask (stream) by %s: %d tokens", request["user"], stream.meter.used)
+            except (ConnectionResetError, asyncio.CancelledError):
+                raise  # the IDE went away
+            except Exception as exc:
+                status, message, extra = _assist_failure(exc, "ask")
+                await send({"error": message, "status": status, **extra})
+        await response.write_eof()
+        return response
 
     async def assist_propose(self, request: web.Request) -> web.Response:
         return await self._assist(request, "propose", assist.propose)
@@ -415,6 +457,7 @@ def create_app(
             web.get("/v1/info", service.info),
             web.get("/v1/whoami", service.whoami),
             web.post("/v1/assist/ask", service.assist_ask),
+            web.post("/v1/assist/ask/stream", service.assist_ask_stream),
             web.post("/v1/assist/propose", service.assist_propose),
             web.post("/v1/assist/review", service.assist_review),
             web.post("/v1/jobs", service.create),

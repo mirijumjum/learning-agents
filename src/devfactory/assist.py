@@ -13,7 +13,9 @@ from dataclasses import dataclass, field
 
 from devfactory.config import Settings
 from devfactory.files import FileProtocolError
-from devfactory.llm import ClientFactory, Meter, ask_agent, make_agent
+from collections.abc import AsyncIterator
+
+from devfactory.llm import ClientFactory, Meter, ask_agent, make_agent, stream_agent
 
 KINDS = {
     "edit": "Make the change the instruction describes.",
@@ -283,6 +285,66 @@ async def ask(settings: Settings, factory: ClientFactory, body: dict) -> tuple[s
     agent = make_agent(settings, factory, "assist_ask")
     answer = await ask_agent(agent, ask_prompt(question, files, selection), meter)
     return _THINK.sub("", answer).strip(), meter.used
+
+
+class AskStream:
+    """A question answered piece by piece. Built before anything is sent, so bad input is still a 400."""
+
+    def __init__(self, settings: Settings, factory: ClientFactory, body: dict) -> None:
+        question = _text(body, "question")
+        files = parse_files(body, settings, required=False)
+        selection = parse_selection(body)
+        self.meter = Meter(settings.max_tokens_per_job)
+        self._agent = make_agent(settings, factory, "assist_ask")
+        self._prompt = ask_prompt(question, files, selection)
+
+    async def pieces(self) -> AsyncIterator[str]:
+        """The visible text, without <think> blocks and without leading blank space."""
+        hidden = ThinkFilter()
+        started = False
+        async for delta in stream_agent(self._agent, self._prompt, self.meter):
+            text = hidden.feed(delta)
+            if not started:
+                text = text.lstrip()
+                started = bool(text)
+            if text:
+                yield text
+        tail = hidden.flush()
+        if tail and (started or tail.strip()):
+            yield tail if started else tail.lstrip()
+
+
+class ThinkFilter:
+    """Removes <think>...</think> from text that arrives in pieces (a tag may be split between pieces)."""
+
+    OPEN, CLOSE = "<think>", "</think>"
+
+    def __init__(self) -> None:
+        self._buffer = ""
+        self._inside = False
+
+    def feed(self, text: str) -> str:
+        self._buffer += text
+        out: list[str] = []
+        while True:
+            tag = self.CLOSE if self._inside else self.OPEN
+            index = self._buffer.find(tag)
+            if index >= 0:
+                if not self._inside:
+                    out.append(self._buffer[:index])
+                self._buffer = self._buffer[index + len(tag):]
+                self._inside = not self._inside
+                continue
+            # Keep what could be the start of a tag for the next piece.
+            keep = next((n for n in range(min(len(tag) - 1, len(self._buffer)), 0, -1) if tag.startswith(self._buffer[-n:])), 0)
+            ready, self._buffer = self._buffer[: len(self._buffer) - keep], self._buffer[len(self._buffer) - keep:]
+            if not self._inside:
+                out.append(ready)
+            return "".join(out)
+
+    def flush(self) -> str:
+        rest, self._buffer = ("" if self._inside else self._buffer), ""
+        return rest
 
 
 async def propose(settings: Settings, factory: ClientFactory, body: dict) -> Proposal:

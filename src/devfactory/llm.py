@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import os
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
 from importlib import resources
 
 from agent_framework import Agent, SupportsChatGetResponse
@@ -164,3 +164,20 @@ async def ask_agent(agent: Agent, prompt: str, meter: Meter) -> str:
     # Some local servers report no usage: estimate so the ceiling still works.
     meter.used += total or (len(prompt) + len(response.text)) // 4
     return response.text
+
+
+async def stream_agent(agent: Agent, prompt: str, meter: Meter) -> AsyncIterator[str]:
+    """Like ask_agent, but yields the answer as the model writes it."""
+    meter.check()
+    stream = agent.run(prompt, stream=True)
+    parts: list[str] = []
+    async for update in stream:
+        if update.text:
+            parts.append(update.text)
+            yield update.text
+    response = await stream.get_final_response()
+    usage = response.usage_details or {}
+    total = usage.get("total_token_count") or (
+        (usage.get("input_token_count") or 0) + (usage.get("output_token_count") or 0)
+    )
+    meter.used += total or (len(prompt) + len("".join(parts))) // 4

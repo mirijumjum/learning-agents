@@ -118,6 +118,43 @@ def test_assistant_endpoints(tmp_path):
     assert review[0] == 200 and review[1]["findings"][0]["path"] == "src/Calc.cs"
 
 
+def test_ask_streams_the_answer_as_it_is_written(tmp_path):
+    files = [{"path": "src/Calc.cs", "content": CS}]
+
+    async def scenario():
+        async with TestClient(TestServer(create_app(settings(tmp_path)))) as client:
+            info = await (await client.get("/v1/info")).json()
+            response = await client.post("/v1/assist/ask/stream", json={"question": "What does Add do?", "files": files})
+            lines = [json.loads(line) for line in (await response.text()).splitlines() if line.strip()]
+            bad = await client.post("/v1/assist/ask/stream", json={"question": ""})
+            return info, response.status, response.headers["Content-Type"], lines, bad.status, await bad.json()
+
+    info, status, content_type, lines, bad_status, bad_body = asyncio.run(scenario())
+    assert "ask_stream" in info["features"]
+    assert status == 200 and content_type.startswith("application/x-ndjson")
+    pieces = [line["delta"] for line in lines if "delta" in line]
+    assert len(pieces) > 1, "the answer arrives in several pieces"
+    assert "".join(pieces) == "Mock answer to: What does Add do?"
+    assert lines[-1]["done"] is True and lines[-1]["tokens"] > 0
+    assert bad_status == 400 and "question" in bad_body["error"], "bad input is refused before streaming"
+
+
+@pytest.mark.parametrize(
+    "pieces, visible",
+    [
+        (["Hello"], "Hello"),
+        (["<think>plan</think>Hi"], "Hi"),
+        (["<thi", "nk>pl", "an</th", "ink>", "Hi ", "there"], "Hi there"),
+        (["a <", "b"], "a <b"),
+        (["x<think>never closed"], "x"),
+        (["before<think>a</think>mid<think>b</think>after"], "beforemidafter"),
+    ],
+)
+def test_think_blocks_are_hidden_even_when_split(pieces, visible):
+    hidden = assist.ThinkFilter()
+    assert "".join(hidden.feed(p) for p in pieces) + hidden.flush() == visible
+
+
 @pytest.mark.parametrize(
     "path, body",
     [

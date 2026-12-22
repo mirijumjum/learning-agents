@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import re
 
-from agent_framework import BaseChatClient, ChatResponse, Message
+from agent_framework import BaseChatClient, ChatResponse, ChatResponseUpdate, Content, Message, ResponseStream
 
 _TASK = """\
 TASK: Command line adder (mock)
@@ -73,9 +73,20 @@ class MockClient(BaseChatClient):
         super().__init__()
         self.role = role
 
-    async def _inner_get_response(self, *, messages, stream, options, **kwargs):  # type: ignore[override]
+    def _inner_get_response(self, *, messages, stream, options, **kwargs):  # type: ignore[override]
         prompt = "\n".join(m.text for m in messages if m.role == "user")
-        return ChatResponse(messages=[Message(role="assistant", contents=[self._answer(prompt)])], model="mock")
+        answer = self._answer(prompt)
+        if stream:
+            async def pieces():
+                for word in re.findall(r"\S+\s*|\s+", answer):
+                    yield ChatResponseUpdate(contents=[Content.from_text(word)], role="assistant", model="mock")
+
+            return ResponseStream(pieces(), finalizer=ChatResponse.from_updates)
+
+        async def whole():
+            return ChatResponse(messages=[Message(role="assistant", contents=[answer])], model="mock")
+
+        return whole()
 
     def _answer(self, prompt: str) -> str:
         if self.role.startswith("assist_"):
