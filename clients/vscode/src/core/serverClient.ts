@@ -28,6 +28,8 @@ export interface DevFactoryApi {
   info(signal?: AbortSignal): Promise<ServerInfo>;
   whoami(signal?: AbortSignal): Promise<WhoAmI>;
   ask(request: AskRequest, signal?: AbortSignal): Promise<AskResponse>;
+  /** Like ask, calling `onText` with each piece of the answer as it arrives (servers with "ask_stream"). */
+  askStream(request: AskRequest, onText: (piece: string) => void, signal?: AbortSignal): Promise<AskResponse>;
   propose(request: ProposeRequest, signal?: AbortSignal): Promise<Proposal>;
   review(request: ReviewRequest, signal?: AbortSignal): Promise<Review>;
   createJob(request: JobRequest, signal?: AbortSignal): Promise<JobSummary>;
@@ -90,6 +92,60 @@ export class ServerClient implements DevFactoryApi {
 
   propose(request: ProposeRequest, signal?: AbortSignal): Promise<Proposal> {
     return this.json("POST", "v1/assist/propose", request, signal);
+  }
+
+  async askStream(request: AskRequest, onText: (piece: string) => void, signal?: AbortSignal): Promise<AskResponse> {
+    const response = await this.send("POST", "v1/assist/ask/stream", request, signal, true);
+    if (!response.body) {
+      throw new ApiError(502, t("The server sent an empty answer."));
+    }
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    let answer = "";
+    const handle = (line: string): AskResponse | undefined => {
+      if (!line.trim()) {
+        return undefined;
+      }
+      const item = JSON.parse(line) as { delta?: string; done?: boolean; tokens?: number; error?: string; status?: number; auth?: string };
+      if (item.error) {
+        const status = item.status ?? 502;
+        throw new ApiError(status, `${status}: ${item.error}`, item.auth === "foundry" || status === 401);
+      }
+      if (item.delta) {
+        answer += item.delta;
+        onText(item.delta);
+      }
+      return item.done ? { answer, tokens: item.tokens ?? 0 } : undefined;
+    };
+    try {
+      for (;;) {
+        const { value, done } = await reader.read();
+        buffer += decoder.decode(value ?? new Uint8Array(), { stream: !done });
+        let newline: number;
+        while ((newline = buffer.indexOf("\n")) >= 0) {
+          const finished = handle(buffer.slice(0, newline));
+          buffer = buffer.slice(newline + 1);
+          if (finished) {
+            return finished;
+          }
+        }
+        if (done) {
+          const finished = handle(buffer);
+          if (finished) {
+            return finished;
+          }
+          throw new ApiError(502, t("The answer was cut off before the end."));
+        }
+      }
+    } catch (error) {
+      if (signal?.aborted) {
+        throw new CancelledError();
+      }
+      throw error;
+    } finally {
+      reader.releaseLock();
+    }
   }
 
   review(request: ReviewRequest, signal?: AbortSignal): Promise<Review> {

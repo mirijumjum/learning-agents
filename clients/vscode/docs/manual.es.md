@@ -1,0 +1,365 @@
+# Manual de usuario de DevFactory para VS Code
+
+*Versión 0.5 · [English version](manual.en.md)*
+
+DevFactory es un asistente de programación dentro de VS Code. Le preguntas por tu código o le pides un
+cambio, y él te propone las modificaciones **dentro del propio archivo**, en colores, para que te quedes con
+lo que quieras y descartes el resto. Por detrás usa el **servidor local de DevFactory** de tu equipo, que a
+su vez usa los modelos de **Palantir Foundry** con tu propio usuario. En tu PC no se guarda ningún secreto
+de Foundry.
+
+## Índice
+
+1. [Instalar](#1-instalar)
+2. [Primeros pasos](#2-primeros-pasos)
+3. [El panel](#3-el-panel)
+4. [Los modos](#4-los-modos)
+5. [Qué se envía con tu mensaje](#5-qué-se-envía-con-tu-mensaje)
+6. [Revisar los cambios propuestos](#6-revisar-los-cambios-propuestos)
+7. [Aceptarlo todo o solo ver el diff](#7-aceptarlo-todo-o-solo-ver-el-diff)
+8. [Refinar una propuesta y deshacer una ronda](#8-refinar-una-propuesta-y-deshacer-una-ronda)
+9. [Corregir errores con la bombilla](#9-corregir-errores-con-la-bombilla)
+10. [Comprobar el proyecto (tests o compilación)](#10-comprobar-el-proyecto-tests-o-compilación)
+11. [Conversaciones: historial, búsqueda y exportación](#11-conversaciones-historial-búsqueda-y-exportación)
+12. [Mensajes de commit y descripciones de pull request](#12-mensajes-de-commit-y-descripciones-de-pull-request)
+13. [Tareas completas en el servidor](#13-tareas-completas-en-el-servidor)
+14. [Modo demo](#14-modo-demo)
+15. [Atajos de teclado](#15-atajos-de-teclado)
+16. [Ajustes](#16-ajustes)
+17. [Seguridad y privacidad](#17-seguridad-y-privacidad)
+18. [Problemas frecuentes](#18-problemas-frecuentes)
+
+---
+
+## 1. Instalar
+
+Necesitas VS Code 1.90 o posterior.
+
+1. Consigue el archivo `devfactory.vsix` (te lo pasa tu equipo, o se genera con `npm run package` en
+   `clients/vscode`).
+2. En VS Code: vista **Extensiones** → menú **…** → **Instalar desde VSIX…** y elige el archivo.
+   También desde un terminal:
+
+   ```powershell
+   code --install-extension devfactory.vsix --force
+   ```
+
+3. Recarga la ventana (**Developer: Reload Window**) si VS Code lo pide.
+
+En la barra de actividad (a la izquierda) aparece el **patito** de DevFactory. Al pulsarlo se abre el panel
+**Asistente**.
+
+## 2. Primeros pasos
+
+### Conectar con el servidor
+
+1. Abre los ajustes (Ctrl+,) y busca **DevFactory: Server Url**. Pon la dirección que te haya dado tu
+   equipo, por ejemplo `https://devfactory.lan`. Para un servidor en tu mismo PC vale
+   `http://localhost:8080`; para otras máquinas solo se acepta `https://`.
+2. En el panel, pulsa **Conectar**.
+3. Si el servidor usa el inicio de sesión de Foundry, pulsa **Iniciar sesión en Foundry**. Se abre el
+   navegador; entras con tu cuenta y vuelves a VS Code. La sesión se renueva sola y se guarda cifrada en el
+   almacén seguro del sistema (puedes desactivarlo con `devfactory.rememberSignIn`).
+4. Si el servidor está en modo servicio (pruebas), usa el comando **DevFactory: Guardar el token de la API**.
+
+Arriba del panel verás un punto verde con tu nombre cuando todo esté listo.
+
+### Sin servidor: el modo demo
+
+Si todavía no tienes servidor, pulsa **Probar el modo demo**. Todo funciona igual, pero las respuestas y
+los cambios son ejemplos (ver [Modo demo](#14-modo-demo)).
+
+### Tu primer cambio
+
+1. Abre un archivo de código.
+2. Escribe abajo, en la caja de mensaje, por ejemplo: *«Añade validación de que b no sea cero»*.
+3. Elige el modo **Editar** en el desplegable y pulsa Enter.
+4. El cambio aparece en el archivo en colores. Pulsa **Quedármelo** o **Descartar** encima de cada cambio.
+
+## 3. El panel
+
+El panel es un chat:
+
+- **Arriba**: el estado de la conexión (o «Modo demo») y la barra de la conversación: su nombre (clic para
+  ver las demás), ⌕ buscar, ⇩ exportar y **+** nueva conversación.
+- **En medio**: el historial. Tus mensajes a la derecha; las respuestas del patito a la izquierda. Las
+  respuestas aparecen **a medida que se escriben** (con un servidor que lo admite) y puedes pararlas con
+  **Parar**.
+- **Abajo**: la caja de mensaje.
+  - **Enter** envía; **Mayús+Enter** hace un salto de línea.
+  - Encima del texto, los **chips de contexto**: los archivos que van con tu mensaje (ver
+    [sección 5](#5-qué-se-envía-con-tu-mensaje)).
+  - Debajo, el desplegable de **modo** y el botón de enviar (■ para cancelar mientras trabaja).
+  - En los modos que cambian código, el interruptor **Cambios: Revisar uno a uno / Aceptar todo**.
+
+El menú **…** de la cabecera del panel tiene además: Exportar la conversación, Conectar con el servidor,
+Comprobar el proyecto, Escribir el mensaje de commit, Escribir la descripción de la pull request y Borrar
+todas las conversaciones.
+
+## 4. Los modos
+
+| Modo | Para qué sirve | ¿Cambia archivos? |
+|---|---|---|
+| **Preguntar** | Preguntar sobre tu código: qué hace, por qué falla, cómo usar algo | No |
+| **Editar** | Pedir cualquier cambio descrito con tus palabras | Propone |
+| **Tests** | Generar pruebas del código seleccionado (la descripción es opcional) | Propone |
+| **Corregir** | Describir un error o pegar el mensaje de error para que lo arregle | Propone |
+| **Refactorizar** | Reorganizar el código sin cambiar lo que hace | Propone |
+| **Documentar** | Añadir comentarios y documentación | Propone |
+| **Revisar cambios** | Revisar lo que llevas sin confirmar en Git; cada hallazgo lleva a su línea | No |
+| **Tarea completa** | Un trabajo largo que se ejecuta en el servidor (ver [sección 13](#13-tareas-completas-en-el-servidor)) | En el servidor |
+
+También desde el editor: **clic derecho → DevFactory** tiene Preguntar sobre este código, Explicar este
+código, Proponer un cambio, Generar tests, Corregir un error, Refactorizar, Documentar, Revisar mis
+cambios, Tarea completa y las opciones de contexto. *Explicar*, *Generar tests*, *Documentar* y *Revisar
+mis cambios* se lanzan directamente, sin escribir nada.
+
+**Consejo:** selecciona las líneas que te interesan antes de enviar. La selección se envía marcada y el
+asistente se centra en ella.
+
+## 5. Qué se envía con tu mensaje
+
+Con cada mensaje (salvo en *Revisar cambios* y *Tarea completa*) se envía:
+
+- **El archivo abierto**, con la selección si la hay. Su chip (◉) se puede pulsar para dejarlo fuera (○).
+- **Los archivos que añadas**:
+  - el botón **+** abre un buscador con los archivos abiertos y los del proyecto (Espacio marca varios);
+  - clic derecho en una pestaña o en el explorador → **Añadir al contexto** (admite varios);
+  - **DevFactory: Añadir los archivos abiertos al contexto** añade todas las pestañas;
+  - la ✕ de cada chip lo quita.
+- **Archivos relacionados** (chip «archivos relacionados»): hasta 4 archivos que usa el código cerca del
+  cursor, encontrados con *Ir a la definición* y con los `import`. Pulsa el chip para no enviarlos, o
+  desactívalo siempre con `devfactory.includeRelatedFiles`.
+- **Los errores y avisos** que VS Code marca en esos archivos (panel Problemas). Se desactiva con
+  `devfactory.sendProblems`.
+- **El último comando que falló en el terminal**: si ejecutas por ejemplo `npm test` y falla, aparece un
+  chip rojo «falló: npm test». Su salida va con tu siguiente mensaje (una sola vez). Pulsa el chip para no
+  enviarla. Necesita la integración del terminal con la shell (activa por defecto en VS Code 1.93+).
+
+Tu mensaje en el chat muestra qué archivos se enviaron. Límites: 60 archivos y 380.000 caracteres.
+
+## 6. Revisar los cambios propuestos
+
+Con el interruptor en **Revisar uno a uno** (lo normal), la propuesta se escribe en el editor, **sin
+guardar**, y cada cambio se marca:
+
+| Color | Marca en el margen | Significa |
+|---|---|---|
+| Fondo **verde** | **+** | Líneas que se añaden |
+| Fondo **rojo**, texto tachado | **−** | Líneas que se quitan (siguen ahí hasta que decidas) |
+| Fondo **amarillo** | **~** | Líneas que cambian. Al final de la primera se ve «antes: …» |
+
+En la barra de desplazamiento de la derecha también hay marcas de color, para ver de un vistazo dónde hay
+cambios en archivos largos.
+
+### Quedarte con un cambio o no
+
+Tienes varias formas; usa la que te resulte más cómoda:
+
+- **Encima de cada cambio**: **✓ Quedármelo** o **Descartar**, junto a lo que es (p. ej. «+2 línea(s)
+  añadida(s)»).
+- **Al pasar el ratón** por las líneas de color: los mismos dos botones y, si las líneas cambian, cómo eran
+  antes.
+- **Con el teclado**, con el cursor en el cambio: **Alt+Y** para quedártelo y **Alt+N** para descartarlo.
+  **Alt+]** y **Alt+[** saltan al cambio siguiente o anterior.
+- **Todo el archivo a la vez**: en la barra de arriba del editor, **✓** (Quedarme con todo) y **Descartar
+  todo**, y las flechas ↑ ↓ para ir de un cambio a otro. También en la primera línea del archivo.
+- **Desde el panel**: en cada archivo de la propuesta, **Ir**, **✓** (todo el archivo) y **✕**; y para
+  toda la propuesta, **Quedarme con todo (N)** y **Descartar todo**.
+
+Qué pasa al decidir:
+
+- **Quedármelo** deja el cambio en el archivo. En un cambio rojo, quita esas líneas.
+- **Descartar** deja esas líneas como estaban.
+- Un **archivo nuevo** que descartas se borra.
+- Si escribes en el archivo mientras tanto, los cambios siguen a sus líneas; un cambio que editas a mano se
+  da por decidido.
+- Cuando ya no quedan cambios, lo que haya en el archivo es el punto de partida de la siguiente ronda.
+
+Los archivos quedan **sin guardar**: guárdalos con Ctrl+S (o activa `devfactory.saveAfterApply`). Ctrl+Z
+deshace como cualquier otra edición.
+
+> **Importante:** si guardas un archivo con cambios sin decidir, se guarda tal cual, incluidas las líneas
+> rojas. Decide antes de guardar.
+
+### Archivos sensibles
+
+Los archivos de CI, `.vscode/`, configuración, dependencias o los que pueden tener secretos no se abren
+solos: el panel muestra **Ver en el archivo** y pide confirmación.
+
+## 7. Aceptarlo todo o solo ver el diff
+
+El interruptor **Cambios** encima de la caja de mensaje (o el ajuste `devfactory.proposalMode`) decide qué
+pasa con cada propuesta:
+
+- **Revisar uno a uno** (`review`): lo descrito en la sección anterior.
+- **Aceptar todo** (`auto`): los cambios se escriben directamente en los archivos al llegar, sin colores.
+  Ctrl+Z los deshace en cada archivo. Los archivos sensibles siguen preguntando y los borrados de archivos
+  se quedan en el panel para que decidas tú.
+- **Solo el diff** (`diff`, solo desde los ajustes): la propuesta se lista en el panel; **Diff** abre el
+  comparador de VS Code y **Aplicar** escribe el archivo entero.
+
+El comando **DevFactory: Cambiar entre revisar cada cambio y aceptarlo todo** cambia entre los dos primeros.
+
+## 8. Refinar una propuesta y deshacer una ronda
+
+- **Refinar**: mientras haya cambios sin decidir, escribe otra instrucción (*«usa una excepción en vez de
+  devolver -1»*) y la propuesta se rehace sobre la anterior. Hasta 10 rondas.
+- **Revisar la propuesta**: pide al asistente que revise el diff antes de quedarte con él.
+- **Deshacer esta ronda**: en el historial, bajo una propuesta de la que te quedaste con algo, el enlace
+  **Deshacer esta ronda** devuelve **todos** los archivos que tocó a como estaban antes de ella (los
+  archivos que creó se borran). Pide confirmación. Solo está disponible mientras VS Code siga abierto.
+
+## 9. Corregir errores con la bombilla
+
+Cuando VS Code subraya un error o un aviso, la **bombilla** (Ctrl+.) ofrece:
+
+- **DevFactory: corregir «…»**: selecciona las líneas del error y pide la corrección en modo *Corregir*.
+- **DevFactory: explicar «…»**: pregunta qué significa el error y cómo arreglarlo, sin cambiar nada.
+
+## 10. Comprobar el proyecto (tests o compilación)
+
+**DevFactory: Comprobar el proyecto** (menú … del panel o paleta de comandos), o el botón **Comprobar
+(…)** que aparece bajo una propuesta ya decidida:
+
+1. Guarda los archivos que cambió la conversación.
+2. Ejecuta el comando de comprobación del proyecto. Se deduce del repositorio: `npm test` (o `npm run
+   build`), `dotnet test` / `dotnet build`, `python -m pytest`, `go test ./...`, `cargo test`, Maven o
+   Gradle. Puedes fijarlo con el ajuste `devfactory.checkCommand`.
+3. Muestra el resultado en el chat: **pasa** o **falla**, con la salida.
+4. Si falla, **Corrígelo** manda la salida al asistente y te propone la corrección. **Volver a lanzar**
+   repite la comprobación.
+
+Con `devfactory.checkAfterApply` activado, la comprobación se lanza sola cuando has decidido todos los
+cambios de una ronda y te quedaste con alguno.
+
+## 11. Conversaciones: historial, búsqueda y exportación
+
+- Todo lo que hablas queda en el historial, guardado **por espacio de trabajo**, y sigue ahí al reiniciar.
+- Puedes tener **varias conversaciones**. Cada una se llama como su primer mensaje.
+  - **+** (o *Nueva conversación*) empieza otra; los cambios sin decidir de la actual vuelven a como
+    estaban.
+  - Clic en el nombre (o *Conversaciones…*) las lista: ábrelas, **renómbralas** (lápiz) o **bórralas**
+    (papelera).
+- **⌕ Buscar** (o *Buscar en las conversaciones…*) busca en todas, sin importar mayúsculas ni acentos.
+  Al elegir un resultado se abre esa conversación en ese mensaje.
+- **⇩ Exportar** abre la conversación como un documento Markdown, para guardarla o pegarla donde quieras.
+- **Borrar todas las conversaciones** (menú …) las elimina tras confirmar.
+
+Solo la última ronda de la conversación actual tiene botones activos; las anteriores quedan como registro.
+
+## 12. Mensajes de commit y descripciones de pull request
+
+- **Mensaje de commit**: en la vista **Control de código fuente**, el botón ✨ (o *Escribir el mensaje de
+  commit*). Usa los cambios preparados (*staged*); si no hay, todos los cambios sin confirmar. El mensaje
+  se escribe en la caja de commit para que lo revises y confirmes tú. Si no se encuentra el repositorio,
+  se copia al portapapeles.
+- **Descripción de la pull request**: *Escribir la descripción de la pull request* compara tu rama con su
+  base (la rama por defecto de `origin`, o `main`/`master`) y abre la descripción en un documento nuevo:
+  título, resumen, cambios y cómo probarlo.
+
+Ninguno de los dos añade menciones a herramientas ni líneas `Co-Authored-By`. Revisa siempre el texto antes
+de usarlo.
+
+## 13. Tareas completas en el servidor
+
+El modo **Tarea completa** manda un trabajo largo al servidor (por ejemplo *«añade un endpoint de
+exportación con sus tests y documentación»*). En el chat ves el progreso; puedes **Cancelar la tarea** y,
+al terminar, **Descargar el resultado** (un zip). **Mis tareas** lista las tuyas. El ajuste
+`devfactory.languages` indica a qué idiomas se traduce la documentación que genera.
+
+## 14. Modo demo
+
+Sirve para probar la extensión sin servidor ni Foundry. Se activa con **Probar el modo demo** en el panel,
+con el comando **DevFactory: Activar o desactivar el modo demo** o con `devfactory.demoMode`.
+
+En modo demo:
+
+- *Preguntar* responde siempre lo mismo (una explicación del modo demo), escrita poco a poco.
+- Los modos que cambian código añaden un comentario en el archivo abierto, encima de la selección.
+- *Revisar cambios* da un hallazgo de ejemplo; *Tarea completa* simula el progreso y da un zip pequeño.
+- El mensaje de commit y la descripción de PR se escriben a partir del diff, sin modelo.
+
+Para salir: **Salir del modo demo** arriba del panel.
+
+## 15. Atajos de teclado
+
+| Atajo | Acción | Cuándo |
+|---|---|---|
+| Enter | Enviar el mensaje | En la caja de mensaje |
+| Mayús+Enter | Salto de línea | En la caja de mensaje |
+| Alt+Y | Quedarme con el cambio del cursor | Con cambios propuestos en el archivo |
+| Alt+N | Descartar el cambio del cursor | Con cambios propuestos en el archivo |
+| Alt+] | Ir al siguiente cambio | Con cambios propuestos en el archivo |
+| Alt+[ | Ir al cambio anterior | Con cambios propuestos en el archivo |
+| Ctrl+. | Bombilla: DevFactory corregir / explicar | Sobre un error o aviso |
+
+Puedes cambiarlos en **Archivo → Preferencias → Métodos abreviados de teclado** buscando «DevFactory».
+
+## 16. Ajustes
+
+| Ajuste | Por defecto | Qué hace |
+|---|---|---|
+| `devfactory.serverUrl` | `http://localhost:8080` | Dirección del servidor de DevFactory |
+| `devfactory.demoMode` | `false` | Modo demo, sin servidor ni Foundry |
+| `devfactory.proposalMode` | `review` | `review` (revisar en el archivo), `auto` (aceptar todo) o `diff` (solo listar) |
+| `devfactory.language` | `auto` | Idioma del panel: `auto`, `en` o `es` |
+| `devfactory.rememberSignIn` | `true` | Recordar la sesión de Foundry entre reinicios (cifrada) |
+| `devfactory.saveAfterApply` | `false` | Guardar los archivos al quedarte con un cambio |
+| `devfactory.sendProblems` | `true` | Enviar los errores y avisos de los archivos |
+| `devfactory.includeRelatedFiles` | `true` | Enviar los archivos relacionados (hasta 4) |
+| `devfactory.checkCommand` | *(vacío)* | Comando de comprobación; vacío = se deduce |
+| `devfactory.checkAfterApply` | `false` | Comprobar solo al terminar una ronda |
+| `devfactory.languages` | `en` | Idiomas de la documentación de las tareas completas |
+
+**Colores:** se cambian en `workbench.colorCustomizations` con `devfactory.addedLineBackground`,
+`devfactory.deletedLineBackground` y `devfactory.modifiedLineBackground` (fondos), y
+`devfactory.addedLineMarker`, `devfactory.deletedLineMarker` y `devfactory.modifiedLineMarker` (barra
+izquierda y marcas). Por ejemplo:
+
+```json
+"workbench.colorCustomizations": {
+  "devfactory.addedLineBackground": "#2ea04370"
+}
+```
+
+## 17. Seguridad y privacidad
+
+- En tu PC **no hay ningún secreto de Foundry**: solo tu sesión, cifrada en el almacén seguro del sistema.
+- Lo que envías va a **tu servidor de DevFactory** y de ahí al modelo de Foundry. No se envía nada a otros
+  servicios.
+- Los archivos que pueden tener secretos (`.env*`, `*secret*`, claves, certificados,
+  `appsettings.<entorno>.json`) **no se envían sin tu confirmación**.
+- Los cambios en archivos sensibles (CI, configuración, dependencias, `.vscode/`) piden confirmación antes
+  de escribirse, también en *Aceptar todo*.
+- Nunca se escribe fuera del repositorio, dentro de `.git` ni a través de enlaces simbólicos.
+- Con un servidor que no sea de este mismo PC, solo se acepta `https://`.
+
+## 18. Problemas frecuentes
+
+**«No conectado» o «No se puede llegar al servidor».** Revisa `devfactory.serverUrl`, que el servidor esté
+en marcha y que uses `https://` si no está en tu PC. Pulsa **Conectar** de nuevo.
+
+**Me pide iniciar sesión otra vez.** La sesión de Foundry caducó o se revocó. Pulsa **Iniciar sesión en
+Foundry**. En VS Code remoto (SSH, WSL, contenedores) el inicio de sesión no funciona, porque la dirección
+de vuelta estaría en la máquina remota.
+
+**No veo los colores.** Comprueba que el interruptor está en **Revisar uno a uno** y que el archivo no es
+sensible (entonces pulsa **Ver en el archivo** en el panel). Si los colores son flojos para tu tema,
+cámbialos (ver [Ajustes](#16-ajustes)).
+
+**Las respuestas no aparecen poco a poco.** Tu servidor es anterior y no lo admite; la respuesta llega
+entera al final. Pide que lo actualicen.
+
+**No aparece el chip del terminal.** Necesita la integración del terminal con la shell (VS Code 1.93+,
+activa por defecto en PowerShell, bash y zsh). Abre un terminal nuevo tras instalar la extensión.
+
+**«No hay tests ni compilación que lanzar».** Pon el comando en `devfactory.checkCommand`.
+
+**Guardé con cambios sin decidir.** Se guardaron también las líneas rojas. Usa Ctrl+Z o **Deshacer esta
+ronda** desde el historial.
+
+---
+
+*El icono del patito es «duck» de [Material Design Icons](https://pictogrammers.com/library/mdi/)
+(Apache 2.0). Ver `ThirdPartyNotices.md`.*

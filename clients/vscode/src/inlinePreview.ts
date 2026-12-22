@@ -1,0 +1,452 @@
+import * as vscode from "vscode";
+import { t } from "./core/i18n";
+import { Hunk, LineEdit, PreviewModel, hunkLength } from "./core/previewModel";
+import type { PendingChange } from "./core/proposal";
+import { normalize, toFull } from "./core/workspace";
+import { confirmSensitive, defaultEol, readCurrent } from "./editorOps";
+
+interface Preview {
+  uri: vscode.Uri;
+  pending: PendingChange;
+  model: PreviewModel;
+  /** The file did not exist: rejecting everything removes it again. */
+  created: boolean;
+  original: string;
+}
+
+export interface Settled {
+  pending: PendingChange;
+  /** What the file has now. */
+  content: string;
+  /** Whether anything of the proposal was kept. */
+  accepted: boolean;
+  /** The file before the proposal was shown in it (undefined: it did not exist). */
+  original: string | undefined;
+}
+
+const KEY = process.platform === "darwin" ? { accept: "⌥Y", reject: "⌥N" } : { accept: "Alt+Y", reject: "Alt+N" };
+
+/** One color per kind of block; the strong one is the bar on the left and the mark in the scroll bar. */
+function decoration(kind: "added" | "deleted" | "modified"): vscode.TextEditorDecorationType {
+  const strong = new vscode.ThemeColor(`devfactory.${kind}LineMarker`);
+  const media = vscode.extensions.getExtension("devfactory-local.devfactory")?.extensionUri;
+  return vscode.window.createTextEditorDecorationType({
+    isWholeLine: true,
+    backgroundColor: new vscode.ThemeColor(`devfactory.${kind}LineBackground`),
+    borderColor: strong,
+    borderStyle: "solid",
+    borderWidth: "0 0 0 4px",
+    // A +, − or ~ in the gutter, so the kind of change is clear without telling colors apart.
+    gutterIconPath: media ? vscode.Uri.joinPath(media, "media", `gutter-${kind}.svg`) : undefined,
+    gutterIconSize: "70%",
+    overviewRulerColor: strong,
+    overviewRulerLane: vscode.OverviewRulerLane.Full,
+    textDecoration: kind === "deleted" ? "line-through" : undefined,
+    opacity: kind === "deleted" ? "0.75" : undefined,
+  });
+}
+
+/**
+ * Shows proposals inside the files: added lines in green, removed lines in red (still in the file until
+ * the removal is accepted) and modified lines in yellow, with Accept / Reject above every block.
+ */
+/** "+2 lines added", "−1 line removed", "~3 lines changed". */
+function describeHunk(hunk: Hunk): string {
+  switch (hunk.kind) {
+    case "add":
+      return t("+{0} line(s) added", hunk.newLines.length);
+    case "delete":
+      return t("−{0} line(s) removed", hunk.oldLines.length);
+    case "modify":
+      return t("~{0} line(s) changed", hunk.newLines.length);
+  }
+}
+
+function summary(hunks: readonly Hunk[]): string {
+  const count = (kind: Hunk["kind"]) => hunks.filter((h) => h.kind === kind).length;
+  return [
+    count("add") ? `+${count("add")}` : "",
+    count("delete") ? `−${count("delete")}` : "",
+    count("modify") ? `~${count("modify")}` : "",
+  ].filter(Boolean).join(" ");
+}
+
+export class InlinePreviews implements vscode.CodeLensProvider, vscode.Disposable {
+  private readonly previews = new Map<string, Preview>();
+  private readonly styles = { add: decoration("added"), delete: decoration("deleted"), modify: decoration("modified") };
+  private readonly lensesChanged = new vscode.EventEmitter<void>();
+  readonly onDidChangeCodeLenses = this.lensesChanged.event;
+  private readonly disposables: vscode.Disposable[] = [];
+  private selfEdits = 0;
+
+  constructor(
+    private readonly onSettled: (settled: Settled) => void,
+    private readonly onChanged: () => void,
+    private readonly saveAfter: () => boolean,
+  ) {
+    this.disposables.push(
+      this.lensesChanged,
+      ...Object.values(this.styles),
+      vscode.languages.registerCodeLensProvider({ scheme: "file" }, this),
+      vscode.workspace.onDidChangeTextDocument((event) => this.documentChanged(event)),
+      vscode.workspace.onDidCloseTextDocument((document) => this.documentClosed(document)),
+      vscode.window.onDidChangeVisibleTextEditors(() => this.decorateAll()),
+      vscode.window.onDidChangeActiveTextEditor(() => this.updateContextKey()),
+      vscode.commands.registerCommand("devfactory.acceptBlockAtCursor", () => this.decideAtCursor(true)),
+      vscode.commands.registerCommand("devfactory.rejectBlockAtCursor", () => this.decideAtCursor(false)),
+      vscode.commands.registerCommand("devfactory.nextBlock", () => this.move(1)),
+      vscode.commands.registerCommand("devfactory.previousBlock", () => this.move(-1)),
+      vscode.commands.registerCommand("devfactory.acceptBlock", (key: string, id: string) => this.decide(key, id, true)),
+      vscode.commands.registerCommand("devfactory.rejectBlock", (key: string, id: string) => this.decide(key, id, false)),
+      vscode.commands.registerCommand("devfactory.acceptFile", (key?: unknown) => this.decideAll(this.keyOf(key), true)),
+      vscode.commands.registerCommand("devfactory.rejectFile", (key?: unknown) => this.decideAll(this.keyOf(key), false)),
+    );
+  }
+
+  /** The file of a command: its key, the URI of an editor title button, or else the active editor. */
+  private keyOf(arg: unknown): string {
+    if (typeof arg === "string") {
+      return arg;
+    }
+    if (arg instanceof vscode.Uri) {
+      return arg.toString();
+    }
+    return vscode.window.activeTextEditor?.document.uri.toString() ?? "";
+  }
+
+  dispose(): void {
+    this.disposables.forEach((d) => d.dispose());
+  }
+
+  /** Blocks left to review for a change, or undefined if it is not shown in its file. */
+  blocksLeft(pending: PendingChange): number | undefined {
+    for (const preview of this.previews.values()) {
+      if (preview.pending === pending) {
+        return preview.model.hunks.length;
+      }
+    }
+    return undefined;
+  }
+
+  /**
+   * Writes the proposal into the file, marked block by block. `ask` confirms sensitive files first; without
+   * it a sensitive file is not shown (the panel offers it). Returns false if it was not shown.
+   */
+  async show(root: string, pending: PendingChange, options: { ask: boolean; focus: boolean; reveal: boolean }): Promise<boolean> {
+    if (pending.action === "delete" || pending.after === undefined) {
+      return false;
+    }
+    const uri = vscode.Uri.file(toFull(root, pending.path));
+    const existing = this.previews.get(uri.toString());
+    if (existing && existing.pending === pending) {
+      await this.reveal(existing, true);
+      return true;
+    }
+    if (existing) {
+      await this.withdraw(existing);
+    }
+    if (pending.sensitive && (!options.ask || !(await confirmSensitive(pending)))) {
+      return false;
+    }
+    const created = (await readCurrent(uri)) === undefined;
+    if (created) {
+      const make = new vscode.WorkspaceEdit();
+      make.createFile(uri, { ignoreIfExists: true });
+      await this.edit(make);
+    }
+    const document = await vscode.workspace.openTextDocument(uri);
+    const original = document.getText();
+    const model = new PreviewModel(original, pending.after);
+    const preview: Preview = { uri, pending, model, created, original };
+    if (model.done) {
+      this.onSettled({ pending, content: original, accepted: true, original: created ? undefined : original });
+      return true;
+    }
+    const eol = created ? defaultEol() : document.eol === vscode.EndOfLine.CRLF ? "\r\n" : "\n";
+    const trailing = normalize(pending.after).endsWith("\n") ? eol : "";
+    const whole = new vscode.WorkspaceEdit();
+    whole.replace(uri, new vscode.Range(document.positionAt(0), document.positionAt(original.length)), model.previewLines.join(eol) + trailing);
+    if (!(await this.edit(whole))) {
+      throw new Error(t("VS Code could not apply the change to {0}.", pending.path));
+    }
+    this.previews.set(uri.toString(), preview);
+    this.refresh();
+    if (options.reveal) {
+      await this.reveal(preview, options.focus);
+    }
+    return true;
+  }
+
+  /** Keeps (accept) or drops (reject) every block left in the file of this change. */
+  async decideChange(pending: PendingChange, accept: boolean): Promise<void> {
+    for (const [key, preview] of this.previews) {
+      if (preview.pending === pending) {
+        await this.decideAll(key, accept);
+      }
+    }
+  }
+
+  /** Puts every previewed file back as it was, without settling the changes (a new round replaces them). */
+  async withdrawAll(): Promise<void> {
+    for (const preview of [...this.previews.values()]) {
+      await this.withdraw(preview);
+    }
+  }
+
+  async decide(key: string, id: string, accept: boolean): Promise<void> {
+    const preview = this.previews.get(key);
+    if (!preview) {
+      return;
+    }
+    const edit = accept ? preview.model.accept(id) : preview.model.reject(id);
+    await this.applyLineEdit(preview, edit);
+    await this.afterDecision(preview);
+  }
+
+  async decideAll(key: string, accept: boolean): Promise<void> {
+    const preview = this.previews.get(key);
+    if (!preview) {
+      return;
+    }
+    // From the bottom up, so the blocks above keep their lines.
+    for (const hunk of [...preview.model.hunks].sort((a, b) => b.start - a.start)) {
+      await this.applyLineEdit(preview, accept ? preview.model.accept(hunk.id) : preview.model.reject(hunk.id));
+    }
+    await this.afterDecision(preview);
+  }
+
+  provideCodeLenses(document: vscode.TextDocument): vscode.CodeLens[] {
+    const key = document.uri.toString();
+    const preview = this.previews.get(key);
+    if (!preview) {
+      return [];
+    }
+    const top = new vscode.Range(0, 0, 0, 0);
+    const left = preview.model.hunks.length;
+    const lenses = [
+      new vscode.CodeLens(top, { title: `${t("DevFactory: {0} change(s) to review", left)} (${summary(preview.model.hunks)})`, command: "" }),
+      new vscode.CodeLens(top, { title: `$(check-all) ${t("Keep all")}`, command: "devfactory.acceptFile", arguments: [key], tooltip: t("Keep every proposed change in this file") }),
+      new vscode.CodeLens(top, { title: `$(discard) ${t("Discard all")}`, command: "devfactory.rejectFile", arguments: [key], tooltip: t("Leave this file as it was") }),
+    ];
+    for (const hunk of preview.model.hunks) {
+      const at = new vscode.Range(hunk.start, 0, hunk.start, 0);
+      const what = describeHunk(hunk);
+      lenses.push(
+        new vscode.CodeLens(at, { title: what, command: "" }),
+        new vscode.CodeLens(at, { title: `$(check) ${t("Keep")} (${KEY.accept})`, command: "devfactory.acceptBlock", arguments: [key, hunk.id], tooltip: t("Keep this change") }),
+        new vscode.CodeLens(at, { title: `$(discard) ${t("Discard")} (${KEY.reject})`, command: "devfactory.rejectBlock", arguments: [key, hunk.id], tooltip: t("Leave these lines as they were") }),
+      );
+    }
+    return lenses;
+  }
+
+  // --- Internals ---------------------------------------------------------------------------------
+  private async edit(edit: vscode.WorkspaceEdit): Promise<boolean> {
+    this.selfEdits++;
+    try {
+      return await vscode.workspace.applyEdit(edit);
+    } finally {
+      this.selfEdits--;
+    }
+  }
+
+  private async applyLineEdit(preview: Preview, change: LineEdit | undefined): Promise<void> {
+    if (!change) {
+      return;
+    }
+    const document = await vscode.workspace.openTextDocument(preview.uri);
+    const eol = document.eol === vscode.EndOfLine.CRLF ? "\r\n" : "\n";
+    const edit = new vscode.WorkspaceEdit();
+    if (change.end < document.lineCount) {
+      edit.replace(preview.uri, new vscode.Range(change.start, 0, change.end, 0), change.lines.map((line) => line + eol).join(""));
+    } else {
+      // The block reaches the last line, which has no line break after it.
+      const end = document.lineAt(document.lineCount - 1).range.end;
+      if (change.lines.length) {
+        edit.replace(preview.uri, new vscode.Range(new vscode.Position(change.start, 0), end), change.lines.join(eol));
+      } else {
+        const start = change.start > 0 ? document.lineAt(change.start - 1).range.end : new vscode.Position(0, 0);
+        edit.replace(preview.uri, new vscode.Range(start, end), "");
+      }
+    }
+    await this.edit(edit);
+  }
+
+  private async afterDecision(preview: Preview): Promise<void> {
+    if (preview.model.done) {
+      await this.finish(preview);
+    } else {
+      this.refresh();
+    }
+  }
+
+  private async finish(preview: Preview): Promise<void> {
+    this.previews.delete(preview.uri.toString());
+    this.refresh();
+    const document = vscode.workspace.textDocuments.find((d) => d.uri.toString() === preview.uri.toString());
+    const content = document?.getText() ?? preview.original;
+    const accepted = normalize(content) !== normalize(preview.original);
+    if (preview.created && !accepted) {
+      const remove = new vscode.WorkspaceEdit();
+      remove.deleteFile(preview.uri, { ignoreIfNotExists: true });
+      await this.edit(remove);
+      this.onSettled({ pending: preview.pending, content: "", accepted: false, original: undefined });
+      return;
+    }
+    if (document && accepted && this.saveAfter()) {
+      await document.save();
+    }
+    this.onSettled({ pending: preview.pending, content, accepted, original: preview.created ? undefined : preview.original });
+  }
+
+  /** The block under the cursor, or else the next one below it, or else the first. */
+  private blockAtCursor(): { key: string; preview: Preview; hunk: Hunk } | undefined {
+    const editor = vscode.window.activeTextEditor;
+    const key = editor?.document.uri.toString();
+    const preview = key ? this.previews.get(key) : undefined;
+    if (!editor || !key || !preview || preview.model.done) {
+      return undefined;
+    }
+    const line = editor.selection.active.line;
+    const hunks = [...preview.model.hunks].sort((a, b) => a.start - b.start);
+    const hunk = hunks.find((h) => line >= h.start && line < h.start + Math.max(1, hunkLength(h)))
+      ?? hunks.find((h) => h.start >= line)
+      ?? hunks[0];
+    return { key, preview, hunk };
+  }
+
+  private async decideAtCursor(accept: boolean): Promise<void> {
+    const target = this.blockAtCursor();
+    if (!target) {
+      return;
+    }
+    await this.decide(target.key, target.hunk.id, accept);
+    if (this.previews.has(target.key)) {
+      await this.move(0);
+    }
+  }
+
+  /** Moves the cursor to the next (1) or previous (-1) block, or to the nearest one (0). */
+  private async move(direction: number): Promise<void> {
+    const editor = vscode.window.activeTextEditor;
+    const preview = editor && this.previews.get(editor.document.uri.toString());
+    if (!editor || !preview || preview.model.done) {
+      return;
+    }
+    const line = editor.selection.active.line;
+    const starts = preview.model.hunks.map((h) => h.start).sort((a, b) => a - b);
+    const target = direction > 0
+      ? starts.find((s) => s > line) ?? starts[0]
+      : direction < 0
+        ? [...starts].reverse().find((s) => s < line) ?? starts[starts.length - 1]
+        : starts.find((s) => s >= line) ?? starts[starts.length - 1];
+    const position = new vscode.Position(target, 0);
+    editor.selection = new vscode.Selection(position, position);
+    editor.revealRange(new vscode.Range(position, position), vscode.TextEditorRevealType.InCenterIfOutsideViewport);
+  }
+
+  private updateContextKey(): void {
+    const editor = vscode.window.activeTextEditor;
+    const has = Boolean(editor && this.previews.get(editor.document.uri.toString())?.model.hunks.length);
+    void vscode.commands.executeCommand("setContext", "devfactory.blocksInEditor", has);
+  }
+
+  private async withdraw(preview: Preview): Promise<void> {
+    for (const hunk of [...preview.model.hunks].sort((a, b) => b.start - a.start)) {
+      await this.applyLineEdit(preview, preview.model.reject(hunk.id));
+    }
+    this.previews.delete(preview.uri.toString());
+    if (preview.created && normalize((await readCurrent(preview.uri)) ?? "") === "") {
+      const remove = new vscode.WorkspaceEdit();
+      remove.deleteFile(preview.uri, { ignoreIfNotExists: true });
+      await this.edit(remove);
+    }
+    this.refresh();
+  }
+
+  private async reveal(preview: Preview, focus: boolean): Promise<void> {
+    const document = await vscode.workspace.openTextDocument(preview.uri);
+    const first = preview.model.hunks[0]?.start ?? 0;
+    const at = new vscode.Range(first, 0, first, 0);
+    await vscode.window.showTextDocument(document, { preview: false, preserveFocus: !focus, selection: at });
+  }
+
+  /** The developer typed (or undid) in a previewed file: blocks follow their lines. */
+  private documentChanged(event: vscode.TextDocumentChangeEvent): void {
+    if (this.selfEdits > 0 || event.contentChanges.length === 0) {
+      return;
+    }
+    const preview = this.previews.get(event.document.uri.toString());
+    if (!preview) {
+      return;
+    }
+    const changes = [...event.contentChanges].sort((a, b) => b.range.start.compareTo(a.range.start));
+    for (const change of changes) {
+      const { start, end } = change.range;
+      preview.model.externalChange(start.line, start.character, end.line, end.character, (change.text.match(/\n/g) ?? []).length);
+    }
+    void this.afterDecision(preview);
+  }
+
+  private documentClosed(document: vscode.TextDocument): void {
+    const key = document.uri.toString();
+    if (this.previews.delete(key)) {
+      this.refresh(); // its change stays pending in the panel
+    }
+  }
+
+  private refresh(): void {
+    this.updateContextKey();
+    this.decorateAll();
+    this.lensesChanged.fire();
+    this.onChanged();
+  }
+
+  /** On every colored line: what the change is, the lines before it, and Keep / Discard. */
+  private hover(document: vscode.TextDocument, hunk: Hunk): vscode.MarkdownString {
+    const key = document.uri.toString();
+    const args = encodeURIComponent(JSON.stringify([key, hunk.id]));
+    const hover = new vscode.MarkdownString(undefined, true);
+    hover.isTrusted = { enabledCommands: ["devfactory.acceptBlock", "devfactory.rejectBlock"] };
+    hover.appendMarkdown(`**DevFactory** · ${describeHunk(hunk)}\n\n`);
+    hover.appendMarkdown(`[$(check) ${t("Keep")}](command:devfactory.acceptBlock?${args} "${KEY.accept}") &nbsp;&nbsp; `);
+    hover.appendMarkdown(`[$(discard) ${t("Discard")}](command:devfactory.rejectBlock?${args} "${KEY.reject}")\n\n`);
+    if (hunk.kind === "modify") {
+      hover.appendMarkdown(`${t("Before the change:")}\n`).appendCodeblock(hunk.oldLines.join("\n"), document.languageId);
+    } else if (hunk.kind === "delete") {
+      hover.appendMarkdown(t("Keep removes these lines; Discard leaves them."));
+    }
+    return hover;
+  }
+
+  private decorateAll(): void {
+    for (const editor of vscode.window.visibleTextEditors) {
+      const preview = this.previews.get(editor.document.uri.toString());
+      const ranges: Record<Hunk["kind"], vscode.DecorationOptions[]> = { add: [], delete: [], modify: [] };
+      for (const hunk of preview?.model.hunks ?? []) {
+        const length = hunkLength(hunk);
+        const range = new vscode.Range(hunk.start, 0, hunk.start + length - 1, 0);
+        const hover = this.hover(editor.document, hunk);
+        if (hunk.kind === "modify") {
+          ranges.modify.push({ range, hoverMessage: hover });
+          const first = hunk.oldLines[0]?.trim() ?? "";
+          ranges.modify.push({
+            range: new vscode.Range(hunk.start, Number.MAX_SAFE_INTEGER, hunk.start, Number.MAX_SAFE_INTEGER),
+            renderOptions: {
+              after: {
+                contentText: `   ${t("was: {0}", first.length > 60 ? `${first.slice(0, 60)}…` : first)}${hunk.oldLines.length > 1 ? ` (+${hunk.oldLines.length - 1})` : ""}`,
+                color: new vscode.ThemeColor("editorCodeLens.foreground"),
+                fontStyle: "italic",
+              },
+            },
+          });
+        } else {
+          ranges[hunk.kind].push({ range, hoverMessage: hover });
+        }
+      }
+      for (const kind of ["add", "delete", "modify"] as const) {
+        editor.setDecorations(this.styles[kind], ranges[kind]);
+      }
+    }
+  }
+}

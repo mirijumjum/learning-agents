@@ -66,7 +66,7 @@ export class ProposalConversation {
   lastSummary = "";
 
   constructor(
-    readonly kind: string,
+    public kind: string,
     files: SourceFile[],
     readonly selection: Selection | undefined,
   ) {
@@ -112,6 +112,26 @@ export class ProposalConversation {
       this.baseline.delete(key(pending.path));
     } else {
       this.baseline.set(key(pending.path), { path: pending.path, content: pending.change.content });
+    }
+  }
+
+  /**
+   * The developer went through the change block by block in the file: what the file has now is the new
+   * starting point for that file, in later rounds too.
+   */
+  settle(pending: PendingChange, finalContent: string, accepted: boolean): void {
+    pending.status = accepted ? "applied" : "discarded";
+    this.baseline.set(key(pending.path), { path: pending.path, content: finalContent });
+    this.working.set(key(pending.path), { path: pending.path, content: finalContent });
+  }
+
+  /** Files added to the context after the conversation started: sent from the next round on. */
+  include(files: SourceFile[]): void {
+    for (const file of files) {
+      if (!this.baseline.has(key(file.path)) && !this.working.has(key(file.path))) {
+        this.baseline.set(key(file.path), { ...file });
+        this.working.set(key(file.path), { ...file });
+      }
     }
   }
 

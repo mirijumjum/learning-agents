@@ -19,6 +19,8 @@ export interface ServerInfo {
   languages?: string[];
   /** Present when the server accepts the developers' own Foundry sign-in. */
   foundry?: FoundryInfo;
+  /** Optional abilities, such as "ask_stream" (answers sent as they are written). */
+  features?: string[];
 }
 
 export interface WhoAmI {

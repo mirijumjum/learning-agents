@@ -17,7 +17,7 @@ export async function readCurrent(uri: vscode.Uri): Promise<string | undefined> 
   }
 }
 
-function defaultEol(): "\n" | "\r\n" {
+export function defaultEol(): "\n" | "\r\n" {
   const eol = vscode.workspace.getConfiguration("files").get<string>("eol", "auto");
   if (eol === "\n" || eol === "\r\n") {
     return eol;
@@ -34,6 +34,15 @@ async function confirm(message: string, action: string, detail?: string): Promis
  * file operations). Asks first when the file changed since the proposal or is sensitive.
  * Returns false if the developer said no.
  */
+/** Asks before touching a sensitive file (CI, settings, dependencies, secrets). */
+export async function confirmSensitive(pending: PendingChange): Promise<boolean> {
+  return !pending.sensitive || confirm(
+    t("{0} is a sensitive file (CI, settings, dependencies or secrets).", pending.path),
+    t("Apply"),
+    t("Check the diff before applying: a change here affects the build, the deployment or the credentials."),
+  );
+}
+
 export async function applyChange(root: string, pending: PendingChange, saveAfter: boolean): Promise<boolean> {
   const uri = vscode.Uri.file(toFull(root, pending.path));
   const current = await readCurrent(uri);
@@ -45,11 +54,7 @@ export async function applyChange(root: string, pending: PendingChange, saveAfte
       return false;
     }
   }
-  if (pending.sensitive && !(await confirm(
-    t("{0} is a sensitive file (CI, settings, dependencies or secrets).", pending.path),
-    t("Apply"),
-    t("Check the diff before applying: a change here affects the build, the deployment or the credentials."),
-  ))) {
+  if (!(await confirmSensitive(pending))) {
     return false;
   }
 

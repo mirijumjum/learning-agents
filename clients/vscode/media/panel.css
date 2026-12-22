@@ -1,39 +1,57 @@
+/* DevFactory panel: a chat that fills the side bar. Colors come from the VS Code theme. */
+html,
 body {
-  padding: 0 12px 16px;
-  color: var(--vscode-foreground);
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  padding: 0;
   font-family: var(--vscode-font-family);
   font-size: var(--vscode-font-size);
+  color: var(--vscode-foreground);
+  overflow: hidden;
 }
 
-section {
-  margin: 12px 0;
+#app {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
 }
 
-h3 {
-  margin: 0 0 6px;
-  font-size: 1em;
-  font-weight: 600;
+h2 {
+  font-size: 1.15em;
+  margin: 8px 0 4px;
 }
 
 h4 {
   margin: 10px 0 4px;
 }
 
+p {
+  margin: 4px 0;
+}
+
 .row {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
   gap: 6px;
-  margin-top: 6px;
+  align-items: center;
 }
 
+.row.end {
+  justify-content: flex-end;
+}
+
+/* --- Controls -------------------------------------------------------------------------------- */
 button {
-  border: 1px solid var(--vscode-button-border, transparent);
-  border-radius: 2px;
-  padding: 4px 10px;
+  font-family: inherit;
+  font-size: inherit;
   color: var(--vscode-button-foreground);
   background: var(--vscode-button-background);
-  font: inherit;
+  border: 1px solid var(--vscode-button-border, transparent);
+  border-radius: 4px;
+  padding: 4px 10px;
   cursor: pointer;
 }
 
@@ -55,24 +73,9 @@ button.secondary:hover {
   background: var(--vscode-button-secondaryHoverBackground);
 }
 
-button.link,
-button.icon {
-  padding: 2px 4px;
-  color: var(--vscode-textLink-foreground);
-  background: transparent;
-}
-
-button.icon {
-  color: var(--vscode-descriptionForeground);
-}
-
-button.link:hover,
-button.icon:hover {
-  background: var(--vscode-toolbar-hoverBackground);
-}
-
 button.small {
-  padding: 1px 8px;
+  padding: 2px 8px;
+  font-size: 0.92em;
 }
 
 button:focus-visible,
@@ -80,38 +83,24 @@ select:focus,
 textarea:focus,
 a:focus-visible {
   outline: 1px solid var(--vscode-focusBorder);
-  outline-offset: 1px;
-}
-
-select,
-textarea {
-  box-sizing: border-box;
-  width: 100%;
-  border: 1px solid var(--vscode-input-border, var(--vscode-dropdown-border, transparent));
-  color: var(--vscode-input-foreground);
-  background: var(--vscode-input-background);
-  font: inherit;
+  outline-offset: -1px;
 }
 
 select {
-  padding: 3px 4px;
+  font-family: inherit;
+  font-size: 0.92em;
   color: var(--vscode-dropdown-foreground);
   background: var(--vscode-dropdown-background);
-}
-
-textarea {
-  margin-top: 6px;
-  padding: 6px;
-  resize: vertical;
-}
-
-textarea::placeholder {
-  color: var(--vscode-input-placeholderForeground);
+  border: 1px solid var(--vscode-dropdown-border);
+  border-radius: 4px;
+  padding: 2px 4px;
+  max-width: 60%;
 }
 
 a {
   color: var(--vscode-textLink-foreground);
   text-decoration: none;
+  cursor: pointer;
 }
 
 a:hover {
@@ -125,78 +114,29 @@ pre {
 }
 
 code {
-  padding: 0 2px;
-  border-radius: 3px;
   background: var(--vscode-textCodeBlock-background);
+  border-radius: 3px;
+  padding: 0 3px;
+  overflow-wrap: anywhere;
 }
 
 pre {
-  overflow-x: auto;
-  margin: 0;
-  padding: 8px;
-  border-radius: 3px;
   background: var(--vscode-textCodeBlock-background);
+  border-radius: 4px;
+  padding: 8px;
+  margin: 0;
+  overflow-x: auto;
 }
 
 pre code {
-  padding: 0;
   background: none;
+  padding: 0;
 }
 
-.connection {
-  padding-bottom: 8px;
-  border-bottom: 1px solid var(--vscode-panel-border, var(--vscode-widget-border, transparent));
-}
-
-.dot::before {
-  content: "";
-  display: inline-block;
-  width: 8px;
-  height: 8px;
-  margin-right: 6px;
-  border-radius: 50%;
-  background: var(--vscode-descriptionForeground);
-}
-
-.dot.on::before {
-  background: var(--vscode-testing-iconPassed, #3fb950);
-}
-
-.dot.warn::before {
-  background: var(--vscode-editorWarning-foreground, #d29922);
-}
-
-.dot.off::before {
-  background: var(--vscode-errorForeground, #f85149);
-}
-
-.context {
-  margin-top: 8px;
-}
-
-.context .check {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-}
-
-.file {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: 2px 0 2px 22px;
-}
-
-.file code,
-.change-head a {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
+.muted,
 .status,
-.question,
-.state {
+.time,
+.hint {
   color: var(--vscode-descriptionForeground);
 }
 
@@ -208,44 +148,190 @@ pre code {
   color: var(--vscode-editorWarning-foreground);
 }
 
-.spinner::before {
+/* --- Top bar --------------------------------------------------------------------------------- */
+.top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--vscode-panel-border);
+  font-size: 0.92em;
+}
+
+.top.demo {
+  background: color-mix(in srgb, var(--vscode-editorWarning-foreground) 12%, transparent);
+}
+
+.dot {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dot::before {
   content: "";
   display: inline-block;
-  width: 10px;
-  height: 10px;
-  margin-right: 6px;
-  border: 2px solid var(--vscode-progressBar-background);
-  border-right-color: transparent;
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
-  vertical-align: -1px;
-  animation: spin 0.8s linear infinite;
+  margin-right: 6px;
+  vertical-align: middle;
+  background: var(--vscode-descriptionForeground);
 }
 
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
+.dot.on::before {
+  background: var(--vscode-gitDecoration-addedResourceForeground, #81b88b);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .spinner::before {
-    animation: none;
-  }
+.dot.warn::before,
+.dot.demo::before {
+  background: var(--vscode-editorWarning-foreground, #cca700);
 }
 
-.result {
-  padding-top: 8px;
-  border-top: 1px solid var(--vscode-panel-border, var(--vscode-widget-border, transparent));
+.dot.off::before {
+  background: var(--vscode-errorForeground, #f85149);
 }
 
-.result-head {
+/* --- Chat ------------------------------------------------------------------------------------ */
+.chat {
+  flex: 1;
+  overflow-y: auto;
+  padding: 10px 12px 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.welcome {
+  margin: auto 0;
+  text-align: center;
+  padding: 12px 6px;
+}
+
+.welcome .hint {
+  font-size: 0.92em;
+}
+
+.avatar {
+  flex: none;
+  display: inline-block;
+  width: 26px;
+  height: 26px;
+  color: var(--vscode-foreground);
+  opacity: 0.85;
+}
+
+.avatar.big {
+  width: 80px;
+  height: 80px;
+  opacity: 0.7;
+}
+
+.avatar svg {
+  width: 100%;
+  height: 100%;
+}
+
+.msg {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+}
+
+.msg .time {
+  display: block;
+  font-size: 0.8em;
+  margin-top: 2px;
+}
+
+.msg.user {
+  flex-direction: column;
+  align-items: flex-end;
+}
+
+.msg.user .bubble {
+  max-width: 88%;
+  background: var(--vscode-input-background);
+  border: 1px solid var(--vscode-input-border, var(--vscode-widget-border, transparent));
+  border-radius: 10px 10px 2px 10px;
+  padding: 6px 10px;
+}
+
+.msg.user .text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.msg.assistant .body {
+  flex: 1;
+  min-width: 0;
+}
+
+.msg.assistant .title {
+  font-weight: 600;
+  margin-bottom: 2px;
+}
+
+.note {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  gap: 8px;
+  color: var(--vscode-descriptionForeground);
+  font-size: 0.85em;
 }
 
+.note::before,
+.note::after {
+  content: "";
+  flex: 1;
+  border-top: 1px solid var(--vscode-panel-border);
+}
+
+.typing {
+  display: inline-flex;
+  gap: 3px;
+  margin-right: 8px;
+  vertical-align: middle;
+}
+
+.typing i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--vscode-descriptionForeground);
+  animation: blink 1.2s infinite ease-in-out;
+}
+
+.typing i:nth-child(2) {
+  animation-delay: 0.2s;
+}
+
+.typing i:nth-child(3) {
+  animation-delay: 0.4s;
+}
+
+@keyframes blink {
+  0%, 80%, 100% { opacity: 0.25; }
+  40% { opacity: 1; }
+}
+
+.busy .body {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.busy .time {
+  display: none;
+}
+
+/* --- Results --------------------------------------------------------------------------------- */
 .md p {
-  margin: 6px 0;
+  margin: 4px 0;
   line-height: 1.45;
 }
 
@@ -264,7 +350,8 @@ pre code {
   position: absolute;
   top: 4px;
   right: 4px;
-  padding: 0 6px;
+  padding: 1px 6px;
+  font-size: 0.85em;
   opacity: 0;
 }
 
@@ -276,56 +363,101 @@ pre code {
 .changes,
 .findings,
 .jobs {
+  list-style: none;
   margin: 6px 0;
   padding: 0;
-  list-style: none;
 }
 
 .change,
 .findings li,
-.jobs li {
-  margin: 4px 0;
-  padding: 6px 0;
-  border-bottom: 1px solid var(--vscode-widget-border, transparent);
+.jobs li,
+.changes.static li {
+  border: 1px solid var(--vscode-widget-border, var(--vscode-panel-border));
+  border-radius: 6px;
+  padding: 6px 8px;
+  margin-bottom: 6px;
+}
+
+.changes.static li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  margin-bottom: 4px;
+  opacity: 0.85;
+}
+
+.changes.static code,
+.change-head a {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  background: none;
 }
 
 .change.applied,
 .change.discarded {
-  opacity: 0.65;
+  opacity: 0.6;
 }
 
-.change-head,
-.change-foot,
-.jobs li {
+.change-head {
   display: flex;
   align-items: center;
   gap: 6px;
 }
 
 .change-foot {
-  justify-content: space-between;
-  margin-top: 4px;
+  margin-top: 6px;
+  display: flex;
+  justify-content: flex-end;
 }
 
-.change-foot .row {
-  margin-top: 0;
+.blocks {
+  color: var(--vscode-editorWarning-foreground);
+  font-size: 0.9em;
+}
+
+.state.applied {
+  color: var(--vscode-gitDecoration-addedResourceForeground, #81b88b);
+}
+
+.state.discarded,
+.state.failed {
+  color: var(--vscode-descriptionForeground);
+}
+
+.counts {
+  white-space: nowrap;
+  font-family: var(--vscode-editor-font-family);
+  font-size: 0.9em;
 }
 
 .counts .add {
-  color: var(--vscode-gitDecoration-addedResourceForeground, #3fb950);
+  color: var(--vscode-gitDecoration-addedResourceForeground, #81b88b);
 }
 
 .counts .del {
-  color: var(--vscode-gitDecoration-deletedResourceForeground, #f85149);
+  color: var(--vscode-gitDecoration-deletedResourceForeground, #c74e39);
 }
 
 .badge {
-  flex-shrink: 0;
-  padding: 0 5px;
+  display: inline-block;
+  font-size: 0.8em;
+  padding: 0 6px;
   border-radius: 8px;
   color: var(--vscode-badge-foreground);
   background: var(--vscode-badge-background);
-  font-size: 0.85em;
+  white-space: nowrap;
+}
+
+.badge.create {
+  background: color-mix(in srgb, var(--vscode-gitDecoration-addedResourceForeground, #81b88b) 45%, transparent);
+}
+
+.badge.modify {
+  background: color-mix(in srgb, var(--vscode-editorWarning-foreground, #cca700) 40%, transparent);
 }
 
 .badge.warn,
@@ -341,8 +473,7 @@ pre code {
 }
 
 .findings .message {
-  margin-top: 2px;
-  line-height: 1.4;
+  margin-top: 4px;
 }
 
 .findings a {
@@ -352,15 +483,280 @@ pre code {
 .progress {
   max-height: 180px;
   overflow-y: auto;
+  margin: 6px 0;
+  font-size: 0.9em;
+}
+
+/* --- Composer -------------------------------------------------------------------------------- */
+.composer {
+  padding: 6px 12px 10px;
+  border-top: 1px solid var(--vscode-panel-border);
+}
+
+.composer .status,
+.composer .error {
+  font-size: 0.9em;
+  margin: 0 0 6px;
+}
+
+.box {
+  background: var(--vscode-input-background);
+  border: 1px solid var(--vscode-input-border, var(--vscode-widget-border, transparent));
+  border-radius: 8px;
+  padding: 6px;
+}
+
+.box:focus-within {
+  border-color: var(--vscode-focusBorder);
+}
+
+.context {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 4px;
+}
+
+.context:empty {
+  display: none;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  font-size: 0.85em;
+  padding: 1px 8px;
+  border-radius: 10px;
+  color: var(--vscode-foreground);
+  background: var(--vscode-badge-background);
+  border: 1px solid transparent;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+button.chip {
+  cursor: pointer;
+}
+
+button.chip:hover {
+  background: var(--vscode-button-secondaryHoverBackground);
+}
+
+.chip.active.off {
+  opacity: 0.55;
+  text-decoration: line-through;
+}
+
+.chip.secret {
+  border-color: var(--vscode-editorWarning-foreground);
+}
+
+.chip.add {
+  font-weight: 600;
+  padding: 1px 9px;
+}
+
+.chip.mode {
+  margin-bottom: 4px;
+  background: color-mix(in srgb, var(--vscode-button-background) 40%, transparent);
+}
+
+.chip .x {
+  padding: 0 2px;
+  background: none;
+  color: inherit;
+  border: none;
+  opacity: 0.7;
+}
+
+.chip .x:hover {
+  opacity: 1;
+  background: none;
+}
+
+.attached {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+textarea {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  resize: none;
+  border: none;
+  outline: none !important;
+  background: transparent;
+  color: var(--vscode-input-foreground);
+  font-family: inherit;
+  font-size: inherit;
+  line-height: 1.4;
+  padding: 4px 2px;
+  min-height: 2.2em;
+}
+
+textarea::placeholder {
+  color: var(--vscode-input-placeholderForeground);
+}
+
+.bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.bar .grow {
+  flex: 1;
+}
+
+button.send {
+  width: 30px;
+  height: 26px;
+  padding: 0;
+  border-radius: 6px;
+  font-size: 1em;
+  line-height: 1;
+}
+
+/* Review each change, or accept everything. */
+.accept-choice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+  font-size: 0.9em;
+}
+
+.segmented {
+  display: inline-flex;
+  border: 1px solid var(--vscode-widget-border, var(--vscode-panel-border));
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.segmented button {
+  border: none;
+  border-radius: 0;
+  padding: 2px 10px;
+  font-size: inherit;
+  color: var(--vscode-foreground);
+  background: transparent;
+}
+
+.segmented button + button {
+  border-left: 1px solid var(--vscode-widget-border, var(--vscode-panel-border));
+}
+
+.segmented button:hover {
+  background: var(--vscode-button-secondaryHoverBackground);
+}
+
+.segmented button.on {
+  color: var(--vscode-button-foreground);
+  background: var(--vscode-button-background);
+}
+
+/* --- Conversation bar ------------------------------------------------------------------------- */
+.thread {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 8px;
+  border-bottom: 1px solid var(--vscode-panel-border, transparent);
+}
+.thread .thread-name {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: none;
+  color: var(--vscode-foreground);
+  border: none;
+  padding: 3px 4px;
+  text-align: left;
+  font-weight: 600;
+  cursor: pointer;
+}
+.thread .thread-name:hover,
+.thread .icon:hover {
+  background: var(--vscode-toolbar-hoverBackground);
+}
+.thread .label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.thread .count {
+  font-weight: normal;
+  font-size: 0.85em;
+  padding: 0 5px;
+  border-radius: 8px;
+  background: var(--vscode-badge-background);
+  color: var(--vscode-badge-foreground);
+}
+.thread .caret {
+  opacity: 0.7;
+}
+.thread .icon {
+  background: none;
+  color: var(--vscode-foreground);
+  border: none;
+  width: 24px;
+  height: 22px;
+  padding: 0;
+  cursor: pointer;
+  opacity: 0.8;
+}
+
+/* --- Check after applying ----------------------------------------------------------------------- */
+.badge.pass {
+  background: var(--vscode-testing-iconPassed, #388a34);
+  color: #fff;
+}
+.badge.fail {
+  background: var(--vscode-testing-iconFailed, #c72e0f);
+  color: #fff;
+}
+pre.output {
+  max-height: 260px;
+  overflow: auto;
+  font-size: 0.9em;
   white-space: pre-wrap;
+  word-break: break-word;
+}
+details summary {
+  cursor: pointer;
+  color: var(--vscode-descriptionForeground);
+}
+a.undo {
+  color: var(--vscode-descriptionForeground);
 }
 
-.connection.demo {
-  padding: 6px 8px;
-  border: 1px dashed var(--vscode-editorWarning-foreground, #cca700);
-  border-radius: 3px;
+/* --- Extra context chips ------------------------------------------------------------------------ */
+.chip.extra {
+  cursor: pointer;
+  border-style: dashed;
+}
+.chip.extra.off {
+  opacity: 0.6;
+}
+.chip.failure.on {
+  border-color: var(--vscode-testing-iconFailed, #c72e0f);
 }
 
-.dot.demo::before {
-  background: var(--vscode-editorWarning-foreground, #cca700);
+/* A message found by a search. */
+.msg.flash {
+  animation: flash 1.6s ease-out;
+}
+@keyframes flash {
+  from { background: var(--vscode-editor-findMatchHighlightBackground); }
+  to { background: transparent; }
 }

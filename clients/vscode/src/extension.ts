@@ -1,5 +1,6 @@
 import * as fs from "node:fs";
 import * as vscode from "vscode";
+import { DiagnosticActions, DiagnosticRequest } from "./codeActions";
 import { Controller, ModeId } from "./controller";
 import { Language, pickLanguage, setLanguage, t } from "./core/i18n";
 import { ProposalContentProvider } from "./editorOps";
@@ -22,7 +23,12 @@ export function loadLanguage(extensionUri: vscode.Uri): { language: Language; bu
   return { language, bundle };
 }
 
-export function activate(context: vscode.ExtensionContext): void {
+/** What activate returns: used by the integration tests only. */
+export interface DevFactoryExtension {
+  controller: Controller;
+}
+
+export function activate(context: vscode.ExtensionContext): DevFactoryExtension {
   let messages = loadLanguage(context.extensionUri);
   const controller = new Controller(context);
   const panel = new PanelView(context.extensionUri, controller, () => messages);
@@ -56,16 +62,49 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand("devfactory.reviewChanges", open("review", undefined, true)),
     vscode.commands.registerCommand("devfactory.fullTask", open("job")),
     vscode.commands.registerCommand("devfactory.addFile", async (uri?: vscode.Uri, selected?: vscode.Uri[]) => {
-      const uris = selected?.length ? selected : uri ? [uri] : vscode.window.activeTextEditor ? [vscode.window.activeTextEditor.document.uri] : undefined;
-      await controller.addFiles(uris);
+      const uris = selected?.length ? selected : uri instanceof vscode.Uri ? [uri] : vscode.window.activeTextEditor ? [vscode.window.activeTextEditor.document.uri] : undefined;
+      if (uris) {
+        await controller.addFiles(uris);
+      } else {
+        await controller.pickFiles();
+      }
       await panel.reveal();
     }),
+    vscode.commands.registerCommand("devfactory.pickFiles", async () => {
+      await controller.pickFiles();
+      await panel.reveal();
+    }),
+    vscode.commands.registerCommand("devfactory.addOpenFiles", async () => {
+      await controller.addOpenFiles();
+      await panel.reveal();
+    }),
+    vscode.commands.registerCommand("devfactory.newConversation", () => controller.newConversation()),
+    vscode.languages.registerCodeActionsProvider({ scheme: "file" }, new DiagnosticActions(), { providedCodeActionKinds: DiagnosticActions.kinds }),
+    vscode.commands.registerCommand("devfactory.fixDiagnostic", async (request: DiagnosticRequest) => {
+      await panel.reveal();
+      await controller.fixDiagnostic(request);
+    }),
+    vscode.commands.registerCommand("devfactory.runCheck", async () => {
+      await panel.reveal();
+      await controller.runCheck();
+    }),
+    vscode.commands.registerCommand("devfactory.conversations", () => controller.pickConversation()),
+    vscode.commands.registerCommand("devfactory.searchHistory", () => controller.searchHistory()),
+    vscode.commands.registerCommand("devfactory.exportConversation", () => controller.exportConversation()),
+    vscode.commands.registerCommand("devfactory.commitMessage", () => controller.commitMessage()),
+    vscode.commands.registerCommand("devfactory.prDescription", () => controller.prDescription()),
+    vscode.commands.registerCommand("devfactory.clearHistory", () => controller.clearHistory()),
     vscode.commands.registerCommand("devfactory.connect", () => controller.connect()),
     vscode.commands.registerCommand("devfactory.toggleDemo", () => controller.toggleDemo()),
+    vscode.commands.registerCommand("devfactory.toggleAutoAccept", () => {
+      const current = vscode.workspace.getConfiguration("devfactory").get<string>("proposalMode", "review");
+      return controller.setProposalMode(current === "auto" ? "review" : "auto");
+    }),
     vscode.commands.registerCommand("devfactory.signIn", () => controller.signIn()),
     vscode.commands.registerCommand("devfactory.signOut", () => controller.signOut()),
     vscode.commands.registerCommand("devfactory.setApiToken", () => controller.setApiToken()),
   );
+  return { controller };
 }
 
 export function deactivate(): void {}

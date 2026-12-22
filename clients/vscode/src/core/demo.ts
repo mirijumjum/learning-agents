@@ -3,6 +3,7 @@ import {
   AskRequest, AskResponse, Job, JobRequest, JobSummary, KINDS, Proposal, ProposeRequest, Review, ReviewRequest, ServerInfo, WhoAmI,
 } from "./models";
 import { CancelledError, DevFactoryApi } from "./serverClient";
+import { COMMITS_FILE, COMMIT_PROMPT, DIFF_FILE, PR_PROMPT, demoCommitMessage, demoPrDescription } from "./gitText";
 import { zip } from "./zip";
 
 /** Marks the comment the demo adds, so a refinement replaces it instead of adding another. */
@@ -174,21 +175,38 @@ export class DemoClient implements DevFactoryApi {
   ) {}
 
   async info(): Promise<ServerInfo> {
-    return { name: "DevFactory", version: "demo", auth: "demo", enabled: true, kinds: [...KINDS], languages: ["en"] };
+    return { name: "DevFactory", version: "demo", auth: "demo", enabled: true, kinds: [...KINDS], languages: ["en"], features: ["ask_stream"] };
   }
 
   async whoami(): Promise<WhoAmI> {
     return { user: t("demo"), auth: "demo", provider: "demo", models: { strong: "demo", fast: "demo" } };
   }
 
-  async ask(_request: AskRequest, signal?: AbortSignal): Promise<AskResponse> {
+  async ask(request: AskRequest, signal?: AbortSignal): Promise<AskResponse> {
     await pause(this.delayMs, signal);
+    const diff = request.files.find((f) => f.path === DIFF_FILE)?.content;
+    if (diff !== undefined && request.question === COMMIT_PROMPT) {
+      return { answer: demoCommitMessage(diff), tokens: 0 };
+    }
+    if (diff !== undefined && request.question === PR_PROMPT) {
+      return { answer: demoPrDescription(diff, request.files.find((f) => f.path === COMMITS_FILE)?.content ?? ""), tokens: 0 };
+    }
     return {
       answer: t(
-        "**Demo mode.** This answer is always the same: DevFactory is not connected to a server or to Palantir Foundry, so no model has read your code.\n\nWhat you can try:\n\n- **Edit**, **Tests**, **Fix**, **Refactor** and **Document** propose a comment in the open file (above the selection, if there is one). Open the diff, then apply or discard it, or write another instruction to refine it.\n- **Review changes** gives an example finding on your first uncommitted change.\n- **Full task** shows simulated progress and gives you a small zip.\n\nTo use the real agents, turn off demo mode and connect to your DevFactory server.",
+        "**Demo mode.** This answer is always the same: DevFactory is not connected to a server or to Palantir Foundry, so no model has read your code.\n\nWhat you can try:\n\n- **Edit**, **Tests**, **Fix**, **Refactor** and **Document** propose a comment in the open file (above the selection, if there is one). It appears in the file as a green line, with Keep and Discard above it; or write another message to refine it.\n- **Review changes** gives an example finding on your first uncommitted change.\n- **Full task** shows simulated progress and gives you a small zip.\n\nTo use the real agents, turn off demo mode and connect to your DevFactory server.",
       ),
       tokens: 0,
     };
+  }
+
+  /** The same answer as ask, a few words at a time, as a model would write it. */
+  async askStream(request: AskRequest, onText: (piece: string) => void, signal?: AbortSignal): Promise<AskResponse> {
+    const { answer } = await this.ask(request, signal);
+    for (const piece of answer.match(/\S+\s*|\s+/g) ?? []) {
+      await pause(this.stepMs > 100 ? 12 : 0, signal);
+      onText(piece);
+    }
+    return { answer, tokens: 0 };
   }
 
   async propose(request: ProposeRequest, signal?: AbortSignal): Promise<Proposal> {
@@ -203,7 +221,7 @@ export class DemoClient implements DevFactoryApi {
       return { summary: t("Demo mode: {0} has no comment syntax (JSON), so there is nothing to propose. Try a code file.", file.path), changes: [], tokens: 0 };
     }
     return {
-      summary: t("**Demo mode**: no model was used. I added a comment to `{0}` so you can try the diff, apply and discard.", file.path),
+      summary: t("**Demo mode**: no model was used. I added a comment to `{0}`: it is the green line in the file. Keep it or discard it there, or from here.", file.path),
       changes: [{ path: file.path, action: "modify", content, diff: "" }],
       tokens: 0,
     };
