@@ -1,5 +1,6 @@
 import * as fs from "node:fs";
 import * as vscode from "vscode";
+import { t } from "./core/i18n";
 import type { PendingChange } from "./core/proposal";
 import { matchLineEndings, toFull } from "./core/workspace";
 
@@ -38,16 +39,16 @@ export async function applyChange(root: string, pending: PendingChange, saveAfte
   const current = await readCurrent(uri);
   if (pending.conflicts(current)) {
     const detail = current === undefined
-      ? "El archivo ya no existe."
-      : "Lo has editado, o se aplicó otra propuesta. Si continúas, esos cambios se sustituyen por los de la propuesta.";
-    if (!(await confirm(`${pending.path} ha cambiado desde que se hizo la propuesta.`, "Aplicar de todos modos", detail))) {
+      ? t("The file no longer exists.")
+      : t("You edited it, or another proposal was applied. If you continue, those changes are replaced by the proposal.");
+    if (!(await confirm(t("{0} has changed since the proposal was made.", pending.path), t("Apply anyway"), detail))) {
       return false;
     }
   }
   if (pending.sensitive && !(await confirm(
-    `${pending.path} es un archivo sensible (CI, configuración, dependencias o secretos).`,
-    "Aplicar",
-    "Revisa el diff antes de aplicar: un cambio aquí afecta a la compilación, al despliegue o a las credenciales.",
+    t("{0} is a sensitive file (CI, settings, dependencies or secrets).", pending.path),
+    t("Apply"),
+    t("Check the diff before applying: a change here affects the build, the deployment or the credentials."),
   ))) {
     return false;
   }
@@ -67,7 +68,7 @@ export async function applyChange(root: string, pending: PendingChange, saveAfte
     edit.replace(uri, all, matchLineEndings(pending.change.content, document.getText()));
   }
   if (!(await vscode.workspace.applyEdit(edit))) {
-    throw new Error(`VS Code no pudo aplicar el cambio en ${pending.path}.`);
+    throw new Error(t("VS Code could not apply the change to {0}.", pending.path));
   }
   if (pending.action !== "delete") {
     const document = await vscode.workspace.openTextDocument(uri);
@@ -122,6 +123,10 @@ export async function showDiff(root: string, pending: PendingChange, provider: P
   const exists = (await readCurrent(file)) !== undefined;
   const left = exists ? file : provider.uri("empty", pending.path);
   const right = pending.action === "delete" ? provider.uri("empty", pending.path) : provider.uri(pending.id, pending.path);
-  const label = { create: "nuevo", modify: "cambio", delete: "borrado" }[pending.action];
-  await vscode.commands.executeCommand("vscode.diff", left, right, `${pending.path} (${label} propuesto por DevFactory)`, { preview: true });
+  const title = {
+    create: t("{0} (new file proposed by DevFactory)", pending.path),
+    modify: t("{0} (change proposed by DevFactory)", pending.path),
+    delete: t("{0} (deletion proposed by DevFactory)", pending.path),
+  }[pending.action];
+  await vscode.commands.executeCommand("vscode.diff", left, right, title, { preview: true });
 }

@@ -43,7 +43,7 @@ describe("server address", () => {
     assert.equal(checkServerUrl("http://127.0.0.1:8080").hostname, "127.0.0.1");
     assert.throws(() => checkServerUrl("http://devfactory.lan"), /https/);
     assert.throws(() => checkServerUrl("ftp://x"), /https/);
-    assert.throws(() => checkServerUrl("not a url"), /no es una dirección/);
+    assert.throws(() => checkServerUrl("not a url"), /is not a valid address/);
   });
 });
 
@@ -81,7 +81,7 @@ describe("server client", () => {
     await client.info();
     assert.equal(auth, undefined);
     const down = new ServerClient("http://127.0.0.1:9", async () => undefined);
-    await assert.rejects(down.info(), (e: ApiError) => e.status === 0 && /No se puede conectar/.test(e.message));
+    await assert.rejects(down.info(), (e: ApiError) => e.status === 0 && /Cannot reach the DevFactory server/.test(e.message));
   });
 });
 
@@ -125,14 +125,14 @@ describe("Foundry sign-in", () => {
     const port = 52000 + Math.floor(Math.random() * 900);
     const refusing = new FoundrySignIn(foundry(port), (async () => new Response("secret echo", { status: 400 })) as typeof fetch);
     await assert.rejects(refusing.refresh("r"), (e: Error) => e instanceof SignInError && !e.message.includes("secret echo"));
-    await assert.rejects(refusing.signIn(() => { throw new Error("no browser"); }), /No se pudo abrir el navegador/);
+    await assert.rejects(refusing.signIn(() => { throw new Error("no browser"); }), /Could not open the browser/);
     // The port is free again: the listener was closed.
-    await assert.rejects(refusing.signIn(() => { throw new Error("again"); }), /No se pudo abrir el navegador/);
+    await assert.rejects(refusing.signIn(() => { throw new Error("again"); }), /Could not open the browser/);
   });
 
   it("refuses a missing client id and a redirect that is not loopback", async () => {
     await assert.rejects(new FoundrySignIn({ ...foundry(), client_id: "" }).signIn(() => undefined), /DEVFACTORY_FOUNDRY_OAUTH_CLIENT_ID/);
-    await assert.rejects(new FoundrySignIn({ ...foundry(), redirect_uri: "https://evil.example/cb" }).signIn(() => undefined), /dirección de vuelta/);
+    await assert.rejects(new FoundrySignIn({ ...foundry(), redirect_uri: "https://evil.example/cb" }).signIn(() => undefined), /redirect address/);
   });
 });
 
@@ -213,7 +213,7 @@ describe("workspace rules", () => {
       t.skip("no permission to create links here");
       return;
     }
-    assert.throws(() => toFull(root, "linked/x.cs"), /enlace/);
+    assert.throws(() => toFull(root, "linked/x.cs"), /link/);
   });
 
   it("flags sensitive files and files that may hold secrets", () => {

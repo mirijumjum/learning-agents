@@ -1,11 +1,13 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import * as vscode from "vscode";
+import { DemoClient } from "./core/demo";
 import { FoundrySession, sessionKey } from "./core/foundrySession";
 import { FoundrySignIn } from "./core/foundrySignIn";
+import { getLanguage, t } from "./core/i18n";
 import type { Job, JobSummary, Review, Selection, ServerInfo, SourceFile, WhoAmI } from "./core/models";
 import { PendingChange, ProposalConversation } from "./core/proposal";
-import { ApiError, CancelledError, ServerClient } from "./core/serverClient";
+import { ApiError, CancelledError, DevFactoryApi, ServerClient } from "./core/serverClient";
 import {
   MAX_CONTEXT_CHARS, MAX_FILES, findRoot, gitDiff, isTextFile, mayHoldSecrets, samePath, toRelative,
 } from "./core/workspace";
@@ -15,23 +17,42 @@ export type ModeId = "ask" | "edit" | "tests" | "fix" | "refactor" | "document" 
 
 interface Mode {
   id: ModeId;
-  label: string;
   kind?: string;
-  placeholder: string;
   /** Can be sent with an empty text box. */
   optional?: boolean;
 }
 
 export const MODES: Mode[] = [
-  { id: "ask", label: "Preguntar", placeholder: "¿Qué quieres saber de este código?" },
-  { id: "edit", label: "Editar", kind: "edit", placeholder: "Describe el cambio que quieres…" },
-  { id: "tests", label: "Tests", kind: "tests", placeholder: "(Opcional) qué casos probar…", optional: true },
-  { id: "fix", label: "Corregir", kind: "fix", placeholder: "Describe el error o pega el mensaje…" },
-  { id: "refactor", label: "Refactorizar", kind: "refactor", placeholder: "(Opcional) qué mejorar…", optional: true },
-  { id: "document", label: "Documentar", kind: "document", placeholder: "(Opcional) qué documentar…", optional: true },
-  { id: "review", label: "Revisar cambios", placeholder: "(Opcional) en qué fijarse…", optional: true },
-  { id: "job", label: "Tarea completa", placeholder: "Describe la tarea completa (se hace en el servidor)…" },
+  { id: "ask" },
+  { id: "edit", kind: "edit" },
+  { id: "tests", kind: "tests", optional: true },
+  { id: "fix", kind: "fix" },
+  { id: "refactor", kind: "refactor", optional: true },
+  { id: "document", kind: "document", optional: true },
+  { id: "review", optional: true },
+  { id: "job" },
 ];
+
+function modeText(id: ModeId): { label: string; placeholder: string; working: string } {
+  switch (id) {
+    case "ask":
+      return { label: t("Ask"), placeholder: t("What do you want to know about this code?"), working: t("Thinking about the answer…") };
+    case "edit":
+      return { label: t("Edit"), placeholder: t("Describe the change you want…"), working: t("Preparing the proposal…") };
+    case "tests":
+      return { label: t("Tests"), placeholder: t("(Optional) which cases to test…"), working: t("Writing the tests…") };
+    case "fix":
+      return { label: t("Fix"), placeholder: t("Describe the bug or paste the error…"), working: t("Looking for the fix…") };
+    case "refactor":
+      return { label: t("Refactor"), placeholder: t("(Optional) what to improve…"), working: t("Preparing the refactoring…") };
+    case "document":
+      return { label: t("Document"), placeholder: t("(Optional) what to document…"), working: t("Writing the documentation…") };
+    case "review":
+      return { label: t("Review changes"), placeholder: t("(Optional) what to look at…"), working: t("Reviewing the changes…") };
+    case "job":
+      return { label: t("Full task"), placeholder: t("Describe the full task (it runs on the server)…"), working: t("Sending the task…") };
+  }
+}
 
 const API_TOKEN_KEY = "devfactory.apiToken";
 const SENT_SECRETS_OK = new Set<string>();
@@ -59,7 +80,8 @@ export class Controller implements vscode.Disposable {
   private readonly statusItem: vscode.StatusBarItem;
   private readonly disposables: vscode.Disposable[] = [];
 
-  private client: ServerClient | undefined;
+  private client: DevFactoryApi | undefined;
+  private demo = false;
   private info: ServerInfo | undefined;
   private who: WhoAmI | undefined;
   private session: FoundrySession | undefined;
@@ -102,8 +124,10 @@ export class Controller implements vscode.Disposable {
         }
       }),
       vscode.workspace.onDidChangeConfiguration((event) => {
-        if (event.affectsConfiguration("devfactory.serverUrl")) {
+        if (event.affectsConfiguration("devfactory.serverUrl") || event.affectsConfiguration("devfactory.demoMode")) {
           this.disconnect();
+          this.clearResults();
+          this.job = undefined;
           void this.connect(true);
         }
       }),
@@ -122,6 +146,7 @@ export class Controller implements vscode.Disposable {
     const config = vscode.workspace.getConfiguration("devfactory");
     return {
       serverUrl: config.get<string>("serverUrl", "http://localhost:8080"),
+      demo: config.get<boolean>("demoMode", false),
       remember: config.get<boolean>("rememberSignIn", true),
       languages: config.get<string>("languages", "en").split(/[\s,;]+/).filter(Boolean),
       saveAfterApply: config.get<boolean>("saveAfterApply", false),
@@ -129,11 +154,14 @@ export class Controller implements vscode.Disposable {
   }
 
   private disconnect(): void {
+    this.jobFollow?.abort();
     this.client = undefined;
+    this.demo = false;
     this.info = undefined;
     this.who = undefined;
     this.session = undefined;
     this.signInHelper = undefined;
+    this.connectionError = "";
   }
 
   private async tokenFor(forceRefresh: boolean): Promise<string | undefined> {
@@ -149,12 +177,19 @@ export class Controller implements vscode.Disposable {
     return undefined;
   }
 
-  /** Reads the server's settings and who we are. `quiet` keeps errors in the panel only. */
+  /** Reads the server's settings and who we are (or starts the demo). `quiet` keeps errors in the panel only. */
   async connect(quiet = false): Promise<boolean> {
     const settings = this.settings();
-    this.connectionError = "";
     try {
       this.disconnect();
+      if (settings.demo) {
+        const demo = new DemoClient();
+        this.client = demo;
+        this.demo = true;
+        this.info = await demo.info();
+        this.who = await demo.whoami();
+        return true;
+      }
       const client = new ServerClient(settings.serverUrl, (force) => this.tokenFor(force));
       const info = await client.info();
       this.client = client;
@@ -168,12 +203,26 @@ export class Controller implements vscode.Disposable {
     } catch (error) {
       this.connectionError = describe(error);
       if (!quiet) {
-        void vscode.window.showErrorMessage(`DevFactory: ${this.connectionError}`);
+        void vscode.window.showErrorMessage(`DevFactory: ${this.connectionError}`, t("Try demo mode")).then((choice) => {
+          if (choice) {
+            void this.setDemo(true);
+          }
+        });
       }
       return false;
     } finally {
       this.notify();
     }
+  }
+
+  /** Turns demo mode on or off (a user setting, so it is kept across windows). */
+  async setDemo(on: boolean): Promise<void> {
+    await vscode.workspace.getConfiguration("devfactory").update("demoMode", on, vscode.ConfigurationTarget.Global);
+    // onDidChangeConfiguration reconnects.
+  }
+
+  async toggleDemo(): Promise<void> {
+    await this.setDemo(!this.settings().demo);
   }
 
   private async refreshWho(): Promise<void> {
@@ -194,39 +243,45 @@ export class Controller implements vscode.Disposable {
     }
   }
 
-  private async ensureConnected(): Promise<ServerClient> {
+  private async ensureConnected(): Promise<DevFactoryApi> {
     if (!this.client && !(await this.connect())) {
-      throw new Error(this.connectionError || "No hay conexión con el servidor.");
+      throw new Error(this.connectionError || t("There is no connection to the server."));
     }
     return this.client!;
   }
 
   async signIn(): Promise<void> {
     await this.ensureConnected();
+    if (this.demo) {
+      void vscode.window.showInformationMessage(t("Demo mode does not need a sign-in."));
+      return;
+    }
     if (!this.session || !this.signInHelper) {
-      void vscode.window.showInformationMessage("Este servidor no usa el inicio de sesión de Foundry: usa el token de la API (DevFactory: Guardar el token de la API).");
+      void vscode.window.showInformationMessage(t("This server does not use the Foundry sign-in: use the API token (DevFactory: Save the API token)."));
       return;
     }
     const session = this.session;
     const helper = this.signInHelper;
-    await this.withBusy("Esperando al inicio de sesión en el navegador…", async (signal) => {
+    await this.withBusy(t("Waiting for the sign-in in the browser…"), async (signal) => {
       await session.signIn(helper, (url) => vscode.env.openExternal(vscode.Uri.parse(url, true)), signal);
       await this.refreshWho();
-      this.status = this.who ? `Sesión iniciada como ${this.who.user}.` : "Sesión iniciada.";
+      this.status = this.who ? t("Signed in as {0}.", this.who.user) : t("Signed in.");
     });
   }
 
   async signOut(): Promise<void> {
     await this.session?.signOut();
-    this.who = undefined;
-    this.status = "Sesión de Foundry cerrada.";
+    if (!this.demo) {
+      this.who = undefined;
+    }
+    this.status = t("Signed out of Foundry.");
     this.notify();
   }
 
   async setApiToken(): Promise<void> {
     const token = await vscode.window.showInputBox({
-      title: "Token de la API de DevFactory",
-      prompt: "Solo para servidores en modo service o mixed. Se guarda en el almacén seguro del sistema. Vacío para borrarlo.",
+      title: t("DevFactory API token"),
+      prompt: t("Only for servers in service or mixed mode. It is kept in the system's secure store. Leave it empty to delete it."),
       password: true,
       ignoreFocusOut: true,
     });
@@ -265,7 +320,7 @@ export class Controller implements vscode.Disposable {
     if (!uris?.length) {
       uris = await vscode.window.showOpenDialog({
         canSelectMany: true,
-        openLabel: "Añadir al contexto",
+        openLabel: t("Add to context"),
         defaultUri: this.root ? vscode.Uri.file(this.root) : vscode.workspace.workspaceFolders?.[0]?.uri,
       });
     }
@@ -277,7 +332,7 @@ export class Controller implements vscode.Disposable {
       const root = this.rootFor(full);
       if (this.root && !samePath(root, this.root)) {
         this.contextFiles = [];
-        this.status = `${path.basename(full)} es de otro repositorio: se ha empezado un contexto nuevo.`;
+        this.status = t("{0} is in another repository: a new context was started.", path.basename(full));
       }
       this.root = root;
       const relative = toRelative(root, full);
@@ -285,11 +340,11 @@ export class Controller implements vscode.Disposable {
         continue;
       }
       if (this.contextFiles.length >= MAX_FILES) {
-        this.status = `Como mucho ${MAX_FILES} archivos en el contexto.`;
+        this.status = t("At most {0} files in the context.", MAX_FILES);
         break;
       }
       if (!isTextFile(full)) {
-        this.status = `${relative} no parece un archivo de texto o es demasiado grande.`;
+        this.status = t("{0} does not look like a text file, or it is too large.", relative);
         continue;
       }
       this.contextFiles.push({ full, relative });
@@ -315,17 +370,17 @@ export class Controller implements vscode.Disposable {
       items.unshift(active);
     }
     if (items.length === 0) {
-      throw new Error("Abre un archivo o añade alguno al contexto (botón «Añadir archivos…» o clic derecho → DevFactory).");
+      throw new Error(t("Open a file or add some to the context (\"Add files…\" or right click → DevFactory)."));
     }
     const root = this.root ?? this.rootFor(items[0].full);
     const files: SourceFile[] = [];
     let total = 0;
     for (const item of items.slice(0, MAX_FILES)) {
-      if (mayHoldSecrets(item.relative) && !SENT_SECRETS_OK.has(item.full)) {
-        const send = "Enviar igualmente";
+      if (!this.demo && mayHoldSecrets(item.relative) && !SENT_SECRETS_OK.has(item.full)) {
+        const send = t("Send anyway");
         const choice = await vscode.window.showWarningMessage(
-          `${item.relative} puede contener secretos.`,
-          { modal: true, detail: "Su contenido se enviaría al servidor de DevFactory y al modelo de Foundry." },
+          t("{0} may hold secrets.", item.relative),
+          { modal: true, detail: t("Its content would be sent to the DevFactory server and to the Foundry model.") },
           send,
         );
         if (choice !== send) {
@@ -341,10 +396,10 @@ export class Controller implements vscode.Disposable {
       files.push({ path: item.relative, content: text });
     }
     if (files.length === 0) {
-      throw new Error("No queda ningún archivo que enviar.");
+      throw new Error(t("There are no files left to send."));
     }
     if (total > MAX_CONTEXT_CHARS) {
-      throw new Error(`El contexto tiene ${total} caracteres y el límite es ${MAX_CONTEXT_CHARS}: quita algún archivo.`);
+      throw new Error(t("The context has {0} characters and the limit is {1}: remove a file.", total, MAX_CONTEXT_CHARS));
     }
     let selection: Selection | undefined;
     const editor = this.lastEditor;
@@ -371,7 +426,7 @@ export class Controller implements vscode.Disposable {
 
   private async withBusy(label: string, action: (signal: AbortSignal) => Promise<void>): Promise<void> {
     if (this.busy) {
-      void vscode.window.showInformationMessage("DevFactory ya está trabajando: espera o pulsa Cancelar.");
+      void vscode.window.showInformationMessage(t("DevFactory is already working: wait or press Cancel."));
       return;
     }
     const abort = new AbortController();
@@ -383,12 +438,12 @@ export class Controller implements vscode.Disposable {
       await action(abort.signal);
     } catch (error) {
       if (error instanceof CancelledError || abort.signal.aborted) {
-        this.status = "Cancelado.";
+        this.status = t("Cancelled.");
       } else {
         this.error = describe(error);
         if (error instanceof ApiError && error.needsSignIn && this.session) {
           this.who = undefined;
-          void vscode.window.showWarningMessage(`DevFactory: ${this.error}`, "Iniciar sesión en Foundry").then((choice) => {
+          void vscode.window.showWarningMessage(`DevFactory: ${this.error}`, t("Sign in to Foundry")).then((choice) => {
             if (choice) {
               void this.signIn();
             }
@@ -410,22 +465,18 @@ export class Controller implements vscode.Disposable {
     const mode = MODES.find((m) => m.id === this.mode)!;
     const input = text.trim();
     if (!input && !mode.optional) {
-      this.error = mode.id === "ask" ? "Escribe la pregunta." : "Describe lo que quieres.";
+      this.error = mode.id === "ask" ? t("Write the question.") : t("Describe what you want.");
       this.notify();
       return;
     }
-    const labels: Record<ModeId, string> = {
-      ask: "Pensando la respuesta…", edit: "Preparando la propuesta…", tests: "Escribiendo los tests…", fix: "Buscando la corrección…",
-      refactor: "Preparando la refactorización…", document: "Escribiendo la documentación…", review: "Revisando los cambios…", job: "Enviando la tarea…",
-    };
-    await this.withBusy(labels[mode.id], async (signal) => {
+    await this.withBusy(modeText(mode.id).working, async (signal) => {
       const client = await this.ensureConnected();
       if (mode.id === "ask") {
         const { files, selection } = await this.readContext();
         const response = await client.ask({ question: input, files, selection }, signal);
         this.clearResults();
         this.answer = { question: input, text: response.answer };
-        this.status = `${response.tokens} tokens.`;
+        this.status = this.demo ? "" : t("{0} tokens.", response.tokens);
       } else if (mode.kind) {
         await this.propose(client, mode.kind, input, signal);
       } else if (mode.id === "review") {
@@ -436,7 +487,7 @@ export class Controller implements vscode.Disposable {
     });
   }
 
-  private async propose(client: ServerClient, kind: string, instruction: string, signal: AbortSignal): Promise<void> {
+  private async propose(client: DevFactoryApi, kind: string, instruction: string, signal: AbortSignal): Promise<void> {
     let conversation = this.conversation;
     if (!conversation || conversation.kind !== kind) {
       const { files, selection } = await this.readContext();
@@ -448,43 +499,43 @@ export class Controller implements vscode.Disposable {
     this.conversation = conversation;
     const count = conversation.changes.length;
     this.status = count === 0
-      ? `No hay cambios propuestos (${proposal.tokens} tokens).`
-      : `${count} archivo(s) con cambios (${proposal.tokens} tokens). Revisa el diff y aplica lo que quieras; escribe otra instrucción para refinarla.`;
+      ? t("No changes proposed.")
+      : t("{0} file(s) with changes. Check the diff and apply what you want; write another instruction to refine it.", count);
   }
 
-  private async reviewChanges(client: ServerClient, request: string, signal: AbortSignal): Promise<void> {
+  private async reviewChanges(client: DevFactoryApi, request: string, signal: AbortSignal): Promise<void> {
     const start = this.root ?? this.activeFile()?.full ?? vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
     if (!start) {
-      throw new Error("Abre una carpeta o un archivo del repositorio para saber qué revisar.");
+      throw new Error(t("Open a folder or a file of the repository so DevFactory knows what to review."));
     }
     const root = this.root ?? this.rootFor(start);
     if (!fs.existsSync(path.join(root, ".git"))) {
-      throw new Error(`${root} no es un repositorio de Git.`);
+      throw new Error(t("{0} is not a Git repository.", root));
     }
     const diff = await gitDiff(root, MAX_CONTEXT_CHARS, signal);
     if (!diff.trim()) {
-      throw new Error("No hay cambios sin confirmar en el repositorio.");
+      throw new Error(t("There are no uncommitted changes in the repository."));
     }
     const review = await client.review({ diff, request, files: [] }, signal);
     this.clearResults();
     this.root = root;
-    this.review = { ...review, source: "Tus cambios sin confirmar" };
-    this.status = `${review.findings.length} hallazgo(s) (${review.tokens} tokens).`;
+    this.review = { ...review, source: t("Your uncommitted changes") };
+    this.status = t("{0} finding(s).", review.findings.length);
   }
 
   async reviewProposal(): Promise<void> {
     const conversation = this.conversation;
     const diff = conversation?.changes.filter((c) => c.status === "pending").map((c) => c.unifiedDiff()).join("") ?? "";
     if (!diff.trim()) {
-      this.error = "No hay cambios pendientes que revisar.";
+      this.error = t("There are no pending changes to review.");
       this.notify();
       return;
     }
-    await this.withBusy("Revisando la propuesta…", async (signal) => {
+    await this.withBusy(t("Reviewing the proposal…"), async (signal) => {
       const client = await this.ensureConnected();
       const review = await client.review({ diff, request: "Review this proposed change before it is applied.", files: [] }, signal);
-      this.review = { ...review, source: "La propuesta, antes de aplicarla" };
-      this.status = `${review.findings.length} hallazgo(s) en la propuesta (${review.tokens} tokens).`;
+      this.review = { ...review, source: t("The proposal, before applying it") };
+      this.status = t("{0} finding(s).", review.findings.length);
     });
   }
 
@@ -506,9 +557,10 @@ export class Controller implements vscode.Disposable {
       return;
     }
     try {
-      if (await applyChange(this.root, pending, this.settings().saveAfterApply)) {
+      const save = this.settings().saveAfterApply;
+      if (await applyChange(this.root, pending, save)) {
         this.conversation.markApplied(pending);
-        this.status = this.settings().saveAfterApply ? `Aplicado y guardado: ${pending.path}.` : `Aplicado: ${pending.path}. Guarda con Ctrl+S (Ctrl+Z lo deshace).`;
+        this.status = save ? t("Applied and saved: {0}.", pending.path) : t("Applied: {0}. Save with Ctrl+S (Ctrl+Z undoes it).", pending.path);
       }
     } catch (error) {
       pending.status = "failed";
@@ -554,7 +606,7 @@ export class Controller implements vscode.Disposable {
   }
 
   // --- Full tasks --------------------------------------------------------------------------------
-  private async startJob(client: ServerClient, prompt: string, signal: AbortSignal): Promise<void> {
+  private async startJob(client: DevFactoryApi, prompt: string, signal: AbortSignal): Promise<void> {
     const job = await client.createJob({ prompt, languages: this.settings().languages }, signal);
     this.clearResults();
     void this.followJob(job.id);
@@ -565,7 +617,7 @@ export class Controller implements vscode.Disposable {
     this.jobFollow?.abort();
     const follow = new AbortController();
     this.jobFollow = follow;
-    this.job = { id, status: "queued", text: "En cola…", progress: [], finished: false };
+    this.job = { id, status: "queued", text: t("Queued…"), progress: [], finished: false };
     this.notify();
     while (!follow.signal.aborted) {
       let job: Job;
@@ -573,7 +625,7 @@ export class Controller implements vscode.Disposable {
         job = await client.getJob(id, follow.signal);
       } catch (error) {
         if (!follow.signal.aborted && this.job?.id === id) {
-          this.job.text = `No se puede consultar la tarea: ${describe(error)}`;
+          this.job.text = t("Cannot read the task: {0}", describe(error));
           this.job.finished = true;
           this.notify();
         }
@@ -584,13 +636,13 @@ export class Controller implements vscode.Disposable {
       }
       this.job.status = job.status;
       this.job.progress = job.progress.map((line) => (line.length > 26 && line[10] === "T" ? `${line.slice(11, 19)} ${line.slice(26)}` : line));
-      this.job.text = jobText(job);
+      this.job.text = jobText(job, this.demo);
       this.job.finished = ["done", "error", "cancelled"].includes(job.status);
       this.notify();
       if (this.job.finished) {
         return;
       }
-      await new Promise((resolve) => setTimeout(resolve, 3000));
+      await new Promise((resolve) => setTimeout(resolve, this.demo ? 500 : 3000));
     }
   }
 
@@ -599,7 +651,7 @@ export class Controller implements vscode.Disposable {
     if (job && !job.finished) {
       await this.guard(async () => {
         await (await this.ensureConnected()).cancelJob(job.id);
-        job.text = "Cancelando…";
+        job.text = t("Cancelling…");
       });
     }
   }
@@ -612,16 +664,17 @@ export class Controller implements vscode.Disposable {
     const target = await vscode.window.showSaveDialog({
       defaultUri: vscode.Uri.file(path.join(this.root ?? vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? "", `devfactory-${job.id}.zip`)),
       filters: { Zip: ["zip"] },
-      saveLabel: "Guardar el resultado",
+      saveLabel: t("Save the result"),
     });
     if (!target) {
       return;
     }
-    await this.withBusy("Descargando el resultado…", async (signal) => {
+    await this.withBusy(t("Downloading the result…"), async (signal) => {
       const bytes = await (await this.ensureConnected()).downloadArtifacts(job.id, signal);
       await vscode.workspace.fs.writeFile(target, bytes);
-      this.status = `Guardado en ${target.fsPath}.`;
-      void vscode.window.showInformationMessage(`Resultado de la tarea guardado en ${target.fsPath}.`, "Mostrar en la carpeta").then((choice) => {
+      this.status = t("Saved to {0}.", target.fsPath);
+      const reveal = t("Show in folder");
+      void vscode.window.showInformationMessage(t("Task result saved to {0}.", target.fsPath), reveal).then((choice) => {
         if (choice) {
           void vscode.commands.executeCommand("revealFileInOS", target);
         }
@@ -630,10 +683,10 @@ export class Controller implements vscode.Disposable {
   }
 
   async listJobs(): Promise<void> {
-    await this.withBusy("Cargando tus tareas…", async (signal) => {
+    await this.withBusy(t("Loading your tasks…"), async (signal) => {
       const { jobs } = await (await this.ensureConnected()).listJobs(signal);
       this.jobs = jobs.slice(0, 15);
-      this.status = jobs.length ? "" : "No tienes tareas en el servidor.";
+      this.status = jobs.length ? "" : t("You have no tasks on the server.");
     });
   }
 
@@ -669,6 +722,9 @@ export class Controller implements vscode.Disposable {
         break;
       case "settings":
         await vscode.commands.executeCommand("workbench.action.openSettings", "devfactory");
+        break;
+      case "demo":
+        await this.setDemo(Boolean(message.value));
         break;
       case "signIn":
         await this.signIn();
@@ -716,7 +772,7 @@ export class Controller implements vscode.Disposable {
         break;
       case "newConversation":
         this.clearResults();
-        this.status = "Conversación nueva.";
+        this.status = t("New conversation.");
         this.notify();
         break;
       case "finding":
@@ -737,13 +793,14 @@ export class Controller implements vscode.Disposable {
         break;
       case "copy":
         await vscode.env.clipboard.writeText(this.answer?.text ?? "");
-        this.status = "Respuesta copiada.";
+        this.status = t("Answer copied.");
         this.notify();
         break;
     }
   }
 
-  private notify(): void {
+  /** Redraws the panel (also after the language changes). */
+  notify(): void {
     this.updateStatusItem();
     this.changed.fire();
   }
@@ -753,12 +810,15 @@ export class Controller implements vscode.Disposable {
     if (this.busy) {
       item.text = "$(sync~spin) DevFactory";
       item.tooltip = this.busy.label;
+    } else if (this.demo) {
+      item.text = `$(beaker) DevFactory ${t("demo")}`;
+      item.tooltip = t("Demo mode: no server or Foundry. Everything is an example.");
     } else if (this.who) {
       item.text = "$(hubot) DevFactory";
-      item.tooltip = `Conectado a ${this.client?.baseUrl} como ${this.who.user}`;
+      item.tooltip = t("Connected to {0} as {1}", this.client?.baseUrl ?? "", this.who.user);
     } else {
       item.text = "$(hubot) DevFactory $(circle-slash)";
-      item.tooltip = this.connectionError || "Sin conexión o sin iniciar sesión";
+      item.tooltip = this.connectionError || t("Not connected or not signed in");
     }
     item.show();
   }
@@ -770,11 +830,13 @@ export class Controller implements vscode.Disposable {
     const selectionLines = active && editor && !editor.selection.isEmpty ? `${editor.selection.start.line + 1}–${editor.selection.end.line + 1}` : "";
     const conversation = this.conversation;
     return {
-      modes: MODES.map(({ id, label, placeholder, optional }) => ({ id, label, placeholder, optional: Boolean(optional) })),
+      language: getLanguage(),
+      modes: MODES.map(({ id, optional }) => ({ id, label: modeText(id).label, placeholder: modeText(id).placeholder, optional: Boolean(optional) })),
       mode: this.mode,
       connection: {
         server: this.client?.baseUrl ?? this.settings().serverUrl,
         connected: Boolean(this.client),
+        demo: this.demo,
         error: this.connectionError,
         auth: this.info?.auth ?? "",
         foundry: Boolean(this.info?.foundry),
@@ -808,21 +870,20 @@ export class Controller implements vscode.Disposable {
   }
 }
 
-function jobText(job: Job): string {
+function jobText(job: Job, demo: boolean): string {
   switch (job.status) {
     case "queued":
-      return "En cola…";
+      return t("Queued…");
     case "running":
-      return "Trabajando… (la tarea sigue en el servidor aunque cierres VS Code)";
+      return demo ? t("Working… (simulated)") : t("Working… (the task goes on on the server even if you close VS Code)");
     case "done": {
       const result = job.result?.status;
-      const tests = result === "passed" ? "todas las pruebas pasan" : result === "tests_failed" ? "hay pruebas que fallan" : "pruebas no ejecutadas";
-      return `Terminada: ${tests}.`;
+      return result === "passed" ? t("Finished: all the tests pass.") : result === "tests_failed" ? t("Finished: some tests fail.") : t("Finished: the tests were not run.");
     }
     case "cancelled":
-      return "Cancelada.";
+      return t("Cancelled.");
     default:
-      return `Error: ${job.error ?? "desconocido"}`;
+      return t("Error: {0}", job.error ?? "?");
   }
 }
 

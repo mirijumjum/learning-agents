@@ -1,5 +1,6 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import * as http from "node:http";
+import { getLanguage, t } from "./i18n";
 import type { FoundryInfo } from "./models";
 
 /** What Foundry gave after a sign-in. The refresh token changes every time it is used. */
@@ -58,11 +59,11 @@ export class FoundrySignIn {
    */
   async signIn(openBrowser: (url: string) => unknown, signal?: AbortSignal): Promise<FoundryTokens> {
     if (!this.foundry.client_id?.trim()) {
-      throw new SignInError("El servidor no tiene configurada la aplicación de Foundry (DEVFACTORY_FOUNDRY_OAUTH_CLIENT_ID).");
+      throw new SignInError(t("The server has no Foundry application configured (DEVFACTORY_FOUNDRY_OAUTH_CLIENT_ID)."));
     }
     const redirect = new URL(this.foundry.redirect_uri);
     if (redirect.protocol !== "http:" || !["127.0.0.1", "localhost", "[::1]"].includes(redirect.hostname)) {
-      throw new SignInError(`La dirección de vuelta debe ser http://127.0.0.1:<puerto>/... o http://localhost:<puerto>/..., no ${redirect}.`);
+      throw new SignInError(t("The redirect address must be http://127.0.0.1:<port>/... or http://localhost:<port>/..., not {0}.", String(redirect)));
     }
     const { verifier, challenge } = createPkce();
     const state = randomBytes(16).toString("base64url");
@@ -76,7 +77,7 @@ export class FoundrySignIn {
         await openBrowser(authorizeUrl(this.foundry, state, challenge));
       } catch (error) {
         stop.abort();
-        throw new SignInError(`No se pudo abrir el navegador: ${error instanceof Error ? error.message : String(error)}`);
+        throw new SignInError(t("Could not open the browser: {0}", error instanceof Error ? error.message : String(error)));
       }
       return await this.post({
         grant_type: "authorization_code",
@@ -104,15 +105,15 @@ export class FoundrySignIn {
         signal: AbortSignal.timeout(60_000),
       });
     } catch (error) {
-      throw new SignInError(`No se puede conectar con Foundry: ${error instanceof Error ? error.message : String(error)}`);
+      throw new SignInError(t("Cannot reach Foundry: {0}", error instanceof Error ? error.message : String(error)));
     }
     if (!response.ok) {
       // Never show the body: it may echo what was sent.
-      throw new SignInError(`Foundry rechazó el inicio de sesión (HTTP ${response.status}).`);
+      throw new SignInError(t("Foundry refused the sign-in (HTTP {0}).", response.status));
     }
     const body = (await response.json()) as { access_token?: string; expires_in?: number; refresh_token?: string };
     if (!body.access_token) {
-      throw new SignInError("Foundry no envió el token de acceso.");
+      throw new SignInError(t("Foundry sent no access token."));
     }
     const seconds = typeof body.expires_in === "number" ? body.expires_in : 3600;
     return { accessToken: body.access_token, expiresAt: Date.now() + seconds * 1000, refreshToken: body.refresh_token || undefined };
@@ -144,7 +145,7 @@ class LoopbackListener {
         }
         listener.close();
         const code = (error as NodeJS.ErrnoException).code ?? String(error);
-        throw new SignInError(`El puerto ${port} está ocupado (${code}): cierra el otro programa o cambia la dirección de vuelta.`);
+        throw new SignInError(t("Port {0} is busy ({1}): close the other program or change the redirect address.", port, code));
       }
     }
     return listener;
@@ -152,13 +153,13 @@ class LoopbackListener {
 
   waitForCode(state: string, signal?: AbortSignal): Promise<string> {
     return new Promise<string>((resolve, reject) => {
-      const timer = setTimeout(() => finish(new SignInError("El inicio de sesión se canceló o tardó más de 5 minutos.")), SIGN_IN_TIMEOUT_MS);
-      const onAbort = () => finish(new SignInError("Inicio de sesión cancelado."));
+      const timer = setTimeout(() => finish(new SignInError(t("The sign-in was cancelled or took longer than 5 minutes."))), SIGN_IN_TIMEOUT_MS);
+      const onAbort = () => finish(new SignInError(t("Sign-in cancelled.")));
       signal?.addEventListener("abort", onAbort, { once: true });
       const finish = (result: string | Error) => {
         clearTimeout(timer);
         signal?.removeEventListener("abort", onAbort);
-        this.handler = (_, response) => respond(response, 410, "Este inicio de sesión ya terminó.");
+        this.handler = (_, response) => respond(response, 410, t("This sign-in has already finished."));
         if (typeof result === "string") {
           resolve(result);
         } else {
@@ -167,31 +168,31 @@ class LoopbackListener {
       };
       this.handler = (request, response) => {
         if (request.method !== "GET") {
-          respond(response, 405, "Método no permitido.");
+          respond(response, 405, t("Method not allowed."));
           return;
         }
         const target = new URL(request.url ?? "/", this.redirect);
         if (target.pathname !== this.redirect.pathname) {
-          respond(response, 404, "No encontrado.");
+          respond(response, 404, t("Not found."));
           return;
         }
         const query = target.searchParams;
         if (!sameText(query.get("state") ?? "", state)) {
-          respond(response, 400, "Este enlace de inicio de sesión no es el que abrió DevFactory. Vuelve a iniciar sesión desde VS Code.");
+          respond(response, 400, t("This sign-in link is not the one DevFactory opened. Start the sign-in again from VS Code."));
           return;
         }
         const error = query.get("error");
         if (error) {
-          respond(response, 400, "Foundry no ha iniciado tu sesión. Puedes cerrar esta pestaña.");
-          finish(new SignInError(`Foundry no ha iniciado tu sesión: ${error}.`));
+          respond(response, 400, t("Foundry did not sign you in. You can close this tab."));
+          finish(new SignInError(t("Foundry did not sign you in: {0}.", error)));
           return;
         }
         const code = query.get("code");
         if (!code) {
-          respond(response, 400, "Foundry no envió el código.");
+          respond(response, 400, t("Foundry sent no code."));
           return;
         }
-        respond(response, 200, "Sesión iniciada en Foundry. Puedes cerrar esta pestaña y volver a VS Code.");
+        respond(response, 200, t("You are signed in to Foundry. You can close this tab and go back to VS Code."));
         finish(code);
       };
     });
@@ -213,7 +214,7 @@ function sameText(a: string, b: string): boolean {
 
 function respond(response: http.ServerResponse, status: number, message: string): void {
   const escaped = message.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-  const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>DevFactory</title></head>` +
+  const html = `<!DOCTYPE html><html lang="${getLanguage()}"><head><meta charset="utf-8"><title>DevFactory</title></head>` +
     `<body style="font-family:Segoe UI,sans-serif;margin:3em"><h2>DevFactory</h2><p>${escaped}</p></body></html>`;
   response.writeHead(status, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", Connection: "close" });
   response.end(html);

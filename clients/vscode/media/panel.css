@@ -354,3 +354,13 @@ pre code {
   overflow-y: auto;
   white-space: pre-wrap;
 }
+
+.connection.demo {
+  padding: 6px 8px;
+  border: 1px dashed var(--vscode-editorWarning-foreground, #cca700);
+  border-radius: 3px;
+}
+
+.dot.demo::before {
+  background: var(--vscode-editorWarning-foreground, #cca700);
+}

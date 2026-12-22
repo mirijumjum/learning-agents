@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { execFile } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { t } from "./i18n";
 
 /** Same limits as the Visual Studio client and the server. */
 export const MAX_FILES = 60;
@@ -34,7 +35,7 @@ function sameOrInside(root: string, full: string): boolean {
 export function toRelative(root: string, fullPath: string): string {
   const relative = path.relative(path.resolve(root), path.resolve(fullPath));
   if (!relative || relative.startsWith("..") || path.isAbsolute(relative)) {
-    throw new Error(`${fullPath} está fuera de la carpeta del proyecto ${root}.`);
+    throw new Error(t("{0} is outside the project folder {1}.", fullPath, root));
   }
   return relative.split(path.sep).join("/");
 }
@@ -45,24 +46,24 @@ export function toRelative(root: string, fullPath: string): string {
  */
 export function toFull(root: string, relative: string): string {
   if (!relative?.trim() || path.isAbsolute(relative) || relative.includes(":") || relative.startsWith("/") || relative.startsWith("\\")) {
-    throw new Error(`«${relative}» no es una ruta relativa.`);
+    throw new Error(t("\"{0}\" is not a relative path.", relative));
   }
   const parts = relative.replace(/\\/g, "/").split("/");
   if (parts.some((p) => p === "" || p === "." || p === ".." || p.toLowerCase() === ".git")) {
-    throw new Error(`«${relative}» no está permitida.`);
+    throw new Error(t("\"{0}\" is not allowed.", relative));
   }
   const fullRoot = path.resolve(root);
   const full = path.resolve(fullRoot, ...parts);
   if (!sameOrInside(fullRoot, full) || full === fullRoot) {
-    throw new Error(`«${relative}» está fuera de la carpeta del proyecto.`);
+    throw new Error(t("\"{0}\" is outside the project folder.", relative));
   }
   for (let dir = path.dirname(full); sameOrInside(fullRoot, dir) && dir !== fullRoot; dir = path.dirname(dir)) {
     if (fs.existsSync(dir) && fs.lstatSync(dir).isSymbolicLink()) {
-      throw new Error(`«${relative}» pasa por un enlace; cámbialo a mano.`);
+      throw new Error(t("\"{0}\" goes through a link; change it by hand.", relative));
     }
   }
   if (fs.existsSync(full) && fs.lstatSync(full).isSymbolicLink()) {
-    throw new Error(`«${relative}» es un enlace; cámbialo a mano.`);
+    throw new Error(t("\"{0}\" is a link; change it by hand.", relative));
   }
   return full;
 }
@@ -150,7 +151,7 @@ export function git(root: string, args: string[], signal?: AbortSignal): Promise
     execFile("git", ["-c", "core.quotepath=off", ...args], { cwd: root, maxBuffer: 64 * 1024 * 1024, signal, windowsHide: true, encoding: "utf8" }, (error, stdout, stderr) => {
       if (error) {
         const missing = (error as NodeJS.ErrnoException).code === "ENOENT";
-        reject(new Error(missing ? "Git no está instalado o no está en el PATH." : `git ${args[0]}: ${(stderr || error.message).trim()}`));
+        reject(new Error(missing ? t("Git is not installed or not on the PATH.") : `git ${args[0]}: ${(stderr || error.message).trim()}`));
       } else {
         resolve(stdout);
       }
@@ -169,7 +170,7 @@ export async function gitDiff(root: string, maxChars = MAX_CONTEXT_CHARS, signal
     }
   }
   if (diff.length > maxChars) {
-    throw new Error(`Los cambios son demasiado grandes para revisarlos de una vez (${diff.length} caracteres); confirma una parte primero.`);
+    throw new Error(t("The changes are too large to review at once ({0} characters); commit part of them first.", diff.length));
   }
   return diff;
 }

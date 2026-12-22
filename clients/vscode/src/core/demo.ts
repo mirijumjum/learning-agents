@@ -1,0 +1,271 @@
+import { t } from "./i18n";
+import {
+  AskRequest, AskResponse, Job, JobRequest, JobSummary, KINDS, Proposal, ProposeRequest, Review, ReviewRequest, ServerInfo, WhoAmI,
+} from "./models";
+import { CancelledError, DevFactoryApi } from "./serverClient";
+import { zip } from "./zip";
+
+/** Marks the comment the demo adds, so a refinement replaces it instead of adding another. */
+export const DEMO_MARKER = "DevFactory demo";
+
+type Comment = { start: string; end?: string };
+
+const LINE_COMMENTS: Record<string, string> = {
+  "//": "cs csx js mjs cjs jsx ts tsx java c h cc cpp cxx hpp hh go rs swift kt kts scala dart php fs fsx groovy gradle scss less proto jsonc",
+  "#": "py pyw rb sh bash zsh ps1 psm1 psd1 yml yaml toml r pl pm conf cfg ini properties tf hcl cmake dockerfile makefile gitignore env",
+  "--": "sql lua hs",
+  "'": "vb vbs bas",
+  "REM": "bat cmd",
+  "%": "tex m erl",
+  ";": "asm clj lisp",
+};
+const BLOCK_COMMENTS: Record<string, Comment> = {
+  html: { start: "<!--", end: "-->" },
+  htm: { start: "<!--", end: "-->" },
+  xml: { start: "<!--", end: "-->" },
+  xaml: { start: "<!--", end: "-->" },
+  csproj: { start: "<!--", end: "-->" },
+  vbproj: { start: "<!--", end: "-->" },
+  props: { start: "<!--", end: "-->" },
+  targets: { start: "<!--", end: "-->" },
+  config: { start: "<!--", end: "-->" },
+  resx: { start: "<!--", end: "-->" },
+  svg: { start: "<!--", end: "-->" },
+  md: { start: "<!--", end: "-->" },
+  vue: { start: "<!--", end: "-->" },
+  razor: { start: "@*", end: "*@" },
+  cshtml: { start: "@*", end: "*@" },
+  css: { start: "/*", end: "*/" },
+};
+
+/** How to write a comment in this file, or undefined if the format has none (JSON). */
+export function commentSyntax(path: string): Comment | undefined {
+  const name = path.toLowerCase().split("/").pop() ?? "";
+  const extension = name.includes(".") ? name.slice(name.lastIndexOf(".") + 1) : name;
+  if (extension === "json") {
+    return undefined;
+  }
+  if (BLOCK_COMMENTS[extension]) {
+    return BLOCK_COMMENTS[extension];
+  }
+  for (const [start, extensions] of Object.entries(LINE_COMMENTS)) {
+    if (extensions.split(" ").includes(extension)) {
+      return { start };
+    }
+  }
+  return { start: "//" }; // unknown: the most common style
+}
+
+function kindText(kind: string): string {
+  switch (kind) {
+    case "tests":
+      return t("the tests for this code would go here");
+    case "fix":
+      return t("the fix would go here");
+    case "refactor":
+      return t("the refactoring would go here");
+    case "document":
+      return t("the documentation would go here");
+    default:
+      return t("example change");
+  }
+}
+
+/**
+ * The file with one demo comment: above the selected lines, or at the top (after a shebang or an XML
+ * declaration). An earlier demo comment is removed first, so refinements replace it.
+ */
+export function addDemoComment(path: string, content: string, instruction: string, kind: string, selectionLine?: number): string | undefined {
+  const syntax = commentSyntax(path);
+  if (!syntax) {
+    return undefined;
+  }
+  const lines = content.replace(/\r\n/g, "\n").split("\n");
+  let target = selectionLine && selectionLine >= 1 ? Math.min(selectionLine - 1, lines.length) : 0;
+  const kept: string[] = [];
+  lines.forEach((line, index) => {
+    if (line.includes(DEMO_MARKER)) {
+      if (index < target) {
+        target--;
+      }
+    } else {
+      kept.push(line);
+    }
+  });
+  if (!selectionLine && kept.length > 0 && (kept[0].startsWith("#!") || kept[0].startsWith("<?xml"))) {
+    target = 1;
+  }
+  const indent = (kept[target] ?? "").match(/^\s*/)?.[0] ?? "";
+  const what = instruction.replace(/\s+/g, " ").trim().slice(0, 120) || kindText(kind);
+  const text = `${DEMO_MARKER}: ${t("example proposal, no model was used")} (${what})`.replace(/\*\//g, "* /").replace(/-->/g, "- ->");
+  kept.splice(target, 0, `${indent}${syntax.start} ${text}${syntax.end ? ` ${syntax.end}` : ""}`);
+  return kept.join("\n");
+}
+
+/** The file and first new line in a unified diff, for the demo finding. */
+export function firstChangedLine(diff: string): { path: string; line: number } | undefined {
+  let path: string | undefined;
+  let line = 0;
+  for (const text of diff.split("\n")) {
+    if (text.startsWith("+++ ")) {
+      const target = text.slice(4).trim();
+      path = target.startsWith("b/") ? target.slice(2) : undefined;
+      continue;
+    }
+    const hunk = text.match(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/);
+    if (hunk) {
+      line = Number(hunk[1]);
+      continue;
+    }
+    if (!path || text.startsWith("--- ") || text.startsWith("diff ")) {
+      continue;
+    }
+    if (text.startsWith("+")) {
+      return { path, line: Math.max(1, line) };
+    }
+    if (text.startsWith(" ")) {
+      line++;
+    }
+  }
+  return undefined;
+}
+
+function pause(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new CancelledError());
+      return;
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(new CancelledError());
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+function timestamp(date: Date): string {
+  return `${date.toISOString().slice(0, 19)}+00:00`; // the server's format
+}
+
+interface DemoJob {
+  id: string;
+  prompt: string;
+  created: number;
+  cancelled: boolean;
+}
+
+/**
+ * Stands in for the DevFactory server, with no server, model or network: to try the extension.
+ * The chat always gives the same answer; proposals add a comment to the open file.
+ */
+export class DemoClient implements DevFactoryApi {
+  readonly baseUrl = "demo://devfactory/";
+  private readonly jobs = new Map<string, DemoJob>();
+  private nextJob = 1;
+
+  constructor(
+    private readonly delayMs = 600,
+    private readonly stepMs = 1500,
+  ) {}
+
+  async info(): Promise<ServerInfo> {
+    return { name: "DevFactory", version: "demo", auth: "demo", enabled: true, kinds: [...KINDS], languages: ["en"] };
+  }
+
+  async whoami(): Promise<WhoAmI> {
+    return { user: t("demo"), auth: "demo", provider: "demo", models: { strong: "demo", fast: "demo" } };
+  }
+
+  async ask(_request: AskRequest, signal?: AbortSignal): Promise<AskResponse> {
+    await pause(this.delayMs, signal);
+    return {
+      answer: t(
+        "**Demo mode.** This answer is always the same: DevFactory is not connected to a server or to Palantir Foundry, so no model has read your code.\n\nWhat you can try:\n\n- **Edit**, **Tests**, **Fix**, **Refactor** and **Document** propose a comment in the open file (above the selection, if there is one). Open the diff, then apply or discard it, or write another instruction to refine it.\n- **Review changes** gives an example finding on your first uncommitted change.\n- **Full task** shows simulated progress and gives you a small zip.\n\nTo use the real agents, turn off demo mode and connect to your DevFactory server.",
+      ),
+      tokens: 0,
+    };
+  }
+
+  async propose(request: ProposeRequest, signal?: AbortSignal): Promise<Proposal> {
+    await pause(this.delayMs, signal);
+    const selected = request.selection && request.files.find((f) => f.path === request.selection?.path);
+    const file = selected ?? request.files[0];
+    if (!file) {
+      throw new Error(t("Open a file first."));
+    }
+    const content = addDemoComment(file.path, file.content, request.instruction, request.kind, selected ? request.selection?.start_line : undefined);
+    if (content === undefined) {
+      return { summary: t("Demo mode: {0} has no comment syntax (JSON), so there is nothing to propose. Try a code file.", file.path), changes: [], tokens: 0 };
+    }
+    return {
+      summary: t("**Demo mode**: no model was used. I added a comment to `{0}` so you can try the diff, apply and discard.", file.path),
+      changes: [{ path: file.path, action: "modify", content, diff: "" }],
+      tokens: 0,
+    };
+  }
+
+  async review(request: ReviewRequest, signal?: AbortSignal): Promise<Review> {
+    await pause(this.delayMs, signal);
+    const where = firstChangedLine(request.diff);
+    return {
+      summary: t("**Demo review**: always the same. No model read your changes."),
+      findings: where ? [{ ...where, severity: "info", message: t("Example finding: click it to go to this line.") }] : [],
+      tokens: 0,
+    };
+  }
+
+  async createJob(request: JobRequest): Promise<JobSummary> {
+    const id = `demo-${this.nextJob++}`;
+    this.jobs.set(id, { id, prompt: request.prompt, created: Date.now(), cancelled: false });
+    return { id, status: "queued" };
+  }
+
+  async listJobs(): Promise<{ jobs: JobSummary[] }> {
+    const jobs = await Promise.all([...this.jobs.keys()].reverse().map((id) => this.getJob(id)));
+    return { jobs };
+  }
+
+  async getJob(id: string): Promise<Job> {
+    const job = this.jobs.get(id);
+    if (!job) {
+      throw new Error(t("There is no task {0}.", id));
+    }
+    const steps = [t("Planning the work"), t("Writing the code"), t("Writing the tests"), t("Running the tests"), t("Writing the documentation")];
+    const elapsed = Date.now() - job.created;
+    const reached = Math.min(steps.length, Math.floor(elapsed / this.stepMs) + 1);
+    const progress = steps.slice(0, reached).map((step, i) => `${timestamp(new Date(job.created + i * this.stepMs))} ${step}`);
+    const done = !job.cancelled && elapsed >= steps.length * this.stepMs;
+    const status = job.cancelled ? "cancelled" : done ? "done" : "running";
+    return {
+      id,
+      status,
+      prompt: job.prompt,
+      created: timestamp(new Date(job.created)),
+      finished: done || job.cancelled ? timestamp(new Date()) : null,
+      progress,
+      error: null,
+      result: done ? { status: "passed" } : undefined,
+    };
+  }
+
+  async cancelJob(id: string): Promise<JobSummary> {
+    const job = this.jobs.get(id);
+    if (job) {
+      job.cancelled = true;
+    }
+    return { id, status: "cancelling" };
+  }
+
+  async downloadArtifacts(id: string): Promise<Uint8Array> {
+    const job = this.jobs.get(id);
+    return zip([{
+      name: "README.txt",
+      content: t("DevFactory demo mode\n\nThis is an example result: no code was generated.\nTask: {0}\n", job?.prompt ?? id),
+    }]);
+  }
+}

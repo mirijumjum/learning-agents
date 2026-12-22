@@ -4,7 +4,29 @@ Los agentes de DevFactory dentro de VS Code. La extensión habla con el **servid
 este usa los modelos de **Palantir Foundry** con el usuario de cada desarrollador. En el PC no hay ningún
 secreto de Foundry: solo la sesión de cada persona, guardada cifrada en el almacén seguro del sistema.
 
-Hace lo mismo que la extensión de Visual Studio (`clients/visualstudio`) y usa la misma API.
+Hace lo mismo que la extensión de Visual Studio (`clients/visualstudio`) y usa la misma API. Además
+tiene un **modo demo** que funciona sin servidor ni Palantir, y está en **inglés y español**.
+
+## Modo demo (sin servidor ni Palantir)
+
+Para probar la extensión sin nada más: ajuste **DevFactory: Demo Mode**, el botón **Probar el modo demo**
+del panel cuando no hay conexión, o el comando **DevFactory: Activar o desactivar el modo demo** (también en
+el icono del matraz de la cabecera del panel). Nada sale del PC.
+
+| Modo | En la demo |
+|---|---|
+| Preguntar | Responde siempre lo mismo: explica que es una demo y qué se puede probar |
+| Editar, Tests, Corregir, Refactorizar, Documentar | Propone un comentario `DevFactory demo: …` en el archivo abierto, encima de la selección si la hay, con la sintaxis de comentario del lenguaje (`//`, `#`, `--`, `<!-- -->`, `/* */`…). Se ve en el diff y se aplica o descarta como un cambio real. Al refinar, el comentario se sustituye, no se duplica. Los JSON no admiten comentarios: no se propone nada |
+| Revisar cambios | Un hallazgo de ejemplo en tu primer cambio sin confirmar (necesita un repositorio de Git) |
+| Tarea completa | Progreso simulado en unos segundos y un zip con un `README.txt` de ejemplo |
+
+## Idiomas
+
+Inglés y español. El panel y los mensajes siguen el idioma de VS Code, o el que fijes en **DevFactory:
+Language** (`auto`, `en`, `es`). Los menús, los comandos y los ajustes siguen siempre el idioma de VS Code
+(`package.nls.json` y `package.nls.es.json`). Los textos están en inglés en el código y su traducción en
+`l10n/bundle.l10n.es.json`; un test comprueba que todos están traducidos. Los mensajes de error que manda
+el servidor llegan en inglés.
 
 ## Qué hace
 
@@ -50,7 +72,7 @@ envían sin confirmarlo. Límites: 60 archivos y 380.000 caracteres.
 cd clients/vscode
 npm install
 npm run package          # crea devfactory.vsix
-code --install-extension devfactory.vsix
+code --install-extension devfactory.vsix --force
 ```
 
 ## Conectar
@@ -63,8 +85,9 @@ code --install-extension devfactory.vsix
 4. Servidor en modo `service` (pruebas): **DevFactory: Guardar el token de la API** en la paleta de comandos
    (se guarda cifrado), o la variable de entorno `DEVFACTORY_API_TOKEN`.
 
-Ajustes: `devfactory.serverUrl`, `devfactory.rememberSignIn`, `devfactory.languages` (traducciones de las
-tareas completas) y `devfactory.saveAfterApply`.
+Ajustes: `devfactory.serverUrl`, `devfactory.demoMode`, `devfactory.language` (idioma del panel),
+`devfactory.rememberSignIn`, `devfactory.languages` (traducciones de la documentación de las tareas
+completas) y `devfactory.saveAfterApply`.
 
 ## Desarrollo
 
@@ -79,10 +102,11 @@ Para depurar: abre `clients/vscode` en VS Code y pulsa F5 (Extension Development
 
 | Carpeta | Contenido |
 |---|---|
-| `src/core/` | Sin dependencias de VS Code: cliente del servidor, login de Foundry (PKCE), sesión, reglas de rutas, diff, propuestas |
+| `src/core/` | Sin dependencias de VS Code: cliente del servidor, cliente de demo, idiomas, login de Foundry (PKCE), sesión, reglas de rutas, diff, propuestas |
+| `l10n/`, `package.nls*.json` | Traducciones al español del panel y de los menús |
 | `src/` | Extensión: controlador del panel, comandos, operaciones sobre el editor |
 | `media/` | El panel (HTML sin recursos externos, con política de seguridad de contenido) |
-| `src/test/` | Tests del núcleo y prueba de punta a punta contra un servidor |
+| `src/test/` | Tests del núcleo, del modo demo, de las traducciones y prueba de punta a punta contra un servidor |
 
 ## Limitaciones
 

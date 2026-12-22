@@ -19,7 +19,7 @@ un servidor prestado en el trabajo, accesible solo desde la red local.
 | [07-copilot-agent.md](07-copilot-agent.md) | (English) GitHub Copilot as the agent: coding agent, CLI or SDK, instead of or inside DevFactory |
 | [08-foundry-y-extensiones.md](08-foundry-y-extensiones.md) | **Arquitectura final**: modelos de Palantir Foundry, runner de GitHub Actions en el servidor y extensiones propias para Visual Studio y VS Code, paso a paso |
 | [09-extension-visual-studio.md](09-extension-visual-studio.md) | **Extensión de Visual Studio completa**: preguntar, proponer y aplicar cambios, pruebas, revisión; cada desarrollador inicia sesión en Foundry y no queda ningún secreto en los PC ni en el servidor |
-| [../../clients/vscode](../../clients/vscode/README.md) | **Extensión de VS Code**: lo mismo que la de Visual Studio (8 modos, propuestas con el editor de diferencias de VS Code, revisión de Git, tareas completas), con el mismo inicio de sesión en Foundry |
+| [../../clients/vscode](../../clients/vscode/README.md) | **Extensión de VS Code**: lo mismo que la de Visual Studio (8 modos, propuestas con el editor de diferencias de VS Code, revisión de Git, tareas completas), con el mismo inicio de sesión en Foundry; modo demo sin servidor ni Palantir; inglés y español |
 
 ## Resumen de la decisión
 

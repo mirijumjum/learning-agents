@@ -1,8 +1,8 @@
 {
   "name": "devfactory",
-  "displayName": "DevFactory",
-  "description": "Los agentes de DevFactory en VS Code: preguntar, proponer cambios, revisar y tareas completas, con el servidor local y los modelos de Palantir Foundry.",
-  "version": "0.1.0",
+  "displayName": "%displayName%",
+  "description": "%description%",
+  "version": "0.2.0",
   "publisher": "devfactory-local",
   "private": true,
   "license": "UNLICENSED",
@@ -20,7 +20,7 @@
       "activitybar": [
         {
           "id": "devfactory",
-          "title": "DevFactory",
+          "title": "%view.container%",
           "icon": "media/devfactory.svg"
         }
       ]
@@ -30,51 +30,167 @@
         {
           "type": "webview",
           "id": "devfactory.panel",
-          "name": "Asistente"
+          "name": "%view.panel%"
         }
       ]
     },
     "commands": [
-      { "command": "devfactory.openPanel", "title": "Abrir el panel", "category": "DevFactory", "icon": "$(hubot)" },
-      { "command": "devfactory.ask", "title": "Preguntar sobre este código", "category": "DevFactory" },
-      { "command": "devfactory.explain", "title": "Explicar este código", "category": "DevFactory" },
-      { "command": "devfactory.propose", "title": "Proponer un cambio", "category": "DevFactory" },
-      { "command": "devfactory.tests", "title": "Generar tests", "category": "DevFactory" },
-      { "command": "devfactory.fix", "title": "Corregir un error", "category": "DevFactory" },
-      { "command": "devfactory.refactor", "title": "Refactorizar", "category": "DevFactory" },
-      { "command": "devfactory.document", "title": "Documentar", "category": "DevFactory" },
-      { "command": "devfactory.reviewChanges", "title": "Revisar mis cambios (git)", "category": "DevFactory" },
-      { "command": "devfactory.fullTask", "title": "Tarea completa en el servidor", "category": "DevFactory" },
-      { "command": "devfactory.addFile", "title": "Añadir al contexto", "category": "DevFactory" },
-      { "command": "devfactory.connect", "title": "Conectar con el servidor", "category": "DevFactory" },
-      { "command": "devfactory.signIn", "title": "Iniciar sesión en Foundry", "category": "DevFactory" },
-      { "command": "devfactory.signOut", "title": "Cerrar sesión de Foundry", "category": "DevFactory" },
-      { "command": "devfactory.setApiToken", "title": "Guardar el token de la API (modo servicio)", "category": "DevFactory" }
+      {
+        "command": "devfactory.openPanel",
+        "title": "%command.openPanel%",
+        "category": "DevFactory",
+        "icon": "$(hubot)"
+      },
+      {
+        "command": "devfactory.ask",
+        "title": "%command.ask%",
+        "category": "DevFactory"
+      },
+      {
+        "command": "devfactory.explain",
+        "title": "%command.explain%",
+        "category": "DevFactory"
+      },
+      {
+        "command": "devfactory.propose",
+        "title": "%command.propose%",
+        "category": "DevFactory"
+      },
+      {
+        "command": "devfactory.tests",
+        "title": "%command.tests%",
+        "category": "DevFactory"
+      },
+      {
+        "command": "devfactory.fix",
+        "title": "%command.fix%",
+        "category": "DevFactory"
+      },
+      {
+        "command": "devfactory.refactor",
+        "title": "%command.refactor%",
+        "category": "DevFactory"
+      },
+      {
+        "command": "devfactory.document",
+        "title": "%command.document%",
+        "category": "DevFactory"
+      },
+      {
+        "command": "devfactory.reviewChanges",
+        "title": "%command.reviewChanges%",
+        "category": "DevFactory"
+      },
+      {
+        "command": "devfactory.fullTask",
+        "title": "%command.fullTask%",
+        "category": "DevFactory"
+      },
+      {
+        "command": "devfactory.addFile",
+        "title": "%command.addFile%",
+        "category": "DevFactory"
+      },
+      {
+        "command": "devfactory.connect",
+        "title": "%command.connect%",
+        "category": "DevFactory"
+      },
+      {
+        "command": "devfactory.toggleDemo",
+        "title": "%command.toggleDemo%",
+        "category": "DevFactory",
+        "icon": "$(beaker)"
+      },
+      {
+        "command": "devfactory.signIn",
+        "title": "%command.signIn%",
+        "category": "DevFactory"
+      },
+      {
+        "command": "devfactory.signOut",
+        "title": "%command.signOut%",
+        "category": "DevFactory"
+      },
+      {
+        "command": "devfactory.setApiToken",
+        "title": "%command.setApiToken%",
+        "category": "DevFactory"
+      }
     ],
     "submenus": [
-      { "id": "devfactory.editor", "label": "DevFactory" }
+      {
+        "id": "devfactory.editor",
+        "label": "%submenu.editor%"
+      }
     ],
     "menus": {
       "editor/context": [
-        { "submenu": "devfactory.editor", "group": "1_devfactory@1" }
+        {
+          "submenu": "devfactory.editor",
+          "group": "1_devfactory@1"
+        }
       ],
       "devfactory.editor": [
-        { "command": "devfactory.ask", "group": "1_ask@1" },
-        { "command": "devfactory.explain", "group": "1_ask@2" },
-        { "command": "devfactory.propose", "group": "2_change@1" },
-        { "command": "devfactory.tests", "group": "2_change@2" },
-        { "command": "devfactory.fix", "group": "2_change@3" },
-        { "command": "devfactory.refactor", "group": "2_change@4" },
-        { "command": "devfactory.document", "group": "2_change@5" },
-        { "command": "devfactory.reviewChanges", "group": "3_review@1" },
-        { "command": "devfactory.fullTask", "group": "3_review@2" },
-        { "command": "devfactory.addFile", "group": "4_context@1" }
+        {
+          "command": "devfactory.ask",
+          "group": "1_ask@1"
+        },
+        {
+          "command": "devfactory.explain",
+          "group": "1_ask@2"
+        },
+        {
+          "command": "devfactory.propose",
+          "group": "2_change@1"
+        },
+        {
+          "command": "devfactory.tests",
+          "group": "2_change@2"
+        },
+        {
+          "command": "devfactory.fix",
+          "group": "2_change@3"
+        },
+        {
+          "command": "devfactory.refactor",
+          "group": "2_change@4"
+        },
+        {
+          "command": "devfactory.document",
+          "group": "2_change@5"
+        },
+        {
+          "command": "devfactory.reviewChanges",
+          "group": "3_review@1"
+        },
+        {
+          "command": "devfactory.fullTask",
+          "group": "3_review@2"
+        },
+        {
+          "command": "devfactory.addFile",
+          "group": "4_context@1"
+        }
       ],
       "explorer/context": [
-        { "command": "devfactory.addFile", "when": "!explorerResourceIsFolder", "group": "7_devfactory@1" }
+        {
+          "command": "devfactory.addFile",
+          "when": "!explorerResourceIsFolder",
+          "group": "7_devfactory@1"
+        }
       ],
       "view/title": [
-        { "command": "devfactory.connect", "when": "view == devfactory.panel", "group": "navigation@1" }
+        {
+          "command": "devfactory.connect",
+          "when": "view == devfactory.panel",
+          "group": "navigation@1"
+        },
+        {
+          "command": "devfactory.toggleDemo",
+          "when": "view == devfactory.panel",
+          "group": "navigation@2"
+        }
       ]
     },
     "configuration": {
@@ -83,22 +199,42 @@
         "devfactory.serverUrl": {
           "type": "string",
           "default": "http://localhost:8080",
-          "markdownDescription": "Dirección del servidor de DevFactory, por ejemplo `https://devfactory.lan`. `http://` solo se acepta para este mismo equipo."
+          "markdownDescription": "%config.serverUrl%"
+        },
+        "devfactory.demoMode": {
+          "type": "boolean",
+          "default": false,
+          "description": "%config.demoMode%"
+        },
+        "devfactory.language": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "en",
+            "es"
+          ],
+          "default": "auto",
+          "markdownDescription": "%config.language%",
+          "enumDescriptions": [
+            "%config.language.auto%",
+            "%config.language.en%",
+            "%config.language.es%"
+          ]
         },
         "devfactory.rememberSignIn": {
           "type": "boolean",
           "default": true,
-          "description": "Recordar la sesión de Foundry entre reinicios (se guarda cifrada en el almacén seguro del sistema)."
+          "description": "%config.rememberSignIn%"
         },
         "devfactory.languages": {
           "type": "string",
           "default": "en",
-          "description": "Idiomas a los que se traduce la documentación en las tareas completas, separados por comas."
+          "description": "%config.languages%"
         },
         "devfactory.saveAfterApply": {
           "type": "boolean",
           "default": false,
-          "description": "Guardar los archivos al aplicar una propuesta. Si no, quedan modificados sin guardar y se puede deshacer con Ctrl+Z."
+          "description": "%config.saveAfterApply%"
         }
       }
     }
@@ -114,5 +250,6 @@
     "@types/vscode": "~1.90.0",
     "@vscode/vsce": "^3.2.0",
     "typescript": "^5.6.0"
-  }
+  },
+  "l10n": "./l10n"
 }

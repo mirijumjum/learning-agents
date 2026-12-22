@@ -1,3 +1,4 @@
+import { t } from "./i18n";
 import type {
   AskRequest, AskResponse, Job, JobRequest, JobSummary, Proposal, ProposeRequest, Review, ReviewRequest, ServerInfo, WhoAmI,
 } from "./models";
@@ -16,9 +17,24 @@ export class ApiError extends Error {
 
 export class CancelledError extends Error {
   constructor() {
-    super("Cancelado.");
+    super(t("Cancelled."));
     this.name = "CancelledError";
   }
+}
+
+/** What the panel needs from DevFactory: the real server (ServerClient) or the demo (DemoClient). */
+export interface DevFactoryApi {
+  readonly baseUrl: string;
+  info(signal?: AbortSignal): Promise<ServerInfo>;
+  whoami(signal?: AbortSignal): Promise<WhoAmI>;
+  ask(request: AskRequest, signal?: AbortSignal): Promise<AskResponse>;
+  propose(request: ProposeRequest, signal?: AbortSignal): Promise<Proposal>;
+  review(request: ReviewRequest, signal?: AbortSignal): Promise<Review>;
+  createJob(request: JobRequest, signal?: AbortSignal): Promise<JobSummary>;
+  listJobs(signal?: AbortSignal): Promise<{ jobs: JobSummary[] }>;
+  getJob(id: string, signal?: AbortSignal): Promise<Job>;
+  cancelJob(id: string, signal?: AbortSignal): Promise<JobSummary>;
+  downloadArtifacts(id: string, signal?: AbortSignal): Promise<Uint8Array>;
 }
 
 /**
@@ -39,16 +55,16 @@ export function checkServerUrl(address: string): URL {
   try {
     url = new URL(address.trim());
   } catch {
-    throw new Error(`«${address}» no es una dirección válida (ejemplo: https://devfactory.lan).`);
+    throw new Error(t("\"{0}\" is not a valid address (for example https://devfactory.lan).", address));
   }
   if (url.protocol === "https:" || (url.protocol === "http:" && isLoopback(url))) {
     return url;
   }
-  throw new Error("Usa https:// para un servidor en otra máquina (http:// solo para localhost): el token de Foundry viaja en cada petición.");
+  throw new Error(t("Use https:// for a server on another machine (http:// only for localhost): the Foundry token travels in every request."));
 }
 
 /** Talks to the DevFactory server. Never logs or stores the token it sends. */
-export class ServerClient {
+export class ServerClient implements DevFactoryApi {
   readonly baseUrl: string;
 
   constructor(
@@ -105,7 +121,7 @@ export class ServerClient {
     const response = await this.send(method, path, body, signal, authenticate);
     const text = await response.text();
     if (!text) {
-      throw new ApiError(response.status, "El servidor envió una respuesta vacía.");
+      throw new ApiError(response.status, t("The server sent an empty answer."));
     }
     return JSON.parse(text) as T;
   }
@@ -136,10 +152,10 @@ export class ServerClient {
           throw new CancelledError();
         }
         if (timeout.aborted) {
-          throw new ApiError(408, "El servidor tardó demasiado en responder.");
+          throw new ApiError(408, t("The server took too long to answer."));
         }
         const reason = error instanceof Error ? ((error.cause as Error | undefined)?.message ?? error.message) : String(error);
-        throw new ApiError(0, `No se puede conectar con el servidor de DevFactory en ${this.baseUrl}: ${reason}`);
+        throw new ApiError(0, t("Cannot reach the DevFactory server at {0}: {1}", this.baseUrl, reason));
       }
       if (response.ok) {
         return response;

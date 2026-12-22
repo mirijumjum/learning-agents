@@ -2,6 +2,8 @@ import { randomBytes } from "node:crypto";
 import * as vscode from "vscode";
 import type { Controller } from "./controller";
 
+type Messages = () => { language: string; bundle: Record<string, string> };
+
 /** The DevFactory panel in the side bar: a webview that draws the controller's state. */
 export class PanelView implements vscode.WebviewViewProvider, vscode.Disposable {
   static readonly id = "devfactory.panel";
@@ -12,6 +14,7 @@ export class PanelView implements vscode.WebviewViewProvider, vscode.Disposable 
   constructor(
     private readonly extensionUri: vscode.Uri,
     private readonly controller: Controller,
+    private readonly messages: Messages,
   ) {
     this.subscription = controller.onDidChange(() => this.postState());
   }
@@ -26,14 +29,23 @@ export class PanelView implements vscode.WebviewViewProvider, vscode.Disposable 
     view.webview.options = { enableScripts: true, localResourceRoots: [media] };
     view.webview.html = this.html(view.webview, media);
     view.webview.onDidReceiveMessage(async (message) => {
-      if (message?.type === "ready" && this.pendingInput) {
-        void view.webview.postMessage({ type: "input", ...this.pendingInput });
-        this.pendingInput = undefined;
+      if (message?.type === "ready") {
+        this.sendLanguage();
+        if (this.pendingInput) {
+          void view.webview.postMessage({ type: "input", ...this.pendingInput });
+          this.pendingInput = undefined;
+        }
       }
       await this.controller.handle(message);
     });
     view.onDidChangeVisibility(() => view.visible && this.postState());
     view.onDidDispose(() => (this.view = undefined));
+  }
+
+  /** The translations for the webview's own texts (sent once, not with every state). */
+  sendLanguage(): void {
+    const { language, bundle } = this.messages();
+    void this.view?.webview.postMessage({ type: "i18n", language, bundle });
   }
 
   /** Shows the panel; optionally fills the text box (and sends it). */
@@ -65,7 +77,7 @@ export class PanelView implements vscode.WebviewViewProvider, vscode.Disposable 
       `font-src ${webview.cspSource}`,
     ].join("; ");
     return `<!DOCTYPE html>
-<html lang="es">
+<html lang="${this.messages().language}">
 <head>
 <meta charset="UTF-8">
 <meta http-equiv="Content-Security-Policy" content="${csp}">
