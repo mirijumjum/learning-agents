@@ -2,8 +2,9 @@ import * as fs from "node:fs";
 import * as vscode from "vscode";
 import { DiagnosticActions, DiagnosticRequest } from "./codeActions";
 import { Controller, ModeId } from "./controller";
-import { Language, pickLanguage, setLanguage, t } from "./core/i18n";
+import { Language, pickLanguage, setLanguage } from "./core/i18n";
 import { ProposalContentProvider } from "./editorOps";
+import { explainText } from "./host";
 import { InlineChat } from "./inlineChat";
 import { PanelView } from "./panelView";
 
@@ -57,7 +58,7 @@ export function activate(context: vscode.ExtensionContext): DevFactoryExtension 
     }),
     vscode.commands.registerCommand("devfactory.openPanel", () => panel.reveal()),
     vscode.commands.registerCommand("devfactory.ask", open("ask")),
-    vscode.commands.registerCommand("devfactory.explain", open("ask", () => t("Explain what this code does, step by step, and point out possible problems."), true)),
+    vscode.commands.registerCommand("devfactory.explain", open("ask", explainText, true)),
     vscode.commands.registerCommand("devfactory.propose", open("edit")),
     vscode.commands.registerCommand("devfactory.tests", open("tests", undefined, true)),
     vscode.commands.registerCommand("devfactory.fix", open("fix")),

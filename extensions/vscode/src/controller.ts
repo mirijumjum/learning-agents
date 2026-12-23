@@ -5,16 +5,16 @@ import { DiagnosticRequest, diagnosticMessage } from "./codeActions";
 import { ContextFiles, ReadContext } from "./contextFiles";
 import { Connection } from "./connection";
 import { Conversations } from "./conversations";
-import { checkFailedText, openFileText, withContext } from "./core/context";
-import { ChatHistory } from "./core/history";
+import { answerText, checkFailedText, openFileText, withContext } from "./core/context";
+import { ChatHistory, Entry } from "./core/history";
 import { getLanguage, t } from "./core/i18n";
 import type { Proposal, Selection, SourceFile } from "./core/models";
 import { PendingChange, ProposalConversation } from "./core/proposal";
 import { ApiError, CancelledError, DevFactoryApi } from "./core/serverClient";
-import { MAX_CONTEXT_CHARS, gitDiff, samePath } from "./core/workspace";
+import { MAX_CONTEXT_CHARS, gitDiff, samePath, toFull } from "./core/workspace";
 import { ProposalContentProvider, applyChange, confirmSensitive, openAtLine, readCurrent, showDiff } from "./editorOps";
 import { GitWriter } from "./gitWriter";
-import { Host, MODES, ModeId, describe, modeText, proposalMode, settings } from "./host";
+import { Host, MODES, ModeId, describe, explainText, modeText, proposalMode, settings } from "./host";
 import { InlinePreviews, Settled } from "./inlinePreview";
 import { Jobs } from "./jobs";
 import { ProjectCheck } from "./projectCheck";
@@ -24,6 +24,12 @@ export { MODES, describe } from "./host";
 export type { ModeId, ProposalMode } from "./host";
 
 const HISTORY_KEY = "devfactory.history";
+
+/** Extra context for one message, and how the chat names it. */
+interface Attachment {
+  extra: string;
+  label: string;
+}
 
 type Message = { type: string; [key: string]: unknown };
 
@@ -43,6 +49,8 @@ export class Controller implements Host, vscode.Disposable {
   private readonly check: ProjectCheck;
   private readonly git: GitWriter;
   private readonly jobs: Jobs;
+  /** The messages sent since VS Code opened, as they were written, to send them again. */
+  private readonly sent = new Map<string, { mode: ModeId; text: string; attach?: Attachment }>();
   private readonly statusItem: vscode.StatusBarItem;
   private readonly disposables: vscode.Disposable[] = [];
 
@@ -70,7 +78,10 @@ export class Controller implements Host, vscode.Disposable {
     this.history = new ChatHistory(extension.workspaceState.get(HISTORY_KEY), (data) => void extension.workspaceState.update(HISTORY_KEY, data));
     this.context = new ContextFiles(this);
     this.connection = new Connection(this, extension.secrets, () => this.jobs?.stop());
-    this.inline = new InlinePreviews((settled) => this.settled(settled), () => this.notify(), () => settings().saveAfterApply);
+    this.inline = new InlinePreviews((settled) => this.settled(settled), () => this.notify(), () => settings().saveAfterApply, () => {
+      const changes = this.conversation?.changes ?? [];
+      return { decided: changes.filter((c) => c.status !== "pending").length, total: changes.length };
+    });
     this.conversations = new Conversations(this, (thread) => this.dropLiveConversation(thread));
     this.check = new ProjectCheck(this, this.context, () => (this.conversation && this.proposalRoot ? { root: this.proposalRoot, changes: this.conversation.changes } : undefined));
     this.git = new GitWriter(this, this.context);
@@ -209,7 +220,7 @@ export class Controller implements Host, vscode.Disposable {
   }
 
   /** Sends the text box with the current mode. */
-  async run(text: string, attach?: { extra: string; label: string }): Promise<void> {
+  async run(text: string, attach?: Attachment): Promise<void> {
     const mode = MODES.find((m) => m.id === this.mode)!;
     const input = text.trim();
     if (this.busy) {
@@ -226,6 +237,7 @@ export class Controller implements Host, vscode.Disposable {
       files.push(attach.label);
     }
     const message = this.history.add({ role: "user", mode: mode.id, text: input || modeText(mode.id).label, files });
+    this.sent.set(message.id, { mode: mode.id, text: input, attach });
     await this.withBusy(modeText(mode.id).working, async (signal) => {
       const client = await this.ensureConnected();
       if (mode.id === "ask" || mode.kind) {
@@ -245,6 +257,81 @@ export class Controller implements Host, vscode.Disposable {
       }
     });
     await this.flushCheck();
+  }
+
+  /** The message that failed or was cancelled at the end of the chat, if it can be sent again. */
+  private failedMessage(): string | undefined {
+    const all = this.history.all;
+    const last = all.at(-1);
+    if (last?.role !== "assistant" || (last.kind !== "error" && last.kind !== "note")) {
+      return undefined;
+    }
+    // Before it, at most the piece of the answer that had arrived.
+    let at = all.length - 2;
+    const before = all[at];
+    if (before?.role === "assistant" && before.kind === "answer") {
+      at--;
+    }
+    const message = all[at];
+    return message?.role === "user" && this.sent.has(message.id) ? message.id : undefined;
+  }
+
+  /** Sends again the message that failed or was cancelled, in place of it. */
+  async retry(): Promise<void> {
+    const id = this.failedMessage();
+    const message = id && this.sent.get(id);
+    if (!id || !message || this.busy) {
+      return;
+    }
+    this.history.removeFrom(id);
+    this.sent.delete(id);
+    this.setMode(message.mode);
+    await this.run(message.text, message.attach);
+  }
+
+  /** The question an answer replies to, if the answer can be turned into a change. */
+  private questionOf(answerId: string): Extract<Entry, { role: "user" }> | undefined {
+    const all = this.history.all;
+    const question = all[all.findIndex((e) => e.id === answerId) - 1];
+    return question?.role === "user" && question.mode === "ask" ? question : undefined;
+  }
+
+  /** Proposes in the file the change an answer describes. */
+  async doIt(answerId: string): Promise<void> {
+    const answer = this.history.find(answerId);
+    const question = this.questionOf(answerId);
+    if (this.busy || !question || answer?.role !== "assistant" || answer.kind !== "answer") {
+      return;
+    }
+    await this.guard(() => this.openAsked(question.files[0]));
+    this.setMode("edit");
+    await this.run(t("Make the change from your answer in the file."), { extra: answerText(question.text, answer.text), label: t("your answer") });
+  }
+
+  /** Goes back to the file a question was about, if another one is open now. */
+  private async openAsked(relative: string | undefined): Promise<void> {
+    const start = this.context.startPath();
+    if (!relative || !start || this.context.activeFile()?.relative === relative) {
+      return;
+    }
+    const root = this.context.root ?? this.context.rootFor(start);
+    if (!fs.existsSync(path.join(root, relative))) {
+      return; // it is gone, or it was not a file (the output of a command)
+    }
+    const editor = await vscode.window.showTextDocument(vscode.Uri.file(toFull(root, relative)), { preview: false });
+    this.context.lastEditor = editor;
+    this.context.includeActive = true;
+  }
+
+  /** The buttons of the welcome. */
+  private async starter(action: string): Promise<void> {
+    if (action === "explain") {
+      this.setMode("ask");
+      await this.run(explainText());
+    } else if (action === "tests" || action === "review") {
+      this.setMode(action);
+      await this.run("");
+    }
   }
 
   /** Answers a question; with a server that streams, the answer appears as it is written. */
@@ -713,6 +800,15 @@ export class Controller implements Host, vscode.Disposable {
       case "send":
         await this.run(String(message.text ?? ""));
         break;
+      case "retry":
+        await this.retry();
+        break;
+      case "doIt":
+        await this.doIt(id);
+        break;
+      case "starter":
+        await this.starter(String(message.action));
+        break;
       case "cancel":
         this.cancel();
         break;
@@ -861,6 +957,7 @@ export class Controller implements Host, vscode.Disposable {
   /** What the webview draws. Only data: no tokens. */
   state(): unknown {
     const conversation = this.conversation;
+    const failed = this.failedMessage() !== undefined && this.history.all.at(-1)?.id;
     return {
       language: getLanguage(),
       modes: MODES.map(({ id, optional }) => ({ id, label: modeText(id).label, placeholder: modeText(id).placeholder, optional: Boolean(optional) })),
@@ -882,7 +979,10 @@ export class Controller implements Host, vscode.Disposable {
         if (entry.role === "assistant" && entry.kind === "job") {
           return { ...entry, live: this.jobs.current?.id === entry.job };
         }
-        return entry;
+        if (entry.role === "assistant" && entry.kind === "answer") {
+          return { ...entry, doable: !entry.streaming && this.questionOf(entry.id) !== undefined };
+        }
+        return entry.id === failed ? { ...entry, retry: true } : entry;
       }),
       proposal: conversation && {
         changes: conversation.changes.map((c) => ({

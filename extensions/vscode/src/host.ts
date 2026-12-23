@@ -45,6 +45,11 @@ export function modeText(id: ModeId): { label: string; placeholder: string; work
   }
 }
 
+/** What "Explain" asks, from the menu or the welcome. */
+export function explainText(): string {
+  return t("Explain what this code does, step by step, and point out possible problems.");
+}
+
 export type ProposalMode = "review" | "auto" | "diff";
 
 export function proposalMode(value: string | undefined): ProposalMode {

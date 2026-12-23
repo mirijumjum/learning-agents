@@ -102,17 +102,32 @@ export class InlinePreviews implements vscode.CodeLensProvider, vscode.Disposabl
   readonly onDidChangeCodeLenses = this.lensesChanged.event;
   private readonly disposables: vscode.Disposable[] = [];
   private selfEdits = 0;
+  /** Files VS Code is saving because the developer asked, and those already being asked about. */
+  private readonly savedByHand = new Set<string>();
+  private readonly asking = new Set<string>();
 
   constructor(
     private readonly onSettled: (settled: Settled) => void,
     private readonly onChanged: () => void,
     private readonly saveAfter: () => boolean,
+    /** Files of the round and how many are decided. */
+    private readonly progress: () => { decided: number; total: number },
   ) {
     this.disposables.push(
       this.lensesChanged,
       ...Object.values(this.styles),
       vscode.languages.registerCodeLensProvider({ scheme: "file" }, this),
       vscode.workspace.onDidChangeTextDocument((event) => this.documentChanged(event)),
+      vscode.workspace.onWillSaveTextDocument((event) => {
+        if (event.reason === vscode.TextDocumentSaveReason.Manual && this.previews.has(event.document.uri.toString())) {
+          this.savedByHand.add(event.document.uri.toString());
+        }
+      }),
+      vscode.workspace.onDidSaveTextDocument((document) => {
+        if (this.savedByHand.delete(document.uri.toString())) {
+          void this.savedUndecided(document.uri.toString());
+        }
+      }),
       vscode.workspace.onDidCloseTextDocument((document) => this.documentClosed(document)),
       vscode.window.onDidChangeVisibleTextEditors(() => this.decorateAll()),
       vscode.window.onDidChangeActiveTextEditor(() => this.updateContextKey()),
@@ -120,10 +135,12 @@ export class InlinePreviews implements vscode.CodeLensProvider, vscode.Disposabl
       vscode.commands.registerCommand("devfactory.rejectBlockAtCursor", () => this.decideAtCursor(false)),
       vscode.commands.registerCommand("devfactory.nextBlock", () => this.move(1)),
       vscode.commands.registerCommand("devfactory.previousBlock", () => this.move(-1)),
-      vscode.commands.registerCommand("devfactory.acceptBlock", (key: string, id: string) => this.decide(key, id, true)),
-      vscode.commands.registerCommand("devfactory.rejectBlock", (key: string, id: string) => this.decide(key, id, false)),
-      vscode.commands.registerCommand("devfactory.acceptFile", (key?: unknown) => this.decideAll(this.keyOf(key), true)),
-      vscode.commands.registerCommand("devfactory.rejectFile", (key?: unknown) => this.decideAll(this.keyOf(key), false)),
+      vscode.commands.registerCommand("devfactory.acceptBlock", (key: string, id: string) => this.andNext(key, () => this.decide(key, id, true))),
+      vscode.commands.registerCommand("devfactory.rejectBlock", (key: string, id: string) => this.andNext(key, () => this.decide(key, id, false))),
+      vscode.commands.registerCommand("devfactory.acceptFile", (key?: unknown) => this.andNext(this.keyOf(key), () => this.decideAll(this.keyOf(key), true))),
+      vscode.commands.registerCommand("devfactory.rejectFile", (key?: unknown) => this.andNext(this.keyOf(key), () => this.decideAll(this.keyOf(key), false))),
+      vscode.commands.registerCommand("devfactory.nextFile", (key?: unknown) => this.nextFile(this.keyOf(key))),
+      vscode.commands.registerCommand("devfactory.saveReviewed", () => this.saveReviewed(this.keyOf(undefined))),
     );
   }
 
@@ -257,6 +274,82 @@ export class InlinePreviews implements vscode.CodeLensProvider, vscode.Disposabl
     announce(accept ? t("Kept every change in the file.") : t("Discarded every change in the file."));
   }
 
+  /** Decides, and if that was the last change of the file, goes on to the next file with changes. */
+  private async andNext(key: string, decide: () => Promise<void>): Promise<void> {
+    const had = this.previews.has(key);
+    await decide();
+    if (had && !this.previews.has(key)) {
+      await this.nextFile(key);
+    }
+  }
+
+  /** Opens the next file with changes to decide, after the given one. */
+  private async nextFile(key: string): Promise<void> {
+    const keys = [...this.previews.keys()];
+    const next = this.previews.get(keys[(keys.indexOf(key) + 1) % keys.length]);
+    if (next && next.uri.toString() !== key) {
+      await this.reveal(next, true);
+      announce(t("Next file: {0}", next.pending.path));
+    }
+  }
+
+  /** Ctrl+S in a file with undecided changes: decides first, so a mix of old and new lines is not saved. */
+  private async saveReviewed(key: string): Promise<void> {
+    const preview = this.previews.get(key);
+    if (!preview) {
+      await vscode.commands.executeCommand("workbench.action.files.save");
+      return;
+    }
+    const keepAll = t("Keep all and save");
+    const discardAll = t("Discard all and save");
+    const choice = await vscode.window.showWarningMessage(
+      t("{0} still has {1} change(s) to decide.", preview.pending.path, preview.model.hunks.length),
+      { modal: true, detail: t("Saving now would write a mix of the old and the new lines. Cancel goes back to the review without saving.") },
+      keepAll,
+      discardAll,
+    );
+    if (choice) {
+      await this.decideAndSave(key, preview, choice === keepAll);
+    }
+  }
+
+  /** It was saved some other way (the File menu, Save All): says so and offers to put it right. */
+  private async savedUndecided(key: string): Promise<void> {
+    const preview = this.previews.get(key);
+    if (!preview || this.asking.has(key)) {
+      return;
+    }
+    this.asking.add(key);
+    try {
+      const keepAll = t("Keep all and save");
+      const discardAll = t("Discard all and save");
+      const choice = await vscode.window.showWarningMessage(
+        t("{0} was saved with {1} change(s) to decide: on disk it mixes the old and the new lines.", preview.pending.path, preview.model.hunks.length),
+        keepAll,
+        discardAll,
+        t("Keep reviewing"),
+      );
+      if (choice === keepAll || choice === discardAll) {
+        await this.decideAndSave(key, preview, choice === keepAll);
+      }
+    } finally {
+      this.asking.delete(key);
+    }
+  }
+
+  private async decideAndSave(key: string, preview: Preview, accept: boolean): Promise<void> {
+    if (this.previews.get(key) !== preview) {
+      return; // decided meanwhile
+    }
+    await this.andNext(key, async () => {
+      await this.decideAll(key, accept);
+      const document = vscode.workspace.textDocuments.find((d) => d.uri.toString() === key);
+      if (document?.isDirty && (accept || !preview.created)) {
+        await document.save();
+      }
+    });
+  }
+
   provideCodeLenses(document: vscode.TextDocument): vscode.CodeLens[] {
     const key = document.uri.toString();
     const preview = this.previews.get(key);
@@ -270,6 +363,10 @@ export class InlinePreviews implements vscode.CodeLensProvider, vscode.Disposabl
       new vscode.CodeLens(top, { title: `$(check-all) ${t("Keep all")}`, command: "devfactory.acceptFile", arguments: [key], tooltip: t("Keep every proposed change in this file") }),
       new vscode.CodeLens(top, { title: `$(discard) ${t("Discard all")}`, command: "devfactory.rejectFile", arguments: [key], tooltip: t("Leave this file as it was") }),
     ];
+    const { decided, total } = this.progress();
+    if (this.previews.size > 1) {
+      lenses.push(new vscode.CodeLens(top, { title: `$(arrow-right) ${t("Next file")} (${t("{0} of {1} files decided", decided, total)})`, command: "devfactory.nextFile", arguments: [key], tooltip: t("Go to the next file with changes to decide") }));
+    }
     if (preview.pending.sensitive) {
       lenses.push(new vscode.CodeLens(top, { title: `$(warning) ${t("Sensitive file (CI, settings, dependencies or secrets): check it before keeping it")}`, command: "" }));
     }
@@ -365,7 +462,7 @@ export class InlinePreviews implements vscode.CodeLensProvider, vscode.Disposabl
     if (!target) {
       return;
     }
-    await this.decide(target.key, target.hunk.id, accept);
+    await this.andNext(target.key, () => this.decide(target.key, target.hunk.id, accept));
     if (this.previews.has(target.key)) {
       await this.move(0);
     }

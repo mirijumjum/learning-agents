@@ -14,6 +14,11 @@
   let mentionSeq = 0;
   /** The messages whose attached files are being shown. */
   const openClips = new Set();
+  /** The check outputs the developer opened or closed by hand. */
+  const outputs = new Map();
+  /** What is on screen, by name: a piece is built again only when what it shows changes. */
+  const pieces = new Map();
+  let shown = new Set();
 
   const post = (type, extra) => vscode.postMessage(Object.assign({ type }, extra || {}));
   const CHANGE_MODES = ["edit", "tests", "fix", "refactor", "document"];
@@ -41,6 +46,28 @@
     return node;
   }
 
+  /** The piece on screen with this name, or a new one if its inputs changed. */
+  function keep(name, inputs, build) {
+    const key = JSON.stringify([state.language, inputs]);
+    shown.add(name);
+    const old = pieces.get(name);
+    if (old && old.key === key) return old.node;
+    const node = build();
+    pieces.set(name, { key, node });
+    return node;
+  }
+
+  /** Makes `nodes` the children of `parent` without touching those already in place (selection, focus and open lists stay). */
+  function place(parent, nodes) {
+    const wanted = nodes.filter(Boolean);
+    for (const child of [...parent.childNodes]) {
+      if (!wanted.includes(child)) child.remove();
+    }
+    wanted.forEach((node, i) => {
+      if (parent.childNodes[i] !== node) parent.insertBefore(node, parent.childNodes[i] || null);
+    });
+  }
+
   const button = (label, onclick, attrs) => el("button", Object.assign({ type: "button", onclick }, attrs || {}), label);
   const link = (label, onclick, attrs) => el("a", Object.assign({ href: "#", onclick: (e) => { e.preventDefault(); onclick(); } }, attrs || {}), label);
 
@@ -65,6 +92,13 @@
   function clip() {
     const template = document.createElement("template");
     template.innerHTML = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 7.3 7.9 12.4a3 3 0 0 1-4.3-4.3l5.5-5.5a2 2 0 0 1 2.9 2.9l-5.5 5.4a1 1 0 0 1-1.4-1.4l4.9-4.9"/></svg>';
+    return template.content;
+  }
+
+  /** A pencil (a constant drawing, as the duck). */
+  function pencil() {
+    const template = document.createElement("template");
+    template.innerHTML = '<svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.8 2.7l2.5 2.5L5.5 13l-3.2.7.7-3.2z"/></svg>';
     return template.content;
   }
 
@@ -189,12 +223,21 @@
 
   // --- Chat --------------------------------------------------------------------------------------
   function welcome(s) {
+    const file = s.context.active && s.context.active.path;
+    const start = (action, label, hint, needsFile) => el("button", {
+      type: "button",
+      class: `starter mode-${{ explain: "ask" }[action] || action}`,
+      disabled: needsFile && !file,
+      onclick: () => post("starter", { action }),
+    }, el("strong", {}, label), el("span", {}, needsFile && !file ? t("Open a file first") : hint));
     return el("div", { class: "welcome" },
       duck("big"),
       el("h2", {}, t("Hi! What are we doing?")),
-      el("p", {}, t("Ask about your code or ask for a change. Proposed changes appear in the file: green lines are added, red ones removed and yellow ones changed. On every change, Keep or Discard.")),
-      el("p", { class: "hint" }, t("The open file goes with your message. Add more with the + button, or right click a tab or a file → Patogramer.")),
-      el("p", { class: "hint" }, t("Tip: the lightbulb on an error has “Patogramer: fix”. In the file, Alt+Y accepts a block, Alt+N rejects it and Alt+] / Alt+[ move between blocks.")),
+      el("div", { class: "starters" },
+        start("explain", t("Explain this file"), file ? file.split("/").pop() : "", true),
+        start("tests", t("Generate tests"), file ? file.split("/").pop() : "", true),
+        start("review", t("Review my changes"), t("What you have not committed yet"), false)),
+      el("p", { class: "hint" }, t("Or write below what you want. Changes appear in the file, in colors, and you decide.")),
       s.connection.connected ? null : el("p", { class: "hint" }, t("Without a server, try demo mode.")));
   }
 
@@ -210,21 +253,39 @@
       el("div", { class: "bubble", title: label },
         label ? el("span", { class: "sr-only" }, `${label}: `) : null,
         el("div", { class: "text" }, e.text)),
-      files.length ? el("button", {
-        type: "button",
-        class: "clip",
-        "data-clip": e.id,
-        "aria-expanded": open ? "true" : "false",
-        "aria-label": t("Attached files: {0}", files.length),
-        title: files.join("\n"),
-        onclick: () => {
-          if (!openClips.delete(e.id)) openClips.add(e.id);
-          render();
-          const again = document.querySelector(`[data-clip="${CSS.escape(e.id)}"]`);
-          if (again) again.focus();
-        },
-      }, clip(), String(files.length)) : null,
+      el("div", { class: "under" },
+        mode ? el("button", {
+          type: "button",
+          class: "clip",
+          disabled: Boolean(s.busy),
+          title: t("Edit and send again"),
+          "aria-label": t("Edit and send again"),
+          onclick: () => editAgain(e, label),
+        }, pencil()) : null,
+        files.length ? el("button", {
+          type: "button",
+          class: "clip",
+          "data-clip": e.id,
+          "aria-expanded": open ? "true" : "false",
+          "aria-label": t("Attached files: {0}", files.length),
+          title: files.join("\n"),
+          onclick: () => {
+            if (!openClips.delete(e.id)) openClips.add(e.id);
+            render();
+            const again = document.querySelector(`[data-clip="${CSS.escape(e.id)}"]`);
+            if (again) again.focus();
+          },
+        }, clip(), String(files.length)) : null),
       files.length && open ? el("ul", { class: "attached" }, files.map((f) => el("li", {}, f))) : null);
+  }
+
+  /** Puts a sent message back in the box, with its mode. What was being written there is kept, above it. */
+  function editAgain(e, label) {
+    const text = e.text === label ? "" : e.text; // sent with no text: the chat shows the mode's name
+    setDraft([draft.trim(), text].filter(Boolean).join("\n"));
+    post("mode", { mode: e.mode });
+    textarea.focus();
+    textarea.setSelectionRange(draft.length, draft.length);
   }
 
   function assistant(e, ...body) {
@@ -232,12 +293,15 @@
       el("div", { class: "body" }, byline("Patogramer", e.time), el("div", { class: "bubble" }, ...body)));
   }
 
-  function answerEntry(e) {
+  function answerEntry(s, e) {
     if (e.streaming) {
       return assistant(e, e.text ? markdown(e.text) : null, el("span", { class: "typing", role: "status", "aria-label": t("Writing…") }, el("i"), el("i"), el("i")),
         el("div", { class: "row end" }, link(t("Stop"), () => post("cancel"))));
     }
-    return assistant(e, markdown(e.text), el("div", { class: "row end" }, link(t("Copy"), () => post("copy", { id: e.id }))));
+    return assistant(e, markdown(e.text), el("div", { class: "row end" },
+      e.doable ? button(t("Do it in the file"), () => post("doIt", { id: e.id }), { class: "secondary small", disabled: Boolean(s.busy), title: t("Propose in the file the change this answer describes") }) : null,
+      e.doable ? el("span", { class: "grow" }) : null,
+      link(t("Copy"), () => post("copy", { id: e.id }))));
   }
 
   /** Puts back the files of a round, as they were before it. */
@@ -251,7 +315,7 @@
     return assistant(e,
       el("div", { class: "title" }, t("Check"), " ", el("span", { class: `badge ${passed ? "pass" : "fail"}` }, passed ? t("passes") : t("fails ({0})", e.exitCode))),
       el("p", {}, el("code", {}, e.command)),
-      e.output ? el("details", passed ? {} : { open: true }, el("summary", {}, t("Output ({0} lines)", lines)), el("pre", { class: "output" }, e.output)) : el("p", { class: "muted" }, t("No output.")),
+      e.output ? el("details", { open: outputs.has(e.id) ? outputs.get(e.id) : !passed, ontoggle: (event) => outputs.set(e.id, event.target.open) }, el("summary", {}, t("Output ({0} lines)", lines)), el("pre", { class: "output" }, e.output)) : el("p", { class: "muted" }, t("No output.")),
       el("div", { class: "row" },
         passed ? null : button(t("Fix it"), () => post("fixCheck", { id: e.id }), { disabled: Boolean(s.busy), title: t("Ask for a fix with this output") }),
         button(t("Run again"), () => post("runCheck"), { class: "secondary small", disabled: Boolean(s.busy) })));
@@ -300,7 +364,9 @@
         c.status === "pending" && !inFile && c.note ? el("p", { class: "hint why" }, c.note) : null,
         el("div", { class: "change-foot" }, actions));
     });
+    const decided = changes.length - pending;
     return assistant(e, head, e.summary ? markdown(e.summary) : null,
+      pending && changes.length > 1 ? el("p", { class: "muted" }, t("{0} of {1} files decided", decided, changes.length)) : null,
       changes.length ? el("ul", { class: "changes" }, rows) : el("p", { class: "muted" }, t("No changes.")),
       pending ? el("div", { class: "row" },
         button(t("Keep all ({0})", pending), () => post("applyAll"), { disabled: Boolean(s.busy) }),
@@ -342,138 +408,200 @@
         j.finished ? button(t("Download the result"), () => post("downloadJob")) : button(t("Cancel the task"), () => post("cancelJob"), { class: "secondary" })));
   }
 
+  /** The end of what went wrong or was cancelled: a button to send the message again. */
+  const retry = (s, e) => (e.retry ? button(t("Try again"), () => post("retry"), { class: "secondary small", disabled: Boolean(s.busy) }) : null);
+
   function entry(s, e) {
     if (e.role === "user") return userEntry(s, e);
     switch (e.kind) {
-      case "answer": return answerEntry(e);
+      case "answer": return answerEntry(s, e);
       case "proposal": return proposalEntry(s, e);
       case "review": return reviewEntry(e);
       case "job": return jobEntry(s, e);
       case "check": return checkEntry(s, e);
-      case "error": return assistant(e, el("p", { class: "error", role: "alert" }, e.text));
-      default: return el("div", { class: "note" }, el("span", {}, e.text));
+      case "error": return assistant(e, el("p", { class: "error", role: "alert" }, e.text), retry(s, e));
+      default: return el("div", { class: "note", "data-id": e.id }, el("span", {}, e.text), retry(s, e));
     }
   }
 
+  /** What a message shows besides itself, to know when to draw it again. */
+  function around(s, e) {
+    if (e.role === "user") return [openClips.has(e.id), Boolean(s.busy)];
+    if (e.kind === "proposal") return e.live ? [s.proposal, Boolean(s.busy), s.check] : [];
+    if (e.kind === "job") return e.live ? [s.job] : [];
+    return [Boolean(s.busy)];
+  }
+
+  const chatBox = el("main", { id: "chat", class: "chat", "aria-live": "polite" });
   function chat(s) {
-    const box = el("main", { id: "chat", class: "chat" });
-    if (!s.history.length && !s.busy) box.append(welcome(s));
-    for (const e of s.history) box.append(entry(s, e));
+    const list = [];
+    if (!s.history.length && !s.busy) {
+      list.push(keep("welcome", [s.context.active && s.context.active.path, s.connection.connected], () => welcome(s)));
+    }
+    for (const e of s.history) list.push(keep(`entry ${e.id}`, [e, around(s, e)], () => entry(s, e)));
     if (s.jobs) {
-      box.append(el("div", { class: "msg assistant" }, duck(), el("div", { class: "body" }, byline("Patogramer"), el("div", { class: "bubble" },
+      list.push(keep("jobs", s.jobs, () => el("div", { class: "msg assistant" }, duck(), el("div", { class: "body" }, byline("Patogramer"), el("div", { class: "bubble" },
         el("div", { class: "title" }, t("My tasks")),
         s.jobs.length ? el("ul", { class: "jobs" }, s.jobs.map((j) => el("li", {},
           link((j.prompt || j.id).slice(0, 80), () => post("followJob", { id: j.id, prompt: j.prompt || "" })),
-          el("span", { class: `badge ${j.status}` }, j.status)))) : el("p", { class: "muted" }, t("None."))))));
+          el("span", { class: `badge ${j.status}` }, j.status)))) : el("p", { class: "muted" }, t("None.")))))));
     }
     const last = s.history[s.history.length - 1];
     if (s.busy && !(last && last.streaming)) {
-      box.append(el("div", { class: "msg assistant busy", role: "status" }, duck(),
+      list.push(keep("busy", s.busy, () => el("div", { class: "msg assistant busy", role: "status" }, duck(),
         el("div", { class: "body" }, byline("Patogramer"), el("div", { class: "bubble" },
           el("span", { class: "typing" }, el("i"), el("i"), el("i")), el("span", { class: "muted" }, s.busy),
-          button(t("Cancel"), () => post("cancel"), { class: "secondary small" })))));
+          button(t("Cancel"), () => post("cancel"), { class: "secondary small" }))))));
     }
-    return box;
+    place(chatBox, list);
+    return chatBox;
   }
 
   // --- Composer ----------------------------------------------------------------------------------
+  // The box and its text area are made once: redrawing around them keeps the cursor, the undo history and any drag.
+  const textarea = el("textarea", {
+    id: "input",
+    rows: 1,
+    "aria-autocomplete": "list",
+    "aria-controls": "mentions",
+    oninput: (e) => {
+      setDraft(e.target.value);
+      findMention(e.target);
+    },
+    onkeydown: (e) => {
+      if (mention && mention.items.length) {
+        if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+          e.preventDefault();
+          const n = mention.items.length;
+          mention.index = (mention.index + (e.key === "ArrowDown" ? 1 : n - 1)) % n;
+          render();
+          return;
+        }
+        if ((e.key === "Enter" || e.key === "Tab") && !e.isComposing) {
+          e.preventDefault();
+          chooseMention(mention.items[mention.index]);
+          return;
+        }
+        if (e.key === "Escape") {
+          e.preventDefault();
+          mention = null;
+          render();
+          return;
+        }
+      }
+      if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+        e.preventDefault();
+        send();
+      }
+    },
+    onblur: () => {
+      // Let a click on a suggestion arrive first.
+      setTimeout(() => {
+        if (mention && document.activeElement && document.activeElement.id !== "input") {
+          mention = null;
+          render();
+        }
+      }, 150);
+    },
+  });
+  textarea.value = draft;
+  window.addEventListener("resize", () => grow(textarea));
+
+  /** Changes the text being written, also on screen. */
+  function setDraft(text) {
+    draft = text;
+    vscode.setState({ draft });
+    if (textarea.value !== text) textarea.value = text;
+    grow(textarea);
+  }
+
+  const box = el("div", {
+    class: "box",
+    ondragover: (e) => {
+      e.preventDefault();
+      box.classList.add("drop");
+    },
+    ondragleave: () => box.classList.remove("drop"),
+    ondrop: (e) => {
+      e.preventDefault();
+      box.classList.remove("drop");
+      const uris = droppedUris(e.dataTransfer);
+      if (uris.length) post("dropFiles", { uris });
+    },
+  });
+  const footer = el("footer", { class: "composer" });
+
   function composer(s) {
     const mode = s.modes.find((m) => m.id === s.mode) || s.modes[0];
-    const refining = s.proposal && s.proposal.changes.some((c) => c.status === "pending") && CHANGE_MODES.includes(s.mode);
-    const textarea = el("textarea", {
-      id: "input",
-      rows: 1,
-      placeholder: refining ? t("Write another instruction to refine the proposal…") : mode.placeholder,
-      "aria-label": t("Message (@ adds a file)"),
-      "aria-autocomplete": "list",
-      "aria-controls": "mentions",
-      "aria-expanded": mention && mention.items.length ? "true" : "false",
-      "aria-activedescendant": mention && mention.items.length ? `mention-${mention.index}` : undefined,
-      oninput: (e) => {
-        draft = e.target.value;
-        vscode.setState({ draft });
-        grow(e.target);
-        findMention(e.target);
-      },
-      onkeydown: (e) => {
-        if (mention && mention.items.length) {
-          if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-            e.preventDefault();
-            const n = mention.items.length;
-            mention.index = (mention.index + (e.key === "ArrowDown" ? 1 : n - 1)) % n;
-            render();
-            return;
-          }
-          if ((e.key === "Enter" || e.key === "Tab") && !e.isComposing) {
-            e.preventDefault();
-            chooseMention(mention.items[mention.index]);
-            return;
-          }
-          if (e.key === "Escape") {
-            e.preventDefault();
-            mention = null;
-            render();
-            return;
-          }
-        }
-        if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
-          e.preventDefault();
-          send();
-        }
-      },
-      onblur: () => {
-        // Let a click on a suggestion arrive first.
-        setTimeout(() => {
-          if (mention && document.activeElement && document.activeElement.id !== "input") {
-            mention = null;
-            render();
-          }
-        }, 150);
-      },
-    });
-    textarea.value = draft;
+    const refining = Boolean(s.proposal && s.proposal.changes.some((c) => c.status === "pending") && CHANGE_MODES.includes(s.mode));
+    const suggesting = Boolean(mention && mention.items.length);
+    textarea.placeholder = refining ? t("Write another instruction to refine the proposal…") : mode.placeholder;
+    textarea.setAttribute("aria-label", t("Message (@ adds a file)"));
+    textarea.setAttribute("aria-expanded", String(suggesting));
+    if (suggesting) textarea.setAttribute("aria-activedescendant", `mention-${mention.index}`);
+    else textarea.removeAttribute("aria-activedescendant");
 
+    const sends = !["review", "job"].includes(s.mode);
+    place(box, [
+      sends ? keep("chips", [s.context.active, s.context.includeActive, s.context.files, s.related, s.failure], () => contextChips(s)) : null,
+      suggesting ? keep("mentions", [mention.items, mention.index], mentionList) : null,
+      textarea,
+      sends ? keep("meter", [s.context.size, s.related], () => sizeMeter(s) || el("span", { hidden: true })) : null,
+      keep("bar", [s.modes, s.mode, s.proposalMode, Boolean(s.busy), refining], () => bar(s, refining)),
+    ]);
+    place(footer, [
+      s.error ? keep("error", s.error, () => el("p", { class: "error", role: "alert" }, s.error)) : null,
+      keep("status", s.status, () => el("p", { class: "status", role: "status", "aria-live": "polite" }, s.status || "")),
+      box,
+    ]);
+    return footer;
+  }
+
+  /** What goes with the message: the open file, the ones added, the related ones and the last failed command. */
+  function contextChips(s) {
     const ctx = s.context;
     const chips = el("div", { class: "context" });
-    if (!["review", "job"].includes(s.mode)) {
-      if (ctx.active) {
-        chips.append(el("button", {
-          type: "button",
-          class: `chip file active ${ctx.includeActive ? "on" : "off"}`,
-          "aria-pressed": ctx.includeActive ? "true" : "false",
-          "aria-label": t("Send the open file: {0}", ctx.active.path),
-          title: ctx.includeActive ? t("The open file goes with your message (click to leave it out)") : t("The open file is left out (click to send it)"),
-          onclick: () => post("includeActive", { value: !ctx.includeActive }),
-        }, el("span", { "aria-hidden": "true" }, ctx.includeActive ? "◉ " : "○ "), ctx.active.path.split("/").pop(), ctx.active.selection ? ` :${ctx.active.selection}` : ""));
-      }
-      for (const f of ctx.files) {
-        if (ctx.active && ctx.includeActive && f.path === ctx.active.path) continue;
-        const about = f.other ? t("In another repository than the open file: it is not sent") : f.secret ? t("May hold secrets: you will be asked before it is sent") : "";
-        chips.append(el("span", { class: `chip file${f.secret ? " secret" : ""}${f.other ? " other" : ""}`, role: "group", "aria-label": about ? `${f.path}, ${about}` : f.path, title: about ? `${f.path} — ${about}` : f.path },
-          f.path.split("/").pop(),
-          button("✕", () => post("removeFile", { path: f.path }), { class: "x", title: t("Remove {0}", f.path), "aria-label": t("Remove {0}", f.path) })));
-      }
-      chips.append(button("+", () => post("pickFiles"), { class: "chip add", title: t("Add files (several at once)"), "aria-label": t("Add files (several at once)") }));
-      if (ctx.active && s.mode !== "job") {
-        chips.append(el("button", {
-          type: "button",
-          class: `chip extra ${s.related ? "on" : "off"}`,
-          "aria-pressed": s.related ? "true" : "false",
-          title: s.related ? t("Also sends the files the code near the cursor uses (click to stop)") : t("Only the files above are sent (click to add the related ones)"),
-          onclick: () => post("includeRelated", { value: !s.related }),
-        }, el("span", { "aria-hidden": "true" }, s.related ? "◉ " : "○ "), t("related files")));
-      }
-      if (s.failure) {
-        chips.append(el("button", {
-          type: "button",
-          class: `chip extra failure ${s.failure.include ? "on" : "off"}`,
-          "aria-pressed": s.failure.include ? "true" : "false",
-          title: s.failure.include ? t("The output of “{0}” goes with your message (click to leave it out)", s.failure.command) : t("Click to send the output of “{0}”", s.failure.command),
-          onclick: () => post("includeTerminal", { value: !s.failure.include }),
-        }, el("span", { "aria-hidden": "true" }, s.failure.include ? "◉ " : "○ "), t("failed: {0}", s.failure.command.length > 28 ? s.failure.command.slice(0, 27) + "…" : s.failure.command)));
-      }
+    if (ctx.active) {
+      chips.append(el("button", {
+        type: "button",
+        class: `chip file active ${ctx.includeActive ? "on" : "off"}`,
+        "aria-pressed": ctx.includeActive ? "true" : "false",
+        "aria-label": t("Send the open file: {0}", ctx.active.path),
+        title: ctx.includeActive ? t("The open file goes with your message (click to leave it out)") : t("The open file is left out (click to send it)"),
+        onclick: () => post("includeActive", { value: !ctx.includeActive }),
+      }, el("span", { "aria-hidden": "true" }, ctx.includeActive ? "◉ " : "○ "), ctx.active.path.split("/").pop(), ctx.active.selection ? ` :${ctx.active.selection}` : ""));
     }
+    for (const f of ctx.files) {
+      if (ctx.active && ctx.includeActive && f.path === ctx.active.path) continue;
+      const about = f.other ? t("In another repository than the open file: it is not sent") : f.secret ? t("May hold secrets: you will be asked before it is sent") : "";
+      chips.append(el("span", { class: `chip file${f.secret ? " secret" : ""}${f.other ? " other" : ""}`, role: "group", "aria-label": about ? `${f.path}, ${about}` : f.path, title: about ? `${f.path} — ${about}` : f.path },
+        f.path.split("/").pop(),
+        button("✕", () => post("removeFile", { path: f.path }), { class: "x", title: t("Remove {0}", f.path), "aria-label": t("Remove {0}", f.path) })));
+    }
+    chips.append(button("+", () => post("pickFiles"), { class: "chip add", title: t("Add files (several at once)"), "aria-label": t("Add files (several at once)") }));
+    if (ctx.active) {
+      chips.append(el("button", {
+        type: "button",
+        class: `chip extra ${s.related ? "on" : "off"}`,
+        "aria-pressed": s.related ? "true" : "false",
+        title: s.related ? t("Also sends the files the code near the cursor uses (click to stop)") : t("Only the files above are sent (click to add the related ones)"),
+        onclick: () => post("includeRelated", { value: !s.related }),
+      }, el("span", { "aria-hidden": "true" }, s.related ? "◉ " : "○ "), t("related files")));
+    }
+    if (s.failure) {
+      chips.append(el("button", {
+        type: "button",
+        class: `chip extra failure ${s.failure.include ? "on" : "off"}`,
+        "aria-pressed": s.failure.include ? "true" : "false",
+        title: s.failure.include ? t("The output of “{0}” goes with your message (click to leave it out)", s.failure.command) : t("Click to send the output of “{0}”", s.failure.command),
+        onclick: () => post("includeTerminal", { value: !s.failure.include }),
+      }, el("span", { "aria-hidden": "true" }, s.failure.include ? "◉ " : "○ "), t("failed: {0}", s.failure.command.length > 28 ? s.failure.command.slice(0, 27) + "…" : s.failure.command)));
+    }
+    return chips;
+  }
 
+  /** The mode, who decides on its changes and the send button. */
+  function bar(s, refining) {
     const select = el("select", { class: `mode-select mode-${s.mode}`, "aria-label": t("Mode"), title: t("Mode"), onchange: (e) => post("mode", { mode: e.target.value }), disabled: Boolean(s.busy) },
       s.modes.map((m) => el("option", { value: m.id, selected: m.id === s.mode }, m.label)));
     const actions = el("div", { class: "bar" }, select, CHANGE_MODES.includes(s.mode) ? acceptChoice(s) : null, el("span", { class: "grow" }));
@@ -482,25 +610,7 @@
       ? button("■", () => post("cancel"), { class: "send", title: t("Cancel"), "aria-label": t("Cancel") })
       : button("➤", send, { class: "send", title: `${refining ? t("Refine") : t("Send")} (Enter)`, "aria-label": refining ? t("Refine") : t("Send") }));
 
-    const box = el("div", {
-      class: "box",
-      ondragover: (e) => {
-        e.preventDefault();
-        e.currentTarget.classList.add("drop");
-      },
-      ondragleave: (e) => e.currentTarget.classList.remove("drop"),
-      ondrop: (e) => {
-        e.preventDefault();
-        e.currentTarget.classList.remove("drop");
-        const uris = droppedUris(e.dataTransfer);
-        if (uris.length) post("dropFiles", { uris });
-      },
-    }, chips, mentionList(), textarea, !["review", "job"].includes(s.mode) ? sizeMeter(s) : null, actions);
-
-    return el("footer", { class: "composer" },
-      s.error ? el("p", { class: "error", role: "alert" }, s.error) : null,
-      el("p", { class: "status", role: "status", "aria-live": "polite" }, s.status || ""),
-      box);
+    return actions;
   }
 
   /** How much the message would send: characters, about how many tokens, and the limit. */
@@ -545,21 +655,16 @@
 
   function chooseMention(item) {
     if (!mention || !item) return;
-    const box = document.getElementById("input");
-    const text = box ? box.value : draft;
+    const text = textarea.value;
     const end = mention.start + 1 + mention.query.length;
     const insert = `@${item.label} `;
-    draft = text.slice(0, mention.start) + insert + text.slice(end);
-    vscode.setState({ draft });
+    setDraft(text.slice(0, mention.start) + insert + text.slice(end));
     const caret = mention.start + insert.length;
     mention = null;
     post("addMention", { full: item.full });
     render();
-    const input = document.getElementById("input");
-    if (input) {
-      input.focus();
-      input.setSelectionRange(caret, caret);
-    }
+    textarea.focus();
+    textarea.setSelectionRange(caret, caret);
   }
 
   function mentionList() {
@@ -619,16 +724,9 @@
   }
 
   function send() {
-    const box = document.getElementById("input");
-    const text = box ? box.value : draft;
-    if (state && state.busy) return;
-    post("send", { text });
-    draft = "";
-    vscode.setState({ draft });
-    if (box) {
-      box.value = "";
-      grow(box);
-    }
+    if (!state || state.busy) return;
+    post("send", { text: textarea.value });
+    setDraft("");
   }
 
   function render() {
@@ -636,29 +734,30 @@
       app.replaceChildren(el("p", { class: "status" }, t("Loading…")));
       return;
     }
-    const oldChat = document.getElementById("chat");
-    const atBottom = !oldChat || oldChat.scrollHeight - oldChat.scrollTop - oldChat.clientHeight < 40;
-    const oldTop = oldChat ? oldChat.scrollTop : 0;
-    const focused = document.activeElement && document.activeElement.id === "input";
-    const selection = focused ? [document.activeElement.selectionStart, document.activeElement.selectionEnd] : null;
-
-    app.replaceChildren(connection(state), threadBar(state), chat(state), composer(state));
-
-    const box = document.getElementById("input");
-    grow(box);
-    if (focused) {
-      box.focus();
-      box.setSelectionRange(selection[0], selection[1]);
+    const first = !chatBox.isConnected;
+    const atBottom = first || chatBox.scrollHeight - chatBox.scrollTop - chatBox.clientHeight < 40;
+    shown = new Set();
+    place(app, [
+      keep("connection", state.connection, () => connection(state)),
+      keep("thread", [state.thread, Boolean(state.history.length), Boolean(state.busy)], () => threadBar(state)),
+      chat(state),
+      composer(state),
+    ]);
+    for (const name of [...pieces.keys()]) {
+      if (!shown.has(name)) pieces.delete(name);
     }
-    const newChat = document.getElementById("chat");
+    if (first) grow(textarea);
+
     const count = state.history.length + (state.busy ? 1 : 0);
-    newChat.scrollTop = atBottom || count !== lastCount ? newChat.scrollHeight : oldTop;
+    if (atBottom || count !== lastCount) chatBox.scrollTop = chatBox.scrollHeight;
     lastCount = count;
     if (state.focus) {
-      const target = newChat.querySelector(`[data-id="${CSS.escape(state.focus)}"]`);
+      const target = chatBox.querySelector(`[data-id="${CSS.escape(state.focus)}"]`);
+      state.focus = undefined; // once: not again when only the panel redraws
       if (target) {
         target.scrollIntoView({ block: "center" });
         target.classList.add("flash");
+        target.addEventListener("animationend", () => target.classList.remove("flash"), { once: true });
       }
     }
   }
@@ -679,12 +778,13 @@
       state = message.state;
       render();
     } else if (message.type === "input") {
-      draft = message.text || "";
-      vscode.setState({ draft });
-      render();
-      const box = document.getElementById("input");
-      if (box) box.focus();
-      if (message.send) send();
+      // From a menu: what was being written stays in the box, unless the menu brings its own text to edit.
+      if (message.send) {
+        if (!state || !state.busy) post("send", { text: message.text || "" });
+      } else if (message.text) {
+        setDraft(message.text);
+      }
+      textarea.focus();
     }
   });
 

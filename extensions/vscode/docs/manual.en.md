@@ -1,6 +1,6 @@
 # Patogramer for VS Code — User manual
 
-*Version 0.7.0 · [Versión en español](manual.es.md)*
+*Version 0.8.0 · [Versión en español](manual.es.md)*
 
 Patogramer is a coding assistant inside VS Code. You ask about your code or ask for a change, and it
 proposes the edits **inside the file itself**, in colors, so you keep what you want and discard the rest.
@@ -88,6 +88,9 @@ Click **Try demo mode**. Everything works the same, but the answers and changes 
 
 ### Your first change
 
+In a new chat, the buttons **Explain this file**, **Generate tests** and **Review my changes** start with one
+click. To ask for your own change:
+
 1. Open a code file.
 2. Type in the message box at the bottom, for example: *"Check that b is not zero"*.
 3. Choose **Edit** in the mode list and press Enter.
@@ -157,6 +160,10 @@ With every message (except in *Review changes* and *Full task*) Patogramer sends
   "failed: npm test" appears. Its output goes with your next message (once). Click the chip to not send
   it. It needs the terminal's shell integration (on by default in VS Code 1.93+).
 
+Under each answer to a question, **Do it in the file** turns it into a proposed change, in the file you asked
+about. If a message fails or you cancel it, **Try again** sends it again with nothing to retype; the
+**pencil** under any message of yours puts it back in the box to edit it.
+
 The **clip** under your message in the chat shows the files that were sent. Limits: 60 files and 380,000 characters.
 
 ### Adding files by typing @ or dragging them
@@ -218,8 +225,14 @@ What happens when you decide:
 The files stay **unsaved**: save them with Ctrl+S (or turn on `devfactory.saveAfterApply`). Ctrl+Z undoes
 like any other edit.
 
-> **Important:** if you save a file with undecided changes, it is saved as it is, red lines included.
-> Decide before you save.
+> **Saving halfway:** with undecided changes, Ctrl+S asks before writing anything: **Keep all and save**,
+> **Discard all and save**, or Cancel to go on reviewing. If you save some other way (File menu, Save All),
+> the file is written with old and new lines mixed; a notice says so and offers the same two ways out.
+
+### Several files
+
+When you decide the last change of a file, the next file with changes opens by itself. On the first line of
+the file, **Next file** goes there at any time and says how many are decided ("1 of 3 files decided").
 
 ### Sensitive files
 
@@ -347,6 +360,7 @@ To leave it: **Leave demo mode** at the top of the panel.
 | Shift+Enter | Line break | In the message box |
 | Alt+Y | Keep the change at the cursor | With proposed changes in the file |
 | Alt+N | Discard the change at the cursor | With proposed changes in the file |
+| Ctrl+S | Decide the changes and save | With proposed changes in the file |
 | Alt+] | Go to the next change | With proposed changes in the file |
 | Ctrl+I | Ask or ask for a change here, in the editor | In a file (if Copilot does not use it) |
 | @ | Add a file or symbol to the context | In the message box |
@@ -456,8 +470,8 @@ Patogramer → Ask here, or assign it another shortcut.
 
 **Dragging a file does nothing.** Hold Shift while dropping it on the message box.
 
-**I saved with undecided changes.** The red lines were saved too. Use Ctrl+Z, or **Undo this round** from
-the history.
+**I saved with undecided changes.** In the notice that appears, choose **Keep all and save** or **Discard
+all and save**. If you closed it, decide the changes and save again.
 
 ---
 

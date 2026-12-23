@@ -142,6 +142,16 @@ export class ChatHistory {
     this.persist();
   }
 
+  /** Drops a message of the open conversation and all that follows (it is going to be sent again). */
+  removeFrom(id: string): void {
+    const thread = this.current;
+    const at = thread.entries.findIndex((e) => e.id === id);
+    if (at >= 0) {
+      thread.entries.splice(at);
+      this.persist();
+    }
+  }
+
   find(id: string): Entry | undefined {
     for (const thread of this.threads) {
       const entry = thread.entries.find((e) => e.id === id);

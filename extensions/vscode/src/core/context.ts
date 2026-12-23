@@ -41,6 +41,11 @@ export function checkFailedText(failed: FailedCommand): string {
   return `The project check \`${failed.command}\` fails (exit code ${failed.exitCode}) after the changes. Fix the cause. Its output:\n\`\`\`\n${failed.output.trimEnd()}\n\`\`\``;
 }
 
+/** An earlier question and its answer, to make the change it describes. The server limits the instruction, so long ones are cut. */
+export function answerText(question: string, answer: string): string {
+  return `The developer asked:\n${question.slice(0, 2000)}\n\nYou answered:\n${answer.slice(0, 12_000)}\n\nMake the change that answer describes. If it describes none, change nothing and say so in the summary.`;
+}
+
 /** Which of the files is open, so the model does not go on about the one of an earlier message. */
 export function openFileText(relative: string | undefined): string {
   return relative ? `The developer has \`${relative}\` open: this message is about that file unless it names another one.` : "";

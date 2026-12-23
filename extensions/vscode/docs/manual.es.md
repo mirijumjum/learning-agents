@@ -1,6 +1,6 @@
 # Manual de usuario de Patogramer para VS Code
 
-*Versión 0.7.0 · [English version](manual.en.md)*
+*Versión 0.8.0 · [English version](manual.en.md)*
 
 Patogramer es un asistente de programación dentro de VS Code. Le preguntas por tu código o le pides un
 cambio, y él te propone las modificaciones **dentro del propio archivo**, en colores, para que te quedes con
@@ -90,6 +90,9 @@ los cambios son ejemplos (ver [Modo demo](#15-modo-demo)).
 
 ### Tu primer cambio
 
+En un chat nuevo, los botones **Explícame este archivo**, **Genera tests** y **Revisa mis cambios** empiezan
+con un clic. Para pedir tu propio cambio:
+
 1. Abre un archivo de código.
 2. Escribe abajo, en la caja de mensaje, por ejemplo: *«Añade validación de que b no sea cero»*.
 3. Elige el modo **Editar** en el desplegable y pulsa Enter.
@@ -160,6 +163,10 @@ Con cada mensaje (salvo en *Revisar cambios* y *Tarea completa*) se envía:
   chip rojo «falló: npm test». Su salida va con tu siguiente mensaje (una sola vez). Pulsa el chip para no
   enviarla. Necesita la integración del terminal con la shell (activa por defecto en VS Code 1.93+).
 
+Bajo cada respuesta a una pregunta, **Hazlo en el archivo** la convierte en un cambio propuesto, en el
+archivo por el que preguntaste. Si un mensaje falla o lo cancelas, **Reintentar** lo vuelve a enviar sin
+reescribirlo; el **lápiz** bajo cualquier mensaje tuyo lo devuelve a la caja para editarlo.
+
 El **clip** bajo tu mensaje en el chat muestra qué archivos se enviaron. Límites: 60 archivos y 380.000 caracteres.
 
 ### Añadir archivos escribiendo @ o arrastrándolos
@@ -223,8 +230,16 @@ Qué pasa al decidir:
 Los archivos quedan **sin guardar**: guárdalos con Ctrl+S (o activa `devfactory.saveAfterApply`). Ctrl+Z
 deshace como cualquier otra edición.
 
-> **Importante:** si guardas un archivo con cambios sin decidir, se guarda tal cual, incluidas las líneas
-> rojas. Decide antes de guardar.
+> **Guardar a medias:** con cambios sin decidir, Ctrl+S pregunta antes de escribir nada: **Quedármelo todo y
+> guardar**, **Descartar todo y guardar**, o Cancelar para seguir revisando. Si guardas de otra forma (menú
+> Archivo, Guardar todo), el archivo se escribe con líneas viejas y nuevas mezcladas; un aviso lo dice y
+> ofrece las mismas dos salidas.
+
+### Varios archivos
+
+Al decidir el último cambio de un archivo se abre solo el siguiente archivo con cambios. En la primera línea
+del archivo, **Siguiente archivo** te lleva en cualquier momento y dice cuántos llevas («1 de 3 archivos
+decididos»).
 
 ### Archivos sensibles
 
@@ -353,6 +368,7 @@ Para salir: **Salir del modo demo** arriba del panel.
 | Mayús+Enter | Salto de línea | En la caja de mensaje |
 | Alt+Y | Quedarme con el cambio del cursor | Con cambios propuestos en el archivo |
 | Alt+N | Descartar el cambio del cursor | Con cambios propuestos en el archivo |
+| Ctrl+S | Decidir los cambios y guardar | Con cambios propuestos en el archivo |
 | Alt+] | Ir al siguiente cambio | Con cambios propuestos en el archivo |
 | Alt+[ | Ir al cambio anterior | Con cambios propuestos en el archivo |
 | Ctrl+I | Preguntar o pedir un cambio aquí, en el editor | En un archivo (si Copilot no lo usa) |
@@ -461,8 +477,8 @@ Patogramer → Preguntar aquí, o asígnale otro atajo.
 
 **Al arrastrar un archivo no pasa nada.** Mantén pulsada Mayús al soltarlo sobre la caja de mensaje.
 
-**Guardé con cambios sin decidir.** Se guardaron también las líneas rojas. Usa Ctrl+Z o **Deshacer esta
-ronda** desde el historial.
+**Guardé con cambios sin decidir.** En el aviso que sale, elige **Quedármelo todo y guardar** o **Descartar
+todo y guardar**. Si ya lo cerraste, decide los cambios y vuelve a guardar.
 
 ---
 

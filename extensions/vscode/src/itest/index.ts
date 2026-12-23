@@ -426,6 +426,106 @@ export async function run(): Promise<void> {
       }
     });
 
+    const entries = () => state().history as { id: string; role: string; kind?: string; text?: string; mode?: string; files?: string[]; retry?: boolean; doable?: boolean }[];
+
+    await step("a cancelled message can be sent again, in place of it", async () => {
+      await vscode.window.showTextDocument(vscode.Uri.file(path.join(folder, "src", "One.cs")));
+      await waitFor(() => state().context.active?.path === "src/One.cs", "One.cs");
+      await controller.newConversation();
+      controller.setMode("edit");
+      const running = controller.run("send me twice");
+      await new Promise((r) => setTimeout(r, 200)); // the demo takes 600 ms
+      controller.cancel();
+      await running;
+      assert.equal(entries().at(-1)!.retry, true);
+      controller.setMode("ask");
+      await controller.handle({ type: "retry" });
+      assert.deepEqual(entries().map((e) => e.kind ?? `${e.mode}: ${e.text}`), ["edit: send me twice", "proposal"]);
+      await controller.handle({ type: "retry" });
+      assert.equal(entries().length, 2, "nothing to send again");
+      await controller.discardAll();
+    });
+
+    await step("an answer can be turned into a change, in the file it was about", async () => {
+      await controller.newConversation();
+      controller.setMode("ask");
+      await controller.run("How do I improve this?");
+      const answer = entries().at(-1)!;
+      assert.equal(answer.doable, true);
+      await vscode.window.showTextDocument(vscode.Uri.file(path.join(folder, "src", "Two.cs")));
+      await waitFor(() => state().context.active?.path === "src/Two.cs", "Two.cs");
+      await controller.handle({ type: "doIt", id: answer.id });
+      assert.equal(entries().at(-1)!.kind, "proposal", JSON.stringify(entries().at(-1)));
+      assert.deepEqual(entries().at(-2)!.files, ["src/One.cs", "your answer"]);
+      assert.equal(state().proposal.changes[0].path, "src/One.cs");
+      await controller.discardAll();
+    });
+
+    await step("the welcome's buttons send their message", async () => {
+      await controller.newConversation();
+      await controller.handle({ type: "starter", action: "explain" });
+      assert.match(entries()[0].text!, /^Explain what this code does/);
+      assert.equal(entries().at(-1)!.kind, "answer");
+      await controller.newConversation();
+      await controller.handle({ type: "starter", action: "tests" });
+      assert.equal(entries().at(-1)!.kind, "proposal");
+      await controller.discardAll();
+    });
+
+    await step("deciding the last change of a file goes on to the next one", async () => {
+      const [a, b] = ["GuideA.cs", "GuideB.cs"].map((name) => {
+        fs.writeFileSync(path.join(folder, "src", name), "class X\n{\n}\n");
+        return new PendingChange({ path: `src/${name}`, action: "modify", content: "class X\n{\n    int A;\n}\n", diff: "" }, "class X\n{\n}\n");
+      });
+      await inline.show(folder, a, { ask: false, focus: true, reveal: true });
+      await inline.show(folder, b, { ask: false, focus: false, reveal: false });
+      const front = () => path.basename(vscode.window.activeTextEditor?.document.uri.fsPath ?? "");
+      assert.equal(front(), "GuideA.cs");
+      assert.ok((await lenses(vscode.window.activeTextEditor!.document.uri)).some((l) => l.command?.command === "devfactory.nextFile"));
+      await vscode.commands.executeCommand("devfactory.acceptBlockAtCursor");
+      await waitFor(() => front() === "GuideB.cs", "the next file");
+      await vscode.commands.executeCommand("devfactory.acceptFile");
+      assert.equal(front(), "GuideB.cs");
+    });
+
+    await step("saving with undecided changes asks first (Ctrl+S) or warns (other ways)", async () => {
+      const file = (name: string) => path.join(folder, "src", name);
+      const [old, proposed] = ["class X\n{\n    int Old;\n}\n", "class X\n{\n    int A;\n    int B;\n}\n// end\n"];
+      const disk = (name: string) => fs.readFileSync(file(name), "utf8").replace(/\r\n/g, "\n");
+      const real = vscode.window.showWarningMessage;
+      const asked: string[] = [];
+      let answer: string | undefined;
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      (vscode.window as any).showWarningMessage = async (text: string) => {
+        asked.push(text);
+        return answer;
+      };
+      const show = async (name: string) => {
+        fs.writeFileSync(file(name), old);
+        const doc = await vscode.workspace.openTextDocument(file(name));
+        await inline.show(folder, new PendingChange({ path: `src/${name}`, action: "modify", content: proposed, diff: "" }, old), { ask: false, focus: true, reveal: true });
+        return doc;
+      };
+      try {
+        await show("Saved1.cs");
+        await vscode.commands.executeCommand("devfactory.saveReviewed");
+        assert.match(asked[0], /still has \d change/);
+        assert.equal(disk("Saved1.cs"), old, "cancelling saves nothing");
+        answer = "Keep all and save";
+        await vscode.commands.executeCommand("devfactory.saveReviewed");
+        assert.equal(disk("Saved1.cs"), proposed);
+        const doc = await show("Saved2.cs");
+        answer = "Discard all and save";
+        await doc.save();
+        await waitFor(() => disk("Saved2.cs") === old, "the file put right on disk");
+        assert.match(asked.at(-1)!, /was saved with \d change/);
+        assert.equal(asked.length, 3);
+      } finally {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        (vscode.window as any).showWarningMessage = real;
+      }
+    });
+
     // Optional: pictures of the proposal colors in several themes (DEVFACTORY_SHOTS=folder; shots.ps1 takes them).
     const shots = process.env.DEVFACTORY_SHOTS;
     if (shots) {

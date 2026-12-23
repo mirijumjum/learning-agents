@@ -89,7 +89,7 @@ export class PanelView implements vscode.WebviewViewProvider, vscode.Disposable 
 <title>Patogramer</title>
 </head>
 <body>
-<div id="app" aria-live="polite"></div>
+<div id="app"></div>
 <script nonce="${nonce}" src="${script}"></script>
 </body>
 </html>`;

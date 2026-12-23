@@ -2,7 +2,7 @@
   "name": "devfactory",
   "displayName": "%displayName%",
   "description": "%description%",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "publisher": "devfactory-local",
   "private": true,
   "license": "UNLICENSED",
@@ -223,6 +223,17 @@
         "icon": "$(discard)"
       },
       {
+        "command": "devfactory.nextFile",
+        "title": "%command.nextFile%",
+        "category": "Patogramer",
+        "icon": "$(arrow-right)"
+      },
+      {
+        "command": "devfactory.saveReviewed",
+        "title": "%command.saveReviewed%",
+        "category": "Patogramer"
+      },
+      {
         "command": "devfactory.inlineChat",
         "title": "%command.inlineChat%",
         "category": "Patogramer",
@@ -398,6 +409,14 @@
         }
       ],
       "commandPalette": [
+        {
+          "command": "devfactory.nextFile",
+          "when": "devfactory.blocksInEditor"
+        },
+        {
+          "command": "devfactory.saveReviewed",
+          "when": "devfactory.blocksInEditor"
+        },
         {
           "command": "devfactory.acceptBlockAtCursor",
           "when": "devfactory.blocksInEditor"
@@ -620,6 +639,12 @@
       }
     ],
     "keybindings": [
+      {
+        "command": "devfactory.saveReviewed",
+        "key": "ctrl+s",
+        "mac": "cmd+s",
+        "when": "editorTextFocus && devfactory.blocksInEditor"
+      },
       {
         "command": "devfactory.acceptBlockAtCursor",
         "key": "alt+y",

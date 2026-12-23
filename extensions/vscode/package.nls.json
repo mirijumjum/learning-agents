@@ -64,5 +64,7 @@
   "command.inlineChatChange": "Propose a change",
   "command.inlineChatAsk": "Ask",
   "command.inlineChatClose": "Close",
-  "command.deleteConversation": "Delete this chat"
+  "command.deleteConversation": "Delete this chat",
+  "command.nextFile": "Go to the next file with proposed changes",
+  "command.saveReviewed": "Decide the proposed changes and save"
 }
