@@ -1,0 +1,48 @@
+# Pedir un cambio a DevFactory desde GitHub (Actions -> DevFactory - proponer -> Run workflow).
+# El resultado es una pull request en borrador. Copiar a .github/workflows/ del repositorio (PRIVADO).
+#
+# Ajustes del repositorio: Settings -> Actions -> General -> Workflow permissions ->
+# "Allow GitHub Actions to create and approve pull requests".
+# Las PR creadas con GITHUB_TOKEN no lanzan otros workflows (tampoco la revisión): para eso, usar el
+# token de una GitHub App (actions/create-github-app-token) en GITHUB_TOKEN y en el checkout.
+name: DevFactory - proponer
+
+on:
+  workflow_dispatch:
+    inputs:
+      instruction:
+        description: "Qué cambio quieres"
+        required: true
+      files:
+        description: "Archivos que verá el agente (patrones separados por espacios: src/Billing/*.cs tests/*.cs)"
+        required: true
+      kind:
+        description: "Tipo de cambio"
+        type: choice
+        options: [edit, tests, fix, refactor, document]
+        default: edit
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: devfactory-propose
+  cancel-in-progress: false
+
+jobs:
+  propose:
+    runs-on: [self-hosted, devfactory]
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Proponer y abrir la pull request
+        # Los textos del formulario entran como variables de entorno, nunca dentro del script.
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          INSTRUCTION: ${{ inputs.instruction }}
+          FILES: ${{ inputs.files }}
+          KIND: ${{ inputs.kind }}
+          BASE: ${{ github.ref_name }}
+        run: devfactory-action propose --instruction "$INSTRUCTION" --files "$FILES" --kind "$KIND" --base "$BASE"

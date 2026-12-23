@@ -1,0 +1,257 @@
+"""server/deploy: devfactory-action against the real API (mock model) and a stand-in for GitHub,
+plus checks of the compose files and workflows."""
+
+import asyncio
+import dataclasses
+import importlib.util
+import json
+import re
+import socket
+import subprocess
+import threading
+from pathlib import Path
+
+import pytest
+import yaml
+from aiohttp import web
+
+from devfactory.config import Settings
+from devfactory.server import create_app
+
+ROOT = Path(__file__).resolve().parents[1]
+DEPLOY = ROOT / "deploy"
+TOKEN = "t" * 40
+CS = "namespace Demo;\n\npublic static class Calc\n{\n    public static int Add(int a, int b) => a - b;\n}\n"
+
+spec = importlib.util.spec_from_file_location("devfactory_action", DEPLOY / "github" / "devfactory_action.py")
+action = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(action)
+
+
+def free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+class FakeGitHub:
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, str, dict]] = []
+        self.reject_inline = False
+
+    async def handle(self, request: web.Request) -> web.Response:
+        body = await request.json() if request.can_read_body else {}
+        self.calls.append((request.method, request.path, body))
+        if request.headers.get("Authorization") != "Bearer gh-token":
+            return web.json_response({"message": "Bad credentials"}, status=401)
+        if request.path.endswith("/reviews"):
+            if self.reject_inline and body.get("comments"):
+                return web.json_response({"message": "line must be part of the diff"}, status=422)
+            return web.json_response({"id": 1})
+        if request.path.endswith("/pulls"):
+            return web.json_response({"number": 9, "html_url": "https://github.example/acme/app/pull/9"})
+        return web.json_response({}, status=404)
+
+
+@pytest.fixture
+def services(tmp_path, monkeypatch):
+    """The DevFactory API and the GitHub stand-in, on real ports in a background loop."""
+    settings = dataclasses.replace(
+        Settings(provider="mock", data_dir=tmp_path / "data", translate_to=("en",)), api_token=TOKEN
+    )
+    github = FakeGitHub()
+    gh_app = web.Application()
+    gh_app.router.add_route("*", "/{tail:.*}", github.handle)
+    loop = asyncio.new_event_loop()
+    ports = {"api": free_port(), "gh": free_port()}
+    runners = []
+
+    async def start():
+        for app, port in ((create_app(settings), ports["api"]), (gh_app, ports["gh"])):
+            runner = web.AppRunner(app)
+            await runner.setup()
+            await web.TCPSite(runner, "127.0.0.1", port).start()
+            runners.append(runner)
+
+    thread = threading.Thread(target=loop.run_forever, daemon=True)
+    thread.start()
+    asyncio.run_coroutine_threadsafe(start(), loop).result(30)
+    monkeypatch.setenv("DEVFACTORY_URL", f"http://127.0.0.1:{ports['api']}")
+    monkeypatch.setenv("DEVFACTORY_API_TOKEN", TOKEN)
+    monkeypatch.setenv("GITHUB_API_URL", f"http://127.0.0.1:{ports['gh']}")
+    monkeypatch.setenv("GITHUB_TOKEN", "gh-token")
+    monkeypatch.setenv("GITHUB_REPOSITORY", "acme/app")
+    monkeypatch.setenv("GITHUB_RUN_ID", "4242")
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(tmp_path / "summary.md"))
+    yield github
+    for runner in runners:
+        asyncio.run_coroutine_threadsafe(runner.cleanup(), loop).result(30)
+    loop.call_soon_threadsafe(loop.stop)
+    thread.join(10)
+
+
+def git(cwd: Path, *args: str) -> str:
+    return subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True, text=True).stdout.strip()
+
+
+@pytest.fixture
+def repo(tmp_path, monkeypatch):
+    """A checkout with an 'origin' remote, like actions/checkout leaves it."""
+    remote = tmp_path / "remote.git"
+    work = tmp_path / "work"
+    git(tmp_path, "init", "--bare", "-q", "-b", "main", str(remote))
+    git(tmp_path, "init", "-q", "-b", "main", str(work))
+    for key, value in (("user.name", "dev"), ("user.email", "dev@example.com"), ("core.autocrlf", "false")):
+        git(work, "config", key, value)
+    (work / "src").mkdir()
+    (work / "src" / "Calc.cs").write_text(CS, encoding="utf-8")
+    (work / "README.md").write_text("demo\n", encoding="utf-8")
+    git(work, "add", ".")
+    git(work, "commit", "-qm", "base")
+    git(work, "remote", "add", "origin", str(remote))
+    git(work, "push", "-q", "origin", "main")
+    monkeypatch.chdir(work)
+    return work, remote
+
+
+def test_health(services, repo, capsys):
+    assert action.main(["health"]) == 0
+    assert '"user": "service"' in capsys.readouterr().out
+
+
+def test_review_comments_on_the_pull_request(services, repo, tmp_path):
+    work, _ = repo
+    base = git(work, "rev-parse", "HEAD")
+    (work / "src" / "Calc.cs").write_text(CS.replace("namespace Demo;", "namespace Demo.Math;"), encoding="utf-8")
+    git(work, "commit", "-qam", "change")
+    head = git(work, "rev-parse", "HEAD")
+
+    assert action.main(["review", "--base", base, "--head", head, "--pr", "7"]) == 0
+
+    method, path, body = services.calls[-1]
+    assert (method, path) == ("POST", "/repos/acme/app/pulls/7/reviews")
+    assert body["commit_id"] == head and body["event"] == "COMMENT"
+    assert body["body"].startswith(action.MARKER) and "Mock review" in body["body"]
+    # The mock's finding is on line 1 of the changed file, which is in the diff: an inline comment.
+    assert body["comments"] == [{"path": "src/Calc.cs", "line": 1, "side": "RIGHT", "body": "**warning**: Mock finding"}]
+    assert "Revisión de DevFactory" in (tmp_path / "summary.md").read_text(encoding="utf-8")
+
+
+def test_review_falls_back_to_a_plain_comment(services, repo):
+    work, _ = repo
+    base = git(work, "rev-parse", "HEAD")
+    (work / "src" / "Calc.cs").write_text("// header\n" + CS, encoding="utf-8")
+    git(work, "commit", "-qam", "change")
+    services.reject_inline = True
+
+    assert action.main(["review", "--base", base, "--head", "HEAD", "--pr", "7"]) == 0
+    reviews = [body for _, path, body in services.calls if path.endswith("/reviews")]
+    assert [len(r["comments"]) for r in reviews] == [1, 0]
+
+
+def test_propose_pushes_a_branch_and_opens_a_draft_pull_request(services, repo):
+    work, remote = repo
+
+    assert action.main(["propose", "--instruction", "Fix Add\nso it adds", "--files", "src/*.cs", "--kind", "fix", "--base", "main"]) == 0
+
+    branch = "devfactory/4242"
+    content = git(remote, "show", f"{branch}:src/Calc.cs")
+    assert content.endswith("// changed by mock")
+    assert git(remote, "log", "-1", "--format=%an|%s", branch) == "github-actions[bot]|DevFactory: Fix Add"
+    method, path, body = services.calls[-1]
+    assert (method, path) == ("POST", "/repos/acme/app/pulls")
+    assert (body["head"], body["base"], body["draft"]) == (branch, "main", True)
+    assert "`src/Calc.cs` (modify)" in body["body"]
+
+
+def test_propose_without_matching_files_fails_cleanly(services, repo, capsys):
+    assert action.main(["propose", "--instruction", "x", "--files", "nothing/*.py", "--base", "main"]) == 2
+    assert "::error::No tracked files match" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("path", ["../x.cs", "/etc/passwd", "C:/x.cs", "a/../../x", ".git/config", "src/.GIT/x", ".github/workflows/ci.yml"])
+def test_proposed_paths_are_checked(tmp_path, path):
+    with pytest.raises(action.ActionError):
+        action.safe_path(tmp_path, path)
+
+
+def test_workflow_changes_need_permission(tmp_path):
+    assert action.safe_path(tmp_path, ".github/workflows/ci.yml", allow_workflows=True) == tmp_path / ".github" / "workflows" / "ci.yml"
+
+
+def test_new_lines_of_a_diff():
+    diff = "diff --git a/f b/f\n--- a/f\n+++ b/f\n@@ -1,3 +1,4 @@\n a\n-b\n+B\n+C\n d\n"
+    assert action.new_lines(diff) == {"f": {1, 2, 3, 4}}
+
+
+# --- Files that cannot run here (no Docker on the build machine): checked for consistency ---------
+def load(name: str) -> dict:
+    """The file with ${VAR:-default} replaced by its default, as compose does when VAR is unset."""
+    text = re.sub(r"\$\{(\w+):-([^}]*)\}", r"\2", (DEPLOY / name).read_text(encoding="utf-8"))
+    return yaml.safe_load(text)
+
+
+def test_compose_services_are_hardened_and_only_caddy_is_exposed():
+    compose = load("compose.yaml")
+    services = compose["services"]
+    assert set(services) == {"devfactory", "caddy", "runner"}
+    assert [name for name, s in services.items() if "ports" in s] == ["caddy"]
+    api = services["devfactory"]
+    assert api["read_only"] is True and api["cap_drop"] == ["ALL"]
+    # The data folder has the same path inside and outside: the sandbox mounts job folders by path.
+    host, inside = api["volumes"][0].split(":")
+    assert host == inside == api["environment"]["DEVFACTORY_DATA_DIR"]
+    runner = services["runner"]
+    assert runner["profiles"] == ["runner"]
+    assert not any("docker.sock" in v for v in runner.get("volumes", [])), "workflows must not control Docker"
+    assert runner["env_file"] == "config/runner.env", "the runner must not receive the Foundry credentials"
+    for service in ("devfactory", "runner"):
+        build = services[service]["build"]
+        assert (DEPLOY / build["context"] / build["dockerfile"]).is_file()
+
+
+def test_sandbox_override_matches_the_sandbox_image():
+    override = load("compose.sandbox.yaml")["services"]
+    assert override["devfactory"]["environment"]["DEVFACTORY_SANDBOX_IMAGE"] == override["sandbox-image"]["image"]
+    assert (DEPLOY / override["sandbox-image"]["build"]["context"] / override["sandbox-image"]["build"]["dockerfile"]).is_file()
+
+
+def test_foundry_secrets_are_optional():
+    """The template starts in user mode: the server holds no Foundry secret unless someone chooses mixed."""
+    text = (DEPLOY / "config" / "devfactory.env.example").read_text(encoding="utf-8")
+    assert "\nDEVFACTORY_FOUNDRY_AUTH=user\n" in text
+
+
+def test_secrets_stay_out_of_git():
+    ignored = (DEPLOY / ".gitignore").read_text(encoding="utf-8").split()
+    assert {".env", "config/devfactory.env", "config/runner.env"} <= set(ignored)
+    for example in ("config/devfactory.env.example", "config/runner.env.example"):
+        values = dict(
+            line.split("=", 1) for line in (DEPLOY / example).read_text(encoding="utf-8").splitlines() if "=" in line and not line.startswith("#")
+        )
+        for key in ("DEVFACTORY_API_TOKEN", "FOUNDRY_CLIENT_SECRET", "RUNNER_TOKEN"):
+            assert values.get(key, "") == "", f"{example} must not ship a value for {key}"
+
+
+@pytest.mark.parametrize("name", ["devfactory-review.yml", "devfactory-propose.yml"])
+def test_workflows_run_on_the_server_and_never_interpolate_inputs(name):
+    text = (DEPLOY / "github" / "workflows" / name).read_text(encoding="utf-8")
+    workflow = yaml.safe_load(text)
+    job = next(iter(workflow["jobs"].values()))
+    assert job["runs-on"] == ["self-hosted", "devfactory"]
+    for step in job["steps"]:
+        assert "${{" not in step.get("run", ""), "inputs must reach scripts through env, never inline"
+    assert "secrets." not in text, "no GitHub secrets: the runner already has the API token"
+
+
+def test_review_workflow_skips_forks():
+    workflow = yaml.safe_load((DEPLOY / "github" / "workflows" / "devfactory-review.yml").read_text(encoding="utf-8"))
+    assert "head.repo.full_name == github.repository" in workflow["jobs"]["review"]["if"]
+
+
+def test_runner_env_reaches_jobs_only_with_the_api_settings():
+    entrypoint = (DEPLOY / "images" / "runner-entrypoint.sh").read_text(encoding="utf-8")
+    assert "unset RUNNER_TOKEN" in entrypoint
+    written = [line for line in entrypoint.splitlines() if "> .env" in line]
+    assert len(written) == 1 and "DEVFACTORY_URL" in written[0] and "DEVFACTORY_API_TOKEN" in written[0]
+    assert json.dumps(load("compose.yaml")["services"]["runner"]["environment"]) == '{"DEVFACTORY_URL": "http://devfactory:8080"}'

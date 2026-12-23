@@ -1,0 +1,6 @@
+* text=auto
+# These run on Linux (bash, Docker): LF even when the repository is cloned on Windows
+server/deploy/** text eol=lf
+*.sh text eol=lf
+*.png binary
+*.pdf binary

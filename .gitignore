@@ -1,13 +1,27 @@
+# Secrets and local settings: only the *.example files are committed
+.env
+.env.*
+*.env
+!*.env.example
+!.env.example
+
+# Python
 .venv/
 __pycache__/
 *.egg-info/
-workspace/
-.env
-.env.devassist
-.devassist/
-node_modules/
-devTools/
-dist/
+.pytest_cache/
 .coverage
 build/
-.pytest_cache/
+dist/
+# Results of tasks run on this PC
+workspace/
+
+# Node and .NET
+node_modules/
+bin/
+obj/
+.vs/
+*.user
+
+# Built extensions
+*.vsix

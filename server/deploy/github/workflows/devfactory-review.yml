@@ -1,0 +1,39 @@
+# Revisión de cada pull request con DevFactory. Copiar a .github/workflows/ del repositorio (PRIVADO).
+# Necesita el runner de server/deploy con la etiqueta "devfactory". Sin secretos en GitHub:
+# el runner ya tiene la dirección y el token de la API, y el comentario se publica con GITHUB_TOKEN.
+name: DevFactory - revisión
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: devfactory-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    # Nunca código de forks en el runner del servidor, ni borradores.
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      !github.event.pull_request.draft
+    runs-on: [self-hosted, devfactory]
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Revisar y comentar
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: devfactory-action review --base "$BASE_SHA" --head "$HEAD_SHA" --pr "$PR_NUMBER"

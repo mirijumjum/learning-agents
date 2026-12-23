@@ -1,0 +1,4 @@
+# Configuracion con secretos: solo se suben los *.example.
+.env
+config/devfactory.env
+config/runner.env
