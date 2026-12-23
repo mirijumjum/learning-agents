@@ -2,6 +2,7 @@ import * as vscode from "vscode";
 import { t } from "./core/i18n";
 import { Hunk, LineEdit, PreviewModel, hunkLength } from "./core/previewModel";
 import type { PendingChange } from "./core/proposal";
+import { LineChange, around, changedWords } from "./core/wordDiff";
 import { normalize, samePath, toFull } from "./core/workspace";
 import { autoSaves, confirm, defaultEol, readCurrent } from "./editorOps";
 
@@ -98,6 +99,16 @@ function summary(hunks: readonly Hunk[]): string {
 export class InlinePreviews implements vscode.CodeLensProvider, vscode.Disposable {
   private readonly previews = new Map<string, Preview>();
   private readonly styles = { add: decoration("added"), delete: decoration("deleted"), modify: decoration("modified") };
+  /** The words that change inside a modified line, over the yellow of the line. */
+  private readonly words = vscode.window.createTextEditorDecorationType({
+    backgroundColor: new vscode.ThemeColor("devfactory.modifiedTextBackground"),
+    borderColor: new vscode.ThemeColor("devfactory.modifiedLineMarker"),
+    borderStyle: "solid",
+    borderWidth: "0 0 2px 0",
+  });
+  /** "was: ..." after a modified line. */
+  private readonly was = vscode.window.createTextEditorDecorationType({});
+  private readonly changes = new WeakMap<Hunk, LineChange[]>();
   private readonly lensesChanged = new vscode.EventEmitter<void>();
   readonly onDidChangeCodeLenses = this.lensesChanged.event;
   private readonly disposables: vscode.Disposable[] = [];
@@ -116,6 +127,8 @@ export class InlinePreviews implements vscode.CodeLensProvider, vscode.Disposabl
     this.disposables.push(
       this.lensesChanged,
       ...Object.values(this.styles),
+      this.words,
+      this.was,
       vscode.languages.registerCodeLensProvider({ scheme: "file" }, this),
       vscode.workspace.onDidChangeTextDocument((event) => this.documentChanged(event)),
       vscode.workspace.onWillSaveTextDocument((event) => {
@@ -566,27 +579,54 @@ export class InlinePreviews implements vscode.CodeLensProvider, vscode.Disposabl
     return hover;
   }
 
+  private changesOf(hunk: Hunk): LineChange[] {
+    let changes = this.changes.get(hunk);
+    if (!changes) {
+      changes = changedWords(hunk.oldLines, hunk.newLines);
+      this.changes.set(hunk, changes);
+    }
+    return changes;
+  }
+
+  /** The words that change in a modified block, and what each of its lines was. */
+  private insideOf(hunk: Hunk): { words: vscode.Range[]; was: vscode.DecorationOptions[] } {
+    const words: vscode.Range[] = [];
+    const notes = new Map<number, string>();
+    const changes = this.changesOf(hunk);
+    changes.forEach(({ old, pieces, oldAt }, i) => {
+      if (old === undefined) {
+        return;
+      }
+      words.push(...pieces.map((p) => new vscode.Range(hunk.start + i, p.start, hunk.start + i, p.end)));
+      notes.set(i, t("was: {0}", around(old, oldAt)));
+    });
+    const gone = hunk.oldLines.length - notes.size;
+    if (gone > 0) {
+      const more = notes.size ? t("{0} more line(s) before", gone) : `${t("was: {0}", around(hunk.oldLines[0], 0))}${gone > 1 ? ` (+${gone - 1})` : ""}`;
+      notes.set(0, [notes.get(0), more].filter(Boolean).join(" · "));
+    }
+    const was = [...notes].map(([i, text]) => ({
+      range: new vscode.Range(hunk.start + i, Number.MAX_SAFE_INTEGER, hunk.start + i, Number.MAX_SAFE_INTEGER),
+      renderOptions: { after: { contentText: `   ${text}`, color: new vscode.ThemeColor("editorCodeLens.foreground"), fontStyle: "italic" } },
+    }));
+    return { words, was };
+  }
+
   private decorateAll(): void {
     for (const editor of vscode.window.visibleTextEditors) {
       const preview = this.previews.get(editor.document.uri.toString());
       const ranges: Record<Hunk["kind"], vscode.DecorationOptions[]> = { add: [], delete: [], modify: [] };
+      const words: vscode.Range[] = [];
+      const was: vscode.DecorationOptions[] = [];
       for (const hunk of preview?.model.hunks ?? []) {
         const length = hunkLength(hunk);
         const range = new vscode.Range(hunk.start, 0, hunk.start + length - 1, 0);
         const hover = this.hover(editor.document, hunk);
         if (hunk.kind === "modify") {
           ranges.modify.push({ range, hoverMessage: hover });
-          const first = hunk.oldLines[0]?.trim() ?? "";
-          ranges.modify.push({
-            range: new vscode.Range(hunk.start, Number.MAX_SAFE_INTEGER, hunk.start, Number.MAX_SAFE_INTEGER),
-            renderOptions: {
-              after: {
-                contentText: `   ${t("was: {0}", first.length > 60 ? `${first.slice(0, 60)}…` : first)}${hunk.oldLines.length > 1 ? ` (+${hunk.oldLines.length - 1})` : ""}`,
-                color: new vscode.ThemeColor("editorCodeLens.foreground"),
-                fontStyle: "italic",
-              },
-            },
-          });
+          const inside = this.insideOf(hunk);
+          words.push(...inside.words);
+          was.push(...inside.was);
         } else {
           ranges[hunk.kind].push({ range, hoverMessage: hover });
         }
@@ -594,6 +634,8 @@ export class InlinePreviews implements vscode.CodeLensProvider, vscode.Disposabl
       for (const kind of ["add", "delete", "modify"] as const) {
         editor.setDecorations(this.styles[kind], ranges[kind]);
       }
+      editor.setDecorations(this.words, words);
+      editor.setDecorations(this.was, was);
     }
   }
 }

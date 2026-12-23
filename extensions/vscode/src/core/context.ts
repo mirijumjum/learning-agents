@@ -1,6 +1,7 @@
 // Extra context sent with a message: the problems VS Code reports, the last command that failed in the
 // terminal and the files the code uses. Everything here goes to the model, so it is in English.
 import * as path from "node:path";
+import type { Entry } from "./history";
 
 export interface Problem {
   path: string;
@@ -41,9 +42,51 @@ export function checkFailedText(failed: FailedCommand): string {
   return `The project check \`${failed.command}\` fails (exit code ${failed.exitCode}) after the changes. Fix the cause. Its output:\n\`\`\`\n${failed.output.trimEnd()}\n\`\`\``;
 }
 
+/** The longest question or instruction sent: the server refuses more than 20,000 characters. */
+export const MAX_TEXT = 19_000;
+const MAX_CONVERSATION = 10_000;
+const MAX_TURN = 3000;
+
+const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max)}…` : text);
+
+/**
+ * What was said before in the chat, so "and why?" makes sense: the newest messages that fit in `room`,
+ * oldest first. With `talkOnly`, without the changes asked for (a proposal already gets its earlier rounds,
+ * and one that was discarded must not come back).
+ */
+export function conversationText(entries: readonly Entry[], room: number, talkOnly = false): string {
+  const turns: string[] = [];
+  let asked = "";
+  for (const entry of entries) {
+    if (entry.role === "user") {
+      asked = entry.mode;
+      if (asked === "ask" || (!talkOnly && !["commit", "pr", "check", "job"].includes(asked))) {
+        turns.push(`Developer: ${clip(entry.text, MAX_TURN)}`);
+      }
+    } else if (entry.kind === "answer" && asked === "ask") {
+      turns.push(`You: ${clip(entry.text, MAX_TURN)}`);
+    } else if (entry.kind === "proposal" && !talkOnly) {
+      turns.push(`You proposed changes to ${entry.files.map((f) => f.path).join(", ") || "no file"}: ${clip(entry.summary, 1000)}`);
+    } else if (entry.kind === "review") {
+      turns.push(`Your review: ${clip([entry.summary, ...entry.findings.map((f) => `- ${f.path}:${f.line} ${f.message}`)].join("\n"), MAX_TURN)}`);
+    }
+  }
+  const head = "Earlier in this conversation, oldest first (the files sent are as they are now):";
+  let left = Math.min(room, MAX_CONVERSATION) - head.length;
+  const kept: string[] = [];
+  for (const turn of turns.reverse()) {
+    left -= turn.length + 2;
+    if (left < 0) {
+      break;
+    }
+    kept.unshift(turn);
+  }
+  return kept.length ? [head, ...kept].join("\n\n") : "";
+}
+
 /** An earlier question and its answer, to make the change it describes. The server limits the instruction, so long ones are cut. */
 export function answerText(question: string, answer: string): string {
-  return `The developer asked:\n${question.slice(0, 2000)}\n\nYou answered:\n${answer.slice(0, 12_000)}\n\nMake the change that answer describes. If it describes none, change nothing and say so in the summary.`;
+  return `The developer asked:\n${question.slice(0, 2000)}\n\nYou answered:\n${answer.slice(0, 8000)}\n\nMake the change that answer describes. If it describes none, change nothing and say so in the summary.`;
 }
 
 /** Which of the files is open, so the model does not go on about the one of an earlier message. */

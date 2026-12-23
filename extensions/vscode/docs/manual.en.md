@@ -1,6 +1,6 @@
 # Patogramer for VS Code — User manual
 
-*Version 0.8.0 · [Versión en español](manual.es.md)*
+*Version 0.9.0 · [Versión en español](manual.es.md)*
 
 Patogramer is a coding assistant inside VS Code. You ask about your code or ask for a change, and it
 proposes the edits **inside the file itself**, in colors, so you keep what you want and discard the rest.
@@ -159,12 +159,15 @@ With every message (except in *Review changes* and *Full task*) Patogramer sends
 - **The last command that failed in the terminal**: if you run, say, `npm test` and it fails, a red chip
   "failed: npm test" appears. Its output goes with your next message (once). Click the chip to not send
   it. It needs the terminal's shell integration (on by default in VS Code 1.93+).
+- **What was said before in the same chat**, so you can go on with "and why?": the latest messages, up to
+  about 10,000 characters. For another subject, start a **new conversation** (**+**).
 
 Under each answer to a question, **Do it in the file** turns it into a proposed change, in the file you asked
 about. If a message fails or you cancel it, **Try again** sends it again with nothing to retype; the
 **pencil** under any message of yours puts it back in the box to edit it.
 
-The **clip** under your message in the chat shows the files that were sent. Limits: 60 files and 380,000 characters.
+The **clip** under your message in the chat shows the files that were sent: click one to open it. The files
+named in the answers (`src/Calc.cs:12`) are links too, and open at that line. Limits: 60 files and 380,000 characters.
 
 ### Adding files by typing @ or dragging them
 
@@ -195,7 +198,7 @@ and every change is marked:
 |---|---|---|
 | **Green** background | **+** | Lines that are added |
 | **Red** background, struck through | **−** | Lines that are removed (still there until you decide) |
-| **Yellow** background | **~** | Lines that change. The end of the first one shows "was: …" |
+| **Yellow** background | **~** | Lines that change. The exact words that change are highlighted and underlined, and the end of each line shows what it "was: …" |
 
 The scroll bar on the right has color marks too, so you can see at a glance where the changes are in a
 long file.
@@ -386,7 +389,8 @@ Change them in **File → Preferences → Keyboard Shortcuts** by searching for 
 | `devfactory.languages` | `en` | Languages of the full tasks' documentation |
 
 **Colors:** change them in `workbench.colorCustomizations` with `devfactory.addedLineBackground`,
-`devfactory.deletedLineBackground` and `devfactory.modifiedLineBackground` (backgrounds), and
+`devfactory.deletedLineBackground` and `devfactory.modifiedLineBackground` (backgrounds),
+`devfactory.modifiedTextBackground` (the words that change inside a line), and
 `devfactory.addedLineMarker`, `devfactory.deletedLineMarker` and `devfactory.modifiedLineMarker` (the bar
 on the left and the marks). For example:
 

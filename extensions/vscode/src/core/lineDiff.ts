@@ -2,7 +2,7 @@ import { normalize } from "./workspace";
 
 export type DiffOp = { kind: " " | "+" | "-"; text: string };
 
-const MAX_CELLS = 6_000_000; // beyond this, the whole file is shown as replaced
+const MAX_CELLS = 6_000_000; // beyond this, the text is first split at the lines that appear once on each side
 
 function lines(text: string | undefined): string[] {
   if (text === undefined || text === "") {
@@ -11,10 +11,22 @@ function lines(text: string | undefined): string[] {
   return normalize(text).replace(/\n$/, "").split("\n");
 }
 
-/** Line diff by longest common subsequence (after trimming the common head and tail). */
+/**
+ * Line diff: the longest common subsequence, after trimming the common head and tail. Long texts are first
+ * split at the lines they surely share (patience diff), so two small changes far apart stay two changes.
+ */
 export function diffLines(before: string | undefined, after: string | undefined): DiffOp[] {
-  const a = lines(before);
-  const b = lines(after);
+  const ops: DiffOp[] = [];
+  diffInto(ops, lines(before), lines(after));
+  return ops;
+}
+
+function diffInto(ops: DiffOp[], a: string[], b: string[]): void {
+  const push = (kind: DiffOp["kind"], texts: string[]) => {
+    for (const text of texts) {
+      ops.push({ kind, text });
+    }
+  };
   let start = 0;
   while (start < a.length && start < b.length && a[start] === b[start]) {
     start++;
@@ -25,45 +37,103 @@ export function diffLines(before: string | undefined, after: string | undefined)
     endA--;
     endB--;
   }
-  const head: DiffOp[] = a.slice(0, start).map((text) => ({ kind: " ", text }));
-  const tail: DiffOp[] = a.slice(endA).map((text) => ({ kind: " ", text }));
+  push(" ", a.slice(0, start));
   const midA = a.slice(start, endA);
   const midB = b.slice(start, endB);
-  const n = midA.length;
-  const m = midB.length;
-  let middle: DiffOp[];
-  if ((n + 1) * (m + 1) > MAX_CELLS) {
-    middle = [...midA.map((text) => ({ kind: "-" as const, text })), ...midB.map((text) => ({ kind: "+" as const, text }))];
+  if ((midA.length + 1) * (midB.length + 1) <= MAX_CELLS) {
+    longestCommon(ops, midA, midB);
   } else {
-    const width = m + 1;
-    const table = new Uint32Array((n + 1) * width);
-    for (let i = n - 1; i >= 0; i--) {
-      for (let j = m - 1; j >= 0; j--) {
-        table[i * width + j] = midA[i] === midB[j] ? table[(i + 1) * width + j + 1] + 1 : Math.max(table[(i + 1) * width + j], table[i * width + j + 1]);
+    const shared = anchors(midA, midB);
+    if (!shared.length) {
+      push("-", midA);
+      push("+", midB);
+    } else {
+      let i = 0;
+      let j = 0;
+      for (const [x, y] of shared) {
+        diffInto(ops, midA.slice(i, x), midB.slice(j, y));
+        push(" ", [midA[x]]);
+        i = x + 1;
+        j = y + 1;
       }
-    }
-    middle = [];
-    let i = 0;
-    let j = 0;
-    while (i < n && j < m) {
-      if (midA[i] === midB[j]) {
-        middle.push({ kind: " ", text: midA[i] });
-        i++;
-        j++;
-      } else if (table[(i + 1) * width + j] >= table[i * width + j + 1]) {
-        middle.push({ kind: "-", text: midA[i++] });
-      } else {
-        middle.push({ kind: "+", text: midB[j++] });
-      }
-    }
-    while (i < n) {
-      middle.push({ kind: "-", text: midA[i++] });
-    }
-    while (j < m) {
-      middle.push({ kind: "+", text: midB[j++] });
+      diffInto(ops, midA.slice(i), midB.slice(j));
     }
   }
-  return [...head, ...middle, ...tail];
+  push(" ", a.slice(endA));
+}
+
+/** Pairs of positions of the lines that appear exactly once in both texts, as many as keep their order. */
+function anchors(a: string[], b: string[]): Array<[number, number]> {
+  const once = (texts: string[]) => {
+    const at = new Map<string, number>();
+    texts.forEach((text, i) => at.set(text, at.has(text) ? -1 : i));
+    return at;
+  };
+  const inA = once(a);
+  const inB = once(b);
+  const pairs: Array<[number, number]> = [];
+  for (const [text, i] of inA) {
+    const j = inB.get(text);
+    if (i >= 0 && j !== undefined && j >= 0) {
+      pairs.push([i, j]);
+    }
+  }
+  pairs.sort((p, q) => p[0] - q[0]);
+  // Longest increasing run of positions in b: ends[k] is the pair that best ends a run of k + 1.
+  const ends: number[] = [];
+  const previous = new Int32Array(pairs.length).fill(-1);
+  pairs.forEach(([, j], index) => {
+    let low = 0;
+    let high = ends.length;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (pairs[ends[middle]][1] < j) {
+        low = middle + 1;
+      } else {
+        high = middle;
+      }
+    }
+    if (low > 0) {
+      previous[index] = ends[low - 1];
+    }
+    ends[low] = index;
+  });
+  const run: Array<[number, number]> = [];
+  for (let index = ends.at(-1) ?? -1; index >= 0; index = previous[index]) {
+    run.push(pairs[index]);
+  }
+  return run.reverse();
+}
+
+function longestCommon(ops: DiffOp[], a: string[], b: string[]): void {
+  const n = a.length;
+  const m = b.length;
+  const width = m + 1;
+  const table = new Uint32Array((n + 1) * width);
+  for (let i = n - 1; i >= 0; i--) {
+    for (let j = m - 1; j >= 0; j--) {
+      table[i * width + j] = a[i] === b[j] ? table[(i + 1) * width + j + 1] + 1 : Math.max(table[(i + 1) * width + j], table[i * width + j + 1]);
+    }
+  }
+  let i = 0;
+  let j = 0;
+  while (i < n && j < m) {
+    if (a[i] === b[j]) {
+      ops.push({ kind: " ", text: a[i] });
+      i++;
+      j++;
+    } else if (table[(i + 1) * width + j] >= table[i * width + j + 1]) {
+      ops.push({ kind: "-", text: a[i++] });
+    } else {
+      ops.push({ kind: "+", text: b[j++] });
+    }
+  }
+  while (i < n) {
+    ops.push({ kind: "-", text: a[i++] });
+  }
+  while (j < m) {
+    ops.push({ kind: "+", text: b[j++] });
+  }
 }
 
 export function countChanges(ops: DiffOp[]): { added: number; removed: number } {

@@ -5,8 +5,9 @@ import { DiagnosticRequest, diagnosticMessage } from "./codeActions";
 import { ContextFiles, ReadContext } from "./contextFiles";
 import { Connection } from "./connection";
 import { Conversations } from "./conversations";
-import { answerText, checkFailedText, openFileText, withContext } from "./core/context";
+import { MAX_TEXT, answerText, checkFailedText, conversationText, openFileText, withContext } from "./core/context";
 import { ChatHistory, Entry } from "./core/history";
+import { FileLink, findLinks, resolveLink } from "./core/links";
 import { getLanguage, t } from "./core/i18n";
 import type { Proposal, Selection, SourceFile } from "./core/models";
 import { PendingChange, ProposalConversation } from "./core/proposal";
@@ -51,6 +52,8 @@ export class Controller implements Host, vscode.Disposable {
   private readonly jobs: Jobs;
   /** The messages sent since VS Code opened, as they were written, to send them again. */
   private readonly sent = new Map<string, { mode: ModeId; text: string; attach?: Attachment }>();
+  /** The files named in each message, found once per message sent (looking for them reads the disk). */
+  private readonly links = new Map<string, string[]>();
   private readonly statusItem: vscode.StatusBarItem;
   private readonly disposables: vscode.Disposable[] = [];
 
@@ -236,15 +239,21 @@ export class Controller implements Host, vscode.Disposable {
     if (attach) {
       files.push(attach.label);
     }
+    const earlier = [...this.history.all];
     const message = this.history.add({ role: "user", mode: mode.id, text: input || modeText(mode.id).label, files });
+    this.links.clear(); // files may have come and gone
     this.sent.set(message.id, { mode: mode.id, text: input, attach });
     await this.withBusy(modeText(mode.id).working, async (signal) => {
       const client = await this.ensureConnected();
       if (mode.id === "ask" || mode.kind) {
         const context = await this.context.read(true, this.connection.demo);
         const sentNames = context.files.map((f) => f.path);
-        this.history.update(message.id, { files: attach ? [...sentNames, attach.label] : sentNames });
+        this.history.update(message.id, { root: context.root, files: attach ? [...sentNames, attach.label] : sentNames });
         const extras = [openFileText(context.active), ...(attach ? [attach.extra] : []), ...this.context.extras(context.problems)];
+        if (!attach) {
+          // One that brings its own (the answer to apply, the output to fix) is about that and nothing else.
+          extras.push(conversationText(earlier, MAX_TEXT - withContext(input, extras).length, mode.id !== "ask"));
+        }
         if (mode.id === "ask") {
           await this.answer(client, withContext(input, extras), context, signal);
         } else {
@@ -287,6 +296,56 @@ export class Controller implements Host, vscode.Disposable {
     this.sent.delete(id);
     this.setMode(message.mode);
     await this.run(message.text, message.attach);
+  }
+
+  /** The repository and the attached files of the message an entry belongs to, to look up the files it names. */
+  private filesOf(entry: Entry): { known: string[]; exists: (relative: string) => boolean; root: string } | undefined {
+    const all = this.history.all;
+    const question = all.slice(0, all.findIndex((e) => e.id === entry.id) + 1).reverse().find((e) => e.role === "user");
+    const own = entry.role === "assistant" && entry.kind === "review" ? entry.root : undefined;
+    const start = this.context.startPath();
+    const root = own ?? (question?.role === "user" ? question.root : undefined) ?? this.context.root ?? (start && this.context.rootFor(start));
+    if (!root) {
+      return undefined;
+    }
+    const exists = (relative: string) => {
+      try {
+        return fs.statSync(toFull(root, relative)).isFile();
+      } catch {
+        return false; // no such file, or not one of the repository
+      }
+    };
+    return { root, exists, known: question?.role === "user" ? question.files : [] };
+  }
+
+  /** The names in a message that open a file. */
+  private linksOf(entry: Entry): string[] {
+    const found = this.links.get(entry.id);
+    if (found) {
+      return found;
+    }
+    const text = entry.role === "user" ? "" : entry.kind === "answer" ? entry.text : entry.kind === "proposal" || entry.kind === "review" ? entry.summary : "";
+    const files = entry.role === "user" ? entry.files : [];
+    const where = text || files.length ? this.filesOf(entry) : undefined;
+    const links = where ? (files.length ? files.filter(where.exists) : findLinks(text, where.known, where.exists)) : [];
+    this.links.set(entry.id, links);
+    return links;
+  }
+
+  /** Opens a file named in a message, at its line. */
+  async openLink(entryId: string, text: string): Promise<void> {
+    const entry = this.history.all.find((e) => e.id === entryId);
+    const where = entry && this.filesOf(entry);
+    if (!where) {
+      return;
+    }
+    await this.guard(async () => {
+      const link: FileLink | undefined = resolveLink(text, where.known, where.exists);
+      if (!link) {
+        throw new Error(t("{0} is no longer there.", text));
+      }
+      await openAtLine(where.root, link.path, link.line);
+    });
   }
 
   /** The question an answer replies to, if the answer can be turned into a change. */
@@ -841,6 +900,9 @@ export class Controller implements Host, vscode.Disposable {
         await this.addFiles(uris);
         break;
       }
+      case "openLink":
+        await this.openLink(id, String(message.text));
+        break;
       case "openFile": {
         const root = this.context.root;
         if (root) {
@@ -974,13 +1036,16 @@ export class Controller implements Host, vscode.Disposable {
       history: this.history.all.map((entry) => {
         if (entry.role === "assistant" && entry.kind === "proposal") {
           const live = Boolean(conversation) && entry.conversation === this.conversationNumber && entry.round === this.round;
-          return { ...entry, live, undo: this.snapshots.has(entry.id) };
+          return { ...entry, live, undo: this.snapshots.has(entry.id), links: this.linksOf(entry) };
         }
         if (entry.role === "assistant" && entry.kind === "job") {
           return { ...entry, live: this.jobs.current?.id === entry.job };
         }
         if (entry.role === "assistant" && entry.kind === "answer") {
-          return { ...entry, doable: !entry.streaming && this.questionOf(entry.id) !== undefined };
+          return entry.streaming ? entry : { ...entry, doable: this.questionOf(entry.id) !== undefined, links: this.linksOf(entry) };
+        }
+        if (entry.role === "user" ? entry.files.length : entry.kind === "review") {
+          return { ...entry, links: this.linksOf(entry) };
         }
         return entry.id === failed ? { ...entry, retry: true } : entry;
       }),

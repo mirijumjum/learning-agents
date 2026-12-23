@@ -2,7 +2,7 @@ import type { Finding } from "./models";
 
 /** One message of the chat. Kept in the workspace, so it is still there after a reload. */
 export type Entry =
-  | { id: string; time: string; role: "user"; mode: string; text: string; files: string[] }
+  | { id: string; time: string; role: "user"; mode: string; text: string; files: string[]; /** The repository of the files. */ root?: string }
   | { id: string; time: string; role: "assistant"; kind: "answer"; text: string; streaming?: boolean }
   | {
     id: string; time: string; role: "assistant"; kind: "proposal"; summary: string;

@@ -4,7 +4,8 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, describe, it } from "node:test";
 import { detectCheckCommand, runCheck, stripAnsi, tail } from "../core/check";
-import { checkFailedText, identifiers, importedFiles, problemsText, withContext } from "../core/context";
+import type { Entry } from "../core/history";
+import { checkFailedText, conversationText, identifiers, importedFiles, problemsText, withContext } from "../core/context";
 import { DemoClient } from "../core/demo";
 import { COMMIT_PROMPT, DIFF_FILE, PR_PROMPT, cleanAnswer, demoCommitMessage, diffStats } from "../core/gitText";
 import { ApiError, ServerClient } from "../core/serverClient";
@@ -74,6 +75,27 @@ describe("project check", () => {
 });
 
 describe("extra context", () => {
+  it("sends what was said before, the newest that fits", () => {
+    const base = { id: "x", time: "2026-01-01T00:00:00Z" };
+    const chat: Entry[] = [
+      { ...base, role: "user", mode: "ask", text: "What does Add do?", files: [] },
+      { ...base, role: "assistant", kind: "answer", text: "It subtracts." },
+      { ...base, role: "user", mode: "edit", text: "Make it add", files: [] },
+      { ...base, role: "assistant", kind: "proposal", summary: "Add adds.", conversation: 1, round: 1, files: [{ path: "Calc.cs", action: "modify", added: 1, removed: 1 }] },
+      { ...base, role: "user", mode: "commit", text: "Write the commit message", files: [] },
+      { ...base, role: "assistant", kind: "answer", text: "Fix Add" },
+      { ...base, role: "assistant", kind: "error", text: "boom" },
+    ];
+    const all = conversationText(chat, 19_000);
+    assert.match(all, /^Earlier in this conversation[^]*Developer: What does Add do\?\n\nYou: It subtracts\.\n\nDeveloper: Make it add\n\nYou proposed changes to Calc\.cs: Add adds\.$/);
+    assert.match(conversationText(chat, 19_000, true), /You: It subtracts\.$/);
+    assert.equal(conversationText([], 19_000), "");
+    assert.equal(conversationText(chat, 50), "", "no room, nothing sent");
+    const long: Entry[] = Array.from({ length: 30 }, (_, i) => ({ ...base, role: "user", mode: "ask", text: `${i} ${"x".repeat(5000)}`, files: [] }));
+    const cut = conversationText(long, 19_000);
+    assert.ok(cut.length <= 10_000 && cut.includes("Developer: 29 ") && !cut.includes("Developer: 0 "));
+  });
+
   it("lists the problems and keeps them apart from the instruction", () => {
     const text = problemsText([{ path: "src/a.ts", line: 3, severity: "error", message: "Cannot find  name 'x'.", source: "ts", code: "2304" }]);
     assert.equal(text, "Problems VS Code reports in these files:\n- src/a.ts:3: error [ts 2304]: Cannot find name 'x'.");

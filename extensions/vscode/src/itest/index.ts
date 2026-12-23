@@ -142,6 +142,20 @@ export async function run(): Promise<void> {
       assert.equal(inline.blocksLeft(pending), undefined);
     });
 
+    await step("in a modified line, only the words that change are marked, and each line says what it was", async () => {
+      const uri = path.join(folder, "src", "Words.cs");
+      const [old, now] = ["a\n    int x = 1;\n    int y = 2;\nz\n", "a\n    int x = 10;\n    long y = 2;\nz\n"];
+      fs.writeFileSync(uri, old);
+      const pending = new PendingChange({ path: "src/Words.cs", action: "modify", content: now, diff: "" }, old);
+      await inline.show(folder, pending, { ask: false, focus: true, reveal: true });
+      const shown = vscode.window.activeTextEditor!.document;
+      const hunk = inline.previews.get(shown.uri.toString()).model.hunks[0];
+      const { words, was } = inline.insideOf(hunk) as { words: vscode.Range[]; was: vscode.DecorationOptions[] };
+      assert.deepEqual(words.map((r) => shown.getText(r)), ["10", "long"]);
+      assert.deepEqual(was.map((w) => [w.range.start.line, w.renderOptions?.after?.contentText?.trim()]), [[1, "was: int x = 1;"], [2, "was: int y = 2;"]]);
+      await vscode.commands.executeCommand("devfactory.rejectFile");
+    });
+
     await step("a proposed new file is created, and rejecting it removes it", async () => {
       const created = vscode.Uri.file(path.join(folder, "src", "New.cs"));
       const pending = new PendingChange({ path: "src/New.cs", action: "create", content: "class New\n{\n}\n", diff: "" }, undefined);
@@ -446,6 +460,31 @@ export async function run(): Promise<void> {
       await controller.discardAll();
     });
 
+    await step("a follow-up question carries what was said before, and a new chat starts clean", async () => {
+      await controller.newConversation();
+      controller.setMode("ask");
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const client = (controller as any).connection.client;
+      const real = client.askStream;
+      const questions: string[] = [];
+      client.askStream = function (request: { question: string }, ...rest: unknown[]) {
+        questions.push(request.question);
+        return real.call(this, request, ...rest);
+      };
+      try {
+        await controller.run("What is One for?");
+        await controller.run("And why?");
+        await controller.newConversation();
+        await controller.run("Something else");
+      } finally {
+        client.askStream = real;
+      }
+      assert.ok(!questions[0].includes("Earlier in this conversation"));
+      assert.match(questions[1], /^And why\?\n[^]*Earlier in this conversation[^]*Developer: What is One for\?\n\nYou: /);
+      assert.ok(!questions[1].includes("Developer: And why?"));
+      assert.ok(!questions[2].includes("Earlier in this conversation"));
+    });
+
     await step("an answer can be turned into a change, in the file it was about", async () => {
       await controller.newConversation();
       controller.setMode("ask");
@@ -459,6 +498,30 @@ export async function run(): Promise<void> {
       assert.deepEqual(entries().at(-2)!.files, ["src/One.cs", "your answer"]);
       assert.equal(state().proposal.changes[0].path, "src/One.cs");
       await controller.discardAll();
+    });
+
+    await step("files named in an answer, and the attached ones, open at their line", async () => {
+      await controller.newConversation();
+      await vscode.window.showTextDocument(vscode.Uri.file(path.join(folder, "src", "One.cs")));
+      await waitFor(() => state().context.active?.path === "src/One.cs", "One.cs");
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const client = (controller as any).connection.client;
+      const real = client.askStream;
+      client.askStream = async () => ({ answer: "See `src/Two.cs:2`, One.cs and src/Missing.cs:4.", tokens: 0 });
+      try {
+        controller.setMode("ask");
+        await controller.run("Where?");
+      } finally {
+        client.askStream = real;
+      }
+      const [question, answer] = state().history;
+      assert.deepEqual(question.links, ["src/One.cs"]);
+      assert.deepEqual(answer.links.sort(), ["One.cs", "src/Two.cs:2"]);
+      await controller.handle({ type: "openLink", id: answer.id, text: "src/Two.cs:2" });
+      assert.equal(path.basename(vscode.window.activeTextEditor!.document.uri.fsPath), "Two.cs");
+      assert.equal(vscode.window.activeTextEditor!.selection.active.line, 1);
+      await controller.handle({ type: "openLink", id: answer.id, text: "../../outside.txt" });
+      assert.match(state().error, /no longer there/);
     });
 
     await step("the welcome's buttons send their message", async () => {

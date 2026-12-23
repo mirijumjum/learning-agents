@@ -102,15 +102,36 @@
     return template.content;
   }
 
-  /** A small, safe Markdown subset for the answers: fences, `code`, **bold**, headings and lists. */
-  function markdown(text) {
+  /** A file named in a message: a click opens it. */
+  const fileLink = (e, name, ...content) => link(content.length ? content : name, () => post("openLink", { id: e.id, text: name }), { class: "file-link", title: t("Open {0}", name) });
+
+  /** The text with the names of files as links. */
+  function withLinks(text, e) {
+    const names = (e && e.links) || [];
+    if (!names.length) return [text];
+    const parts = [];
+    // The longest first, so "a.cs:12" wins over "a.cs"; and whole names only.
+    const any = [...names].sort((a, b) => b.length - a.length).map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
+    const pattern = new RegExp(`(?<![\\p{L}\\p{N}_/\\\\.:@-])(?:${any})(?![\\p{L}\\p{N}_])`, "gu");
+    let last = 0;
+    for (const match of text.matchAll(pattern)) {
+      if (match.index > last) parts.push(text.slice(last, match.index));
+      parts.push(fileLink(e, match[0]));
+      last = match.index + match[0].length;
+    }
+    if (last < text.length) parts.push(text.slice(last));
+    return parts;
+  }
+
+  /** A small, safe Markdown subset for the answers: fences, `code`, **bold**, headings, lists and names of files. */
+  function markdown(text, e) {
     const root = el("div", { class: "md" });
     const lines = String(text || "").replace(/\r\n/g, "\n").split("\n");
     let list = null;
     let paragraph = [];
     const flush = () => {
       if (paragraph.length) {
-        root.append(el("p", {}, inline(paragraph.join(" "))));
+        root.append(el("p", {}, inline(paragraph.join(" "), e)));
         paragraph = [];
       }
     };
@@ -132,14 +153,14 @@
       if (heading) {
         flush();
         list = null;
-        root.append(el("h4", {}, inline(heading[2])));
+        root.append(el("h4", {}, inline(heading[2], e)));
       } else if (item) {
         flush();
         if (!list) {
           list = el(/^\s*\d/.test(line) ? "ol" : "ul");
           root.append(list);
         }
-        list.append(el("li", {}, inline(item[1])));
+        list.append(el("li", {}, inline(item[1], e)));
       } else if (!line.trim()) {
         flush();
         list = null;
@@ -152,18 +173,20 @@
     return root;
   }
 
-  function inline(text) {
+  function inline(text, e) {
     const parts = [];
     const pattern = /(`[^`]+`|\*\*[^*]+\*\*)/g;
     let last = 0;
     let match;
     while ((match = pattern.exec(text))) {
-      if (match.index > last) parts.push(text.slice(last, match.index));
+      if (match.index > last) parts.push(...withLinks(text.slice(last, match.index), e));
       const token = match[0];
-      parts.push(token.startsWith("`") ? el("code", {}, token.slice(1, -1)) : el("strong", {}, token.slice(2, -2)));
+      const code = token.slice(1, -1);
+      if (!token.startsWith("`")) parts.push(el("strong", {}, withLinks(token.slice(2, -2), e)));
+      else parts.push(e && e.links && e.links.includes(code) ? fileLink(e, code, el("code", {}, code)) : el("code", {}, code));
       last = match.index + token.length;
     }
-    if (last < text.length) parts.push(text.slice(last));
+    if (last < text.length) parts.push(...withLinks(text.slice(last), e));
     return parts;
   }
 
@@ -276,7 +299,7 @@
             if (again) again.focus();
           },
         }, clip(), String(files.length)) : null),
-      files.length && open ? el("ul", { class: "attached" }, files.map((f) => el("li", {}, f))) : null);
+      files.length && open ? el("ul", { class: "attached" }, files.map((f) => el("li", {}, (e.links || []).includes(f) ? fileLink(e, f) : f))) : null);
   }
 
   /** Puts a sent message back in the box, with its mode. What was being written there is kept, above it. */
@@ -295,10 +318,10 @@
 
   function answerEntry(s, e) {
     if (e.streaming) {
-      return assistant(e, e.text ? markdown(e.text) : null, el("span", { class: "typing", role: "status", "aria-label": t("Writing…") }, el("i"), el("i"), el("i")),
+      return assistant(e, e.text ? markdown(e.text, e) : null, el("span", { class: "typing", role: "status", "aria-label": t("Writing…") }, el("i"), el("i"), el("i")),
         el("div", { class: "row end" }, link(t("Stop"), () => post("cancel"))));
     }
-    return assistant(e, markdown(e.text), el("div", { class: "row end" },
+    return assistant(e, markdown(e.text, e), el("div", { class: "row end" },
       e.doable ? button(t("Do it in the file"), () => post("doIt", { id: e.id }), { class: "secondary small", disabled: Boolean(s.busy), title: t("Propose in the file the change this answer describes") }) : null,
       e.doable ? el("span", { class: "grow" }) : null,
       link(t("Copy"), () => post("copy", { id: e.id }))));
@@ -325,7 +348,7 @@
     const action = { create: t("new"), modify: t("change"), delete: t("delete") };
     const head = el("div", { class: "title" }, t("Proposal"));
     if (!e.live || !s.proposal) {
-      return assistant(e, head, e.summary ? markdown(e.summary) : null,
+      return assistant(e, head, e.summary ? markdown(e.summary, e) : null,
         e.files.length
           ? el("ul", { class: "changes static" }, e.files.map((f) => el("li", {},
             el("span", { class: `badge ${f.action}` }, action[f.action] || f.action),
@@ -365,7 +388,7 @@
         el("div", { class: "change-foot" }, actions));
     });
     const decided = changes.length - pending;
-    return assistant(e, head, e.summary ? markdown(e.summary) : null,
+    return assistant(e, head, e.summary ? markdown(e.summary, e) : null,
       pending && changes.length > 1 ? el("p", { class: "muted" }, t("{0} of {1} files decided", decided, changes.length)) : null,
       changes.length ? el("ul", { class: "changes" }, rows) : el("p", { class: "muted" }, t("No changes.")),
       pending ? el("div", { class: "row" },
@@ -386,7 +409,7 @@
     return assistant(e,
       el("div", { class: "title" }, t("Review")),
       el("p", { class: "muted" }, e.source),
-      markdown(e.summary),
+      markdown(e.summary, e),
       findings.length
         ? el("ul", { class: "findings" }, findings.map((f) => el("li", {},
           el("span", { class: `badge ${f.severity}` }, f.severity),

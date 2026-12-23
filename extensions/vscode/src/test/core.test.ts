@@ -245,6 +245,25 @@ describe("line diff", () => {
     assert.deepEqual(countChanges(diffLines("x\r\ny\r\n", "x\ny\n")), { added: 0, removed: 0 });
   });
 
+  it("keeps small changes apart in long files, and never loses a line", () => {
+    const rebuild = (ops: ReturnType<typeof diffLines>, skip: string) => ops.filter((o) => o.kind !== skip).map((o) => o.text);
+    // Like code: most lines repeat (braces, blanks), some appear once.
+    const long = Array.from({ length: 12_000 }, (_, i) => (i % 4 === 0 ? `int f${i}()` : ["", "{", "    return;", "}"][i % 4]));
+    const edited = [...long];
+    edited[4] = "int changed()";
+    edited.splice(6000, 0, "// new", "// lines");
+    edited.splice(11_000, 3);
+    const ops = diffLines(long.join("\n"), edited.join("\n"));
+    assert.deepEqual(countChanges(ops), { added: 3, removed: 4 });
+    assert.deepEqual(rebuild(ops, "+"), long);
+    assert.deepEqual(rebuild(ops, "-"), edited);
+    // Moved around and rewritten: whatever the split, both texts come back whole.
+    const shuffled = [...long.slice(5000), "x", ...long.slice(0, 5000).map((l, i) => (i % 7 ? l : `${l} //`))];
+    const moved = diffLines(long.join("\n"), shuffled.join("\n"));
+    assert.deepEqual(rebuild(moved, "+"), long);
+    assert.deepEqual(rebuild(moved, "-"), shuffled);
+  });
+
   it("writes unified diffs that git accepts", () => {
     const repo = fs.mkdtempSync(path.join(os.tmpdir(), "devfactory-git-"));
     const run = (...args: string[]) => execFileSync("git", args, { cwd: repo, encoding: "utf8" });

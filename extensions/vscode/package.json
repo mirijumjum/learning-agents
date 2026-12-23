@@ -2,7 +2,7 @@
   "name": "devfactory",
   "displayName": "%displayName%",
   "description": "%description%",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "publisher": "devfactory-local",
   "private": true,
   "license": "UNLICENSED",
@@ -604,6 +604,16 @@
           "dark": "#d299223d",
           "light": "#d4a72c4d",
           "highContrast": "#d2992259",
+          "highContrastLight": "#d4a72c4d"
+        }
+      },
+      {
+        "id": "devfactory.modifiedTextBackground",
+        "description": "%color.modifiedTextBackground%",
+        "defaults": {
+          "dark": "#d2992233",
+          "light": "#d4a72c66",
+          "highContrast": "#d2992233",
           "highContrastLight": "#d4a72c4d"
         }
       },

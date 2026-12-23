@@ -359,5 +359,8 @@
   "Keep reviewing": "Seguir revisando",
   "{0} still has {1} change(s) to decide.": "{0} todavía tiene {1} cambio(s) por decidir.",
   "Saving now would write a mix of the old and the new lines. Cancel goes back to the review without saving.": "Si se guarda ahora, se escribe una mezcla de las líneas viejas y las nuevas. Cancelar vuelve a la revisión sin guardar.",
-  "{0} was saved with {1} change(s) to decide: on disk it mixes the old and the new lines.": "{0} se ha guardado con {1} cambio(s) por decidir: en el disco mezcla las líneas viejas y las nuevas."
+  "{0} was saved with {1} change(s) to decide: on disk it mixes the old and the new lines.": "{0} se ha guardado con {1} cambio(s) por decidir: en el disco mezcla las líneas viejas y las nuevas.",
+  "Open {0}": "Abrir {0}",
+  "{0} is no longer there.": "{0} ya no está.",
+  "{0} more line(s) before": "antes había {0} línea(s) más"
 }

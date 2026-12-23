@@ -1,6 +1,6 @@
 # Manual de usuario de Patogramer para VS Code
 
-*Versión 0.8.0 · [English version](manual.en.md)*
+*Versión 0.9.0 · [English version](manual.en.md)*
 
 Patogramer es un asistente de programación dentro de VS Code. Le preguntas por tu código o le pides un
 cambio, y él te propone las modificaciones **dentro del propio archivo**, en colores, para que te quedes con
@@ -162,12 +162,15 @@ Con cada mensaje (salvo en *Revisar cambios* y *Tarea completa*) se envía:
 - **El último comando que falló en el terminal**: si ejecutas por ejemplo `npm test` y falla, aparece un
   chip rojo «falló: npm test». Su salida va con tu siguiente mensaje (una sola vez). Pulsa el chip para no
   enviarla. Necesita la integración del terminal con la shell (activa por defecto en VS Code 1.93+).
+- **Lo hablado antes en el mismo chat**, para que puedas seguir con «¿y por qué?»: los últimos mensajes, hasta
+  unos 10.000 caracteres. Para otro tema, empieza una **conversación nueva** (**+**).
 
 Bajo cada respuesta a una pregunta, **Hazlo en el archivo** la convierte en un cambio propuesto, en el
 archivo por el que preguntaste. Si un mensaje falla o lo cancelas, **Reintentar** lo vuelve a enviar sin
 reescribirlo; el **lápiz** bajo cualquier mensaje tuyo lo devuelve a la caja para editarlo.
 
-El **clip** bajo tu mensaje en el chat muestra qué archivos se enviaron. Límites: 60 archivos y 380.000 caracteres.
+El **clip** bajo tu mensaje en el chat muestra qué archivos se enviaron: pulsa uno para abrirlo. Los archivos
+que nombran las respuestas (`src/Calc.cs:12`) también son enlaces y se abren en esa línea. Límites: 60 archivos y 380.000 caracteres.
 
 ### Añadir archivos escribiendo @ o arrastrándolos
 
@@ -198,7 +201,7 @@ guardar**, y cada cambio se marca:
 |---|---|---|
 | Fondo **verde** | **+** | Líneas que se añaden |
 | Fondo **rojo**, texto tachado | **−** | Líneas que se quitan (siguen ahí hasta que decidas) |
-| Fondo **amarillo** | **~** | Líneas que cambian. Al final de la primera se ve «antes: …» |
+| Fondo **amarillo** | **~** | Líneas que cambian. Las palabras exactas que cambian salen resaltadas y subrayadas, y al final de cada línea se ve «antes: …» |
 
 En la barra de desplazamiento de la derecha también hay marcas de color, para ver de un vistazo dónde hay
 cambios en archivos largos.
@@ -394,7 +397,8 @@ Puedes cambiarlos en **Archivo → Preferencias → Métodos abreviados de tecla
 | `devfactory.languages` | `en` | Idiomas de la documentación de las tareas completas |
 
 **Colores:** se cambian en `workbench.colorCustomizations` con `devfactory.addedLineBackground`,
-`devfactory.deletedLineBackground` y `devfactory.modifiedLineBackground` (fondos), y
+`devfactory.deletedLineBackground` y `devfactory.modifiedLineBackground` (fondos),
+`devfactory.modifiedTextBackground` (las palabras que cambian dentro de una línea), y
 `devfactory.addedLineMarker`, `devfactory.deletedLineMarker` y `devfactory.modifiedLineMarker` (barra
 izquierda y marcas). Por ejemplo:
 

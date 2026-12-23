@@ -66,5 +66,6 @@
   "command.inlineChatClose": "Cerrar",
   "command.deleteConversation": "Borrar este chat",
   "command.nextFile": "Ir al siguiente archivo con cambios propuestos",
-  "command.saveReviewed": "Decidir los cambios propuestos y guardar"
+  "command.saveReviewed": "Decidir los cambios propuestos y guardar",
+  "color.modifiedTextBackground": "Fondo de las palabras que cambian dentro de una línea modificada."
 }
