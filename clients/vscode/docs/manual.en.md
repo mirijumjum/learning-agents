@@ -1,6 +1,6 @@
 # DevFactory for VS Code — User manual
 
-*Version 0.5 · [Versión en español](manual.es.md)*
+*Version 0.6.1 · [Versión en español](manual.es.md)*
 
 DevFactory is a coding assistant inside VS Code. You ask about your code or ask for a change, and it
 proposes the edits **inside the file itself**, in colors, so you keep what you want and discard the rest.
@@ -18,15 +18,17 @@ own user. No Foundry secret is stored on your PC.
 7. [Accept everything, or only see the diff](#7-accept-everything-or-only-see-the-diff)
 8. [Refining a proposal and undoing a round](#8-refining-a-proposal-and-undoing-a-round)
 9. [Fixing errors from the lightbulb](#9-fixing-errors-from-the-lightbulb)
-10. [Checking the project (tests or build)](#10-checking-the-project-tests-or-build)
-11. [Conversations: history, search and export](#11-conversations-history-search-and-export)
-12. [Commit messages and pull request descriptions](#12-commit-messages-and-pull-request-descriptions)
-13. [Full tasks on the server](#13-full-tasks-on-the-server)
-14. [Demo mode](#14-demo-mode)
-15. [Keyboard shortcuts](#15-keyboard-shortcuts)
-16. [Settings](#16-settings)
-17. [Security and privacy](#17-security-and-privacy)
-18. [Troubleshooting](#18-troubleshooting)
+10. [Asking from the editor (Ctrl+I)](#10-asking-from-the-editor-ctrli)
+11. [Checking the project (tests or build)](#11-checking-the-project-tests-or-build)
+12. [Conversations: history, search and export](#12-conversations-history-search-and-export)
+13. [Commit messages and pull request descriptions](#13-commit-messages-and-pull-request-descriptions)
+14. [Full tasks on the server](#14-full-tasks-on-the-server)
+15. [Demo mode](#15-demo-mode)
+16. [Keyboard shortcuts](#16-keyboard-shortcuts)
+17. [Settings](#17-settings)
+18. [Accessibility and themes](#18-accessibility-and-themes)
+19. [Security and privacy](#19-security-and-privacy)
+20. [Troubleshooting](#20-troubleshooting)
 
 ---
 
@@ -65,7 +67,7 @@ When everything is ready, the top of the panel shows a green dot with your name.
 ### No server yet: demo mode
 
 Click **Try demo mode**. Everything works the same, but the answers and changes are examples (see
-[Demo mode](#14-demo-mode)).
+[Demo mode](#15-demo-mode)).
 
 ### Your first change
 
@@ -80,7 +82,8 @@ The panel is a chat:
 
 - **Top**: the connection status (or "Demo mode") and the conversation bar: its name (click to see the
   others), ⌕ search, ⇩ export and **+** new conversation.
-- **Middle**: the history. Your messages on the right; the duck's answers on the left. Answers appear
+- **Middle**: the history. Your messages are on the right, in blue, under "You"; the answers
+  are on the left, in a card with the duck, under "DevFactory". Answers appear
   **as they are written** (with a server that supports it), and **Stop** stops them.
 - **Bottom**: the message box.
   - **Enter** sends; **Shift+Enter** adds a line break.
@@ -104,7 +107,7 @@ conversation.
 | **Refactor** | Reorganize the code without changing what it does | Proposes |
 | **Document** | Add comments and documentation | Proposes |
 | **Review changes** | Review your uncommitted Git changes; each finding takes you to its line | No |
-| **Full task** | A long job that runs on the server (see [section 13](#13-full-tasks-on-the-server)) | On the server |
+| **Full task** | A long job that runs on the server (see [section 13](#14-full-tasks-on-the-server)) | On the server |
 
 From the editor too: **right click → DevFactory** has Ask about this code, Explain this code, Propose a
 change, Generate tests, Fix a bug, Refactor, Document, Review my changes, Full task and the context
@@ -118,7 +121,9 @@ focuses on it.
 
 With every message (except in *Review changes* and *Full task*) DevFactory sends:
 
-- **The open file**, with the selection if there is one. Click its chip (◉) to leave it out (○).
+- **The open file**, with the selection if there is one. Click its chip (◉) to leave it out (○). If you
+  change file, the next message is about the new one; what you left undecided in the other stays there.
+  An added file of another repository is shown struck through and is not sent.
 - **The files you add**:
   - the **+** button opens a picker with the open files and the project's files (Space marks several);
   - right click a tab or a file in the explorer → **Add to context** (several at once);
@@ -134,6 +139,26 @@ With every message (except in *Review changes* and *Full task*) DevFactory sends
   it. It needs the terminal's shell integration (on by default in VS Code 1.93+).
 
 Your message in the chat lists the files that were sent. Limits: 60 files and 380,000 characters.
+
+### Adding files by typing @ or dragging them
+
+- Type **@** in the message box followed by part of the name (`@Calc`): a list shows the project's files
+  and, from two letters on, classes and functions too. Move with ↑ ↓ and choose with **Enter** or **Tab**
+  (Esc closes it). The file is added to the context and `@Calc.cs` stays in the text.
+- **Drag** files from the Explorer, from a tab or from Windows Explorer and drop them on the message box.
+  VS Code asks you to hold **Shift** when dropping on a panel; if nothing happens, try again with Shift.
+  Folders and anything that is not a text file are ignored.
+
+### How much is sent
+
+Under the message box a meter shows the size of what will be sent: characters, about how many **tokens**
+(a token is about 4 characters) and the 380,000-character limit.
+
+- **Grey/blue**: fine.
+- **Yellow** (over 60%): getting close to the limit; answers may take longer.
+- **Red** (over 100%): it does not fit. Remove a file with its ✕ before sending.
+
+Related files are looked up when you send and are only added if they fit, so the meter does not count them.
 
 ## 6. Reviewing proposed changes
 
@@ -213,7 +238,20 @@ When VS Code underlines an error or a warning, the **lightbulb** (Ctrl+.) offers
 - **DevFactory: fix "…"**: selects the error's lines and asks for the fix in *Fix* mode.
 - **DevFactory: explain "…"**: asks what the error means and how to fix it, without changing anything.
 
-## 10. Checking the project (tests or build)
+## 10. Asking from the editor (Ctrl+I)
+
+Without going to the panel: select some lines (or leave the cursor on one) and press **Ctrl+I**, or right
+click → **DevFactory → Ask here, in the editor**. A box opens under those lines:
+
+- Type and press **Ask**: the answer appears in the box itself, as it is written.
+- Type and press **Propose a change**: the change appears in the file in colors, as from the panel. Keep
+  it with **Alt+Y** or discard it with **Alt+N**; type again in the box to refine it.
+- The **✕** in its header closes the box. Opening another one in the same file closes the previous one.
+
+Everything is also kept in the panel's conversation. If GitHub Copilot is installed, Ctrl+I is its: use the
+right click or assign another shortcut to **DevFactory: Ask here, in the editor**.
+
+## 11. Checking the project (tests or build)
 
 **DevFactory: Run the project check** (the panel's … menu or the command palette), or the **Run the check
 (…)** button under a decided proposal:
@@ -229,8 +267,10 @@ When VS Code underlines an error or a warning, the **lightbulb** (Ctrl+.) offers
 With `devfactory.checkAfterApply` on, the check runs by itself once you have decided every change of a
 round and kept at least one.
 
-## 11. Conversations: history, search and export
+## 12. Conversations: history, search and export
 
+- **Delete this chat**: the **bin** button at the top of the panel. It also withdraws its undecided changes.
+  The notification lets you **Undo** the deletion, but does not put those changes back.
 - Everything you discuss stays in the history, saved **per workspace**, and is still there after a
   restart.
 - You can have **several conversations**. Each is named after its first message.
@@ -244,7 +284,7 @@ round and kept at least one.
 
 Only the latest round of the current conversation has active buttons; earlier ones stay as a record.
 
-## 12. Commit messages and pull request descriptions
+## 13. Commit messages and pull request descriptions
 
 - **Commit message**: in the **Source Control** view, the ✨ button (or *Write the commit message*). It
   uses the staged changes; if nothing is staged, every uncommitted change. The message goes into the
@@ -256,14 +296,14 @@ Only the latest round of the current conversation has active buttons; earlier on
 
 Neither adds mentions of tools or `Co-Authored-By` lines. Always review the text before you use it.
 
-## 13. Full tasks on the server
+## 14. Full tasks on the server
 
 **Full task** mode sends a long job to the server (for example *"add an export endpoint with its tests and
 documentation"*). The chat shows its progress; you can **Cancel the task** and, when it finishes,
 **Download the result** (a zip). **My tasks** lists yours. The `devfactory.languages` setting says which
 languages the documentation it writes is translated into.
 
-## 14. Demo mode
+## 15. Demo mode
 
 Demo mode lets you try the extension with no server and no Foundry. Turn it on with **Try demo mode** in
 the panel, the command **DevFactory: Turn demo mode on or off**, or `devfactory.demoMode`.
@@ -277,7 +317,7 @@ In demo mode:
 
 To leave it: **Leave demo mode** at the top of the panel.
 
-## 15. Keyboard shortcuts
+## 16. Keyboard shortcuts
 
 | Shortcut | Action | When |
 |---|---|---|
@@ -286,12 +326,14 @@ To leave it: **Leave demo mode** at the top of the panel.
 | Alt+Y | Keep the change at the cursor | With proposed changes in the file |
 | Alt+N | Discard the change at the cursor | With proposed changes in the file |
 | Alt+] | Go to the next change | With proposed changes in the file |
+| Ctrl+I | Ask or ask for a change here, in the editor | In a file (if Copilot does not use it) |
+| @ | Add a file or symbol to the context | In the message box |
 | Alt+[ | Go to the previous change | With proposed changes in the file |
 | Ctrl+. | Lightbulb: DevFactory fix / explain | On an error or warning |
 
 Change them in **File → Preferences → Keyboard Shortcuts** by searching for "DevFactory". On macOS, Alt is ⌥.
 
-## 16. Settings
+## 17. Settings
 
 | Setting | Default | What it does |
 |---|---|---|
@@ -318,7 +360,43 @@ on the left and the marks). For example:
 }
 ```
 
-## 17. Security and privacy
+## 18. Accessibility and themes
+
+**Themes.** The colors were measured in the 19 themes VS Code ships with (Dark Modern, Light Modern, High
+Contrast dark and light, Monokai, Solarized, Abyss, Kimbie, Quiet Light, Red, Tomorrow Night Blue…) and
+checked with real screenshots:
+
+- each line's color always stands out from the editor background;
+- text on the color keeps a contrast of 4.5:1 or more in every theme except Abyss and Solarized Dark,
+  whose own text already has little contrast (5.6:1 and 4.7:1 without colors); there it drops to about
+  3.5:1;
+- color is **never the only cue**: each change has its mark in the margin (**+**, **−**, **~**), removed
+  lines are **struck through**, and above each change it says what it is ("~1 line(s) changed").
+
+If they look too strong or too weak in your theme, change them for that theme only:
+
+```json
+"workbench.colorCustomizations": {
+  "[Abyss]": { "devfactory.modifiedLineBackground": "#d2992228" }
+}
+```
+
+**Screen readers.** The colors and the "was: …" text are not read aloud, so:
+
+- **Alt+]** and **Alt+[** say which change you are on and what it is: "Change 2 of 4. ~1 line(s) changed:
+  now `int Sides = 4;`; was `int Sides = 3;`. Alt+Y keeps it, Alt+N discards it."
+- **Alt+Y** and **Alt+N** confirm what was done and how many changes are left.
+- These messages appear in the status bar, and also as a notification (which the screen reader reads)
+  when VS Code is in screen reader mode (`editor.accessibilitySupport` set to `on`; VS Code offers it when
+  it detects one).
+- In the panel, toggles say whether they are on, the @ list works with the keyboard, and the size meter
+  and status messages are announced.
+
+**High contrast and less motion.** In high contrast themes the panel uses borders instead of subtle
+backgrounds, and outlines what is turned on. If your system asks for reduced motion, the panel does not
+animate anything.
+
+## 19. Security and privacy
 
 - There is **no Foundry secret on your PC**: only your session, encrypted in the system's secure store.
 - What you send goes to **your DevFactory server** and from there to the Foundry model. Nothing is sent to
@@ -330,7 +408,7 @@ on the left and the marks). For example:
 - Nothing is ever written outside the repository, inside `.git` or through symbolic links.
 - A server that is not on this same PC must use `https://`.
 
-## 18. Troubleshooting
+## 20. Troubleshooting
 
 **"Not connected" or "Cannot reach the DevFactory server".** Check `devfactory.serverUrl`, that the server
 is running, and that you use `https://` if it is not on your PC. Click **Connect** again.
@@ -341,7 +419,7 @@ the remote machine.
 
 **I see no colors.** Check that the switch is on **Review each one** and that the file is not a sensitive
 one (if it is, click **Show in file** in the panel). If the colors are faint in your theme, change them
-(see [Settings](#16-settings)).
+(see [Accessibility and themes](#18-accessibility-and-themes)).
 
 **Answers do not appear bit by bit.** Your server is older and does not support it; the answer arrives
 whole at the end. Ask for it to be updated.
@@ -350,6 +428,11 @@ whole at the end. Ask for it to be updated.
 default in PowerShell, bash and zsh). Open a new terminal after installing the extension.
 
 **"No tests or build found to run".** Set the command in `devfactory.checkCommand`.
+
+**Ctrl+I opens Copilot, not DevFactory.** Copilot takes it when it is installed. Use right click →
+DevFactory → Ask here, or assign it another shortcut.
+
+**Dragging a file does nothing.** Hold Shift while dropping it on the message box.
 
 **I saved with undecided changes.** The red lines were saved too. Use Ctrl+Z, or **Undo this round** from
 the history.

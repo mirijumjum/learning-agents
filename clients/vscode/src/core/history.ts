@@ -184,11 +184,24 @@ export class ChatHistory {
     }
   }
 
-  remove(id: string): void {
+  /** Deletes a conversation (the latest of the others becomes the current one). Returns it, to restore it. */
+  remove(id: string): Thread | undefined {
+    const thread = this.threads.find((t) => t.id === id);
     this.threads = this.threads.filter((t) => t.id !== id);
     if (this.currentId === id || this.threads.length === 0) {
-      this.currentId = this.threads.at(-1)?.id ?? this.addThread().id;
+      this.currentId = this.list[0]?.id ?? this.addThread().id;
     }
+    this.persist();
+    return thread;
+  }
+
+  /** Puts a deleted conversation back and opens it. */
+  restore(thread: Thread): void {
+    if (!this.threads.some((t) => t.id === thread.id)) {
+      this.threads = this.threads.filter((t) => t.entries.length > 0 || t.named);
+      this.threads.push(thread);
+    }
+    this.currentId = thread.id;
     this.persist();
   }
 

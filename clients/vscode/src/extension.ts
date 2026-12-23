@@ -4,6 +4,7 @@ import { DiagnosticActions, DiagnosticRequest } from "./codeActions";
 import { Controller, ModeId } from "./controller";
 import { Language, pickLanguage, setLanguage, t } from "./core/i18n";
 import { ProposalContentProvider } from "./editorOps";
+import { InlineChat } from "./inlineChat";
 import { PanelView } from "./panelView";
 
 /** Loads the panel's language: the devfactory.language setting, or VS Code's display language. */
@@ -26,12 +27,14 @@ export function loadLanguage(extensionUri: vscode.Uri): { language: Language; bu
 /** What activate returns: used by the integration tests only. */
 export interface DevFactoryExtension {
   controller: Controller;
+  inlineChat: InlineChat;
 }
 
 export function activate(context: vscode.ExtensionContext): DevFactoryExtension {
   let messages = loadLanguage(context.extensionUri);
   const controller = new Controller(context);
   const panel = new PanelView(context.extensionUri, controller, () => messages);
+  const inlineChat = new InlineChat(controller, context.extensionUri);
 
   /** Opens the panel in a mode; `send` runs it at once with `text`. */
   const open = (mode: ModeId, text: () => string = () => "", send = false) => async () => {
@@ -42,6 +45,7 @@ export function activate(context: vscode.ExtensionContext): DevFactoryExtension 
   context.subscriptions.push(
     controller,
     panel,
+    inlineChat,
     vscode.window.registerWebviewViewProvider(PanelView.id, panel, { webviewOptions: { retainContextWhenHidden: true } }),
     vscode.workspace.registerTextDocumentContentProvider(ProposalContentProvider.scheme, controller.proposals),
     vscode.workspace.onDidChangeConfiguration((event) => {
@@ -93,6 +97,7 @@ export function activate(context: vscode.ExtensionContext): DevFactoryExtension 
     vscode.commands.registerCommand("devfactory.exportConversation", () => controller.exportConversation()),
     vscode.commands.registerCommand("devfactory.commitMessage", () => controller.commitMessage()),
     vscode.commands.registerCommand("devfactory.prDescription", () => controller.prDescription()),
+    vscode.commands.registerCommand("devfactory.deleteConversation", () => controller.deleteConversation()),
     vscode.commands.registerCommand("devfactory.clearHistory", () => controller.clearHistory()),
     vscode.commands.registerCommand("devfactory.connect", () => controller.connect()),
     vscode.commands.registerCommand("devfactory.toggleDemo", () => controller.toggleDemo()),
@@ -104,7 +109,7 @@ export function activate(context: vscode.ExtensionContext): DevFactoryExtension 
     vscode.commands.registerCommand("devfactory.signOut", () => controller.signOut()),
     vscode.commands.registerCommand("devfactory.setApiToken", () => controller.setApiToken()),
   );
-  return { controller };
+  return { controller, inlineChat };
 }
 
 export function deactivate(): void {}

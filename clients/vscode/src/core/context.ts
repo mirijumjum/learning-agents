@@ -19,6 +19,7 @@ export interface FailedCommand {
 }
 
 export const MAX_PROBLEMS = 40;
+const SEPARATOR = "\n\n---\n";
 
 export function problemsText(problems: Problem[]): string {
   if (!problems.length) {
@@ -40,10 +41,20 @@ export function checkFailedText(failed: FailedCommand): string {
   return `The project check \`${failed.command}\` fails (exit code ${failed.exitCode}) after the changes. Fix the cause. Its output:\n\`\`\`\n${failed.output.trimEnd()}\n\`\`\``;
 }
 
+/** Which of the files is open, so the model does not go on about the one of an earlier message. */
+export function openFileText(relative: string | undefined): string {
+  return relative ? `The developer has \`${relative}\` open: this message is about that file unless it names another one.` : "";
+}
+
 /** The instruction or question, then the extra context, separated so the model tells them apart. */
 export function withContext(text: string, extras: string[]): string {
   const parts = extras.filter((e) => e.trim());
-  return parts.length ? `${text}\n\n---\n${parts.join("\n\n")}` : text;
+  return parts.length ? `${text}${SEPARATOR}${parts.join("\n\n")}` : text;
+}
+
+/** What the developer wrote, without the extra context. */
+export function withoutContext(text: string): string {
+  return text.split(SEPARATOR)[0];
 }
 
 /**

@@ -9,6 +9,9 @@
   let state = null;
   let bundle = {};
   let lastCount = -1;
+  /** The @mention being typed: where it starts in the text, what follows the @, and the suggestions. */
+  let mention = null;
+  let mentionSeq = 0;
 
   const post = (type, extra) => vscode.postMessage(Object.assign({ type }, extra || {}));
   const CHANGE_MODES = ["edit", "tests", "fix", "refactor", "document"];
@@ -47,6 +50,13 @@
     template.innerHTML = DUCK;
     box.append(template.content);
     return box;
+  }
+
+  /** A bin, in the theme's text color (a constant drawing, as the duck). */
+  function bin() {
+    const template = document.createElement("template");
+    template.innerHTML = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 4h11M6 4V2.5h4V4M4 4l.6 9.5h6.8L12 4M6.6 6.5v4.5M9.4 6.5v4.5"/></svg>';
+    return template.content;
   }
 
   /** A small, safe Markdown subset for the answers: fences, `code`, **bold**, headings and lists. */
@@ -159,8 +169,14 @@
         el("span", { class: "caret" }, "▾")),
       button("⌕", () => post("searchHistory"), { class: "icon", title: t("Search the conversations"), "aria-label": t("Search the conversations") }),
       button("⇩", () => post("exportConversation"), { class: "icon", title: t("Export the conversation to Markdown"), "aria-label": t("Export the conversation to Markdown") }),
-      button("+", () => post("newConversation"), { class: "icon", title: t("New conversation"), "aria-label": t("New conversation") }));
+      button("+", () => post("newConversation"), { class: "icon", title: t("New conversation"), "aria-label": t("New conversation") }),
+      s.history.length || thread.count > 1
+        ? button(bin(), () => post("deleteConversation"), { class: "icon delete", title: t("Delete this chat"), "aria-label": t("Delete this chat"), disabled: Boolean(s.busy) })
+        : null);
   }
+
+  /** Who wrote a message and when, above it. */
+  const byline = (who, at) => el("div", { class: "who" }, el("span", { class: "name" }, who), at ? el("span", { class: "time" }, time(at)) : null);
 
   // --- Chat --------------------------------------------------------------------------------------
   function welcome(s) {
@@ -178,15 +194,16 @@
     const special = { check: t("Check"), commit: t("Commit"), pr: t("Pull request") }[e.mode];
     const label = mode ? mode.label : special;
     return el("div", { class: "msg user", "data-id": e.id },
+      byline(t("You"), e.time),
       el("div", { class: "bubble" },
         label && e.mode !== "ask" ? el("span", { class: "chip mode" }, label) : null,
         el("div", { class: "text" }, e.text),
-        e.files && e.files.length ? el("div", { class: "attached" }, e.files.map((f) => el("span", { class: "chip file", title: f }, f.split("/").pop()))) : null),
-      el("span", { class: "time" }, time(e.time)));
+        e.files && e.files.length ? el("div", { class: "attached" }, e.files.map((f) => el("span", { class: "chip file", title: f }, f.split("/").pop()))) : null));
   }
 
   function assistant(e, ...body) {
-    return el("div", { class: `msg assistant ${e.kind}`, "data-id": e.id }, duck(), el("div", { class: "body" }, ...body, el("span", { class: "time" }, time(e.time))));
+    return el("div", { class: `msg assistant ${e.kind}`, "data-id": e.id }, duck(),
+      el("div", { class: "body" }, byline("DevFactory", e.time), el("div", { class: "bubble" }, ...body)));
   }
 
   function answerEntry(e) {
@@ -316,17 +333,18 @@
     if (!s.history.length && !s.busy) box.append(welcome(s));
     for (const e of s.history) box.append(entry(s, e));
     if (s.jobs) {
-      box.append(el("div", { class: "msg assistant" }, duck(), el("div", { class: "body" },
+      box.append(el("div", { class: "msg assistant" }, duck(), el("div", { class: "body" }, byline("DevFactory"), el("div", { class: "bubble" },
         el("div", { class: "title" }, t("My tasks")),
         s.jobs.length ? el("ul", { class: "jobs" }, s.jobs.map((j) => el("li", {},
           link((j.prompt || j.id).slice(0, 80), () => post("followJob", { id: j.id, prompt: j.prompt || "" })),
-          el("span", { class: `badge ${j.status}` }, j.status)))) : el("p", { class: "muted" }, t("None.")))));
+          el("span", { class: `badge ${j.status}` }, j.status)))) : el("p", { class: "muted" }, t("None."))))));
     }
     const last = s.history[s.history.length - 1];
     if (s.busy && !(last && last.streaming)) {
       box.append(el("div", { class: "msg assistant busy", role: "status" }, duck(),
-        el("div", { class: "body" }, el("span", { class: "typing" }, el("i"), el("i"), el("i")), el("span", { class: "muted" }, s.busy),
-          button(t("Cancel"), () => post("cancel"), { class: "secondary small" }))));
+        el("div", { class: "body" }, byline("DevFactory"), el("div", { class: "bubble" },
+          el("span", { class: "typing" }, el("i"), el("i"), el("i")), el("span", { class: "muted" }, s.busy),
+          button(t("Cancel"), () => post("cancel"), { class: "secondary small" })))));
     }
     return box;
   }
@@ -339,17 +357,51 @@
       id: "input",
       rows: 1,
       placeholder: refining ? t("Write another instruction to refine the proposal…") : mode.placeholder,
-      "aria-label": t("Message"),
+      "aria-label": t("Message (@ adds a file)"),
+      "aria-autocomplete": "list",
+      "aria-controls": "mentions",
+      "aria-expanded": mention && mention.items.length ? "true" : "false",
+      "aria-activedescendant": mention && mention.items.length ? `mention-${mention.index}` : undefined,
       oninput: (e) => {
         draft = e.target.value;
         vscode.setState({ draft });
         grow(e.target);
+        findMention(e.target);
       },
       onkeydown: (e) => {
+        if (mention && mention.items.length) {
+          if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+            e.preventDefault();
+            const n = mention.items.length;
+            mention.index = (mention.index + (e.key === "ArrowDown" ? 1 : n - 1)) % n;
+            render();
+            return;
+          }
+          if ((e.key === "Enter" || e.key === "Tab") && !e.isComposing) {
+            e.preventDefault();
+            chooseMention(mention.items[mention.index]);
+            return;
+          }
+          if (e.key === "Escape") {
+            e.preventDefault();
+            mention = null;
+            render();
+            return;
+          }
+        }
         if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
           e.preventDefault();
           send();
         }
+      },
+      onblur: () => {
+        // Let a click on a suggestion arrive first.
+        setTimeout(() => {
+          if (mention && document.activeElement && document.activeElement.id !== "input") {
+            mention = null;
+            render();
+          }
+        }, 150);
       },
     });
     textarea.value = draft;
@@ -361,13 +413,16 @@
         chips.append(el("button", {
           type: "button",
           class: `chip file active ${ctx.includeActive ? "on" : "off"}`,
+          "aria-pressed": ctx.includeActive ? "true" : "false",
+          "aria-label": t("Send the open file: {0}", ctx.active.path),
           title: ctx.includeActive ? t("The open file goes with your message (click to leave it out)") : t("The open file is left out (click to send it)"),
           onclick: () => post("includeActive", { value: !ctx.includeActive }),
-        }, ctx.includeActive ? "◉ " : "○ ", ctx.active.path.split("/").pop(), ctx.active.selection ? ` :${ctx.active.selection}` : ""));
+        }, el("span", { "aria-hidden": "true" }, ctx.includeActive ? "◉ " : "○ "), ctx.active.path.split("/").pop(), ctx.active.selection ? ` :${ctx.active.selection}` : ""));
       }
       for (const f of ctx.files) {
         if (ctx.active && ctx.includeActive && f.path === ctx.active.path) continue;
-        chips.append(el("span", { class: `chip file${f.secret ? " secret" : ""}`, title: f.secret ? `${f.path} — ${t("May hold secrets: you will be asked before it is sent")}` : f.path },
+        const about = f.other ? t("In another repository than the open file: it is not sent") : f.secret ? t("May hold secrets: you will be asked before it is sent") : "";
+        chips.append(el("span", { class: `chip file${f.secret ? " secret" : ""}${f.other ? " other" : ""}`, role: "group", "aria-label": about ? `${f.path}, ${about}` : f.path, title: about ? `${f.path} — ${about}` : f.path },
           f.path.split("/").pop(),
           button("✕", () => post("removeFile", { path: f.path }), { class: "x", title: t("Remove {0}", f.path), "aria-label": t("Remove {0}", f.path) })));
       }
@@ -376,17 +431,19 @@
         chips.append(el("button", {
           type: "button",
           class: `chip extra ${s.related ? "on" : "off"}`,
+          "aria-pressed": s.related ? "true" : "false",
           title: s.related ? t("Also sends the files the code near the cursor uses (click to stop)") : t("Only the files above are sent (click to add the related ones)"),
           onclick: () => post("includeRelated", { value: !s.related }),
-        }, s.related ? "◉ " : "○ ", t("related files")));
+        }, el("span", { "aria-hidden": "true" }, s.related ? "◉ " : "○ "), t("related files")));
       }
       if (s.failure) {
         chips.append(el("button", {
           type: "button",
           class: `chip extra failure ${s.failure.include ? "on" : "off"}`,
+          "aria-pressed": s.failure.include ? "true" : "false",
           title: s.failure.include ? t("The output of “{0}” goes with your message (click to leave it out)", s.failure.command) : t("Click to send the output of “{0}”", s.failure.command),
           onclick: () => post("includeTerminal", { value: !s.failure.include }),
-        }, s.failure.include ? "◉ " : "○ ", t("failed: {0}", s.failure.command.length > 28 ? s.failure.command.slice(0, 27) + "…" : s.failure.command)));
+        }, el("span", { "aria-hidden": "true" }, s.failure.include ? "◉ " : "○ "), t("failed: {0}", s.failure.command.length > 28 ? s.failure.command.slice(0, 27) + "…" : s.failure.command)));
       }
     }
 
@@ -398,11 +455,116 @@
       ? button("■", () => post("cancel"), { class: "send", title: t("Cancel"), "aria-label": t("Cancel") })
       : button("➤", send, { class: "send", title: `${refining ? t("Refine") : t("Send")} (Enter)`, "aria-label": refining ? t("Refine") : t("Send") }));
 
+    const box = el("div", {
+      class: "box",
+      ondragover: (e) => {
+        e.preventDefault();
+        e.currentTarget.classList.add("drop");
+      },
+      ondragleave: (e) => e.currentTarget.classList.remove("drop"),
+      ondrop: (e) => {
+        e.preventDefault();
+        e.currentTarget.classList.remove("drop");
+        const uris = droppedUris(e.dataTransfer);
+        if (uris.length) post("dropFiles", { uris });
+      },
+    }, chips, mentionList(), textarea, !["review", "job"].includes(s.mode) ? sizeMeter(s) : null, actions);
+
     return el("footer", { class: "composer" },
       s.error ? el("p", { class: "error", role: "alert" }, s.error) : null,
-      s.status ? el("p", { class: "status" }, s.status) : null,
+      el("p", { class: "status", role: "status", "aria-live": "polite" }, s.status || ""),
       CHANGE_MODES.includes(s.mode) ? acceptChoice(s) : null,
-      el("div", { class: "box" }, chips, textarea, actions));
+      box);
+  }
+
+  /** How much the message would send: characters, about how many tokens, and the limit. */
+  function sizeMeter(s) {
+    const size = s.context && s.context.size;
+    if (!size || !size.files) return null;
+    const number = new Intl.NumberFormat(s.language || "en");
+    const share = size.chars / size.limit;
+    const level = share > 1 ? "over" : share > 0.6 ? "high" : "ok";
+    const text = share > 1
+      ? t("Too much context: {0} of {1} characters. Remove a file.", number.format(size.chars), number.format(size.limit))
+      : t("≈ {0} tokens · {1} of {2} characters", number.format(Math.ceil(size.chars / 4)), number.format(size.chars), number.format(size.limit));
+    return el("div", { class: `meter ${level}`, title: s.related ? t("Related files are added when you send, if they fit.") : "" },
+      el("span", {
+        class: "track",
+        role: "meter",
+        "aria-label": t("Context size"),
+        "aria-valuemin": 0,
+        "aria-valuemax": size.limit,
+        "aria-valuenow": Math.min(size.chars, size.limit),
+        "aria-valuetext": text,
+      }, el("span", { class: "fill", style: `width:${Math.min(100, Math.round(share * 100))}%` })),
+      el("span", { class: "label" }, text));
+  }
+
+  /** The @ being typed just before the cursor, if any: asks the extension for files and symbols. */
+  function findMention(box) {
+    const before = box.value.slice(0, box.selectionStart);
+    const match = /(^|\s)@([^\s@]*)$/.exec(before);
+    if (!match) {
+      if (mention) {
+        mention = null;
+        render();
+      }
+      return;
+    }
+    const query = match[2];
+    const start = before.length - query.length - 1;
+    mention = { start, query, items: mention && mention.start === start ? mention.items : [], index: 0, seq: ++mentionSeq };
+    post("mention", { query, seq: mention.seq });
+  }
+
+  function chooseMention(item) {
+    if (!mention || !item) return;
+    const box = document.getElementById("input");
+    const text = box ? box.value : draft;
+    const end = mention.start + 1 + mention.query.length;
+    const insert = `@${item.label} `;
+    draft = text.slice(0, mention.start) + insert + text.slice(end);
+    vscode.setState({ draft });
+    const caret = mention.start + insert.length;
+    mention = null;
+    post("addMention", { full: item.full });
+    render();
+    const input = document.getElementById("input");
+    if (input) {
+      input.focus();
+      input.setSelectionRange(caret, caret);
+    }
+  }
+
+  function mentionList() {
+    if (!mention || !mention.items.length) return null;
+    return el("ul", { id: "mentions", class: "mentions", role: "listbox", "aria-label": t("Files and symbols") },
+      mention.items.map((item, i) => el("li", {
+        id: `mention-${i}`,
+        role: "option",
+        class: i === mention.index ? "on" : "",
+        "aria-selected": i === mention.index ? "true" : "false",
+        onmousedown: (e) => {
+          e.preventDefault();
+          chooseMention(item);
+        },
+      },
+      el("span", { class: `kind ${item.kind}`, "aria-hidden": "true" }, item.kind === "file" ? "📄" : "ƒ"),
+      el("span", { class: "name" }, item.label),
+      el("span", { class: "where" }, item.detail))));
+  }
+
+  /** Files dragged from the explorer, an editor tab or the system (paths or URIs, one per line). */
+  function droppedUris(data) {
+    if (!data) return [];
+    const resources = data.getData("ResourceURLs");
+    if (resources) {
+      try {
+        return JSON.parse(resources).map(String);
+      } catch (_) { /* not JSON */ }
+    }
+    const list = data.getData("application/vnd.code.uri-list") || data.getData("text/uri-list") || "";
+    return list.split(/\r?\n/).map((line) => line.trim()).filter((line) => line && !line.startsWith("#"));
   }
 
   /** Review every block in the file, or accept everything at once. */
@@ -478,6 +640,12 @@
       bundle = message.bundle || {};
       document.documentElement.lang = message.language || "en";
       render();
+    } else if (message.type === "mentions") {
+      if (mention && message.seq === mention.seq) {
+        mention.items = message.items || [];
+        mention.index = 0;
+        render();
+      }
     } else if (message.type === "state") {
       state = message.state;
       render();

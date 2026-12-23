@@ -2,7 +2,7 @@
   "name": "devfactory",
   "displayName": "%displayName%",
   "description": "%description%",
-  "version": "0.5.1",
+  "version": "0.6.1",
   "publisher": "devfactory-local",
   "private": true,
   "license": "UNLICENSED",
@@ -135,6 +135,12 @@
         "icon": "$(add)"
       },
       {
+        "command": "devfactory.deleteConversation",
+        "title": "%command.deleteConversation%",
+        "category": "DevFactory",
+        "icon": "$(trash)"
+      },
+      {
         "command": "devfactory.clearHistory",
         "title": "%command.clearHistory%",
         "category": "DevFactory",
@@ -215,6 +221,30 @@
         "title": "%command.rejectFile%",
         "category": "DevFactory",
         "icon": "$(discard)"
+      },
+      {
+        "command": "devfactory.inlineChat",
+        "title": "%command.inlineChat%",
+        "category": "DevFactory",
+        "icon": "$(comment-discussion)"
+      },
+      {
+        "command": "devfactory.inlineChat.change",
+        "title": "%command.inlineChatChange%",
+        "category": "DevFactory",
+        "icon": "$(edit)"
+      },
+      {
+        "command": "devfactory.inlineChat.ask",
+        "title": "%command.inlineChatAsk%",
+        "category": "DevFactory",
+        "icon": "$(question)"
+      },
+      {
+        "command": "devfactory.inlineChat.close",
+        "title": "%command.inlineChatClose%",
+        "category": "DevFactory",
+        "icon": "$(close)"
       }
     ],
     "submenus": [
@@ -231,6 +261,10 @@
         }
       ],
       "devfactory.editor": [
+        {
+          "command": "devfactory.inlineChat",
+          "group": "0_here@1"
+        },
         {
           "command": "devfactory.ask",
           "group": "1_ask@1"
@@ -334,9 +368,14 @@
           "group": "3_tools@3"
         },
         {
-          "command": "devfactory.clearHistory",
+          "command": "devfactory.deleteConversation",
           "when": "view == devfactory.panel",
           "group": "4_danger@1"
+        },
+        {
+          "command": "devfactory.clearHistory",
+          "when": "view == devfactory.panel",
+          "group": "4_danger@2"
         }
       ],
       "editor/title/context": [
@@ -382,6 +421,18 @@
         {
           "command": "devfactory.rejectFile",
           "when": "devfactory.blocksInEditor"
+        },
+        {
+          "command": "devfactory.inlineChat.change",
+          "when": "false"
+        },
+        {
+          "command": "devfactory.inlineChat.ask",
+          "when": "false"
+        },
+        {
+          "command": "devfactory.inlineChat.close",
+          "when": "false"
         }
       ],
       "editor/title": [
@@ -404,6 +455,25 @@
           "command": "devfactory.nextBlock",
           "when": "devfactory.blocksInEditor",
           "group": "navigation@-27"
+        }
+      ],
+      "comments/commentThread/context": [
+        {
+          "command": "devfactory.inlineChat.change",
+          "group": "inline@1",
+          "when": "commentController == devfactory-inline"
+        },
+        {
+          "command": "devfactory.inlineChat.ask",
+          "group": "inline@2",
+          "when": "commentController == devfactory-inline"
+        }
+      ],
+      "comments/commentThread/title": [
+        {
+          "command": "devfactory.inlineChat.close",
+          "group": "inline",
+          "when": "commentController == devfactory-inline"
         }
       ]
     },
@@ -492,7 +562,7 @@
         "id": "devfactory.addedLineBackground",
         "description": "%color.addedLineBackground%",
         "defaults": {
-          "dark": "#2ea04359",
+          "dark": "#2ea04347",
           "light": "#2ea04340",
           "highContrast": "#2ea04359",
           "highContrastLight": "#2ea04340"
@@ -502,7 +572,7 @@
         "id": "devfactory.deletedLineBackground",
         "description": "%color.deletedLineBackground%",
         "defaults": {
-          "dark": "#f8514959",
+          "dark": "#f8514947",
           "light": "#f8514940",
           "highContrast": "#f8514959",
           "highContrastLight": "#f8514940"
@@ -512,7 +582,7 @@
         "id": "devfactory.modifiedLineBackground",
         "description": "%color.modifiedLineBackground%",
         "defaults": {
-          "dark": "#d2992259",
+          "dark": "#d299223d",
           "light": "#d4a72c4d",
           "highContrast": "#d2992259",
           "highContrastLight": "#d4a72c4d"
@@ -573,6 +643,12 @@
         "key": "alt+[",
         "mac": "alt+[",
         "when": "editorTextFocus && devfactory.blocksInEditor"
+      },
+      {
+        "command": "devfactory.inlineChat",
+        "key": "ctrl+i",
+        "mac": "cmd+i",
+        "when": "editorTextFocus && !inlineChatHasProvider"
       }
     ]
   },

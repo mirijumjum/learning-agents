@@ -1,3 +1,4 @@
+import { withoutContext } from "./context";
 import { t } from "./i18n";
 import {
   AskRequest, AskResponse, Job, JobRequest, JobSummary, KINDS, Proposal, ProposeRequest, Review, ReviewRequest, ServerInfo, WhoAmI,
@@ -216,7 +217,7 @@ export class DemoClient implements DevFactoryApi {
     if (!file) {
       throw new Error(t("Open a file first."));
     }
-    const content = addDemoComment(file.path, file.content, request.instruction, request.kind, selected ? request.selection?.start_line : undefined);
+    const content = addDemoComment(file.path, file.content, withoutContext(request.instruction), request.kind, selected ? request.selection?.start_line : undefined);
     if (content === undefined) {
       return { summary: t("Demo mode: {0} has no comment syntax (JSON), so there is nothing to propose. Try a code file.", file.path), changes: [], tokens: 0 };
     }

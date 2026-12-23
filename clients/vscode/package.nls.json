@@ -59,5 +59,10 @@
   "config.checkCommand": "Command that checks the project after a change (for example `dotnet test` or `npm test`). Empty: found from the repository.",
   "config.checkAfterApply": "Run the check by itself once every change of a round is decided and something was accepted.",
   "command.acceptFile": "Keep all the changes in this file",
-  "command.rejectFile": "Discard all the changes in this file"
+  "command.rejectFile": "Discard all the changes in this file",
+  "command.inlineChat": "Ask here, in the editor",
+  "command.inlineChatChange": "Propose a change",
+  "command.inlineChatAsk": "Ask",
+  "command.inlineChatClose": "Close",
+  "command.deleteConversation": "Delete this chat"
 }

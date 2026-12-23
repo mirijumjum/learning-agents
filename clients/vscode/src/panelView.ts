@@ -9,18 +9,21 @@ export class PanelView implements vscode.WebviewViewProvider, vscode.Disposable 
   static readonly id = "devfactory.panel";
   private view: vscode.WebviewView | undefined;
   private pendingInput: { text: string; send: boolean } | undefined;
-  private readonly subscription: vscode.Disposable;
+  private readonly subscriptions: vscode.Disposable[];
 
   constructor(
     private readonly extensionUri: vscode.Uri,
     private readonly controller: Controller,
     private readonly messages: Messages,
   ) {
-    this.subscription = controller.onDidChange(() => this.postState());
+    this.subscriptions = [
+      controller.onDidChange(() => this.postState()),
+      controller.onDidPost((message) => void this.view?.webview.postMessage(message)),
+    ];
   }
 
   dispose(): void {
-    this.subscription.dispose();
+    this.subscriptions.forEach((s) => s.dispose());
   }
 
   resolveWebviewView(view: vscode.WebviewView): void {

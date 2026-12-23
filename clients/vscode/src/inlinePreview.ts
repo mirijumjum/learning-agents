@@ -62,6 +62,30 @@ function describeHunk(hunk: Hunk): string {
   }
 }
 
+/** What a screen reader says about a block: the colors and the "was:" text are not read aloud. */
+function spoken(hunk: Hunk): string {
+  const first = (lines: string[]) => (lines.find((l) => l.trim()) ?? "").trim().slice(0, 80);
+  switch (hunk.kind) {
+    case "add":
+      return t("{0}: {1}", describeHunk(hunk), first(hunk.newLines));
+    case "delete":
+      return t("{0}: {1}", describeHunk(hunk), first(hunk.oldLines));
+    case "modify":
+      return t("{0}: now {1}; was {2}", describeHunk(hunk), first(hunk.newLines), first(hunk.oldLines));
+  }
+}
+
+/**
+ * Tells what happened: in the status bar always, and as a notification (which screen readers read aloud)
+ * when VS Code is set up for a screen reader.
+ */
+function announce(text: string): void {
+  vscode.window.setStatusBarMessage(`DevFactory: ${text}`, 5000);
+  if (vscode.workspace.getConfiguration("editor").get<string>("accessibilitySupport") === "on") {
+    void vscode.window.showInformationMessage(`DevFactory: ${text}`);
+  }
+}
+
 function summary(hunks: readonly Hunk[]): string {
   const count = (kind: Hunk["kind"]) => hunks.filter((h) => h.kind === kind).length;
   return [
@@ -198,9 +222,14 @@ export class InlinePreviews implements vscode.CodeLensProvider, vscode.Disposabl
     if (!preview) {
       return;
     }
+    const hunk = preview.model.hunks.find((h) => h.id === id);
     const edit = accept ? preview.model.accept(id) : preview.model.reject(id);
     await this.applyLineEdit(preview, edit);
     await this.afterDecision(preview);
+    if (hunk) {
+      const left = preview.model.hunks.length;
+      announce(`${accept ? t("Kept") : t("Discarded")}: ${describeHunk(hunk)}. ${left ? t("{0} change(s) left in this file.", left) : t("No changes left in this file.")}`);
+    }
   }
 
   async decideAll(key: string, accept: boolean): Promise<void> {
@@ -213,6 +242,7 @@ export class InlinePreviews implements vscode.CodeLensProvider, vscode.Disposabl
       await this.applyLineEdit(preview, accept ? preview.model.accept(hunk.id) : preview.model.reject(hunk.id));
     }
     await this.afterDecision(preview);
+    announce(accept ? t("Kept every change in the file.") : t("Discarded every change in the file."));
   }
 
   provideCodeLenses(document: vscode.TextDocument): vscode.CodeLens[] {
@@ -343,6 +373,11 @@ export class InlinePreviews implements vscode.CodeLensProvider, vscode.Disposabl
     const position = new vscode.Position(target, 0);
     editor.selection = new vscode.Selection(position, position);
     editor.revealRange(new vscode.Range(position, position), vscode.TextEditorRevealType.InCenterIfOutsideViewport);
+    const sorted = [...preview.model.hunks].sort((a, b) => a.start - b.start);
+    const index = sorted.findIndex((h) => h.start === target);
+    if (direction !== 0 && index >= 0) {
+      announce(`${t("Change {0} of {1}", index + 1, sorted.length)}. ${spoken(sorted[index])}. ${t("Alt+Y keeps it, Alt+N discards it.")}`);
+    }
   }
 
   private updateContextKey(): void {

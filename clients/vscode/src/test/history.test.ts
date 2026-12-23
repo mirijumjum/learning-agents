@@ -59,9 +59,16 @@ describe("chat history", () => {
     history.add({ role: "user", mode: "ask", text: "And now?", files: [] });
     assert.equal(history.current.title, "Parser", "a name given by hand stays");
 
-    history.remove(first);
+    const deleted = history.remove(first)!;
     assert.equal(history.current.id, second.id);
     assert.equal(history.list.length, 1);
+    history.restore(deleted);
+    assert.deepEqual([history.current.title, history.list.length], ["Parser", 2]);
+    history.remove(first);
+    history.remove(second.id);
+    assert.deepEqual([history.all.length, history.list.length], [0, 1], "an empty chat is always left");
+    history.restore(deleted);
+    assert.deepEqual([history.current.id, history.list.length], [first, 1]);
   });
 
   it("searches every conversation, ignoring case and accents", () => {

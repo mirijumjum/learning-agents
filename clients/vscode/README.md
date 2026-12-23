@@ -90,6 +90,17 @@ tests», «Documentar» y «Revisar mis cambios» se lanzan directamente. En el 
 **Contexto**: el archivo activo (con la selección, si hay) más los archivos que añadas. Los archivos que
 pueden tener secretos (`.env*`, `*secret*`, claves, certificados, `appsettings.<entorno>.json`) no se
 envían sin confirmarlo. Límites: 60 archivos y 380.000 caracteres.
+Se añaden escribiendo **@** en la caja (archivos y símbolos), arrastrándolos a la caja (con Mayús) o con
+el botón **+**. Un medidor bajo la caja dice cuánto se enviará (caracteres y tokens aproximados) y se
+pone amarillo y rojo al acercarse al límite.
+
+**En el editor (Ctrl+I)**: abre un cuadro bajo las líneas seleccionadas para preguntar (la respuesta sale
+ahí) o pedir un cambio (sale en el archivo, en colores). Si Copilot usa Ctrl+I, está en clic derecho →
+DevFactory → Preguntar aquí.
+
+**Accesibilidad**: los colores están medidos en los 19 temas de VS Code y nunca son la única pista (+/−/~
+en el margen, tachado); con lector de pantalla se anuncia cada cambio al moverte (Alt+] / Alt+[) y al
+decidir (Alt+Y / Alt+N); el panel funciona con teclado, en alto contraste y sin animaciones si se pide.
 
 ### Propuestas de cambios
 
@@ -164,7 +175,7 @@ Para depurar: abre `clients/vscode` en VS Code y pulsa F5 (Extension Development
 |---|---|
 | `src/core/` | Sin dependencias de VS Code: cliente del servidor, cliente de demo, idiomas, login de Foundry (PKCE), sesión, reglas de rutas, diff, propuestas, conversaciones, comprobación, contexto extra, textos de commit y PR |
 | `l10n/`, `package.nls*.json` | Traducciones al español del panel y de los menús |
-| `src/` | Extensión: controlador del panel, comandos, operaciones sobre el editor, cambios marcados en el archivo |
+| `src/` | Extensión: `controller.ts` (el panel y sus acciones) apoyado en `connection.ts` (servidor e inicio de sesión), `contextFiles.ts` (qué se envía, @ y tamaño), `conversations.ts`, `rounds.ts` (deshacer rondas), `projectCheck.ts`, `gitWriter.ts` (commit y PR), `jobs.ts` (tareas completas), `inlinePreview.ts` (cambios en el archivo), `inlineChat.ts` (Ctrl+I) y `host.ts` (lo común) |
 | `media/` | El panel (HTML sin recursos externos, con política de seguridad de contenido) |
 | `src/test/` | Tests del núcleo, del modo demo, de las traducciones, de los bloques y del historial, y prueba de punta a punta contra un servidor |
 | `src/itest/` | Prueba dentro de VS Code (`npm run test:vscode`) |

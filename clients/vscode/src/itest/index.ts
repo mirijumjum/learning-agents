@@ -37,7 +37,7 @@ export async function run(): Promise<void> {
   try {
     const extension = vscode.extensions.getExtension("devfactory-local.devfactory");
     assert.ok(extension, "the extension is loaded");
-    const { controller } = (await extension.activate()) as DevFactoryExtension;
+    const { controller, inlineChat } = (await extension.activate()) as DevFactoryExtension;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const state = () => controller.state() as any;
     const folder = vscode.workspace.workspaceFolders![0].uri.fsPath;
@@ -261,6 +261,160 @@ export async function run(): Promise<void> {
       const written = repo ? repo.inputBox.value : await vscode.env.clipboard.readText();
       assert.match(written, /^Update Calc.cs/);
     });
+
+    await step("the panel shows how much context will be sent", async () => {
+      await vscode.window.showTextDocument(document);
+      await waitFor(() => state().context.size?.files >= 1, "the context size");
+      const size = state().context.size;
+      assert.ok(size.chars >= document.getText().length, JSON.stringify(size));
+      assert.ok(size.limit > 100_000);
+    });
+
+    await step("@ suggests files and symbols, and choosing one adds it", async () => {
+      const posted: { type: string; seq?: unknown; items?: { label: string; full: string; kind: string }[] }[] = [];
+      const listener = controller.onDidPost((m) => posted.push(m as never));
+      try {
+        await controller.handle({ type: "mention", query: "Shap", seq: 7 });
+        const reply = posted.find((m) => m.type === "mentions");
+        assert.ok(reply, "a mentions reply");
+        assert.equal(reply.seq, 7);
+        const shapesItem = reply.items!.find((i) => i.kind === "file" && i.label === "Shapes.cs");
+        assert.ok(shapesItem, JSON.stringify(reply.items));
+        await controller.handle({ type: "addMention", full: shapesItem.full });
+        await waitFor(() => state().context.files.some((f: { path: string }) => f.path === "src/Shapes.cs"), "Shapes.cs in the context");
+        await controller.handle({ type: "dropFiles", uris: [vscode.Uri.file(path.join(folder, "src", "New.cs")).toString(), "not-a-file"] });
+        assert.ok(!state().context.files.some((f: { path: string }) => f.path === "src/New.cs"), "a missing file is not added");
+        await controller.handle({ type: "dropFiles", uris: [calc.toString()] });
+        assert.ok(state().context.files.some((f: { path: string }) => f.path === "src/Calc.cs"));
+        for (const f of state().context.files) {
+          await controller.handle({ type: "removeFile", path: f.path });
+        }
+      } finally {
+        listener.dispose();
+      }
+    });
+
+    await step("Ctrl+I opens a chat in the editor: it answers there and proposes changes in the file", async () => {
+      fs.writeFileSync(calc.fsPath, original);
+      const doc = await vscode.workspace.openTextDocument(calc);
+      const shown = await vscode.window.showTextDocument(doc);
+      await waitFor(() => lf(doc) === original, "Calc.cs as it was");
+      shown.selection = new vscode.Selection(4, 0, 4, 10);
+      await vscode.commands.executeCommand("devfactory.inlineChat");
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const threads: Set<vscode.CommentThread> = (inlineChat as any).threads;
+      assert.equal(threads.size, 1);
+      const thread = [...threads][0];
+      assert.equal(thread.range?.start.line, 4);
+      await vscode.commands.executeCommand("devfactory.inlineChat.ask", { thread, text: "What does this do?" });
+      assert.equal(thread.comments.length, 2);
+      assert.equal(thread.comments[0].body, "What does this do?");
+      const answer = thread.comments[1].body;
+      assert.ok(typeof answer !== "string" && answer.value.length > 20, String(answer));
+      await vscode.commands.executeCommand("devfactory.inlineChat.change", { thread, text: "Make Add add" });
+      assert.equal(thread.comments.length, 4);
+      assert.match((thread.comments[3].body as vscode.MarkdownString).value, /Alt\+Y/);
+      assert.ok((await lenses(calc)).some((l) => l.command?.command === "devfactory.acceptBlock"), "Keep/Discard in the file");
+      await vscode.commands.executeCommand("devfactory.rejectFile", calc.toString());
+      await waitFor(() => lf(doc) === original, "the proposal discarded");
+      await vscode.commands.executeCommand("devfactory.inlineChat.close", thread);
+      assert.equal(threads.size, 0);
+    });
+
+    await step("changing file: the next message is about the open file, and proposes there", async () => {
+      await controller.newConversation();
+      controller.setMode("edit");
+      const one = vscode.Uri.file(path.join(folder, "src", "One.cs"));
+      const two = vscode.Uri.file(path.join(folder, "src", "Two.cs"));
+      fs.writeFileSync(one.fsPath, "class One\n{\n}\n");
+      fs.writeFileSync(two.fsPath, "class Two\n{\n}\n");
+      const has = async (uri: vscode.Uri) => lf(await vscode.workspace.openTextDocument(uri)).includes("DevFactory demo");
+
+      const first = await vscode.window.showTextDocument(one);
+      first.selection = new vscode.Selection(1, 0, 1, 1);
+      await waitFor(() => state().context.active?.path === "src/One.cs", "One.cs");
+      await controller.run("change one");
+      assert.ok(await has(one));
+
+      await vscode.window.showTextDocument(two);
+      await waitFor(() => state().context.active?.path === "src/Two.cs", "Two.cs");
+      await controller.run("change two");
+      assert.ok(await has(two), "the change is in the open file");
+      assert.ok(await has(one), "the undecided change of the other file is still there");
+      assert.match(state().history.at(-1).summary, /Two\.cs/);
+      assert.equal(vscode.window.activeTextEditor?.document.uri.toString(), two.toString(), "the open file stays in front");
+      assert.equal(state().history.at(-2).files[0], "src/Two.cs");
+
+      const cancelled = controller.run("never mind");
+      await new Promise((r) => setTimeout(r, 250)); // the demo takes 600 ms
+      controller.cancel();
+      await cancelled;
+      assert.equal(state().history.at(-1).kind, "note");
+      assert.ok((await has(one)) && (await has(two)), "cancelling puts the undecided changes back");
+      assert.ok(controller.blocksLeft() >= 2);
+
+      await controller.discardAll();
+      assert.ok(!(await has(one)) && !(await has(two)));
+    });
+
+    await step("a file of another repository can be changed right after", async () => {
+      const elsewhere = path.join(path.dirname(folder), "other");
+      fs.mkdirSync(elsewhere, { recursive: true });
+      execFileSync("git", ["init", "-q"], { cwd: elsewhere });
+      const three = vscode.Uri.file(path.join(elsewhere, "Three.cs"));
+      fs.writeFileSync(three.fsPath, "class Three\n{\n}\n");
+      const doc = await vscode.workspace.openTextDocument(three);
+      await vscode.window.showTextDocument(doc);
+      await waitFor(() => state().context.active?.path === "Three.cs", "Three.cs");
+      await controller.run("change three");
+      assert.ok(lf(doc).includes("DevFactory demo"), JSON.stringify(state().history.at(-1)));
+      const entry = state().history.at(-1).id;
+      await controller.applyAll();
+      assert.ok(lf(doc).includes("DevFactory demo"));
+      await vscode.window.showTextDocument(document); // undoing works from any file
+      await controller.undoRound(entry, false);
+      assert.equal(lf(doc), "class Three\n{\n}\n");
+    });
+
+    await step("a chat can be deleted from the panel, with its undecided changes", async () => {
+      await vscode.window.showTextDocument(vscode.Uri.file(path.join(folder, "src", "Two.cs")));
+      await controller.newConversation();
+      await controller.run("to be deleted");
+      const count = state().thread.count;
+      await controller.handle({ type: "deleteConversation" });
+      assert.equal(state().thread.count, count - 1);
+      assert.notEqual(state().thread.title, "to be deleted");
+      assert.ok(!lf(vscode.window.activeTextEditor!.document).includes("DevFactory demo"));
+    });
+
+    // Optional: pictures of the proposal colors in several themes (DEVFACTORY_SHOTS=folder; shots.ps1 takes them).
+    const shots = process.env.DEVFACTORY_SHOTS;
+    if (shots) {
+      const sample = ["class Shapes", "{", "    int Sides = 3;", "    int Old() => 0;", "    // keep", "    int Gone() => 1;", "    int Area() => Sides * 2;", "}", ""].join("\n");
+      const proposed = ["// Shapes with any number of sides", "class Shapes", "{", "    int Sides = 4;", "    // keep", "    int Area() => Sides * 2;", "    int Perimeter(int side) => Sides * side;", "}", ""].join("\n");
+      fs.writeFileSync(path.join(folder, "src", "Sample.cs"), sample);
+      await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+      const pending = new PendingChange({ path: "src/Sample.cs", action: "modify", content: proposed, diff: "" }, sample);
+      await inline.show(folder, pending, { ask: false, focus: true, reveal: true });
+      for (const command of ["workbench.action.closeSidebar", "workbench.action.closePanel", "workbench.action.closeAuxiliaryBar", "notifications.clearAll"]) {
+        await vscode.commands.executeCommand(command).then(undefined, () => undefined);
+      }
+      if (process.env.DEVFACTORY_SHOTS_CHAT) {
+        const sampleEditor = vscode.window.activeTextEditor!;
+        sampleEditor.selection = new vscode.Selection(6, 0, 6, 10);
+        const thread = inlineChat.open(sampleEditor)!;
+        await vscode.commands.executeCommand("devfactory.inlineChat.ask", { thread, text: "What does Area return?" });
+      }
+      const themes = process.env.DEVFACTORY_SHOTS_CHAT ? ["Dark Modern", "Light Modern"] : ["Dark Modern", "Light Modern", "Default High Contrast", "Default High Contrast Light", "Monokai", "Solarized Light", "Solarized Dark", "Abyss", "Kimbie Dark", "Quiet Light"];
+      for (const [i, theme] of themes.entries()) {
+        await vscode.workspace.getConfiguration("workbench").update("colorTheme", theme, vscode.ConfigurationTarget.Global);
+        await new Promise((r) => setTimeout(r, 1200));
+        fs.writeFileSync(path.join(shots, `ready-${i}.txt`), theme);
+        await waitFor(() => fs.existsSync(path.join(shots, `shot-${i}.png`)), `the picture of ${theme}`, 20_000).catch(() => undefined);
+      }
+      fs.writeFileSync(path.join(shots, "done.txt"), "");
+      await vscode.workspace.getConfiguration("workbench").update("colorTheme", undefined, vscode.ConfigurationTarget.Global);
+    }
   } finally {
     if (report) {
       fs.writeFileSync(report, results.join("\n") + "\n");

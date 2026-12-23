@@ -68,7 +68,9 @@ export class ProposalConversation {
   constructor(
     public kind: string,
     files: SourceFile[],
-    readonly selection: Selection | undefined,
+    private selection: Selection | undefined,
+    /** The open file: what the message is about unless it says otherwise. It is sent first. */
+    private focus: string | undefined = files[0]?.path,
   ) {
     for (const file of files) {
       this.baseline.set(key(file.path), { ...file });
@@ -80,8 +82,11 @@ export class ProposalConversation {
     return this.rounds;
   }
 
+  /** What is sent: the open file first. */
   get files(): SourceFile[] {
-    return [...this.working.values()].map((f) => ({ ...f }));
+    const first = this.focus === undefined ? undefined : this.working.get(key(this.focus));
+    const rest = [...this.working.values()].filter((f) => f !== first);
+    return [...(first ? [first] : []), ...rest].map((f) => ({ ...f }));
   }
 
   request(instruction: string): ProposeRequest {
@@ -125,14 +130,36 @@ export class ProposalConversation {
     this.working.set(key(pending.path), { path: pending.path, content: finalContent });
   }
 
-  /** Files added to the context after the conversation started: sent from the next round on. */
-  include(files: SourceFile[]): void {
-    for (const file of files) {
-      if (!this.baseline.has(key(file.path)) && !this.working.has(key(file.path))) {
-        this.baseline.set(key(file.path), { ...file });
-        this.working.set(key(file.path), { ...file });
+  /**
+   * A new message: its files as the editor has them now, its selection and its open file replace those of
+   * the earlier message. Of the earlier files only those with undecided changes stay.
+   */
+  follow(files: SourceFile[], selection: Selection | undefined, focus: string | undefined): void {
+    const undecided = new Set([...this.baseline.keys(), ...this.working.keys()].filter((k) => this.differs(k)));
+    const sent = new Set(files.map((f) => key(f.path)));
+    for (const k of [...this.baseline.keys(), ...this.working.keys()]) {
+      if (!sent.has(k) && !undecided.has(k)) {
+        this.baseline.delete(k);
+        this.working.delete(k);
       }
     }
+    for (const file of files) {
+      const k = key(file.path);
+      this.baseline.set(k, { ...file });
+      if (!undecided.has(k)) {
+        this.working.set(k, { ...file });
+      }
+    }
+    // Refining what is proposed for the same file, with nothing selected now, is still about those lines.
+    const refining = focus !== undefined && this.selection !== undefined && key(this.selection.path) === key(focus) && undecided.has(key(focus));
+    this.selection = selection ?? (refining ? this.selection : undefined);
+    this.focus = focus;
+  }
+
+  private differs(k: string): boolean {
+    const before = this.baseline.get(k);
+    const after = this.working.get(k);
+    return !before || !after || hash(before.content) !== hash(after.content);
   }
 
   /** The developer does not want it: later rounds start from the baseline for that file. */
@@ -152,7 +179,7 @@ export class ProposalConversation {
     for (const k of keys) {
       const before = this.baseline.get(k);
       const after = this.working.get(k);
-      if (before && after && hash(before.content) === hash(after.content)) {
+      if (!this.differs(k)) {
         continue;
       }
       const path = (after ?? before)!.path;

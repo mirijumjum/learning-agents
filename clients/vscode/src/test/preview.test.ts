@@ -96,8 +96,31 @@ describe("proposal shown in the file", () => {
     conversation.accept("next", { summary: "s", tokens: 1, changes: [] });
     assert.equal(conversation.changes.length, 0, "nothing left to apply in that file");
 
-    conversation.include([{ path: "Other.cs", content: "x\n" }, { path: "Calc.cs", content: "ignored" }]);
-    assert.deepEqual(conversation.request("more").files.map((f) => f.path).sort(), ["Calc.cs", "Other.cs"]);
-    assert.equal(conversation.request("more").files.find((f) => f.path === "Calc.cs")?.content, partial);
+    conversation.follow([{ path: "Other.cs", content: "x\n" }, { path: "Calc.cs", content: `${partial}// typed by hand\n` }], undefined, "Other.cs");
+    const next = conversation.request("more");
+    assert.deepEqual(next.files.map((f) => f.path), ["Other.cs", "Calc.cs"], "the open file goes first");
+    assert.equal(next.files[1].content, `${partial}// typed by hand\n`, "files are sent as they are now");
+  });
+
+  it("follows the open file: the file and selection of an earlier message are not sent again", () => {
+    const calc = { path: "Calc.cs", content: ORIGINAL };
+    const other = { path: "Other.cs", content: "x\n" };
+    const conversation = new ProposalConversation("edit", [calc], { path: "Calc.cs", text: "a", start_line: 1, end_line: 1 });
+    conversation.accept("go", { summary: "s", tokens: 1, changes: [{ path: "Calc.cs", action: "modify", content: PROPOSED, diff: "" }] });
+
+    // Undecided: it is still part of the proposal, after the open file.
+    conversation.follow([other], undefined, "Other.cs");
+    let request = conversation.request("now this one");
+    assert.deepEqual(request.files.map((f) => f.path), ["Other.cs", "Calc.cs"]);
+    assert.equal(request.files[1].content, PROPOSED);
+    assert.equal(request.selection, undefined);
+    conversation.accept("now this one", { summary: "s", tokens: 1, changes: [{ path: "Other.cs", action: "modify", content: "y\n", diff: "" }] });
+    assert.deepEqual(conversation.changes.map((c) => c.path), ["Calc.cs", "Other.cs"]);
+
+    // Decided: gone from the next message.
+    conversation.changes.forEach((c) => conversation.discard(c));
+    conversation.follow([other], undefined, "Other.cs");
+    request = conversation.request("again");
+    assert.deepEqual(request.files, [other]);
   });
 });
