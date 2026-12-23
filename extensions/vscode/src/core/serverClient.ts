@@ -22,7 +22,7 @@ export class CancelledError extends Error {
   }
 }
 
-/** What the panel needs from DevFactory: the real server (ServerClient) or the demo (DemoClient). */
+/** What the panel needs from Patogramer: the real server (ServerClient) or the demo (DemoClient). */
 export interface DevFactoryApi {
   readonly baseUrl: string;
   info(signal?: AbortSignal): Promise<ServerInfo>;

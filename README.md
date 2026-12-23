@@ -15,7 +15,7 @@ You ask about your code or ask for a change; it proposes the edits, and you deci
 
 | Folder | What it is | Manual |
 |---|---|---|
-| [`extensions/vscode`](extensions/vscode) | The VS Code extension | [Read](extensions/vscode/docs/manual.en.md) · [PDF](docs/pdf/DevFactory-VSCode.en.pdf) |
+| [`extensions/vscode`](extensions/vscode) | Patogramer, the VS Code extension | [Read](extensions/vscode/docs/manual.en.md) · [PDF](docs/pdf/DevFactory-VSCode.en.pdf) |
 | [`extensions/visual-studio`](extensions/visual-studio) | The Visual Studio extension | [Read](extensions/visual-studio/docs/manual.en.md) · [PDF](docs/pdf/DevFactory-VisualStudio.en.pdf) |
 | [`server`](server) | The server with the agents, and its deployment with Docker and GitHub Actions | [Read](server/docs/manual.en.md) · [PDF](docs/pdf/DevFactory-Server.en.pdf) |
 | [`docs/palantir-foundry`](docs/palantir-foundry) | What Palantir Foundry is and how to prepare it | [Read](docs/palantir-foundry/manual.en.md) · [PDF](docs/pdf/Palantir-Foundry.en.pdf) |

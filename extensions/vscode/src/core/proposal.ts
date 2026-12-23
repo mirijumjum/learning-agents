@@ -11,6 +11,8 @@ export class PendingChange {
   readonly id = `c${nextId++}`;
   status: ChangeStatus = "pending";
   error: string | undefined;
+  /** Why it is not shown in its file, when it should be. */
+  note: string | undefined;
 
   constructor(
     readonly change: Change,

@@ -23,9 +23,9 @@ export class InlineChat implements vscode.Disposable {
 
   constructor(private readonly controller: Controller, extensionUri: vscode.Uri) {
     this.duck = vscode.Uri.joinPath(extensionUri, "media", "icon.png");
-    this.comments = vscode.comments.createCommentController(CONTROLLER_ID, "DevFactory");
+    this.comments = vscode.comments.createCommentController(CONTROLLER_ID, "Patogramer");
     this.comments.options = {
-      prompt: t("Ask DevFactory about these lines, or ask for a change"),
+      prompt: t("Ask Patogramer about these lines, or ask for a change"),
       placeHolder: t("For example: why can this fail? / add validation for b"),
     };
     // Only where a box is open, so no "+" appears in the margin of other lines.
@@ -49,7 +49,7 @@ export class InlineChat implements vscode.Disposable {
   /** Opens a box under the selection (or the cursor's line) of the active editor. */
   open(editor = vscode.window.activeTextEditor): vscode.CommentThread | undefined {
     if (!editor || editor.document.uri.scheme !== "file") {
-      void vscode.window.showInformationMessage(t("Open a file to ask DevFactory about it."));
+      void vscode.window.showInformationMessage(t("Open a file to ask Patogramer about it."));
       return undefined;
     }
     for (const old of [...this.threads].filter((th) => th.uri.toString() === editor.document.uri.toString())) {
@@ -59,7 +59,7 @@ export class InlineChat implements vscode.Disposable {
     const last = end.character === 0 && end.line > start.line ? end.line - 1 : end.line;
     const range = new vscode.Range(start.line, 0, last, 0);
     const thread = this.comments.createCommentThread(editor.document.uri, range, []);
-    thread.label = "DevFactory";
+    thread.label = "Patogramer";
     thread.canReply = true;
     thread.contextValue = "devfactory-inline";
     thread.collapsibleState = vscode.CommentThreadCollapsibleState.Expanded;
@@ -74,7 +74,7 @@ export class InlineChat implements vscode.Disposable {
   }
 
   private say(thread: vscode.CommentThread, body: string | vscode.MarkdownString, you = false): Note {
-    const note = new Note(body, you ? { name: t("You") } : { name: "DevFactory", iconPath: this.duck });
+    const note = new Note(body, you ? { name: t("You") } : { name: "Patogramer", iconPath: this.duck });
     thread.comments = [...thread.comments, note];
     return note;
   }
@@ -91,7 +91,7 @@ export class InlineChat implements vscode.Disposable {
       return;
     }
     if (this.controller.isBusy) {
-      void vscode.window.showInformationMessage(t("DevFactory is already working: wait or press Cancel."));
+      void vscode.window.showInformationMessage(t("Patogramer is already working: wait or press Cancel."));
       return;
     }
     const document = await vscode.workspace.openTextDocument(thread.uri);
@@ -127,7 +127,7 @@ export class InlineChat implements vscode.Disposable {
     } else if (result.kind === "error" || result.kind === "note") {
       waiting.body = result.text;
     } else {
-      waiting.body = t("Done: see the DevFactory panel.");
+      waiting.body = t("Done: see the Patogramer panel.");
     }
     this.refresh(thread);
   }

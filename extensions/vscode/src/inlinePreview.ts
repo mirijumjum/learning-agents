@@ -2,8 +2,8 @@ import * as vscode from "vscode";
 import { t } from "./core/i18n";
 import { Hunk, LineEdit, PreviewModel, hunkLength } from "./core/previewModel";
 import type { PendingChange } from "./core/proposal";
-import { normalize, toFull } from "./core/workspace";
-import { confirmSensitive, defaultEol, readCurrent } from "./editorOps";
+import { normalize, samePath, toFull } from "./core/workspace";
+import { autoSaves, confirm, defaultEol, readCurrent } from "./editorOps";
 
 interface Preview {
   uri: vscode.Uri;
@@ -80,9 +80,9 @@ function spoken(hunk: Hunk): string {
  * when VS Code is set up for a screen reader.
  */
 function announce(text: string): void {
-  vscode.window.setStatusBarMessage(`DevFactory: ${text}`, 5000);
+  vscode.window.setStatusBarMessage(`Patogramer: ${text}`, 5000);
   if (vscode.workspace.getConfiguration("editor").get<string>("accessibilitySupport") === "on") {
-    void vscode.window.showInformationMessage(`DevFactory: ${text}`);
+    void vscode.window.showInformationMessage(`Patogramer: ${text}`);
   }
 }
 
@@ -153,15 +153,17 @@ export class InlinePreviews implements vscode.CodeLensProvider, vscode.Disposabl
   }
 
   /**
-   * Writes the proposal into the file, marked block by block. `ask` confirms sensitive files first; without
-   * it a sensitive file is not shown (the panel offers it). Returns false if it was not shown.
+   * Writes the proposal into the file, marked block by block, sensitive files too: nothing reaches the disk
+   * until the developer saves. The exception is a sensitive file with auto save on, which would be written
+   * before deciding: `ask` confirms it first, and without it the file is not shown. Returns false if it was
+   * not shown (pending.note says why).
    */
   async show(root: string, pending: PendingChange, options: { ask: boolean; focus: boolean; reveal: boolean }): Promise<boolean> {
     if (pending.action === "delete" || pending.after === undefined) {
       return false;
     }
-    const uri = vscode.Uri.file(toFull(root, pending.path));
-    const existing = this.previews.get(uri.toString());
+    const target = vscode.Uri.file(toFull(root, pending.path));
+    const existing = [...this.previews.values()].find((p) => samePath(p.uri.fsPath, target.fsPath));
     if (existing && existing.pending === pending) {
       await this.reveal(existing, true);
       return true;
@@ -169,16 +171,26 @@ export class InlinePreviews implements vscode.CodeLensProvider, vscode.Disposabl
     if (existing) {
       await this.withdraw(existing);
     }
-    if (pending.sensitive && (!options.ask || !(await confirmSensitive(pending)))) {
-      return false;
+    if (pending.sensitive && autoSaves(target)) {
+      const agreed = options.ask && (await confirm(
+        t("Auto save is on: {0} would be written to disk before you decide.", pending.path),
+        t("Show in file"),
+        t("It is a sensitive file (CI, settings, dependencies or secrets). The diff shows the same change without touching the file."),
+      ));
+      if (!agreed) {
+        pending.note = t("Sensitive file and auto save is on: check it in the diff, so it is not written before you decide.");
+        return false;
+      }
     }
-    const created = (await readCurrent(uri)) === undefined;
+    pending.note = undefined;
+    const created = (await readCurrent(target)) === undefined;
     if (created) {
       const make = new vscode.WorkspaceEdit();
-      make.createFile(uri, { ignoreIfExists: true });
+      make.createFile(target, { ignoreIfExists: true });
       await this.edit(make);
     }
-    const document = await vscode.workspace.openTextDocument(uri);
+    const document = await vscode.workspace.openTextDocument(target);
+    const uri = document.uri; // as VS Code knows it: the proposal may write the path in another case
     const original = document.getText();
     const model = new PreviewModel(original, pending.after);
     const preview: Preview = { uri, pending, model, created, original };
@@ -254,10 +266,13 @@ export class InlinePreviews implements vscode.CodeLensProvider, vscode.Disposabl
     const top = new vscode.Range(0, 0, 0, 0);
     const left = preview.model.hunks.length;
     const lenses = [
-      new vscode.CodeLens(top, { title: `${t("DevFactory: {0} change(s) to review", left)} (${summary(preview.model.hunks)})`, command: "" }),
+      new vscode.CodeLens(top, { title: `${t("Patogramer: {0} change(s) to review", left)} (${summary(preview.model.hunks)})`, command: "" }),
       new vscode.CodeLens(top, { title: `$(check-all) ${t("Keep all")}`, command: "devfactory.acceptFile", arguments: [key], tooltip: t("Keep every proposed change in this file") }),
       new vscode.CodeLens(top, { title: `$(discard) ${t("Discard all")}`, command: "devfactory.rejectFile", arguments: [key], tooltip: t("Leave this file as it was") }),
     ];
+    if (preview.pending.sensitive) {
+      lenses.push(new vscode.CodeLens(top, { title: `$(warning) ${t("Sensitive file (CI, settings, dependencies or secrets): check it before keeping it")}`, command: "" }));
+    }
     for (const hunk of preview.model.hunks) {
       const at = new vscode.Range(hunk.start, 0, hunk.start, 0);
       const what = describeHunk(hunk);
@@ -443,7 +458,7 @@ export class InlinePreviews implements vscode.CodeLensProvider, vscode.Disposabl
     const args = encodeURIComponent(JSON.stringify([key, hunk.id]));
     const hover = new vscode.MarkdownString(undefined, true);
     hover.isTrusted = { enabledCommands: ["devfactory.acceptBlock", "devfactory.rejectBlock"] };
-    hover.appendMarkdown(`**DevFactory** · ${describeHunk(hunk)}\n\n`);
+    hover.appendMarkdown(`**Patogramer** · ${describeHunk(hunk)}\n\n`);
     hover.appendMarkdown(`[$(check) ${t("Keep")}](command:devfactory.acceptBlock?${args} "${KEY.accept}") &nbsp;&nbsp; `);
     hover.appendMarkdown(`[$(discard) ${t("Discard")}](command:devfactory.rejectBlock?${args} "${KEY.reject}")\n\n`);
     if (hunk.kind === "modify") {

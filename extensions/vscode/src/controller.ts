@@ -12,7 +12,7 @@ import type { Proposal, Selection, SourceFile } from "./core/models";
 import { PendingChange, ProposalConversation } from "./core/proposal";
 import { ApiError, CancelledError, DevFactoryApi } from "./core/serverClient";
 import { MAX_CONTEXT_CHARS, gitDiff, samePath } from "./core/workspace";
-import { ProposalContentProvider, applyChange, openAtLine, readCurrent, showDiff } from "./editorOps";
+import { ProposalContentProvider, applyChange, confirmSensitive, openAtLine, readCurrent, showDiff } from "./editorOps";
 import { GitWriter } from "./gitWriter";
 import { Host, MODES, ModeId, describe, modeText, proposalMode, settings } from "./host";
 import { InlinePreviews, Settled } from "./inlinePreview";
@@ -122,12 +122,12 @@ export class Controller implements Host, vscode.Disposable {
     return this.connection.ensureConnected();
   }
 
-  /** Review every block in the file, accept everything at once, or only the diff. */
+  /** Human in the loop (decide every block in the file), auto (accept at once), or only the diff. */
   async setProposalMode(mode: string): Promise<void> {
     await vscode.workspace.getConfiguration("devfactory").update("proposalMode", proposalMode(mode), vscode.ConfigurationTarget.Global);
     this.status = proposalMode(mode) === "auto"
-      ? t("Changes will be accepted automatically (Ctrl+Z undoes them).")
-      : proposalMode(mode) === "review" ? t("You will review every change in the file.") : t("Changes will only be shown as a diff.");
+      ? t("Auto: changes are written at once (Ctrl+Z undoes them). Sensitive files wait for you.")
+      : proposalMode(mode) === "review" ? t("Human in the loop: you decide every change in the file.") : t("Changes will only be shown as a diff.");
     this.notify();
   }
 
@@ -174,7 +174,7 @@ export class Controller implements Host, vscode.Disposable {
 
   async withBusy(label: string, action: (signal: AbortSignal) => Promise<void>): Promise<void> {
     if (this.busy) {
-      void vscode.window.showInformationMessage(t("DevFactory is already working: wait or press Cancel."));
+      void vscode.window.showInformationMessage(t("Patogramer is already working: wait or press Cancel."));
       return;
     }
     const abort = new AbortController();
@@ -213,7 +213,7 @@ export class Controller implements Host, vscode.Disposable {
     const mode = MODES.find((m) => m.id === this.mode)!;
     const input = text.trim();
     if (this.busy) {
-      void vscode.window.showInformationMessage(t("DevFactory is already working: wait or press Cancel."));
+      void vscode.window.showInformationMessage(t("Patogramer is already working: wait or press Cancel."));
       return;
     }
     if (!input && !mode.optional) {
@@ -304,7 +304,7 @@ export class Controller implements Host, vscode.Disposable {
     } catch (error) {
       // Nothing came: what was waiting for a decision goes back to the files.
       for (const pending of shown) {
-        await this.inline.show(earlierRoot!, pending, { ask: false, focus: false, reveal: false });
+        await this.showQuietly(earlierRoot!, pending, false);
       }
       throw error;
     }
@@ -337,8 +337,12 @@ export class Controller implements Host, vscode.Disposable {
     const mode = settings().proposalMode;
     if (mode === "auto") {
       let applied = 0;
+      let waiting = false;
       for (const pending of conversation.changes) {
-        if (pending.action !== "delete") {
+        if (pending.sensitive && pending.action !== "delete") {
+          // Never written without the developer: it waits in the file, block by block.
+          waiting = (await this.showQuietly(root, pending, !waiting)) || waiting;
+        } else if (pending.action !== "delete") {
           await this.apply(pending.id);
         }
         if (pending.status === "applied") {
@@ -347,7 +351,7 @@ export class Controller implements Host, vscode.Disposable {
       }
       const left = conversation.changes.filter((c) => c.status === "pending").length;
       this.status = left
-        ? t("Accepted automatically in {0} file(s); {1} left for you (deleted files, or ones you said no to).", applied, left)
+        ? t("Accepted automatically in {0} file(s); {1} left for you to decide (sensitive or deleted files, or ones you said no to).", applied, left)
         : t("Accepted automatically in {0} file(s). Ctrl+Z undoes it in each file.", applied);
       this.roundDecided();
       return;
@@ -358,9 +362,14 @@ export class Controller implements Host, vscode.Disposable {
       const now = new Set(proposal.changes.map((c) => c.path.toLowerCase()));
       const rank = (c: PendingChange) => (c.path === active ? 0 : now.has(c.path.toLowerCase()) ? 1 : 2);
       for (const pending of [...conversation.changes].sort((x, y) => rank(x) - rank(y))) {
-        if (await this.inline.show(root, pending, { ask: false, focus: false, reveal: visible === 0 })) {
+        if (await this.showQuietly(root, pending, visible === 0)) {
           visible++;
         }
+      }
+      const first = conversation.changes.find((c) => c.status === "pending");
+      if (!visible && first) {
+        // Nothing can go in the files (deleted files, or sensitive ones with auto save): still show something.
+        await this.guard(() => showDiff(root, first, this.proposals, true));
       }
     }
     this.status = visible
@@ -368,10 +377,20 @@ export class Controller implements Host, vscode.Disposable {
       : t("{0} file(s) with changes. Check the diff and apply what you want; write another instruction to refine it.", count);
   }
 
+  /** Shows a change in its file without asking anything; if it cannot, the panel says why and the rest go on. */
+  private async showQuietly(root: string, pending: PendingChange, reveal: boolean): Promise<boolean> {
+    try {
+      return await this.inline.show(root, pending, { ask: false, focus: false, reveal });
+    } catch (error) {
+      pending.note = t("Could not be shown in the file: {0}", describe(error));
+      return false;
+    }
+  }
+
   private async reviewChanges(client: DevFactoryApi, request: string, signal: AbortSignal): Promise<void> {
     const start = this.context.startPath();
     if (!start) {
-      throw new Error(t("Open a folder or a file of the repository so DevFactory knows what to review."));
+      throw new Error(t("Open a folder or a file of the repository so Patogramer knows what to review."));
     }
     const root = this.context.root ?? this.context.rootFor(start);
     if (!fs.existsSync(path.join(root, ".git"))) {
@@ -532,6 +551,10 @@ export class Controller implements Host, vscode.Disposable {
 
   async applyAll(): Promise<void> {
     for (const pending of this.conversation?.changes.filter((c) => c.status === "pending") ?? []) {
+      // Shown in its file or not, a sensitive one is never kept in bulk without a yes (applyChange asks for the rest).
+      if (pending.sensitive && this.inline.blocksLeft(pending) !== undefined && !(await confirmSensitive(pending))) {
+        break;
+      }
       await this.apply(pending.id);
       if (pending.status === "pending") {
         break; // the developer said no: stop asking
@@ -863,7 +886,7 @@ export class Controller implements Host, vscode.Disposable {
       }),
       proposal: conversation && {
         changes: conversation.changes.map((c) => ({
-          id: c.id, path: c.path, action: c.action, status: c.status, sensitive: c.sensitive, error: c.error ?? "",
+          id: c.id, path: c.path, action: c.action, status: c.status, sensitive: c.sensitive, error: c.error ?? "", note: c.note ?? "",
           blocks: this.inline.blocksLeft(c) ?? null, ...c.counts(),
         })),
       },

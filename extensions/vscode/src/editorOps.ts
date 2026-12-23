@@ -2,11 +2,11 @@ import * as fs from "node:fs";
 import * as vscode from "vscode";
 import { t } from "./core/i18n";
 import type { PendingChange } from "./core/proposal";
-import { matchLineEndings, toFull } from "./core/workspace";
+import { matchLineEndings, samePath, toFull } from "./core/workspace";
 
 /** The text as VS Code has it (unsaved edits included), or the file on disk; undefined if it does not exist. */
 export async function readCurrent(uri: vscode.Uri): Promise<string | undefined> {
-  const open = vscode.workspace.textDocuments.find((d) => d.uri.toString() === uri.toString());
+  const open = vscode.workspace.textDocuments.find((d) => d.uri.scheme === "file" && samePath(d.uri.fsPath, uri.fsPath));
   if (open) {
     return open.getText();
   }
@@ -25,8 +25,13 @@ export function defaultEol(): "\n" | "\r\n" {
   return process.platform === "win32" ? "\r\n" : "\n";
 }
 
-async function confirm(message: string, action: string, detail?: string): Promise<boolean> {
+export async function confirm(message: string, action: string, detail?: string): Promise<boolean> {
   return (await vscode.window.showWarningMessage(message, { modal: true, detail }, action)) === action;
+}
+
+/** VS Code writes this file by itself a while after every edit, decided or not. */
+export function autoSaves(uri: vscode.Uri): boolean {
+  return vscode.workspace.getConfiguration("files", uri).get<string>("autoSave", "off") !== "off";
 }
 
 /**
@@ -123,15 +128,15 @@ export class ProposalContentProvider implements vscode.TextDocumentContentProvid
 }
 
 /** The proposal side by side with the file as it is now. */
-export async function showDiff(root: string, pending: PendingChange, provider: ProposalContentProvider): Promise<void> {
+export async function showDiff(root: string, pending: PendingChange, provider: ProposalContentProvider, preserveFocus = false): Promise<void> {
   const file = vscode.Uri.file(toFull(root, pending.path));
   const exists = (await readCurrent(file)) !== undefined;
   const left = exists ? file : provider.uri("empty", pending.path);
   const right = pending.action === "delete" ? provider.uri("empty", pending.path) : provider.uri(pending.id, pending.path);
   const title = {
-    create: t("{0} (new file proposed by DevFactory)", pending.path),
-    modify: t("{0} (change proposed by DevFactory)", pending.path),
-    delete: t("{0} (deletion proposed by DevFactory)", pending.path),
+    create: t("{0} (new file proposed by Patogramer)", pending.path),
+    modify: t("{0} (change proposed by Patogramer)", pending.path),
+    delete: t("{0} (deletion proposed by Patogramer)", pending.path),
   }[pending.action];
-  await vscode.commands.executeCommand("vscode.diff", left, right, title, { preview: true });
+  await vscode.commands.executeCommand("vscode.diff", left, right, title, { preview: true, preserveFocus });
 }

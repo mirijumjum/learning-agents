@@ -37,7 +37,7 @@ export class ProjectCheck {
     }
     const command = this.command();
     if (!command) {
-      this.host.fail(t("No tests or build found to run: set the command in the setting DevFactory: Check Command."));
+      this.host.fail(t("No tests or build found to run: set the command in the setting devfactory.checkCommand."));
       this.host.notify();
       return;
     }

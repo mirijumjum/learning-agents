@@ -178,7 +178,7 @@ class LoopbackListener {
         }
         const query = target.searchParams;
         if (!sameText(query.get("state") ?? "", state)) {
-          respond(response, 400, t("This sign-in link is not the one DevFactory opened. Start the sign-in again from VS Code."));
+          respond(response, 400, t("This sign-in link is not the one Patogramer opened. Start the sign-in again from VS Code."));
           return;
         }
         const error = query.get("error");
@@ -214,8 +214,8 @@ function sameText(a: string, b: string): boolean {
 
 function respond(response: http.ServerResponse, status: number, message: string): void {
   const escaped = message.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-  const html = `<!DOCTYPE html><html lang="${getLanguage()}"><head><meta charset="utf-8"><title>DevFactory</title></head>` +
-    `<body style="font-family:Segoe UI,sans-serif;margin:3em"><h2>DevFactory</h2><p>${escaped}</p></body></html>`;
+  const html = `<!DOCTYPE html><html lang="${getLanguage()}"><head><meta charset="utf-8"><title>Patogramer</title></head>` +
+    `<body style="font-family:Segoe UI,sans-serif;margin:3em"><h2>Patogramer</h2><p>${escaped}</p></body></html>`;
   response.writeHead(status, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", Connection: "close" });
   response.end(html);
 }

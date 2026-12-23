@@ -1,4 +1,4 @@
-# DevFactory para VS Code
+# Patogramer para VS Code
 
 *[English version](README.md)*
 
@@ -16,7 +16,7 @@ DevFactory de tu equipo. En tu PC no se guarda ningún secreto de Foundry. En es
 ## Empezar
 
 1. Pulsa el **pato** de la barra de actividad.
-2. Pon en **DevFactory: Server Url** la dirección de tu equipo, por ejemplo `https://devfactory.lan`.
+2. Pon en `devfactory.serverUrl` la dirección de tu equipo, por ejemplo `https://devfactory.lan`.
 3. Pulsa **Conectar** y después **Iniciar sesión en Foundry**.
 4. Abre un archivo, escribe qué quieres y pulsa Enter.
 

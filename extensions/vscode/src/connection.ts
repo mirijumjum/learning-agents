@@ -80,7 +80,7 @@ export class Connection {
     } catch (error) {
       this.error = describe(error);
       if (!quiet) {
-        void vscode.window.showErrorMessage(`DevFactory: ${this.error}`, t("Try demo mode")).then((choice) => {
+        void vscode.window.showErrorMessage(`Patogramer: ${this.error}`, t("Try demo mode")).then((choice) => {
           if (choice) {
             void this.setDemo(true);
           }
@@ -130,7 +130,7 @@ export class Connection {
       return;
     }
     if (!this.session || !this.signInHelper) {
-      void vscode.window.showInformationMessage(t("This server does not use the Foundry sign-in: use the API token (DevFactory: Save the API token)."));
+      void vscode.window.showInformationMessage(t("This server does not use the Foundry sign-in: use the API token (Patogramer: Save the API token)."));
       return;
     }
     const session = this.session;
@@ -157,7 +157,7 @@ export class Connection {
       return;
     }
     this.who = undefined;
-    void vscode.window.showWarningMessage(`DevFactory: ${message}`, t("Sign in to Foundry")).then((choice) => {
+    void vscode.window.showWarningMessage(`Patogramer: ${message}`, t("Sign in to Foundry")).then((choice) => {
       if (choice) {
         void this.signIn();
       }
@@ -199,14 +199,14 @@ export class Connection {
   /** The status bar item: busy, demo, connected or not. */
   describeStatus(busy: string | undefined): { text: string; tooltip: string } {
     if (busy) {
-      return { text: "$(sync~spin) DevFactory", tooltip: busy };
+      return { text: "$(sync~spin) Patogramer", tooltip: busy };
     }
     if (this.demo) {
-      return { text: `$(beaker) DevFactory ${t("demo")}`, tooltip: t("Demo mode: no server or Foundry. Everything is an example.") };
+      return { text: `$(beaker) Patogramer ${t("demo")}`, tooltip: t("Demo mode: no server or Foundry. Everything is an example.") };
     }
     if (this.who) {
-      return { text: "$(hubot) DevFactory", tooltip: t("Connected to {0} as {1}", this.client?.baseUrl ?? "", this.who.user) };
+      return { text: "$(hubot) Patogramer", tooltip: t("Connected to {0} as {1}", this.client?.baseUrl ?? "", this.who.user) };
     }
-    return { text: "$(hubot) DevFactory $(circle-slash)", tooltip: this.error || t("Not connected or not signed in") };
+    return { text: "$(hubot) Patogramer $(circle-slash)", tooltip: this.error || t("Not connected or not signed in") };
   }
 }

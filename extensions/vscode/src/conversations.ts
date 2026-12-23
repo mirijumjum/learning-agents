@@ -31,7 +31,7 @@ export class Conversations {
   async remove(id = this.host.history.current.id): Promise<void> {
     const history = this.host.history;
     if (this.host.isBusy) {
-      void vscode.window.showInformationMessage(t("DevFactory is already working: wait or press Cancel."));
+      void vscode.window.showInformationMessage(t("Patogramer is already working: wait or press Cancel."));
       return;
     }
     await this.dropLive(id);
@@ -51,7 +51,7 @@ export class Conversations {
   /** Returns true if everything was deleted. */
   async clear(): Promise<boolean> {
     const clear = t("Clear");
-    const choice = await vscode.window.showWarningMessage(t("Delete every DevFactory conversation of this workspace?"), { modal: true }, clear);
+    const choice = await vscode.window.showWarningMessage(t("Delete every Patogramer conversation of this workspace?"), { modal: true }, clear);
     if (choice !== clear) {
       return false;
     }
@@ -68,7 +68,7 @@ export class Conversations {
     const rename: vscode.QuickInputButton = { iconPath: new vscode.ThemeIcon("edit"), tooltip: t("Rename") };
     const remove: vscode.QuickInputButton = { iconPath: new vscode.ThemeIcon("trash"), tooltip: t("Delete") };
     const picker = vscode.window.createQuickPick<Item>();
-    picker.title = t("DevFactory conversations");
+    picker.title = t("Patogramer conversations");
     picker.placeholder = t("Open a conversation; the buttons rename or delete it");
     picker.matchOnDescription = true;
     const fill = () => {
@@ -126,7 +126,7 @@ export class Conversations {
     const history = this.host.history;
     type Item = vscode.QuickPickItem & { thread: string; entry: string };
     const picker = vscode.window.createQuickPick<Item>();
-    picker.title = t("Search the DevFactory conversations");
+    picker.title = t("Search the Patogramer conversations");
     picker.placeholder = t("Words to look for");
     picker.matchOnDescription = true;
     picker.matchOnDetail = true;
@@ -156,7 +156,7 @@ export class Conversations {
 
   /** Opens the current conversation as a Markdown document. */
   async export(): Promise<void> {
-    const markdown = toMarkdown(this.host.history.current, { you: t("You"), assistant: "DevFactory", untitled: t("DevFactory conversation") });
+    const markdown = toMarkdown(this.host.history.current, { you: t("You"), assistant: "Patogramer", untitled: t("Patogramer conversation") });
     const document = await vscode.workspace.openTextDocument({ language: "markdown", content: markdown });
     await vscode.window.showTextDocument(document, { preview: false });
   }

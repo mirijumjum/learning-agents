@@ -1,4 +1,4 @@
-/* DevFactory panel: a chat that fills the side bar. Colors come from the VS Code theme. */
+/* Patogramer panel: a chat that fills the side bar. Colors come from the VS Code theme. */
 html,
 body {
   height: 100%;
@@ -242,7 +242,7 @@ pre code {
   min-width: 0;
 }
 
-/* Yours: on the right, in the accent color. DevFactory's: on the left, with the duck, in a bordered card. */
+/* Yours: on the right, in the color of its mode. Patogramer's: on the left, with the duck, in a bordered card. */
 .msg .who {
   display: flex;
   align-items: baseline;
@@ -274,9 +274,55 @@ pre code {
 
 .msg.user .bubble {
   max-width: 85%;
-  background: color-mix(in srgb, var(--vscode-button-background) 30%, transparent);
-  border-color: color-mix(in srgb, var(--vscode-button-background) 65%, transparent);
+  background: color-mix(in srgb, var(--mode, var(--vscode-button-background)) 20%, transparent);
+  border-color: color-mix(in srgb, var(--mode, var(--vscode-button-background)) 70%, transparent);
   border-radius: 12px 2px 12px 12px;
+}
+
+/* One color per mode, for your messages and the mode list. Only a soft tint: the text keeps the theme's color. */
+.mode-ask { --mode: var(--vscode-charts-blue, #3794ff); }
+.mode-edit { --mode: var(--vscode-charts-green, #89d185); }
+.mode-tests { --mode: var(--vscode-charts-purple, #b180d7); }
+.mode-fix { --mode: var(--vscode-charts-red, #f14c4c); }
+.mode-refactor { --mode: #f0640a; }
+.mode-document { --mode: #e6c700; }
+.mode-review { --mode: #1fa8a8; }
+.mode-job { --mode: #d6559b; }
+.mode-check,
+.mode-commit,
+.mode-pr { --mode: #8a8f98; }
+
+/* Light themes start with less contrast: a softer tint. */
+body.vscode-light .msg.user .bubble {
+  background: color-mix(in srgb, var(--mode, var(--vscode-button-background)) 13%, transparent);
+}
+
+/* The files that went with a message: a clip under it, and the list when it is clicked. */
+.clip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-top: 3px;
+  padding: 1px 6px;
+  font-size: 0.85em;
+  color: var(--vscode-descriptionForeground);
+  background: none;
+  border-color: transparent;
+}
+
+.clip:hover,
+.clip[aria-expanded="true"] {
+  color: var(--vscode-foreground);
+  background: var(--vscode-toolbar-hoverBackground);
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .msg.user .text {
@@ -438,6 +484,11 @@ pre code {
   gap: 6px;
 }
 
+.why {
+  margin: 6px 0 0;
+  font-size: 0.9em;
+}
+
 .change-foot {
   margin-top: 6px;
   display: flex;
@@ -594,11 +645,6 @@ button.chip:hover {
   padding: 1px 9px;
 }
 
-.chip.mode {
-  margin-bottom: 4px;
-  background: color-mix(in srgb, var(--vscode-button-background) 40%, transparent);
-}
-
 .chip .x {
   padding: 0 2px;
   background: none;
@@ -613,10 +659,14 @@ button.chip:hover {
 }
 
 .attached {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  margin-top: 4px;
+  list-style: none;
+  max-width: 85%;
+  margin: 2px 0 0;
+  padding: 4px 8px;
+  font-size: 0.9em;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--vscode-widget-border, var(--vscode-panel-border));
+  border-radius: 6px;
 }
 
 textarea {
@@ -659,43 +709,17 @@ button.send {
   line-height: 1;
 }
 
-/* Review each change, or accept everything. */
-.accept-choice {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  margin-bottom: 6px;
-  font-size: 0.9em;
+/* The mode and who decides on its changes, side by side; both shrink in a narrow panel. */
+.bar select {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: none;
+  text-overflow: ellipsis;
 }
 
-.segmented {
-  display: inline-flex;
-  border: 1px solid var(--vscode-widget-border, var(--vscode-panel-border));
-  border-radius: 6px;
-  overflow: hidden;
-}
-
-.segmented button {
-  border: none;
-  border-radius: 0;
-  padding: 2px 10px;
-  font-size: inherit;
-  color: var(--vscode-foreground);
-  background: transparent;
-}
-
-.segmented button + button {
-  border-left: 1px solid var(--vscode-widget-border, var(--vscode-panel-border));
-}
-
-.segmented button:hover {
-  background: var(--vscode-button-secondaryHoverBackground);
-}
-
-.segmented button.on {
-  color: var(--vscode-button-foreground);
-  background: var(--vscode-button-background);
+.bar .mode-select {
+  flex-shrink: 0;
+  border-color: var(--mode);
 }
 
 /* --- Conversation bar ------------------------------------------------------------------------- */
@@ -932,18 +956,5 @@ body.vscode-high-contrast-light .meter .track {
   }
   .meter .fill {
     background: Highlight;
-  }
-}
-body.vscode-high-contrast .segmented button.on,
-body.vscode-high-contrast-light .segmented button.on {
-  outline: 2px solid var(--vscode-contrastActiveBorder);
-  outline-offset: -3px;
-  font-weight: 600;
-}
-@media (forced-colors: active) {
-  .segmented button.on {
-    background: Highlight;
-    color: HighlightText;
-    forced-color-adjust: none;
   }
 }

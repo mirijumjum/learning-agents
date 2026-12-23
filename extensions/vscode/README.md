@@ -1,4 +1,4 @@
-# DevFactory for VS Code
+# Patogramer for VS Code
 
 A coding assistant inside VS Code that uses **Palantir Foundry**'s models through your team's DevFactory server.
 No Foundry secret is stored on your PC. In English and Spanish.
@@ -14,7 +14,7 @@ No Foundry secret is stored on your PC. In English and Spanish.
 ## Get started
 
 1. Click the **duck** in the activity bar.
-2. Set **DevFactory: Server Url** to your team's address, for example `https://devfactory.lan`.
+2. Set `devfactory.serverUrl` to your team's address, for example `https://devfactory.lan`.
 3. Click **Connect** and then **Sign in to Foundry**.
 4. Open a file, type what you want and press Enter.
 

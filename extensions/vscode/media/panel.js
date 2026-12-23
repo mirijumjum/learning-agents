@@ -1,4 +1,4 @@
-// DevFactory panel: a chat. The history is on top, the message box at the bottom. It draws the state the
+// Patogramer panel: a chat. The history is on top, the message box at the bottom. It draws the state the
 // extension sends; every action is a message back to it. Text from the server is always inserted as text
 // (never as HTML). Texts are in English; the extension sends the translations ("i18n" message).
 (function () {
@@ -12,6 +12,8 @@
   /** The @mention being typed: where it starts in the text, what follows the @, and the suggestions. */
   let mention = null;
   let mentionSeq = 0;
+  /** The messages whose attached files are being shown. */
+  const openClips = new Set();
 
   const post = (type, extra) => vscode.postMessage(Object.assign({ type }, extra || {}));
   const CHANGE_MODES = ["edit", "tests", "fix", "refactor", "document"];
@@ -56,6 +58,13 @@
   function bin() {
     const template = document.createElement("template");
     template.innerHTML = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 4h11M6 4V2.5h4V4M4 4l.6 9.5h6.8L12 4M6.6 6.5v4.5M9.4 6.5v4.5"/></svg>';
+    return template.content;
+  }
+
+  /** A paper clip (a constant drawing, as the duck). */
+  function clip() {
+    const template = document.createElement("template");
+    template.innerHTML = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 7.3 7.9 12.4a3 3 0 0 1-4.3-4.3l5.5-5.5a2 2 0 0 1 2.9 2.9l-5.5 5.4a1 1 0 0 1-1.4-1.4l4.9-4.9"/></svg>';
     return template.content;
   }
 
@@ -184,8 +193,8 @@
       duck("big"),
       el("h2", {}, t("Hi! What are we doing?")),
       el("p", {}, t("Ask about your code or ask for a change. Proposed changes appear in the file: green lines are added, red ones removed and yellow ones changed. On every change, Keep or Discard.")),
-      el("p", { class: "hint" }, t("The open file goes with your message. Add more with the + button, or right click a tab or a file → DevFactory.")),
-      el("p", { class: "hint" }, t("Tip: the lightbulb on an error has “DevFactory: fix”. In the file, Alt+Y accepts a block, Alt+N rejects it and Alt+] / Alt+[ move between blocks.")),
+      el("p", { class: "hint" }, t("The open file goes with your message. Add more with the + button, or right click a tab or a file → Patogramer.")),
+      el("p", { class: "hint" }, t("Tip: the lightbulb on an error has “Patogramer: fix”. In the file, Alt+Y accepts a block, Alt+N rejects it and Alt+] / Alt+[ move between blocks.")),
       s.connection.connected ? null : el("p", { class: "hint" }, t("Without a server, try demo mode.")));
   }
 
@@ -193,17 +202,34 @@
     const mode = s.modes.find((m) => m.id === e.mode);
     const special = { check: t("Check"), commit: t("Commit"), pr: t("Pull request") }[e.mode];
     const label = mode ? mode.label : special;
-    return el("div", { class: "msg user", "data-id": e.id },
+    const files = e.files || [];
+    const open = openClips.has(e.id);
+    // Only the text: the color says what was asked for (the tooltip and screen readers, in words).
+    return el("div", { class: `msg user mode-${e.mode}`, "data-id": e.id },
       byline(t("You"), e.time),
-      el("div", { class: "bubble" },
-        label && e.mode !== "ask" ? el("span", { class: "chip mode" }, label) : null,
-        el("div", { class: "text" }, e.text),
-        e.files && e.files.length ? el("div", { class: "attached" }, e.files.map((f) => el("span", { class: "chip file", title: f }, f.split("/").pop()))) : null));
+      el("div", { class: "bubble", title: label },
+        label ? el("span", { class: "sr-only" }, `${label}: `) : null,
+        el("div", { class: "text" }, e.text)),
+      files.length ? el("button", {
+        type: "button",
+        class: "clip",
+        "data-clip": e.id,
+        "aria-expanded": open ? "true" : "false",
+        "aria-label": t("Attached files: {0}", files.length),
+        title: files.join("\n"),
+        onclick: () => {
+          if (!openClips.delete(e.id)) openClips.add(e.id);
+          render();
+          const again = document.querySelector(`[data-clip="${CSS.escape(e.id)}"]`);
+          if (again) again.focus();
+        },
+      }, clip(), String(files.length)) : null,
+      files.length && open ? el("ul", { class: "attached" }, files.map((f) => el("li", {}, f))) : null);
   }
 
   function assistant(e, ...body) {
     return el("div", { class: `msg assistant ${e.kind}`, "data-id": e.id }, duck(),
-      el("div", { class: "body" }, byline("DevFactory", e.time), el("div", { class: "bubble" }, ...body)));
+      el("div", { class: "body" }, byline("Patogramer", e.time), el("div", { class: "bubble" }, ...body)));
   }
 
   function answerEntry(e) {
@@ -269,8 +295,9 @@
         el("div", { class: "change-head" },
           el("span", { class: `badge ${c.action}` }, action[c.action]),
           link(c.path, () => post(inFile ? "showInFile" : "diff", { id: c.id }), { title: c.path }),
-          c.sensitive ? el("span", { class: "badge warn", title: t("CI, settings, dependencies or secrets: you will be asked to confirm") }, t("sensitive")) : null,
+          c.sensitive ? el("span", { class: "badge warn", title: t("CI, settings, dependencies or secrets: never accepted without you") }, t("sensitive")) : null,
           el("span", { class: "counts" }, el("span", { class: "add" }, `+${c.added}`), " ", el("span", { class: "del" }, `−${c.removed}`))),
+        c.status === "pending" && !inFile && c.note ? el("p", { class: "hint why" }, c.note) : null,
         el("div", { class: "change-foot" }, actions));
     });
     return assistant(e, head, e.summary ? markdown(e.summary) : null,
@@ -333,7 +360,7 @@
     if (!s.history.length && !s.busy) box.append(welcome(s));
     for (const e of s.history) box.append(entry(s, e));
     if (s.jobs) {
-      box.append(el("div", { class: "msg assistant" }, duck(), el("div", { class: "body" }, byline("DevFactory"), el("div", { class: "bubble" },
+      box.append(el("div", { class: "msg assistant" }, duck(), el("div", { class: "body" }, byline("Patogramer"), el("div", { class: "bubble" },
         el("div", { class: "title" }, t("My tasks")),
         s.jobs.length ? el("ul", { class: "jobs" }, s.jobs.map((j) => el("li", {},
           link((j.prompt || j.id).slice(0, 80), () => post("followJob", { id: j.id, prompt: j.prompt || "" })),
@@ -342,7 +369,7 @@
     const last = s.history[s.history.length - 1];
     if (s.busy && !(last && last.streaming)) {
       box.append(el("div", { class: "msg assistant busy", role: "status" }, duck(),
-        el("div", { class: "body" }, byline("DevFactory"), el("div", { class: "bubble" },
+        el("div", { class: "body" }, byline("Patogramer"), el("div", { class: "bubble" },
           el("span", { class: "typing" }, el("i"), el("i"), el("i")), el("span", { class: "muted" }, s.busy),
           button(t("Cancel"), () => post("cancel"), { class: "secondary small" })))));
     }
@@ -447,9 +474,9 @@
       }
     }
 
-    const select = el("select", { "aria-label": t("Mode"), onchange: (e) => post("mode", { mode: e.target.value }), disabled: Boolean(s.busy) },
+    const select = el("select", { class: `mode-select mode-${s.mode}`, "aria-label": t("Mode"), title: t("Mode"), onchange: (e) => post("mode", { mode: e.target.value }), disabled: Boolean(s.busy) },
       s.modes.map((m) => el("option", { value: m.id, selected: m.id === s.mode }, m.label)));
-    const actions = el("div", { class: "bar" }, select, el("span", { class: "grow" }));
+    const actions = el("div", { class: "bar" }, select, CHANGE_MODES.includes(s.mode) ? acceptChoice(s) : null, el("span", { class: "grow" }));
     if (s.mode === "job") actions.append(button(t("My tasks"), () => post("listJobs"), { class: "secondary small" }));
     actions.append(s.busy
       ? button("■", () => post("cancel"), { class: "send", title: t("Cancel"), "aria-label": t("Cancel") })
@@ -473,7 +500,6 @@
     return el("footer", { class: "composer" },
       s.error ? el("p", { class: "error", role: "alert" }, s.error) : null,
       el("p", { class: "status", role: "status", "aria-live": "polite" }, s.status || ""),
-      CHANGE_MODES.includes(s.mode) ? acceptChoice(s) : null,
       box);
   }
 
@@ -567,21 +593,24 @@
     return list.split(/\r?\n/).map((line) => line.trim()).filter((line) => line && !line.startsWith("#"));
   }
 
-  /** Review every block in the file, or accept everything at once. */
+  /** Who decides on the changes: you, block by block, or nobody (they are written at once). */
   function acceptChoice(s) {
-    const option = (value, label, title) => el("button", {
-      type: "button",
-      class: s.proposalMode === value ? "on" : "",
-      "aria-pressed": s.proposalMode === value ? "true" : "false",
-      title,
-      onclick: () => post("proposalMode", { value }),
-    }, label);
-    return el("div", { class: "accept-choice", role: "group", "aria-label": t("What to do with the changes") },
-      el("span", { class: "muted" }, t("Changes:")),
-      el("span", { class: "segmented" },
-        option("review", t("Review each one"), t("They appear in the file in green, red and yellow; accept or reject every block")),
-        option("auto", t("Accept everything"), t("They are written into the files at once (Ctrl+Z undoes them)"))),
-      s.proposalMode === "diff" ? el("span", { class: "muted", title: t("Setting DevFactory: Proposal Mode") }, t("(now: only the diff)")) : null);
+    const titles = {
+      review: t("The changes appear in the file in green, red and yellow, and you keep or discard each one"),
+      auto: t("The changes are written into the files at once (Ctrl+Z undoes them). Sensitive files wait for you"),
+      diff: t("The changes are only listed, to check their diff (setting devfactory.proposalMode)"),
+    };
+    const option = (value, label) => el("option", { value, selected: s.proposalMode === value, title: titles[value] }, label);
+    return el("select", {
+      class: "accept-choice",
+      "aria-label": t("What to do with the changes"),
+      title: titles[s.proposalMode],
+      disabled: Boolean(s.busy),
+      onchange: (e) => post("proposalMode", { value: e.target.value }),
+    },
+    option("review", t("HITL · Human in the loop")),
+    option("auto", t("Auto")),
+    s.proposalMode === "diff" ? option("diff", t("Only the diff")) : null);
   }
 
   function grow(box) {

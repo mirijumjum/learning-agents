@@ -1,8 +1,8 @@
-# DevFactory for VS Code — User manual
+# Patogramer for VS Code — User manual
 
-*Version 0.6.1 · [Versión en español](manual.es.md)*
+*Version 0.7.0 · [Versión en español](manual.es.md)*
 
-DevFactory is a coding assistant inside VS Code. You ask about your code or ask for a change, and it
+Patogramer is a coding assistant inside VS Code. You ask about your code or ask for a change, and it
 proposes the edits **inside the file itself**, in colors, so you keep what you want and discard the rest.
 Behind it is your team's **local DevFactory server**, which uses **Palantir Foundry**'s models with your
 own user. No Foundry secret is stored on your PC.
@@ -15,7 +15,7 @@ own user. No Foundry secret is stored on your PC.
 4. [Modes](#4-modes)
 5. [What is sent with your message](#5-what-is-sent-with-your-message)
 6. [Reviewing proposed changes](#6-reviewing-proposed-changes)
-7. [Accept everything, or only see the diff](#7-accept-everything-or-only-see-the-diff)
+7. [Human in the loop, Auto, or only the diff](#7-human-in-the-loop-auto-or-only-the-diff)
 8. [Refining a proposal and undoing a round](#8-refining-a-proposal-and-undoing-a-round)
 9. [Fixing errors from the lightbulb](#9-fixing-errors-from-the-lightbulb)
 10. [Asking from the editor (Ctrl+I)](#10-asking-from-the-editor-ctrli)
@@ -46,7 +46,7 @@ You need VS Code 1.90 or later.
 
 3. Reload the window (**Developer: Reload Window**) if VS Code asks.
 
-The DevFactory **duck** appears in the activity bar on the left. Click it to open the **Assistant** panel.
+The Patogramer **duck** appears in the activity bar on the left. Click it to open the **Assistant** panel.
 
 ### Build the installer
 
@@ -70,14 +70,14 @@ The file is left in `dist\devfactory-vscode.vsix`, and the last command installs
 
 ### Connect to the server
 
-1. Open the settings (Ctrl+,) and search for **DevFactory: Server Url**. Enter the address your team gave
+1. Open the settings (Ctrl+,) and search for `devfactory.serverUrl`. Enter the address your team gave
    you, for example `https://devfactory.lan`. For a server on your own PC, `http://localhost:8080` works;
    other machines need `https://`.
 2. In the panel, click **Connect**.
 3. If the server uses the Foundry sign-in, click **Sign in to Foundry**. Your browser opens; sign in with
    your account and come back to VS Code. The session renews by itself and is kept encrypted in the
    system's secure store (turn that off with `devfactory.rememberSignIn`).
-4. If the server is in service mode (testing), use the command **DevFactory: Save the API token**.
+4. If the server is in service mode (testing), use the command **Patogramer: Save the API token**.
 
 When everything is ready, the top of the panel shows a green dot with your name.
 
@@ -99,15 +99,17 @@ The panel is a chat:
 
 - **Top**: the connection status (or "Demo mode") and the conversation bar: its name (click to see the
   others), ⌕ search, ⇩ export and **+** new conversation.
-- **Middle**: the history. Your messages are on the right, in blue, under "You"; the answers
-  are on the left, in a card with the duck, under "DevFactory". Answers appear
+- **Middle**: the history. Your messages are on the right, under "You", in **one color per
+  mode** (blue for Ask, green for Edit, red for Fix…); the **clip** below shows the files sent with them. The answers
+  are on the left, in a card with the duck, under "Patogramer". Answers appear
   **as they are written** (with a server that supports it), and **Stop** stops them.
 - **Bottom**: the message box.
   - **Enter** sends; **Shift+Enter** adds a line break.
   - Above the text, the **context chips**: the files that go with your message (see
     [section 5](#5-what-is-sent-with-your-message)).
   - Below it, the **mode** list and the send button (■ cancels while it works).
-  - In the modes that change code, the **Changes: Review each one / Accept everything** switch.
+  - In the modes that change code, next to the mode: **HITL · Human in the loop** or **Auto** (see
+    [section 7](#7-human-in-the-loop-auto-or-only-the-diff)).
 
 The **…** menu in the panel's header also has: Export the conversation, Connect to the server, Run the
 project check, Write the commit message, Write the pull request description and Delete every
@@ -126,7 +128,7 @@ conversation.
 | **Review changes** | Review your uncommitted Git changes; each finding takes you to its line | No |
 | **Full task** | A long job that runs on the server (see [section 14](#14-full-tasks-on-the-server)) | On the server |
 
-From the editor too: **right click → DevFactory** has Ask about this code, Explain this code, Propose a
+From the editor too: **right click → Patogramer** has Ask about this code, Explain this code, Propose a
 change, Generate tests, Fix a bug, Refactor, Document, Review my changes, Full task and the context
 options. *Explain*, *Generate tests*, *Document* and *Review my changes* start right away, with nothing to
 type.
@@ -136,7 +138,7 @@ focuses on it.
 
 ## 5. What is sent with your message
 
-With every message (except in *Review changes* and *Full task*) DevFactory sends:
+With every message (except in *Review changes* and *Full task*) Patogramer sends:
 
 - **The open file**, with the selection if there is one. Click its chip (◉) to leave it out (○). If you
   change file, the next message is about the new one; what you left undecided in the other stays there.
@@ -144,7 +146,7 @@ With every message (except in *Review changes* and *Full task*) DevFactory sends
 - **The files you add**:
   - the **+** button opens a picker with the open files and the project's files (Space marks several);
   - right click a tab or a file in the explorer → **Add to context** (several at once);
-  - **DevFactory: Add the open files to the context** adds every tab;
+  - **Patogramer: Add the open files to the context** adds every tab;
   - the ✕ on a chip removes it.
 - **Related files** ("related files" chip): up to 4 files the code near the cursor uses, found with *Go to
   Definition* and the `import`s. Click the chip to not send them, or turn it off for good with
@@ -155,7 +157,7 @@ With every message (except in *Review changes* and *Full task*) DevFactory sends
   "failed: npm test" appears. Its output goes with your next message (once). Click the chip to not send
   it. It needs the terminal's shell integration (on by default in VS Code 1.93+).
 
-Your message in the chat lists the files that were sent. Limits: 60 files and 380,000 characters.
+The **clip** under your message in the chat shows the files that were sent. Limits: 60 files and 380,000 characters.
 
 ### Adding files by typing @ or dragging them
 
@@ -179,7 +181,7 @@ Related files are looked up when you send and are only added if they fit, so the
 
 ## 6. Reviewing proposed changes
 
-With the switch on **Review each one** (the default), the proposal is written into the editor, **unsaved**,
+With **HITL · Human in the loop** (the default), the proposal is written into the editor, **unsaved**,
 and every change is marked:
 
 | Color | Mark in the margin | Meaning |
@@ -221,23 +223,26 @@ like any other edit.
 
 ### Sensitive files
 
-CI files, `.vscode/`, settings, dependencies and files that may hold secrets do not open by themselves: the
-panel shows **Show in file** and asks you to confirm.
+CI files (such as `.github/workflows/tests.yml`), `.vscode/`, settings, dependencies and files that may hold
+secrets show their changes in the file like any other, with a **warning** on the first line and a
+**sensitive** badge in the panel. **Keep all** in the panel asks you to confirm each one.
 
-## 7. Accept everything, or only see the diff
+If VS Code's auto save (`files.autoSave`) is on, showing the change would write it to disk before you decide.
+In that case the **diff** opens instead, and the panel says why.
 
-The **Changes** switch above the message box (or the `devfactory.proposalMode` setting) decides what
-happens to each proposal:
+## 7. Human in the loop, Auto, or only the diff
 
-- **Review each one** (`review`): as described in the previous section.
-- **Accept everything** (`auto`): the changes are written straight into the files as they arrive, with no
-  colors. Ctrl+Z undoes them in each file. Sensitive files still ask, and deleted files are left in the
-  panel for you to decide.
+In the modes that change code, the list to the right of the mode (or the `devfactory.proposalMode` setting)
+decides what happens to each proposal:
+
+- **HITL · Human in the loop** (`review`): you decide every change, as described in the previous section.
+- **Auto** (`auto`): the changes are written straight into the files as they arrive, with no colors. Ctrl+Z
+  undoes them in each file. Sensitive files are never accepted for you: they wait in the file, in colors.
+  Deleted files are left in the panel for you to decide.
 - **Only the diff** (`diff`, from the settings only): the proposal is listed in the panel; **Diff** opens
   VS Code's compare view and **Apply** writes the whole file.
 
-The command **DevFactory: Switch between reviewing every change and accepting everything** toggles between
-the first two.
+The command **Patogramer: Switch between Human in the loop (HITL) and Auto** toggles between the first two.
 
 ## 8. Refining a proposal and undoing a round
 
@@ -252,13 +257,13 @@ the first two.
 
 When VS Code underlines an error or a warning, the **lightbulb** (Ctrl+.) offers:
 
-- **DevFactory: fix "…"**: selects the error's lines and asks for the fix in *Fix* mode.
-- **DevFactory: explain "…"**: asks what the error means and how to fix it, without changing anything.
+- **Patogramer: fix "…"**: selects the error's lines and asks for the fix in *Fix* mode.
+- **Patogramer: explain "…"**: asks what the error means and how to fix it, without changing anything.
 
 ## 10. Asking from the editor (Ctrl+I)
 
 Without going to the panel: select some lines (or leave the cursor on one) and press **Ctrl+I**, or right
-click → **DevFactory → Ask here, in the editor**. A box opens under those lines:
+click → **Patogramer → Ask here, in the editor**. A box opens under those lines:
 
 - Type and press **Ask**: the answer appears in the box itself, as it is written.
 - Type and press **Propose a change**: the change appears in the file in colors, as from the panel. Keep
@@ -266,11 +271,11 @@ click → **DevFactory → Ask here, in the editor**. A box opens under those li
 - The **✕** in its header closes the box. Opening another one in the same file closes the previous one.
 
 Everything is also kept in the panel's conversation. If GitHub Copilot is installed, Ctrl+I is its: use the
-right click or assign another shortcut to **DevFactory: Ask here, in the editor**.
+right click or assign another shortcut to **Patogramer: Ask here, in the editor**.
 
 ## 11. Checking the project (tests or build)
 
-**DevFactory: Run the project check** (the panel's … menu or the command palette), or the **Run the check
+**Patogramer: Run the project check** (the panel's … menu or the command palette), or the **Run the check
 (…)** button under a decided proposal:
 
 1. Saves the files the conversation changed.
@@ -323,7 +328,7 @@ languages the documentation it writes is translated into.
 ## 15. Demo mode
 
 Demo mode lets you try the extension with no server and no Foundry. Turn it on with **Try demo mode** in
-the panel, the command **DevFactory: Turn demo mode on or off**, or `devfactory.demoMode`.
+the panel, the command **Patogramer: Turn demo mode on or off**, or `devfactory.demoMode`.
 
 In demo mode:
 
@@ -346,9 +351,9 @@ To leave it: **Leave demo mode** at the top of the panel.
 | Ctrl+I | Ask or ask for a change here, in the editor | In a file (if Copilot does not use it) |
 | @ | Add a file or symbol to the context | In the message box |
 | Alt+[ | Go to the previous change | With proposed changes in the file |
-| Ctrl+. | Lightbulb: DevFactory fix / explain | On an error or warning |
+| Ctrl+. | Lightbulb: Patogramer fix / explain | On an error or warning |
 
-Change them in **File → Preferences → Keyboard Shortcuts** by searching for "DevFactory". On macOS, Alt is ⌥.
+Change them in **File → Preferences → Keyboard Shortcuts** by searching for "Patogramer". On macOS, Alt is ⌥.
 
 ## 17. Settings
 
@@ -356,7 +361,7 @@ Change them in **File → Preferences → Keyboard Shortcuts** by searching for 
 |---|---|---|
 | `devfactory.serverUrl` | `http://localhost:8080` | The DevFactory server's address |
 | `devfactory.demoMode` | `false` | Demo mode, with no server or Foundry |
-| `devfactory.proposalMode` | `review` | `review` (in the file), `auto` (accept everything) or `diff` (list only) |
+| `devfactory.proposalMode` | `review` | `review` (in the file), `auto` (write at once) or `diff` (list only) |
 | `devfactory.language` | `auto` | Panel language: `auto`, `en` or `es` |
 | `devfactory.rememberSignIn` | `true` | Remember the Foundry sign-in across restarts (encrypted) |
 | `devfactory.saveAfterApply` | `false` | Save the files when you keep a change |
@@ -420,8 +425,8 @@ animate anything.
   any other service.
 - Files that may hold secrets (`.env*`, `*secret*`, keys, certificates, `appsettings.<environment>.json`)
   **are not sent without your confirmation**.
-- Changes to sensitive files (CI, settings, dependencies, `.vscode/`) ask before they are written, in
-  *Accept everything* too.
+- Changes to sensitive files (CI, settings, dependencies, `.vscode/`) are never accepted for you, in
+  *Auto* either.
 - Nothing is ever written outside the repository, inside `.git` or through symbolic links.
 - A server that is not on this same PC must use `https://`.
 
@@ -434,8 +439,8 @@ is running, and that you use `https://` if it is not on your PC. Click **Connect
 In remote VS Code (SSH, WSL, containers) the sign-in does not work, because the return address would be on
 the remote machine.
 
-**I see no colors.** Check that the switch is on **Review each one** and that the file is not a sensitive
-one (if it is, click **Show in file** in the panel). If the colors are faint in your theme, change them
+**I see no colors.** Check that **HITL · Human in the loop** is chosen next to the mode. With auto save on,
+sensitive files open as a diff (the panel says so). If the colors are faint in your theme, change them
 (see [Accessibility and themes](#18-accessibility-and-themes)).
 
 **Answers do not appear bit by bit.** Your server is older and does not support it; the answer arrives
@@ -446,8 +451,8 @@ default in PowerShell, bash and zsh). Open a new terminal after installing the e
 
 **"No tests or build found to run".** Set the command in `devfactory.checkCommand`.
 
-**Ctrl+I opens Copilot, not DevFactory.** Copilot takes it when it is installed. Use right click →
-DevFactory → Ask here, or assign it another shortcut.
+**Ctrl+I opens Copilot, not Patogramer.** Copilot takes it when it is installed. Use right click →
+Patogramer → Ask here, or assign it another shortcut.
 
 **Dragging a file does nothing.** Hold Shift while dropping it on the message box.
 

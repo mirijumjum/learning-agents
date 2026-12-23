@@ -16,7 +16,7 @@ decides con qué te quedas.
 
 | Carpeta | Qué es | Manual |
 |---|---|---|
-| [`extensions/vscode`](extensions/vscode) | La extensión de VS Code | [Leer](extensions/vscode/docs/manual.es.md) · [PDF](docs/pdf/DevFactory-VSCode.es.pdf) |
+| [`extensions/vscode`](extensions/vscode) | Patogramer, la extensión de VS Code | [Leer](extensions/vscode/docs/manual.es.md) · [PDF](docs/pdf/DevFactory-VSCode.es.pdf) |
 | [`extensions/visual-studio`](extensions/visual-studio) | La extensión de Visual Studio | [Leer](extensions/visual-studio/docs/manual.es.md) · [PDF](docs/pdf/DevFactory-VisualStudio.es.pdf) |
 | [`server`](server) | El servidor con los agentes y su despliegue con Docker y GitHub Actions | [Leer](server/docs/manual.es.md) · [PDF](docs/pdf/DevFactory-Server.es.pdf) |
 | [`docs/palantir-foundry`](docs/palantir-foundry) | Qué es Palantir Foundry y cómo prepararlo | [Leer](docs/palantir-foundry/manual.es.md) · [PDF](docs/pdf/Palantir-Foundry.es.pdf) |

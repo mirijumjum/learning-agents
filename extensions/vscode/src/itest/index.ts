@@ -58,7 +58,7 @@ export async function run(): Promise<void> {
       controller.setMode("edit");
       await controller.run("Make Add add");
       const lines = lf(document).split("\n");
-      assert.match(lines[4], /^ {4}\/\/ DevFactory demo: .*\(Make Add add\)$/);
+      assert.match(lines[4], /^ {4}\/\/ Patogramer demo: .*\(Make Add add\)$/);
       assert.equal(lines.length, original.split("\n").length + 1);
       const change = state().proposal.changes[0];
       assert.equal(change.blocks, 1);
@@ -90,7 +90,7 @@ export async function run(): Promise<void> {
       await vscode.window.showTextDocument(document);
       await vscode.commands.executeCommand("devfactory.acceptFile"); // the ✓ button in the editor title
       assert.match(lf(document), /\(Try again\)/);
-      assert.equal(lf(document).split("DevFactory demo").length - 1, 1);
+      assert.equal(lf(document).split("Patogramer demo").length - 1, 1);
       assert.equal(state().proposal.changes[0].status, "applied");
     });
 
@@ -99,7 +99,7 @@ export async function run(): Promise<void> {
       assert.equal(state().proposalMode, "auto");
       await controller.run("Accept it all");
       assert.match(lf(document), /\(Accept it all\)/);
-      assert.equal(lf(document).split("DevFactory demo").length - 1, 1, "the demo comment is replaced, not added twice");
+      assert.equal(lf(document).split("Patogramer demo").length - 1, 1, "the demo comment is replaced, not added twice");
       assert.equal(state().proposal.changes[0].status, "applied");
       assert.equal(state().proposal.changes[0].blocks, null);
       assert.equal((await lenses(calc)).length, 0);
@@ -158,15 +158,15 @@ export async function run(): Promise<void> {
       assert.ok(files.includes("src/Calc.cs") && files.includes("src/Shapes.cs"), files.join(", "));
     });
 
-    await step("the lightbulb on an error offers DevFactory: fix, which proposes a change", async () => {
+    await step("the lightbulb on an error offers Patogramer: fix, which proposes a change", async () => {
       await vscode.window.showTextDocument(document);
       const diagnostics = vscode.languages.createDiagnosticCollection("itest");
       const range = new vscode.Range(5, 4, 5, 20);
       diagnostics.set(calc, [new vscode.Diagnostic(range, "Add subtracts instead of adding", vscode.DiagnosticSeverity.Error)]);
       const actions = (await vscode.commands.executeCommand<vscode.CodeAction[]>("vscode.executeCodeActionProvider", calc, range)) ?? [];
-      const fix = actions.find((a) => a.title.startsWith("DevFactory: fix"));
+      const fix = actions.find((a) => a.title.startsWith("Patogramer: fix"));
       assert.ok(fix, actions.map((a) => a.title).join(" | "));
-      assert.ok(actions.some((a) => a.title.startsWith("DevFactory: explain")));
+      assert.ok(actions.some((a) => a.title.startsWith("Patogramer: explain")));
       const before = lf(document);
       await vscode.commands.executeCommand(fix.command!.command, ...fix.command!.arguments!);
       diagnostics.dispose();
@@ -236,14 +236,14 @@ export async function run(): Promise<void> {
       await controller.newConversation();
       assert.equal(state().history.length, 0);
       assert.equal(state().thread.count, 2);
-      assert.equal(lf(document).split("DevFactory demo").length - 1, 1, "the blocks of the old conversation were withdrawn");
+      assert.equal(lf(document).split("Patogramer demo").length - 1, 1, "the blocks of the old conversation were withdrawn");
       const [match] = history.search("make add ADD");
       assert.equal(match.thread.id, first);
       history.switchTo(first);
       await controller.exportConversation();
       const exported = vscode.window.activeTextEditor!.document;
       assert.equal(exported.languageId, "markdown");
-      assert.match(exported.getText(), /^# Make Add add\n[\s\S]*## DevFactory/);
+      assert.match(exported.getText(), /^# Make Add add\n[\s\S]*## Patogramer/);
       await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
     });
 
@@ -328,7 +328,7 @@ export async function run(): Promise<void> {
       const two = vscode.Uri.file(path.join(folder, "src", "Two.cs"));
       fs.writeFileSync(one.fsPath, "class One\n{\n}\n");
       fs.writeFileSync(two.fsPath, "class Two\n{\n}\n");
-      const has = async (uri: vscode.Uri) => lf(await vscode.workspace.openTextDocument(uri)).includes("DevFactory demo");
+      const has = async (uri: vscode.Uri) => lf(await vscode.workspace.openTextDocument(uri)).includes("Patogramer demo");
 
       const first = await vscode.window.showTextDocument(one);
       first.selection = new vscode.Selection(1, 0, 1, 1);
@@ -367,10 +367,10 @@ export async function run(): Promise<void> {
       await vscode.window.showTextDocument(doc);
       await waitFor(() => state().context.active?.path === "Three.cs", "Three.cs");
       await controller.run("change three");
-      assert.ok(lf(doc).includes("DevFactory demo"), JSON.stringify(state().history.at(-1)));
+      assert.ok(lf(doc).includes("Patogramer demo"), JSON.stringify(state().history.at(-1)));
       const entry = state().history.at(-1).id;
       await controller.applyAll();
-      assert.ok(lf(doc).includes("DevFactory demo"));
+      assert.ok(lf(doc).includes("Patogramer demo"));
       await vscode.window.showTextDocument(document); // undoing works from any file
       await controller.undoRound(entry, false);
       assert.equal(lf(doc), "class Three\n{\n}\n");
@@ -384,7 +384,46 @@ export async function run(): Promise<void> {
       await controller.handle({ type: "deleteConversation" });
       assert.equal(state().thread.count, count - 1);
       assert.notEqual(state().thread.title, "to be deleted");
-      assert.ok(!lf(vscode.window.activeTextEditor!.document).includes("DevFactory demo"));
+      assert.ok(!lf(vscode.window.activeTextEditor!.document).includes("Patogramer demo"));
+    });
+
+    await step("a CI file shows its changes like any other, and Auto leaves it for the developer", async () => {
+      const ci = vscode.Uri.file(path.join(folder, ".github", "workflows", "tests.yml"));
+      const yml = "name: tests\non: push\n";
+      fs.mkdirSync(path.dirname(ci.fsPath), { recursive: true });
+      fs.writeFileSync(ci.fsPath, yml);
+      const doc = await vscode.workspace.openTextDocument(ci);
+      const files = vscode.workspace.getConfiguration("files");
+      for (const mode of ["review", "auto"]) {
+        await controller.newConversation();
+        await controller.setProposalMode(mode);
+        await vscode.window.showTextDocument(doc);
+        await waitFor(() => state().context.active?.path === ".github/workflows/tests.yml", "tests.yml");
+        await controller.run(`change CI in ${mode}`);
+        const [change] = state().proposal.changes;
+        assert.deepEqual([change.sensitive, change.status, change.blocks], [true, "pending", 1], JSON.stringify(change));
+        assert.ok(lf(doc).includes("Patogramer demo"), "the change is in the editor");
+        assert.equal(fs.readFileSync(ci.fsPath, "utf8"), yml, "and not on disk");
+        assert.ok((await lenses(ci)).some((l) => l.command?.title.includes("Sensitive file")), "with a warning");
+        await controller.discardAll();
+        assert.equal(lf(doc), yml);
+      }
+      await controller.setProposalMode("review");
+      try {
+        // With auto save it would reach the disk before the decision: the diff opens instead, and the panel says why.
+        await files.update("autoSave", "afterDelay", vscode.ConfigurationTarget.Global);
+        await controller.newConversation();
+        await vscode.window.showTextDocument(doc);
+        await controller.run("change CI with auto save");
+        const [change] = state().proposal.changes;
+        assert.equal(change.blocks, null);
+        assert.match(change.note, /auto save is on/);
+        assert.equal(lf(doc), yml);
+        await waitFor(() => vscode.window.tabGroups.activeTabGroup.activeTab?.input instanceof vscode.TabInputTextDiff, "the diff");
+        await controller.discardAll();
+      } finally {
+        await files.update("autoSave", undefined, vscode.ConfigurationTarget.Global);
+      }
     });
 
     // Optional: pictures of the proposal colors in several themes (DEVFACTORY_SHOTS=folder; shots.ps1 takes them).

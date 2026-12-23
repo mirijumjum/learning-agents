@@ -8,7 +8,7 @@ import { COMMITS_FILE, COMMIT_PROMPT, DIFF_FILE, PR_PROMPT, demoCommitMessage, d
 import { zip } from "./zip";
 
 /** Marks the comment the demo adds, so a refinement replaces it instead of adding another. */
-export const DEMO_MARKER = "DevFactory demo";
+export const DEMO_MARKER = "Patogramer demo";
 
 type Comment = { start: string; end?: string };
 
@@ -194,7 +194,7 @@ export class DemoClient implements DevFactoryApi {
     }
     return {
       answer: t(
-        "**Demo mode.** This answer is always the same: DevFactory is not connected to a server or to Palantir Foundry, so no model has read your code.\n\nWhat you can try:\n\n- **Edit**, **Tests**, **Fix**, **Refactor** and **Document** propose a comment in the open file (above the selection, if there is one). It appears in the file as a green line, with Keep and Discard above it; or write another message to refine it.\n- **Review changes** gives an example finding on your first uncommitted change.\n- **Full task** shows simulated progress and gives you a small zip.\n\nTo use the real agents, turn off demo mode and connect to your DevFactory server.",
+        "**Demo mode.** This answer is always the same: Patogramer is not connected to a server or to Palantir Foundry, so no model has read your code.\n\nWhat you can try:\n\n- **Edit**, **Tests**, **Fix**, **Refactor** and **Document** propose a comment in the open file (above the selection, if there is one). It appears in the file as a green line, with Keep and Discard above it; or write another message to refine it.\n- **Review changes** gives an example finding on your first uncommitted change.\n- **Full task** shows simulated progress and gives you a small zip.\n\nTo use the real agents, turn off demo mode and connect to your DevFactory server.",
       ),
       tokens: 0,
     };
@@ -284,7 +284,7 @@ export class DemoClient implements DevFactoryApi {
     const job = this.jobs.get(id);
     return zip([{
       name: "README.txt",
-      content: t("DevFactory demo mode\n\nThis is an example result: no code was generated.\nTask: {0}\n", job?.prompt ?? id),
+      content: t("Patogramer demo mode\n\nThis is an example result: no code was generated.\nTask: {0}\n", job?.prompt ?? id),
     }]);
   }
 }

@@ -222,7 +222,7 @@ export class ContextFiles implements vscode.Disposable {
     const picked = await vscode.window.showQuickPick(items, {
       canPickMany: true,
       matchOnDescription: true,
-      title: t("Files for DevFactory"),
+      title: t("Files for Patogramer"),
       placeHolder: t("Type to search; Space ticks a file. What is ticked is sent with your message."),
     });
     if (picked) {
@@ -300,7 +300,7 @@ export class ContextFiles implements vscode.Disposable {
       }
     }
     if (items.length === 0) {
-      throw new Error(t("Open a file or add some to the context (the + button, or right click → DevFactory)."));
+      throw new Error(t("Open a file or add some to the context (the + button, or right click → Patogramer)."));
     }
     const root = items[0].root;
     const files: SourceFile[] = [];
