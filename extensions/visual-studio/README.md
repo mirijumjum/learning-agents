@@ -3,8 +3,8 @@
 *[Versión en español](README.es.md)*
 
 Visual Studio 2022 (17.9+) extension: ask about your code, propose changes as a diff, apply and refine them,
-generate tests, review uncommitted changes and run full tasks, with a DevFactory server and Palantir Foundry's
-models.
+generate tests, review uncommitted changes and run full tasks, with a DevFactory server on Palantir or a
+local model.
 
 **Manual:** `docs/manual.en.md`.
 
@@ -25,7 +25,7 @@ Installer and open `DevFactory.VisualStudio.sln`.
 
 | Folder | Contents |
 |---|---|
-| `src/DevFactory.Core` | API client, Foundry sign-in, encrypted session, path rules, diff and proposals. Does not depend on Visual Studio |
+| `src/DevFactory.Core` | API client, company sign-in, encrypted session, path rules, diff and proposals. Does not depend on Visual Studio |
 | `src/DevFactory.VisualStudio` | The extension: commands, panel and applying changes in the editor |
 | `tests/DevFactory.Core.Tests` | Tests of the core |
 

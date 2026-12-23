@@ -176,6 +176,9 @@ pre code {
   white-space: nowrap;
 }
 
+.top.sign-in .dot {
+  flex-basis: 100%; /* its own line: the button is long */
+}
 .dot::before {
   content: "";
   display: inline-block;

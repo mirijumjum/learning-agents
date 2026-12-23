@@ -7,7 +7,7 @@ export class ApiError extends Error {
   constructor(
     readonly status: number,
     message: string,
-    /** The server asked for a (new) Foundry sign-in. */
+    /** The server asked for a (new) company sign-in. */
     readonly needsSignIn = false,
   ) {
     super(message);
@@ -40,8 +40,8 @@ export interface DevFactoryApi {
 }
 
 /**
- * Gives the bearer token for the server: the developer's Foundry token (user mode), the API token
- * (service mode) or nothing. `forceRefresh` is true after the server rejected the last one.
+ * Gives the bearer token for the server: the developer's company sign-in, the API token
+ * or nothing. `forceRefresh` is true after the server rejected the last one.
  */
 export type TokenProvider = (forceRefresh: boolean) => Promise<string | undefined>;
 
@@ -62,7 +62,7 @@ export function checkServerUrl(address: string): URL {
   if (url.protocol === "https:" || (url.protocol === "http:" && isLoopback(url))) {
     return url;
   }
-  throw new Error(t("Use https:// for a server on another machine (http:// only for localhost): the Foundry token travels in every request."));
+  throw new Error(t("Use https:// for a server on another machine (http:// only for localhost): your sign-in travels in every request."));
 }
 
 /** Talks to the DevFactory server. Never logs or stores the token it sends. */
@@ -110,7 +110,7 @@ export class ServerClient implements DevFactoryApi {
       const item = JSON.parse(line) as { delta?: string; done?: boolean; tokens?: number; error?: string; status?: number; auth?: string };
       if (item.error) {
         const status = item.status ?? 502;
-        throw new ApiError(status, `${status}: ${item.error}`, item.auth === "foundry" || status === 401);
+        throw new ApiError(status, `${status}: ${item.error}`, item.auth === "sign_in" || status === 401);
       }
       if (item.delta) {
         answer += item.delta;
@@ -229,7 +229,7 @@ async function readError(response: Response): Promise<{ message: string; signIn:
   const text = await response.text().catch(() => "");
   try {
     const body = JSON.parse(text) as { error?: string; auth?: string };
-    return { message: `${response.status}: ${body.error ?? text}`, signIn: body.auth === "foundry" };
+    return { message: `${response.status}: ${body.error ?? text}`, signIn: body.auth === "sign_in" };
   } catch {
     return { message: `${response.status}: ${text.slice(0, 300)}`, signIn: false };
   }

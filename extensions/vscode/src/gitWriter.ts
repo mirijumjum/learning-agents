@@ -32,7 +32,7 @@ export class GitWriter {
       }
       const client = await host.ensureConnected();
       const message = cleanAnswer((await client.ask({ question: COMMIT_PROMPT, files: [{ path: DIFF_FILE, content: diff }] }, signal)).answer);
-      host.history.add({ role: "assistant", kind: "answer", text: `${staged ? t("For the staged changes:") : t("For all the uncommitted changes:")}\n\n\`\`\`\n${message}\n\`\`\`` });
+      host.reply({ role: "assistant", kind: "answer", text: `${staged ? t("For the staged changes:") : t("For all the uncommitted changes:")}\n\n\`\`\`\n${message}\n\`\`\`` });
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const api = vscode.extensions.getExtension<any>("vscode.git")?.exports?.getAPI?.(1);
       // A repository Git has not seen yet (just created, or outside the folders): ask Git to open it.
@@ -69,7 +69,7 @@ export class GitWriter {
       }
       const client = await host.ensureConnected();
       const description = cleanAnswer((await client.ask({ question: PR_PROMPT, files: branch.files }, signal)).answer);
-      host.history.add({ role: "assistant", kind: "answer", text: description });
+      host.reply({ role: "assistant", kind: "answer", text: description });
       const document = await vscode.workspace.openTextDocument({ language: "markdown", content: description + "\n" });
       await vscode.window.showTextDocument(document, { preview: false });
       host.say(t("Description against {0}, in a new document: copy it into the pull request.", branch.base));

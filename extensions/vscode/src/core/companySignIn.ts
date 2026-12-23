@@ -1,11 +1,12 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import * as http from "node:http";
 import { getLanguage, t } from "./i18n";
-import type { FoundryInfo } from "./models";
+import type { SignInInfo } from "./models";
 
-/** What Foundry gave after a sign-in. The refresh token changes every time it is used. */
-export interface FoundryTokens {
-  accessToken: string;
+/** What the company's identity service gave after a sign-in. The refresh token may change every time it is used. */
+export interface SignInTokens {
+  /** The ID token: signed by the company, it says who the developer is. The DevFactory server checks it. */
+  token: string;
   /** Milliseconds since the epoch. */
   expiresAt: number;
   refreshToken?: string;
@@ -27,41 +28,41 @@ export function pkceChallenge(verifier: string): string {
   return createHash("sha256").update(verifier, "ascii").digest("base64url");
 }
 
-export function authorizeUrl(foundry: FoundryInfo, state: string, challenge: string): string {
+export function authorizeUrl(info: SignInInfo, state: string, challenge: string): string {
   const query = new URLSearchParams({
     response_type: "code",
-    client_id: foundry.client_id,
-    redirect_uri: foundry.redirect_uri,
-    scope: foundry.scopes,
+    client_id: info.client_id,
+    redirect_uri: info.redirect_uri,
+    scope: info.scopes,
     state,
     code_challenge: challenge,
     code_challenge_method: "S256",
   });
-  return `${foundry.authorize_url}?${query.toString().replace(/\+/g, "%20")}`;
+  return `${info.authorize_url}?${query.toString().replace(/\+/g, "%20")}`;
 }
 
 const SIGN_IN_TIMEOUT_MS = 5 * 60_000;
 
 /**
- * Foundry sign-in for a public client: OAuth 2.0 authorization code with PKCE (RFC 7636) and a
- * loopback redirect (RFC 8252). No client secret exists anywhere: the browser signs the developer
- * in on Foundry's own page, and this code only sees the resulting tokens.
+ * Sign-in with the company account: OpenID Connect for a public client, with an authorization code, PKCE
+ * (RFC 7636) and a loopback redirect (RFC 8252). No client secret exists anywhere: the browser signs the
+ * developer in on the company's own page, and this code only sees the resulting tokens.
  */
-export class FoundrySignIn {
+export class CompanySignIn {
   constructor(
-    readonly foundry: FoundryInfo,
+    private readonly info: SignInInfo,
     private readonly fetchImpl: typeof fetch = fetch,
   ) {}
 
   /**
-   * Opens Foundry's sign-in page with `openBrowser` and waits for it to come back to the loopback
+   * Opens the company's sign-in page with `openBrowser` and waits for it to come back to the loopback
    * address. Only the request that carries our random `state` is accepted.
    */
-  async signIn(openBrowser: (url: string) => unknown, signal?: AbortSignal): Promise<FoundryTokens> {
-    if (!this.foundry.client_id?.trim()) {
-      throw new SignInError(t("The server has no Foundry application configured (DEVFACTORY_FOUNDRY_OAUTH_CLIENT_ID)."));
+  async signIn(openBrowser: (url: string) => unknown, signal?: AbortSignal): Promise<SignInTokens> {
+    if (!this.info.client_id?.trim()) {
+      throw new SignInError(t("The server has no sign-in application configured (DEVFACTORY_SIGNIN_CLIENT_ID)."));
     }
-    const redirect = new URL(this.foundry.redirect_uri);
+    const redirect = new URL(this.info.redirect_uri);
     if (redirect.protocol !== "http:" || !["127.0.0.1", "localhost", "[::1]"].includes(redirect.hostname)) {
       throw new SignInError(t("The redirect address must be http://127.0.0.1:<port>/... or http://localhost:<port>/..., not {0}.", String(redirect)));
     }
@@ -74,7 +75,7 @@ export class FoundrySignIn {
       const code = listener.waitForCode(state, signal ? AbortSignal.any([signal, stop.signal]) : stop.signal);
       code.catch(() => undefined); // awaited below; avoids an unhandled rejection if the browser fails
       try {
-        await openBrowser(authorizeUrl(this.foundry, state, challenge));
+        await openBrowser(authorizeUrl(this.info, state, challenge));
       } catch (error) {
         stop.abort();
         throw new SignInError(t("Could not open the browser: {0}", error instanceof Error ? error.message : String(error)));
@@ -82,8 +83,8 @@ export class FoundrySignIn {
       return await this.post({
         grant_type: "authorization_code",
         code: await code,
-        redirect_uri: this.foundry.redirect_uri,
-        client_id: this.foundry.client_id,
+        redirect_uri: this.info.redirect_uri,
+        client_id: this.info.client_id,
         code_verifier: verifier,
       });
     } finally {
@@ -91,32 +92,50 @@ export class FoundrySignIn {
     }
   }
 
-  refresh(refreshToken: string): Promise<FoundryTokens> {
-    return this.post({ grant_type: "refresh_token", refresh_token: refreshToken, client_id: this.foundry.client_id });
+  refresh(refreshToken: string): Promise<SignInTokens> {
+    return this.post({ grant_type: "refresh_token", refresh_token: refreshToken, client_id: this.info.client_id, scope: this.info.scopes });
   }
 
-  private async post(form: Record<string, string>): Promise<FoundryTokens> {
+  /** A SignInError means the company said no; any other error, that it can be tried again later. */
+  private async post(form: Record<string, string>): Promise<SignInTokens> {
     let response: Response;
     try {
-      response = await this.fetchImpl(this.foundry.token_url, {
+      response = await this.fetchImpl(this.info.token_url, {
         method: "POST",
         headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
         body: new URLSearchParams(form).toString(),
         signal: AbortSignal.timeout(60_000),
       });
     } catch (error) {
-      throw new SignInError(t("Cannot reach Foundry: {0}", error instanceof Error ? error.message : String(error)));
+      throw new Error(t("Cannot reach the sign-in service: {0}", error instanceof Error ? error.message : String(error)));
+    }
+    if (response.status >= 500) {
+      throw new Error(t("Cannot reach the sign-in service: {0}", `HTTP ${response.status}`));
     }
     if (!response.ok) {
       // Never show the body: it may echo what was sent.
-      throw new SignInError(t("Foundry refused the sign-in (HTTP {0}).", response.status));
+      throw new SignInError(t("The sign-in was refused (HTTP {0}).", response.status));
     }
-    const body = (await response.json()) as { access_token?: string; expires_in?: number; refresh_token?: string };
-    if (!body.access_token) {
-      throw new SignInError(t("Foundry sent no access token."));
+    const body = (await response.json()) as { id_token?: string; expires_in?: number; refresh_token?: string };
+    if (!body.id_token) {
+      throw new SignInError(t("The sign-in service sent no ID token: the scopes must include openid."));
     }
     const seconds = typeof body.expires_in === "number" ? body.expires_in : 3600;
-    return { accessToken: body.access_token, expiresAt: Date.now() + seconds * 1000, refreshToken: body.refresh_token || undefined };
+    return {
+      token: body.id_token,
+      expiresAt: expiryOf(body.id_token) ?? Date.now() + seconds * 1000,
+      refreshToken: body.refresh_token || undefined,
+    };
+  }
+}
+
+/** When a token says it expires, in milliseconds since the epoch. Only to renew it in time: the server verifies it. */
+function expiryOf(token: string): number | undefined {
+  try {
+    const { exp } = JSON.parse(Buffer.from(token.split(".")[1], "base64url").toString("utf8")) as { exp?: number };
+    return typeof exp === "number" ? exp * 1000 : undefined;
+  } catch {
+    return undefined;
   }
 }
 
@@ -183,16 +202,16 @@ class LoopbackListener {
         }
         const error = query.get("error");
         if (error) {
-          respond(response, 400, t("Foundry did not sign you in. You can close this tab."));
-          finish(new SignInError(t("Foundry did not sign you in: {0}.", error)));
+          respond(response, 400, t("You are not signed in. You can close this tab."));
+          finish(new SignInError(t("The company did not sign you in: {0}.", error)));
           return;
         }
         const code = query.get("code");
         if (!code) {
-          respond(response, 400, t("Foundry sent no code."));
+          respond(response, 400, t("The sign-in service sent no code."));
           return;
         }
-        respond(response, 200, t("You are signed in to Foundry. You can close this tab and go back to VS Code."));
+        respond(response, 200, t("You are signed in. You can close this tab and go back to VS Code."));
         finish(code);
       };
     });

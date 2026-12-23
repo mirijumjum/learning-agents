@@ -4,22 +4,25 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
-import { FoundrySession, SecretStore, sessionKey } from "../core/foundrySession";
-import { FoundrySignIn, FoundryTokens, SignInError, authorizeUrl, pkceChallenge } from "../core/foundrySignIn";
-import type { FoundryInfo, Proposal } from "../core/models";
+import { SignInSession, SecretStore, sessionKey } from "../core/signInSession";
+import { CompanySignIn, SignInTokens, SignInError, authorizeUrl, pkceChallenge } from "../core/companySignIn";
+import type { SignInInfo, Proposal } from "../core/models";
 import { countChanges, diffLines, unifiedDiff } from "../core/lineDiff";
 import { ProposalConversation } from "../core/proposal";
 import { ApiError, ServerClient, checkServerUrl } from "../core/serverClient";
 import { hash, isSensitive, matchLineEndings, mayHoldSecrets, newFileDiff, toFull, toRelative } from "../core/workspace";
 
-const foundry = (port = 51789): FoundryInfo => ({
-  url: "https://acme.palantirfoundry.com",
-  authorize_url: "https://acme.palantirfoundry.com/multipass/api/oauth2/authorize",
-  token_url: "https://acme.palantirfoundry.com/multipass/api/oauth2/token",
+const signInInfo = (port = 51789): SignInInfo => ({
+  issuer: "https://login.company.com",
+  authorize_url: "https://login.company.com/authorize",
+  token_url: "https://login.company.com/token",
   client_id: "client-123",
-  scopes: "api:use-language-models-execute api:admin-read offline_access",
+  scopes: "openid email offline_access",
   redirect_uri: `http://127.0.0.1:${port}/callback`,
 });
+
+/** An ID token as the company would sign it (nobody here checks the signature). */
+const idToken = (claims: object) => ["{}", JSON.stringify(claims), "signature"].map((part) => Buffer.from(part).toString("base64url")).join(".");
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 
@@ -53,7 +56,7 @@ describe("server client", () => {
     const sent: string[] = [];
     const fetchImpl = (async (_url: string, init: RequestInit) => {
       sent.push(String((init.headers as Record<string, string>).Authorization));
-      return sent.length === 1 ? json({ error: "expired", auth: "foundry" }, 401) : json({ answer: "hola", tokens: 3 });
+      return sent.length === 1 ? json({ error: "expired", auth: "sign_in" }, 401) : json({ answer: "hola", tokens: 3 });
     }) as typeof fetch;
     const client = new ServerClient("http://localhost:1", async (force) => {
       asked.push(force);
@@ -66,9 +69,9 @@ describe("server client", () => {
   });
 
   it("reports a second 401 as a sign-in request and other errors with the server message", async () => {
-    const unauthorized = new ServerClient("http://localhost:1", async () => "t", (async () => json({ error: "Sign in", auth: "foundry" }, 401)) as typeof fetch);
+    const unauthorized = new ServerClient("http://localhost:1", async () => "t", (async () => json({ error: "Sign in", auth: "sign_in" }, 401)) as typeof fetch);
     await assert.rejects(unauthorized.whoami(), (e: ApiError) => e.status === 401 && e.needsSignIn);
-    const limited = new ServerClient("http://localhost:1", async () => "t", (async () => json({ error: "Foundry's usage limit" }, 429)) as typeof fetch);
+    const limited = new ServerClient("http://localhost:1", async () => "t", (async () => json({ error: "The usage limit" }, 429)) as typeof fetch);
     await assert.rejects(limited.whoami(), (e: ApiError) => e.status === 429 && !e.needsSignIn && /usage limit/.test(e.message));
   });
 
@@ -85,27 +88,29 @@ describe("server client", () => {
   });
 });
 
-describe("Foundry sign-in", () => {
+describe("company sign-in", () => {
   it("computes the RFC 7636 PKCE challenge", () => {
     assert.equal(pkceChallenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"), "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM");
   });
 
   it("builds the authorize URL", () => {
-    const url = new URL(authorizeUrl(foundry(), "st", "ch"));
+    const url = new URL(authorizeUrl(signInInfo(), "st", "ch"));
     assert.equal(url.searchParams.get("client_id"), "client-123");
     assert.equal(url.searchParams.get("code_challenge_method"), "S256");
-    assert.equal(url.searchParams.get("scope"), foundry().scopes);
-    assert.match(url.search, /scope=api%3Ause-language-models-execute%20api/);
+    assert.equal(url.searchParams.get("scope"), signInInfo().scopes);
+    assert.match(url.search, /scope=openid%20email%20offline_access/);
   });
 
   it("takes the code from the loopback redirect, ignoring a wrong state", async () => {
     const port = 51000 + Math.floor(Math.random() * 900);
     let form: URLSearchParams | undefined;
+    const exp = Math.floor(Date.now() / 1000) + 600;
+    const token = idToken({ exp });
     const fetchImpl = (async (_url: string, init: RequestInit) => {
       form = new URLSearchParams(String(init.body));
-      return json({ access_token: "access", expires_in: 600, refresh_token: "refresh" });
+      return json({ access_token: "for another service", id_token: token, expires_in: 9999, refresh_token: "refresh" });
     }) as typeof fetch;
-    const signIn = new FoundrySignIn(foundry(port), fetchImpl);
+    const signIn = new CompanySignIn(signInInfo(port), fetchImpl);
     const statuses: number[] = [];
     const tokens = await signIn.signIn(async (url) => {
       const state = new URL(url).searchParams.get("state");
@@ -114,82 +119,102 @@ describe("Foundry sign-in", () => {
       statuses.push((await fetch(`http://127.0.0.1:${port}/callback?state=${state}&code=good`)).status);
     });
     assert.deepEqual(statuses, [400, 404, 200]);
-    assert.equal(tokens.accessToken, "access");
+    assert.equal(tokens.token, token);
+    assert.equal(tokens.expiresAt, exp * 1000, "renewed by the token's own date");
     assert.equal(tokens.refreshToken, "refresh");
     assert.equal(form?.get("code"), "good");
     assert.equal(form?.get("grant_type"), "authorization_code");
     assert.equal(pkceChallenge(form!.get("code_verifier")!).length, 43);
   });
 
-  it("reports Foundry's refusal without its body, and a browser that does not open", async () => {
+  it("reports a refusal without its body, and a browser that does not open", async () => {
     const port = 52000 + Math.floor(Math.random() * 900);
-    const refusing = new FoundrySignIn(foundry(port), (async () => new Response("secret echo", { status: 400 })) as typeof fetch);
+    const refusing = new CompanySignIn(signInInfo(port), (async () => new Response("secret echo", { status: 400 })) as typeof fetch);
     await assert.rejects(refusing.refresh("r"), (e: Error) => e instanceof SignInError && !e.message.includes("secret echo"));
     await assert.rejects(refusing.signIn(() => { throw new Error("no browser"); }), /Could not open the browser/);
+    const opaque = new CompanySignIn(signInInfo(port), (async () => json({ access_token: "only this" })) as typeof fetch);
+    await assert.rejects(opaque.refresh("r"), /openid/);
     // The port is free again: the listener was closed.
     await assert.rejects(refusing.signIn(() => { throw new Error("again"); }), /Could not open the browser/);
   });
 
   it("refuses a missing client id and a redirect that is not loopback", async () => {
-    await assert.rejects(new FoundrySignIn({ ...foundry(), client_id: "" }).signIn(() => undefined), /DEVFACTORY_FOUNDRY_OAUTH_CLIENT_ID/);
-    await assert.rejects(new FoundrySignIn({ ...foundry(), redirect_uri: "https://evil.example/cb" }).signIn(() => undefined), /redirect address/);
+    await assert.rejects(new CompanySignIn({ ...signInInfo(), client_id: "" }).signIn(() => undefined), /DEVFACTORY_SIGNIN_CLIENT_ID/);
+    await assert.rejects(new CompanySignIn({ ...signInInfo(), redirect_uri: "https://evil.example/cb" }).signIn(() => undefined), /redirect address/);
   });
 });
 
-describe("Foundry session", () => {
+describe("sign-in session", () => {
   class FakeSignIn {
     refreshes = 0;
     fail = false;
-    async refresh(token: string): Promise<FoundryTokens> {
+    async refresh(token: string): Promise<SignInTokens> {
       this.refreshes++;
       await new Promise((r) => setTimeout(r, 10));
       if (this.fail) {
         throw new SignInError("revoked");
       }
-      return { accessToken: `access-${this.refreshes}`, expiresAt: Date.now() + 3600_000, refreshToken: `${token}+` };
+      return { token: `access-${this.refreshes}`, expiresAt: Date.now() + 3600_000, refreshToken: `${token}+` };
     }
-    async signIn(): Promise<FoundryTokens> {
-      return { accessToken: "first", expiresAt: Date.now() + 3600_000, refreshToken: "r0" };
+    async signIn(): Promise<SignInTokens> {
+      return { token: "first", expiresAt: Date.now() + 3600_000, refreshToken: "r0" };
     }
   }
 
   it("keeps the rotating refresh token in the store and renews only once at a time", async () => {
     const store = new MemoryStore();
-    const key = sessionKey("https://acme.palantirfoundry.com/");
+    const key = sessionKey("https://login.company.com/");
     const fake = new FakeSignIn();
-    const session = new FoundrySession(store, key);
-    await session.signIn(fake as unknown as FoundrySignIn, () => undefined);
-    assert.equal(await session.getAccessToken(fake as unknown as FoundrySignIn, false), "first");
+    const session = new SignInSession(store, key);
+    await session.signIn(fake as unknown as CompanySignIn, () => undefined);
+    assert.equal(await session.getToken(fake as unknown as CompanySignIn, false), "first");
     assert.equal(JSON.parse(store.values.get(key)!).refresh_token, "r0");
 
     const [a, b] = await Promise.all([
-      session.getAccessToken(fake as unknown as FoundrySignIn, true),
-      session.getAccessToken(fake as unknown as FoundrySignIn, false),
+      session.getToken(fake as unknown as CompanySignIn, true),
+      session.getToken(fake as unknown as CompanySignIn, false),
     ]);
     assert.equal(fake.refreshes, 1);
     assert.deepEqual([a, b], ["access-1", "access-1"]);
     assert.equal(JSON.parse(store.values.get(key)!).refresh_token, "r0+");
 
     // A new VS Code window: only the refresh token is stored, so the first call renews it.
-    const reopened = new FoundrySession(store, key);
+    const reopened = new SignInSession(store, key);
     assert.equal(await reopened.isSignedIn(), true);
-    assert.equal(await reopened.getAccessToken(fake as unknown as FoundrySignIn, false), "access-2");
+    assert.equal(await reopened.getToken(fake as unknown as CompanySignIn, false), "access-2");
+  });
+
+  it("stays signed in when the sign-in service cannot be reached for a moment", async () => {
+    const store = new MemoryStore();
+    const answers = [json({ id_token: "first", refresh_token: "r0", expires_in: 1 }), "offline", new Response("", { status: 503 }), json({ id_token: "second", expires_in: 3600 })];
+    const service = new CompanySignIn(signInInfo(), (async () => {
+      const answer = answers.shift()!;
+      if (typeof answer === "string") {
+        throw new Error(answer);
+      }
+      return answer;
+    }) as typeof fetch);
+    const session = new SignInSession(store, "k");
+    await session.signIn({ signIn: () => service.refresh("code") } as unknown as CompanySignIn, () => undefined);
+    await assert.rejects(session.getToken(service, false), /offline/);
+    await assert.rejects(session.getToken(service, false), /503/);
+    assert.equal(await session.getToken(service, false), "second");
   });
 
   it("signs out when the refresh token is refused, and forgets it without 'remember'", async () => {
     const store = new MemoryStore();
     const fake = new FakeSignIn();
-    const session = new FoundrySession(store, "k");
-    await session.signIn(fake as unknown as FoundrySignIn, () => undefined);
+    const session = new SignInSession(store, "k");
+    await session.signIn(fake as unknown as CompanySignIn, () => undefined);
     fake.fail = true;
-    assert.equal(await session.getAccessToken(fake as unknown as FoundrySignIn, true), undefined);
+    assert.equal(await session.getToken(fake as unknown as CompanySignIn, true), undefined);
     assert.equal(store.values.size, 0);
     assert.equal(await session.isSignedIn(), false);
 
-    const forgetful = new FoundrySession(store, "k", false);
-    await forgetful.signIn(fake as unknown as FoundrySignIn, () => undefined);
+    const forgetful = new SignInSession(store, "k", false);
+    await forgetful.signIn(fake as unknown as CompanySignIn, () => undefined);
     assert.equal(store.values.size, 0);
-    assert.equal(await forgetful.getAccessToken(fake as unknown as FoundrySignIn, false), "first");
+    assert.equal(await forgetful.getToken(fake as unknown as CompanySignIn, false), "first");
   });
 });
 

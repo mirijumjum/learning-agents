@@ -1,4 +1,4 @@
-"""server/deploy: devfactory-action against the real API (mock model) and a stand-in for GitHub,
+"""server/deploy: devfactory-action against the real API (demo mode) and a stand-in for GitHub,
 plus checks of the compose files and workflows."""
 
 import asyncio
@@ -15,7 +15,7 @@ import pytest
 import yaml
 from aiohttp import web
 
-from devfactory.config import Settings
+from devfactory.config import ConfigError, Settings
 from devfactory.server import create_app
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -57,7 +57,7 @@ class FakeGitHub:
 def services(tmp_path, monkeypatch):
     """The DevFactory API and the GitHub stand-in, on real ports in a background loop."""
     settings = dataclasses.replace(
-        Settings(provider="mock", data_dir=tmp_path / "data", translate_to=("en",)), api_token=TOKEN
+        Settings(mode="demo", data_dir=tmp_path / "data", translate_to=("en",)), api_token=TOKEN
     )
     github = FakeGitHub()
     gh_app = web.Application()
@@ -131,10 +131,10 @@ def test_review_comments_on_the_pull_request(services, repo, tmp_path):
     method, path, body = services.calls[-1]
     assert (method, path) == ("POST", "/repos/acme/app/pulls/7/reviews")
     assert body["commit_id"] == head and body["event"] == "COMMENT"
-    assert body["body"].startswith(action.MARKER) and "Mock review" in body["body"]
-    # The mock's finding is on line 1 of the changed file, which is in the diff: an inline comment.
-    assert body["comments"] == [{"path": "src/Calc.cs", "line": 1, "side": "RIGHT", "body": "**warning**: Mock finding"}]
-    assert "Revisión de DevFactory" in (tmp_path / "summary.md").read_text(encoding="utf-8")
+    assert body["body"].startswith(action.MARKER) and "Demo review" in body["body"]
+    # The demo's finding is on line 1 of the changed file, which is in the diff: an inline comment.
+    assert body["comments"] == [{"path": "src/Calc.cs", "line": 1, "side": "RIGHT", "body": "**warning**: Demo finding"}]
+    assert "DevFactory review" in (tmp_path / "summary.md").read_text(encoding="utf-8")
 
 
 def test_review_falls_back_to_a_plain_comment(services, repo):
@@ -156,7 +156,7 @@ def test_propose_pushes_a_branch_and_opens_a_draft_pull_request(services, repo):
 
     branch = "devfactory/4242"
     content = git(remote, "show", f"{branch}:src/Calc.cs")
-    assert content.endswith("// changed by mock")
+    assert content.endswith("// changed by the demo")
     assert git(remote, "log", "-1", "--format=%an|%s", branch) == "github-actions[bot]|DevFactory: Fix Add"
     method, path, body = services.calls[-1]
     assert (method, path) == ("POST", "/repos/acme/app/pulls")
@@ -204,7 +204,7 @@ def test_compose_services_are_hardened_and_only_caddy_is_exposed():
     runner = services["runner"]
     assert runner["profiles"] == ["runner"]
     assert not any("docker.sock" in v for v in runner.get("volumes", [])), "workflows must not control Docker"
-    assert runner["env_file"] == "config/runner.env", "the runner must not receive the Foundry credentials"
+    assert runner["env_file"] == "config/runner.env", "the runner must not receive the Palantir credentials"
     for service in ("devfactory", "runner"):
         build = services[service]["build"]
         assert (DEPLOY / build["context"] / build["dockerfile"]).is_file()
@@ -216,20 +216,43 @@ def test_sandbox_override_matches_the_sandbox_image():
     assert (DEPLOY / override["sandbox-image"]["build"]["context"] / override["sandbox-image"]["build"]["dockerfile"]).is_file()
 
 
-def test_foundry_secrets_are_optional():
-    """The template starts in user mode: the server holds no Foundry secret unless someone chooses mixed."""
-    text = (DEPLOY / "config" / "devfactory.env.example").read_text(encoding="utf-8")
-    assert "\nDEVFACTORY_FOUNDRY_AUTH=user\n" in text
+def template(name: str) -> dict[str, str]:
+    lines = (DEPLOY / name).read_text(encoding="utf-8").splitlines()
+    return dict(line.split("=", 1) for line in lines if "=" in line and not line.startswith("#"))
+
+
+@pytest.mark.parametrize("changes, reason", [
+    ({"DEVFACTORY_MODE": "palantir"}, None),
+    ({"DEVFACTORY_MODE": "local"}, None),
+    ({"DEVFACTORY_SIGNIN_ISSUER": ""}, "company account"),
+])
+def test_the_settings_template_only_needs_its_blanks_filled(changes, reason):
+    values = template("config/devfactory.env.example")
+    for name in values:
+        Settings.from_env({name: values[name]})  # each value is valid, and no retired name is used
+    filled = {
+        **values, "DEVFACTORY_HOST": "0.0.0.0",
+        "DEVFACTORY_PALANTIR_URL": "https://company.palantirfoundry.com", "DEVFACTORY_PALANTIR_MODEL_STRONG": "ri.x",
+        "DEVFACTORY_PALANTIR_CLIENT_ID": "id", "DEVFACTORY_PALANTIR_CLIENT_SECRET": "secret",
+        "DEVFACTORY_LOCAL_MODEL_STRONG": "qwen", "DEVFACTORY_SIGNIN_ISSUER": "https://login.example.com",
+        "DEVFACTORY_SIGNIN_CLIENT_ID": "app", "DEVFACTORY_SIGNIN_EMAIL_DOMAINS": "company.com", **changes,
+    }
+    assert set(filled) - {"DEVFACTORY_HOST", "DEVFACTORY_MODE"} <= set(values), "every setting to fill in is in the template"
+    settings = Settings.from_env(filled)
+    if reason:
+        with pytest.raises(ConfigError, match=reason):
+            dataclasses.replace(settings, mode="palantir").check_server()
+    else:
+        settings.check_server()
+        getattr(settings, settings.mode).check()
 
 
 def test_secrets_stay_out_of_git():
     ignored = (DEPLOY / ".gitignore").read_text(encoding="utf-8").split()
     assert {".env", "config/devfactory.env", "config/runner.env"} <= set(ignored)
     for example in ("config/devfactory.env.example", "config/runner.env.example"):
-        values = dict(
-            line.split("=", 1) for line in (DEPLOY / example).read_text(encoding="utf-8").splitlines() if "=" in line and not line.startswith("#")
-        )
-        for key in ("DEVFACTORY_API_TOKEN", "FOUNDRY_CLIENT_SECRET", "RUNNER_TOKEN"):
+        values = template(example)
+        for key in ("DEVFACTORY_API_TOKEN", "DEVFACTORY_PALANTIR_TOKEN", "DEVFACTORY_PALANTIR_CLIENT_SECRET", "DEVFACTORY_LOCAL_API_KEY", "RUNNER_TOKEN"):
             assert values.get(key, "") == "", f"{example} must not ship a value for {key}"
 
 

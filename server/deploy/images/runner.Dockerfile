@@ -1,5 +1,5 @@
-# Runner autoalojado de GitHub Actions con la herramienta devfactory-action.
-# Fija la version en produccion (https://github.com/actions/runner/releases), por ejemplo:
+# Self-hosted GitHub Actions runner with the devfactory-action tool.
+# Pin the version in production (https://github.com/actions/runner/releases), for example:
 #   docker compose build --build-arg RUNNER_IMAGE=ghcr.io/actions/actions-runner:<version> runner
 ARG RUNNER_IMAGE=ghcr.io/actions/actions-runner:latest
 FROM ${RUNNER_IMAGE}

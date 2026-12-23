@@ -182,8 +182,8 @@ def review(args: argparse.Namespace) -> int:
     findings = result.get("findings", [])
 
     rows = [f"| {f['severity']} | `{f['path']}:{f['line']}` | {f['message']} |" for f in findings]
-    table = ("\n| | Dónde | Qué |\n|---|---|---|\n" + "\n".join(rows)) if rows else ""
-    body = f"{MARKER}\n### Revisión de DevFactory\n\n{result.get('summary', '')}\n{table}\n\n<sub>Revisión automática: compruébala antes de actuar.</sub>"
+    table = ("\n| | Where | What |\n|---|---|---|\n" + "\n".join(rows)) if rows else ""
+    body = f"{MARKER}\n### DevFactory review\n\n{result.get('summary', '')}\n{table}\n\n<sub>Automatic review: check it before acting on it.</sub>"
     write_summary(body)
 
     if args.pr:
@@ -264,8 +264,8 @@ def propose(args: argparse.Namespace) -> int:
 
     listing = "\n".join(f"- `{c['path']}` ({c['action']})" for c in changes)
     body = (
-        f"{MARKER}\n**Instrucción**\n\n> {args.instruction.strip()}\n\n**Resumen del agente**\n\n{summary}\n\n"
-        f"**Archivos**\n\n{listing}\n\n<sub>Propuesta automática de DevFactory: revísala y pruébala antes de fusionar.</sub>"
+        f"{MARKER}\n**Instruction**\n\n> {args.instruction.strip()}\n\n**The agent's summary**\n\n{summary}\n\n"
+        f"**Files**\n\n{listing}\n\n<sub>Automatic proposal by DevFactory: review it and test it before merging.</sub>"
     )
     pull = github(f"/repos/{repository()}/pulls", {"title": title, "head": branch, "base": args.base, "body": body, "draft": not args.ready})
     url = pull.get("html_url", "")

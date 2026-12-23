@@ -1,11 +1,11 @@
 # Patogramer for VS Code — User manual
 
-*Version 0.9.0 · [Versión en español](manual.es.md)*
+*Version 0.10.0 · [Versión en español](manual.es.md)*
 
 Patogramer is a coding assistant inside VS Code. You ask about your code or ask for a change, and it
 proposes the edits **inside the file itself**, in colors, so you keep what you want and discard the rest.
-Behind it is your team's **local DevFactory server**, which uses **Palantir Foundry**'s models with your
-own user. No Foundry secret is stored on your PC.
+Behind it is your company's **DevFactory server**, which uses **Palantir**'s models or one of its own. You
+sign in with your work e-mail; the credentials of the models stay on the server.
 
 ## Contents
 
@@ -74,12 +74,12 @@ The file is left in `dist\devfactory-vscode.vsix`, and the last command installs
    you, for example `https://devfactory.lan`. For a server on your own PC, `http://localhost:8080` works;
    other machines need `https://`.
 2. In the panel, click **Connect**.
-3. If the server uses the Foundry sign-in, click **Sign in to Foundry**. Your browser opens; sign in with
-   your account and come back to VS Code. The session renews by itself and is kept encrypted in the
+3. Click **Sign in with your company account**. Your browser opens; sign in with your work e-mail and come back to VS Code. The session renews by itself and is kept encrypted in the
    system's secure store (turn that off with `devfactory.rememberSignIn`).
-4. If the server is in service mode (testing), use the command **Patogramer: Save the API token**.
+4. If the server has no company sign-in (testing), use the command **Patogramer: Save the API token**.
 
-When everything is ready, the top of the panel shows a green dot with your name.
+When everything is ready, the top of the panel shows a green dot with your e-mail and which
+models answer: **Palantir**, **Local model** or **Server in demo mode**.
 
 ### No server yet: demo mode
 
@@ -343,7 +343,7 @@ languages the documentation it writes is translated into.
 
 ## 15. Demo mode
 
-Demo mode lets you try the extension with no server and no Foundry. Turn it on with **Try demo mode** in
+Demo mode lets you try the extension with no server and no model. Turn it on with **Try demo mode** in
 the panel, the command **Patogramer: Turn demo mode on or off**, or `devfactory.demoMode`.
 
 In demo mode:
@@ -377,10 +377,10 @@ Change them in **File → Preferences → Keyboard Shortcuts** by searching for 
 | Setting | Default | What it does |
 |---|---|---|
 | `devfactory.serverUrl` | `http://localhost:8080` | The DevFactory server's address |
-| `devfactory.demoMode` | `false` | Demo mode, with no server or Foundry |
+| `devfactory.demoMode` | `false` | Demo mode, with no server or model |
 | `devfactory.proposalMode` | `review` | `review` (in the file), `auto` (write at once) or `diff` (list only) |
 | `devfactory.language` | `auto` | Panel language: `auto`, `en` or `es` |
-| `devfactory.rememberSignIn` | `true` | Remember the Foundry sign-in across restarts (encrypted) |
+| `devfactory.rememberSignIn` | `true` | Remember the sign-in across restarts (encrypted) |
 | `devfactory.saveAfterApply` | `false` | Save the files when you keep a change |
 | `devfactory.sendProblems` | `true` | Send the files' errors and warnings |
 | `devfactory.includeRelatedFiles` | `true` | Send the related files (up to 4) |
@@ -438,8 +438,9 @@ animate anything.
 
 ## 19. Security and privacy
 
-- There is **no Foundry secret on your PC**: only your session, encrypted in the system's secure store.
-- What you send goes to **your DevFactory server** and from there to the Foundry model. Nothing is sent to
+- There are **no model credentials on your PC**: only your session, encrypted in the system's secure store.
+- What you send goes to **your DevFactory server** and from there to its model (Palantir's or a local
+  one). Nothing is sent to
   any other service.
 - Files that may hold secrets (`.env*`, `*secret*`, keys, certificates, `appsettings.<environment>.json`)
   **are not sent without your confirmation**.
@@ -453,7 +454,8 @@ animate anything.
 **"Not connected" or "Cannot reach the DevFactory server".** Check `devfactory.serverUrl`, that the server
 is running, and that you use `https://` if it is not on your PC. Click **Connect** again.
 
-**It asks me to sign in again.** The Foundry session expired or was revoked. Click **Sign in to Foundry**.
+**It asks me to sign in again.** The session expired or was revoked. Click **Sign in with your company
+account**.
 In remote VS Code (SSH, WSL, containers) the sign-in does not work, because the return address would be on
 the remote machine.
 

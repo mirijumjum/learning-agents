@@ -4,7 +4,7 @@
 
 Extensión de Visual Studio 2022 (17.9+): preguntar por el código, proponer cambios en un diff, aplicarlos y
 refinarlos, generar pruebas, revisar los cambios sin confirmar y lanzar tareas completas, con un servidor
-DevFactory y los modelos de Palantir Foundry.
+DevFactory sobre Palantir o un modelo local.
 
 **Manual:** `docs/manual.es.md`.
 
@@ -25,7 +25,7 @@ instalador de Visual Studio y abre `DevFactory.VisualStudio.sln`.
 
 | Carpeta | Contenido |
 |---|---|
-| `src/DevFactory.Core` | Cliente de la API, inicio de sesión de Foundry, sesión cifrada, reglas de rutas, diff y propuestas. No depende de Visual Studio |
+| `src/DevFactory.Core` | Cliente de la API, inicio de sesión de empresa, sesión cifrada, reglas de rutas, diff y propuestas. No depende de Visual Studio |
 | `src/DevFactory.VisualStudio` | La extensión: órdenes, panel y aplicación de cambios en el editor |
 | `tests/DevFactory.Core.Tests` | Tests del núcleo |
 

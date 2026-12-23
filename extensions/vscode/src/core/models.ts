@@ -1,7 +1,8 @@
 // The JSON contract of the DevFactory server (snake_case on the wire), as in extensions/visual-studio Models.cs.
 
-export interface FoundryInfo {
-  url: string;
+/** How to sign in with the company account (OpenID Connect). */
+export interface SignInInfo {
+  issuer: string;
   authorize_url: string;
   token_url: string;
   client_id: string;
@@ -12,13 +13,15 @@ export interface FoundryInfo {
 export interface ServerInfo {
   name: string;
   version: string;
-  /** service, user or mixed */
+  /** Which models answer: "demo", "local" or "palantir". */
+  mode: string;
+  /** How to identify yourself: "company" (sign-in), "token" (API token) or "none". */
   auth: string;
   enabled: boolean;
   kinds: string[];
   languages?: string[];
-  /** Present when the server accepts the developers' own Foundry sign-in. */
-  foundry?: FoundryInfo;
+  /** Present when developers sign in with their company account. */
+  sign_in?: SignInInfo;
   /** Optional abilities, such as "ask_stream" (answers sent as they are written). */
   features?: string[];
 }
@@ -26,7 +29,7 @@ export interface ServerInfo {
 export interface WhoAmI {
   user: string;
   auth: string;
-  provider: string;
+  mode: string;
   models: Record<string, string>;
 }
 

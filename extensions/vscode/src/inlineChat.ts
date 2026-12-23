@@ -98,12 +98,14 @@ export class InlineChat implements vscode.Disposable {
     const editor = await vscode.window.showTextDocument(document, { preserveFocus: false });
     this.say(thread, text, true);
     const waiting = this.say(thread, mode === "ask" ? `_${t("Thinking about the answer…")}_` : `_${t("Preparing the proposal…")}_`);
-    const before = this.controller.history.all.length;
+    const chat = this.controller.history.current; // another one may be opened while this is answered
+    const last = () => chat.entries.at(-1);
+    const asked = last();
     // While a streamed answer arrives, show it in the box too.
     const follow = this.controller.onDidChange(() => {
-      const last = this.controller.history.all.at(-1);
-      if (mode === "ask" && last?.role === "assistant" && last.kind === "answer" && last.text) {
-        waiting.body = new vscode.MarkdownString(last.text);
+      const entry = last();
+      if (mode === "ask" && entry?.role === "assistant" && entry.kind === "answer" && entry.text) {
+        waiting.body = new vscode.MarkdownString(entry.text);
         this.refresh(thread);
       }
     });
@@ -112,7 +114,7 @@ export class InlineChat implements vscode.Disposable {
     } finally {
       follow.dispose();
     }
-    const added = this.controller.history.all.slice(before);
+    const added = chat.entries.slice(asked ? chat.entries.indexOf(asked) + 1 : 0);
     const result = [...added].reverse().find((e) => e.role === "assistant");
     if (!result || result.role !== "assistant") {
       waiting.body = t("Nothing came back.");

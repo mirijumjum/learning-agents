@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "devfactory"
-version = "0.6.0"
-description = "DevFactory server: the agents behind the Visual Studio and VS Code extensions, on Palantir Foundry models."
+version = "0.7.0"
+description = "DevFactory server: the agents behind the Visual Studio and VS Code extensions, on Palantir, a local model or a demo."
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
@@ -13,13 +13,15 @@ dependencies = [
     "agent-framework-openai>=1.18.0",
     "aiohttp>=3.10",
     "httpx>=0.27",
+    # Checks the signature of the company sign-in.
+    "pyjwt[crypto]>=2.8",
     "python-dotenv>=1.0",
     # A runtime dependency: full tasks run the tests they generate.
     "pytest>=8.0",
 ]
 
 [project.optional-dependencies]
-# Claude models (DEVFACTORY_FOUNDRY_API=anthropic).
+# Claude models (DEVFACTORY_PALANTIR_API=anthropic).
 anthropic = ["agent-framework-anthropic>=1.0.0b0"]
 dev = ["pyyaml>=6.0"]
 

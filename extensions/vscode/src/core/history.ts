@@ -107,8 +107,9 @@ export class ChatHistory {
     return [...this.threads].sort((a, b) => b.updated.localeCompare(a.updated));
   }
 
-  add(entry: NewEntry, now = new Date()): Entry {
-    const thread = this.current;
+  /** Adds a message to a conversation: the current one, unless `threadId` names another that still exists. */
+  add(entry: NewEntry, now = new Date(), threadId = this.currentId): Entry {
+    const thread = this.threads.find((t) => t.id === threadId) ?? this.current;
     const full = { ...entry, id: this.newId(now), time: now.toISOString() } as Entry;
     thread.entries.push(full);
     if (thread.entries.length > this.maxEntries) {

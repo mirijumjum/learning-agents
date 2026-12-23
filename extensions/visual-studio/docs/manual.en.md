@@ -1,10 +1,11 @@
 # DevFactory for Visual Studio — User manual
 
-*Version 1.0 · [Versión en español](manual.es.md)*
+*Version 1.1 · [Versión en español](manual.es.md)*
 
 DevFactory is a coding assistant inside Visual Studio. You ask about your code or ask for a change; it
-answers or proposes the edits as a diff, and you decide what to apply. Behind it is your team's **DevFactory
-server**, which uses **Palantir Foundry**'s models with your own user. No Foundry secret is stored on your PC.
+answers or proposes the edits as a diff, and you decide what to apply. Behind it is your company's
+**DevFactory server**, which uses **Palantir**'s models or one of its own. You sign in with your work e-mail; the
+credentials of the models stay on the server.
 
 > The extension's panel and menus are in Spanish. This manual gives each name as it appears on screen,
 > followed by its meaning.
@@ -19,7 +20,7 @@ server**, which uses **Palantir Foundry**'s models with your own user. No Foundr
 6. [Reviewing and applying a proposal](#6-reviewing-and-applying-a-proposal)
 7. [Reviewing your own changes](#7-reviewing-your-own-changes)
 8. [Full tasks on the server](#8-full-tasks-on-the-server)
-9. [Trying it without Foundry](#9-trying-it-without-foundry)
+9. [Trying it without a model](#9-trying-it-without-a-model)
 10. [Settings and where they are stored](#10-settings-and-where-they-are-stored)
 11. [Security and privacy](#11-security-and-privacy)
 12. [Troubleshooting](#12-troubleshooting)
@@ -57,8 +58,9 @@ The file is left in `dist\devfactory-visual-studio.vsix`.
 2. In **Servidor** (Server), type the address your team gave you, for example `https://devfactory.lan`. For a
    server on your own PC, `http://localhost:8080` works; other machines need `https://`.
 3. Click **Conectar** (Connect).
-4. Click **Iniciar sesión en Foundry** (Sign in to Foundry). Your browser opens; sign in with your account
-   and come back to Visual Studio. The panel shows "Conectado como…" (Connected as…) with your name.
+4. Click **Iniciar sesión con tu cuenta de empresa** (Sign in with your company account). Your browser opens; sign
+   in with your work e-mail and come back to Visual Studio. The panel shows "Conectado como…" (Connected as…) with your e-mail and
+   which models answer.
 
 Leave **Recordar la sesión en este PC** (Remember the session on this PC) ticked so you do not have to sign
 in every time you open Visual Studio.
@@ -189,9 +191,9 @@ the panel shows its progress.
 
 Full tasks create new Python programs: they do not change your solution. For that, use the other modes.
 
-## 9. Trying it without Foundry
+## 9. Trying it without a model
 
-This extension has no demo mode of its own, but the server can run with a simulated model. You need Python
+This extension has no demo mode of its own, but the server has one. You need Python
 3.10 or later. From the repository's root folder:
 
 ```powershell
@@ -202,29 +204,30 @@ This extension has no demo mode of its own, but the server can run with a simula
 .\dev.ps1 serve
 ```
 
-In the panel, set `http://localhost:8080` and click **Conectar**. The simulated model always proposes the
-line `// changed by mock` in the first file: enough to see the whole flow without spending anything.
+In the panel, set `http://localhost:8080` and click **Conectar**. In demo mode it always proposes the
+line `// changed by the demo` in the first file: enough to see the whole flow without spending anything.
 
 ## 10. Settings and where they are stored
 
 | What | Where |
 |---|---|
 | Server address, whether to remember the session, documentation languages | `%APPDATA%\DevFactory\settings.json` |
-| Your Foundry session, encrypted for your Windows user | `%LOCALAPPDATA%\DevFactory\foundry-*.bin` |
+| Your session, encrypted for your Windows user | `%LOCALAPPDATA%\DevFactory\signin-*.bin` |
 | Downloaded task results | `%LOCALAPPDATA%\DevFactory\jobs` |
 
 - `Languages` in `settings.json` says which languages the full tasks' documentation is translated into, for
   example `"en,fr"`. Edit it with Visual Studio closed.
 - The `DEVFACTORY_URL` environment variable sets the server's address the first time.
-- `DEVFACTORY_API_TOKEN` is used with servers in service mode, for testing. The extension never saves it.
+- `DEVFACTORY_API_TOKEN` is used with servers with no company sign-in, for testing. The extension never saves it.
 
 ## 11. Security and privacy
 
-- There is **no Foundry secret on your PC**. You sign in on Foundry's own page and the extension never sees
+- There are **no model credentials on your PC**. You sign in on your company's own page and the extension never sees
   your password.
 - Your session is stored encrypted, only if you leave **Recordar la sesión** ticked. **Cerrar sesión** (Sign
   out) deletes it.
-- What you send goes to **your DevFactory server** and from there to the Foundry model, and nowhere else.
+- What you send goes to **your DevFactory server** and from there to its model (Palantir's or a local
+  one), and nowhere else.
 - Check the context list before sending: this extension does **not** ask before sending a file with secrets.
 - Nothing is written outside the repository, in `.git` or through links.
 - A server on another machine must use `https://`.
@@ -236,12 +239,12 @@ line `// changed by mock` in the first file: enough to see the whole flow withou
 | "Cannot reach the DevFactory server" | Check the address, that you are on the company's network or VPN, and that the server is running |
 | "Use https:// for a server on another machine" | `http://` is only for your own PC |
 | Certificate error | The server's certificate is not installed on your PC: ask whoever looks after the server |
-| "Tu sesión de Foundry caducó" (your session expired) | Click **Iniciar sesión en Foundry** again |
+| "Vuelve a iniciar sesión" (sign in again) | The message says why. If the session expired, click **Iniciar sesión con tu cuenta de empresa** again |
 | The browser says it cannot open 127.0.0.1 | Another program uses the port, or the sign-in was cancelled. Try again |
 | "Añade al menos un archivo al contexto" | Add a file to the context: a change needs at least one |
 | "…no parece un archivo de texto o es demasiado grande" | It is binary or over 400 KB |
-| Error 403 | Your Foundry user has no access to the model. Ask your administrator |
-| Error 429 | Foundry's usage limit was reached. Wait a minute |
+| Error 403 | The server has no access to the model. Tell whoever looks after it |
+| Error 429 | The models' usage limit was reached. Wait a minute |
 | DevFactory is not in the right-click menu | Use **Extensions → DevFactory**: it has the same commands |
 | The menu commands are greyed out | Click inside a code file first |
 
@@ -251,5 +254,5 @@ line `// changed by mock` in the first file: enough to see the whole flow withou
 - The diff is shown in the panel, not in Visual Studio's compare window.
 - Answers arrive whole, not as they are written.
 - The proposal is applied per file, not change by change. The VS Code extension does have that.
-- **Not yet tested inside Visual Studio against a real Foundry.** The core has automated tests, and the
+- **Not yet tested inside Visual Studio against real models.** The core has automated tests, and the
   installer builds with no warnings.

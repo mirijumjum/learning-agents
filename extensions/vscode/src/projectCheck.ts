@@ -27,8 +27,8 @@ export class ProjectCheck {
     return root ? settings().checkCommand || detectCheckCommand(root) : undefined;
   }
 
-  /** Saves the files the conversation changed, then runs the check. */
-  async run(): Promise<void> {
+  /** Saves the files the conversation changed, then runs the check. The result goes to `thread`. */
+  async run(thread = this.host.history.current.id): Promise<void> {
     const root = this.root();
     if (!root) {
       this.host.fail(t("Open a folder or a file of the repository first."));
@@ -48,11 +48,11 @@ export class ProjectCheck {
         saved.push(change.path);
       }
     }
-    this.host.history.add({ role: "user", mode: "check", text: t("Run the check: {0}", command), files: saved });
+    this.host.history.add({ role: "user", mode: "check", text: t("Run the check: {0}", command), files: saved }, new Date(), thread);
     await this.host.withBusy(t("Running {0}…", command), async (signal) => {
       const result = await runCheck(command, root, signal);
-      this.host.history.add({ role: "assistant", kind: "check", command: result.command, exitCode: result.exitCode, output: result.output });
+      this.host.reply({ role: "assistant", kind: "check", command: result.command, exitCode: result.exitCode, output: result.output });
       this.host.say(result.exitCode === 0 ? t("{0} passes.", command) : t("{0} fails: press Fix it to send the error to the assistant.", command));
-    });
+    }, thread);
   }
 }

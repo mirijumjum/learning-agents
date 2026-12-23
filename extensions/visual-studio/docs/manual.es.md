@@ -1,11 +1,11 @@
 # DevFactory para Visual Studio: manual de usuario
 
-*Versión 1.0 · [English version](manual.en.md)*
+*Versión 1.1 · [English version](manual.en.md)*
 
 DevFactory es un asistente de programación dentro de Visual Studio. Le preguntas por tu código o le pides un
 cambio; responde o te propone las modificaciones en un diff, y tú decides qué aplicar. Por detrás usa el
-**servidor DevFactory** de tu equipo, que a su vez usa los modelos de **Palantir Foundry** con tu propio
-usuario. En tu PC no se guarda ningún secreto de Foundry.
+**servidor DevFactory** de tu empresa, que a su vez usa los modelos de **Palantir** o uno propio. Inicias sesión con
+tu correo de empresa; las credenciales de los modelos se quedan en el servidor.
 
 ## Índice
 
@@ -17,7 +17,7 @@ usuario. En tu PC no se guarda ningún secreto de Foundry.
 6. [Revisar y aplicar una propuesta](#6-revisar-y-aplicar-una-propuesta)
 7. [Revisar tus propios cambios](#7-revisar-tus-propios-cambios)
 8. [Tareas completas en el servidor](#8-tareas-completas-en-el-servidor)
-9. [Probarlo sin Foundry](#9-probarlo-sin-foundry)
+9. [Probarlo sin un modelo](#9-probarlo-sin-un-modelo)
 10. [Ajustes y dónde se guardan](#10-ajustes-y-dónde-se-guardan)
 11. [Seguridad y privacidad](#11-seguridad-y-privacidad)
 12. [Problemas frecuentes](#12-problemas-frecuentes)
@@ -55,8 +55,8 @@ El fichero queda en `dist\devfactory-visual-studio.vsix`.
 2. En **Servidor**, escribe la dirección que te haya dado tu equipo, por ejemplo `https://devfactory.lan`.
    Para un servidor en tu mismo PC vale `http://localhost:8080`; para otras máquinas hace falta `https://`.
 3. Pulsa **Conectar**.
-4. Pulsa **Iniciar sesión en Foundry**. Se abre el navegador; entra con tu cuenta y vuelve a Visual Studio. El
-   panel muestra «Conectado como…» con tu nombre.
+4. Pulsa **Iniciar sesión con tu cuenta de empresa**. Se abre el navegador; entra con tu correo de empresa y vuelve a
+   Visual Studio. El panel muestra «Conectado como…» con tu correo y qué modelos responden.
 
 Deja marcado **Recordar la sesión en este PC** para no tener que entrar cada vez que abras Visual Studio.
 
@@ -184,10 +184,9 @@ panel muestra el progreso.
 
 Las tareas completas crean programas nuevos en Python: no cambian tu solución. Para eso están los demás modos.
 
-## 9. Probarlo sin Foundry
+## 9. Probarlo sin un modelo
 
-Esta extensión no tiene un modo demo propio, pero el servidor puede funcionar con un modelo simulado. Necesitas
-Python 3.10 o posterior. Desde la carpeta raíz del repositorio:
+Esta extensión no tiene un modo demo propio, pero el servidor sí lo tiene. Necesitas Python 3.10 o posterior. Desde la carpeta raíz del repositorio:
 
 ```powershell
 .\dev.ps1 setup server
@@ -197,28 +196,28 @@ Python 3.10 o posterior. Desde la carpeta raíz del repositorio:
 .\dev.ps1 serve
 ```
 
-En el panel, pon `http://localhost:8080` y pulsa **Conectar**. El modelo simulado siempre propone la línea
-`// changed by mock` en el primer archivo: basta para ver todo el recorrido sin gastar nada.
+En el panel, pon `http://localhost:8080` y pulsa **Conectar**. En modo demo siempre propone la línea
+`// changed by the demo` en el primer archivo: basta para ver todo el recorrido sin gastar nada.
 
 ## 10. Ajustes y dónde se guardan
 
 | Qué | Dónde |
 |---|---|
 | Dirección del servidor, si se recuerda la sesión e idiomas de la documentación | `%APPDATA%\DevFactory\settings.json` |
-| Tu sesión de Foundry, cifrada para tu usuario de Windows | `%LOCALAPPDATA%\DevFactory\foundry-*.bin` |
+| Tu sesión, cifrada para tu usuario de Windows | `%LOCALAPPDATA%\DevFactory\signin-*.bin` |
 | Resultados de tareas descargados | `%LOCALAPPDATA%\DevFactory\jobs` |
 
 - `Languages`, en `settings.json`, dice a qué idiomas se traduce la documentación de las tareas completas, por
   ejemplo `"en,fr"`. Edítalo con Visual Studio cerrado.
 - La variable de entorno `DEVFACTORY_URL` fija la dirección del servidor la primera vez.
-- `DEVFACTORY_API_TOKEN` se usa con servidores en modo servicio, para pruebas. La extensión nunca lo guarda.
+- `DEVFACTORY_API_TOKEN` se usa con servidores sin inicio de sesión de empresa, para pruebas. La extensión nunca lo guarda.
 
 ## 11. Seguridad y privacidad
 
-- **No hay ningún secreto de Foundry en tu PC.** Entras en la página del propio Foundry y la extensión nunca ve
+- **No hay credenciales de los modelos en tu PC.** Entras en la página de tu empresa y la extensión nunca ve
   tu contraseña.
 - Tu sesión se guarda cifrada, y solo si dejas marcado **Recordar la sesión**. **Cerrar sesión** la borra.
-- Lo que envías va a **tu servidor DevFactory** y de ahí al modelo de Foundry, y a ningún otro sitio.
+- Lo que envías va a **tu servidor DevFactory** y de ahí a su modelo (el de Palantir o uno local), y a ningún otro sitio.
 - Mira la lista del contexto antes de enviar: esta extensión **no** pregunta antes de enviar un archivo con
   secretos.
 - No se escribe nada fuera del repositorio, en `.git` ni a través de enlaces.
@@ -231,12 +230,12 @@ En el panel, pon `http://localhost:8080` y pulsa **Conectar**. El modelo simulad
 | «Cannot reach the DevFactory server» | Comprueba la dirección, que estés en la red de la empresa o en la VPN, y que el servidor esté en marcha |
 | «Use https:// for a server on another machine» | `http://` solo vale para tu propio PC |
 | Error de certificado | Tu PC no tiene instalado el certificado del servidor: pídelo a quien lo mantiene |
-| «Tu sesión de Foundry caducó» | Pulsa otra vez **Iniciar sesión en Foundry** |
+| «Vuelve a iniciar sesión» | El mensaje dice por qué. Si la sesión caducó, pulsa otra vez **Iniciar sesión con tu cuenta de empresa** |
 | El navegador dice que no puede abrir 127.0.0.1 | Otro programa usa el puerto o se canceló el inicio de sesión. Prueba de nuevo |
 | «Añade al menos un archivo al contexto» | Un cambio necesita al menos un archivo en la lista |
 | «…no parece un archivo de texto o es demasiado grande» | Es binario o pasa de 400 KB |
-| Error 403 | Tu usuario de Foundry no tiene acceso al modelo. Pídelo a tu administrador |
-| Error 429 | Se alcanzó el límite de uso de Foundry. Espera un minuto |
+| Error 403 | El servidor no tiene acceso al modelo. Avisa a quien lo mantiene |
+| Error 429 | Se alcanzó el límite de uso de los modelos. Espera un minuto |
 | DevFactory no sale en el clic derecho | Usa **Extensiones → DevFactory**: tiene las mismas órdenes |
 | Las órdenes del menú están en gris | Pulsa antes dentro de un archivo de código |
 
@@ -248,5 +247,5 @@ Los mensajes que manda el servidor llegan en inglés.
 - El diff se ve en el panel, no en la ventana de comparación de Visual Studio.
 - Las respuestas llegan enteras, no a medida que se escriben.
 - La propuesta se aplica por archivos, no cambio a cambio. La extensión de VS Code sí lo permite.
-- **Aún no se ha probado dentro de Visual Studio contra un Foundry real.** El núcleo tiene tests automáticos y
+- **Aún no se ha probado dentro de Visual Studio contra modelos reales.** El núcleo tiene tests automáticos y
   el instalador se genera sin avisos.

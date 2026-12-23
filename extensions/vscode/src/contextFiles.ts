@@ -310,7 +310,7 @@ export class ContextFiles implements vscode.Disposable {
         const send = t("Send anyway");
         const choice = await vscode.window.showWarningMessage(
           t("{0} may hold secrets.", item.relative),
-          { modal: true, detail: t("Its content would be sent to the DevFactory server and to the Foundry model.") },
+          { modal: true, detail: t("Its content would be sent to the DevFactory server and to its model.") },
           send,
         );
         if (choice !== send) {

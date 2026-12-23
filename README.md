@@ -2,14 +2,16 @@
 
 *[Versión en español](README.es.md)*
 
-A coding assistant for **Visual Studio** and **VS Code** that uses the language models of **Palantir Foundry**.
-You ask about your code or ask for a change; it proposes the edits, and you decide what to keep.
+A coding assistant for **Visual Studio** and **VS Code** that uses the language models of **Palantir
+Foundry** or **one that runs on your own machines**. You ask about your code or ask for a change; it proposes the edits, and you decide what to keep.
 
 ![Architecture](docs/img/architecture-en.png)
 
 - The **extensions** talk to your team's **DevFactory server**, on the local network.
-- The server runs the agents and calls Foundry with **each developer's own sign-in**.
-- **No Foundry secret** is stored on the PCs, on GitHub or in this repository.
+- Developers **sign in with their company e-mail**. Nobody needs a Palantir account.
+- The server runs the agents and holds the **only credentials of the models**. They never reach the PCs, GitHub or this
+  repository.
+- It has three modes, chosen with one setting: `palantir`, `local` (Ollama, vLLM, LM Studio…) and `demo`.
 
 ## What is in this repository
 
@@ -70,12 +72,12 @@ cd devfactory
 This installs the VS Code one. For Visual Studio, close it and double-click
 `dist\devfactory-visual-studio.vsix`.
 
-**5. Try it, without Foundry or a server.** In VS Code, click the duck in the left bar and then **Try demo
-mode**. To try the server too, run `.\dev.ps1 serve` and connect to `http://localhost:8080`: it uses a
-simulated model and nothing leaves your PC.
+**5. Try it, without a server or a model.** In VS Code, click the duck in the left bar and then **Try demo
+mode**. To try the server too, run `.\dev.ps1 serve` and connect to `http://localhost:8080`: it starts
+in demo mode and nothing leaves your PC.
 
-To use the real models, follow the [Palantir Foundry guide](docs/palantir-foundry/manual.en.md) and then the
-[server manual](server/docs/manual.en.md).
+To use real models, follow the [server manual](server/docs/manual.en.md) and, if they are Palantir's, the
+[Palantir Foundry guide](docs/palantir-foundry/manual.en.md) first.
 
 ## Where to go
 
@@ -83,6 +85,7 @@ To use the real models, follow the [Palantir Foundry guide](docs/palantir-foundr
 |---|---|
 | Use the assistant | The manual of your extension |
 | Install the server for the team | [Server manual](server/docs/manual.en.md), section 3 |
+| Set up the sign-in with company accounts | [Server manual](server/docs/manual.en.md), section 4 |
 | Know what to ask the Foundry administrator for | [Palantir Foundry guide](docs/palantir-foundry/manual.en.md), section 5 |
 | Get automatic pull request reviews | [Server manual](server/docs/manual.en.md), section 5 |
 | Change the code | The README of each folder |
@@ -103,6 +106,6 @@ To use the real models, follow the [Palantir Foundry guide](docs/palantir-foundr
 
 ## Status
 
-The three pieces have automated tests and work together with the simulated model. **Not yet tested:** a real
-Foundry, the Docker deployment on a real server, and the extension inside Visual Studio. Each manual says
+The three pieces have automated tests and work together in demo mode. **Not yet tested:** a real Palantir,
+a real local model, a real company sign-in, the Docker deployment on a real server, and the extension inside Visual Studio. Each manual says
 what is confirmed.

@@ -27,6 +27,21 @@ export class Conversations {
     this.host.notify();
   }
 
+  /** Something was answered in a conversation that is not the open one any more: say so, with a way to go there. */
+  announceReply(id: string): void {
+    const history = this.host.history;
+    const thread = history.list.find((th) => th.id === id);
+    if (!thread || id === history.current.id) {
+      return;
+    }
+    const open = t("Open the chat");
+    void vscode.window.showInformationMessage(t("The answer is in the chat “{0}”.", thread.title || t("(empty)")), open).then((choice) => {
+      if (choice === open && history.switchTo(id)) {
+        this.host.notify();
+      }
+    });
+  }
+
   /** Deletes a conversation (the open one by default), with a way back in the notification. */
   async remove(id = this.host.history.current.id): Promise<void> {
     const history = this.host.history;
@@ -50,6 +65,10 @@ export class Conversations {
 
   /** Returns true if everything was deleted. */
   async clear(): Promise<boolean> {
+    if (this.host.isBusy) {
+      void vscode.window.showInformationMessage(t("Patogramer is already working: wait or press Cancel."));
+      return false;
+    }
     const clear = t("Clear");
     const choice = await vscode.window.showWarningMessage(t("Delete every Patogramer conversation of this workspace?"), { modal: true }, clear);
     if (choice !== clear) {

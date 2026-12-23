@@ -5,7 +5,7 @@ namespace DevFactory.VisualStudio;
 
 /// <summary>
 /// DevFactory for Visual Studio: ask, propose code changes, generate tests, review changes and run
-/// full tasks with the agents of a DevFactory server, which uses the models of Palantir Foundry.
+/// full tasks with the agents of a DevFactory server, which uses Palantir or a local model.
 /// Runs out of process (VisualStudio.Extensibility).
 /// </summary>
 [VisualStudioContribution]
@@ -18,7 +18,7 @@ internal sealed class DevFactoryExtension : Extension
             version: this.ExtensionAssemblyVersion,
             publisherName: "DevFactory",
             displayName: "DevFactory",
-            description: "Agentes de DevFactory con los modelos de Palantir Foundry: preguntar, proponer cambios, generar pruebas y revisar."),
+            description: "Agentes de DevFactory con Palantir o un modelo local: preguntar, proponer cambios, generar pruebas y revisar."),
     };
 
     protected override void InitializeServices(IServiceCollection serviceCollection)

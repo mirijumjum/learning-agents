@@ -1,8 +1,8 @@
 namespace DevFactory.Core.Tests;
 
 /// <summary>
-/// Against a real DevFactory server with the mock model. Runs only when DEVFACTORY_TEST_SERVER is set,
-/// for example: DEVFACTORY_PROVIDER=mock devfactory serve, then DEVFACTORY_TEST_SERVER=http://127.0.0.1:8080.
+/// Against a real DevFactory server in demo mode. Runs only when DEVFACTORY_TEST_SERVER is set,
+/// for example: DEVFACTORY_MODE=demo devfactory serve, then DEVFACTORY_TEST_SERVER=http://127.0.0.1:8080.
 /// </summary>
 public class ServerEndToEndTests
 {
@@ -22,16 +22,16 @@ public class ServerEndToEndTests
 
         var file = new SourceFile("src/Calc.cs", "class Calc\r\n{\r\n}\r\n");
         var answer = await service.Client.AskAsync(new AskRequest("What is Calc?", [file], null), default);
-        Assert.StartsWith("Mock answer", answer.Answer);
+        Assert.StartsWith("Demo answer", answer.Answer);
 
         var conversation = new ProposalConversation(Kinds.Edit, [file], new Selection("src/Calc.cs", "class Calc", 1, 1));
         conversation.Accept("Add a method", await service.Client.ProposeAsync(conversation.Request("Add a method"), default));
         var change = Assert.Single(conversation.Changes);
         Assert.Equal("modify", change.Action);
-        Assert.EndsWith("// changed by mock\n", change.Change.Content);
+        Assert.EndsWith("// changed by the demo\n", change.Change.Content);
 
         conversation.Accept("Again", await service.Client.ProposeAsync(conversation.Request("Again"), default));
-        Assert.Equal(2, conversation.Changes.Single().Change.Content.Split("// changed by mock").Length - 1);
+        Assert.Equal(2, conversation.Changes.Single().Change.Content.Split("// changed by the demo").Length - 1);
 
         var review = await service.Client.ReviewAsync(new ReviewRequest(DiffText.NewFile("src/Calc.cs", "x"), "", []), default);
         Assert.Equal("src/Calc.cs", review.Findings.Single().Path);

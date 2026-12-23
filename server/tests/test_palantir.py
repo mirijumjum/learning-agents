@@ -1,4 +1,4 @@
-"""The foundry provider against a stand-in for Foundry's token endpoint and LLM proxy."""
+"""The palantir mode against a stand-in for Foundry's token endpoint and LLM proxy."""
 
 import asyncio
 import dataclasses
@@ -6,11 +6,11 @@ import dataclasses
 import pytest
 from agent_framework import Agent
 from aiohttp import web
-from aiohttp.test_utils import TestServer
+from aiohttp.test_utils import TestClient, TestServer
 
-from devfactory import foundry
-from devfactory.config import ConfigError, Settings
-from devfactory.llm import make_client_factory
+from devfactory.backends import create_client_factory, palantir
+from devfactory.config import ConfigError, ModelNames, PalantirSettings, Settings
+from devfactory.server import create_app
 
 
 class FakeFoundry:
@@ -25,7 +25,7 @@ class FakeFoundry:
             "client_credentials",
             "app-id",
             "app-secret",
-            foundry.SCOPE,
+            palantir.SCOPE,
         ):
             return web.json_response({"error": "invalid_client"}, status=401)
         self.issued += 1
@@ -67,7 +67,7 @@ class FakeFoundry:
         app = web.Application()
         app.add_routes(
             [
-                web.post(foundry.TOKEN_PATH, self.token),
+                web.post(palantir.TOKEN_PATH, self.token),
                 web.post("/api/v2/llm/proxy/openai/v1/chat/completions", self.openai),
                 web.post("/api/v2/llm/proxy/anthropic/v1/messages", self.anthropic),
             ]
@@ -75,12 +75,17 @@ class FakeFoundry:
         return app
 
 
+MODEL = "ri.language-model-service..language-model.x"
+
+
+def settings_for(url: str, api: str = "openai", **credentials) -> Settings:
+    return Settings(mode="palantir", palantir=PalantirSettings(url=url, api=api, models=ModelNames(MODEL), **credentials))
+
+
 async def ask_twice(fake: FakeFoundry, api: str, **credentials) -> None:
     async with TestServer(fake.app()) as server:
-        url = str(server.make_url("/"))
-        token = foundry.FoundryToken(url, **credentials)
-        client = foundry.make_client("ri.language-model-service..language-model.x", url, api, token, 30)
-        agent = Agent(client, "Be brief.", name="t")
+        factory = create_client_factory(settings_for(str(server.make_url("")).rstrip("/"), api, **credentials))
+        agent = Agent(factory("coder"), "Be brief.", name="t")
         for _ in range(2):
             assert (await agent.run("hi")).text == "hola"
 
@@ -120,36 +125,46 @@ def test_fixed_token_skips_the_token_endpoint():
 def test_wrong_credentials_fail_without_leaking_them():
     fake = FakeFoundry()
     # Agent Framework wraps the error, but keeps its text.
-    with pytest.raises(Exception, match="refused the client credentials") as error:
+    with pytest.raises(Exception, match="refused the server's client credentials") as error:
         asyncio.run(ask_twice(fake, "openai", client_id="app-id", client_secret="wrong"))
     assert "401" in str(error.value) and "wrong" not in str(error.value)
     assert fake.seen == []
 
 
-def test_settings_and_factory_validation(monkeypatch):
-    for name in ("FOUNDRY_TOKEN", "FOUNDRY_CLIENT_ID", "FOUNDRY_CLIENT_SECRET"):
-        monkeypatch.delenv(name, raising=False)
-    env = {"DEVFACTORY_PROVIDER": "foundry", "DEVFACTORY_FOUNDRY_API": "anthropic"}
-    settings = Settings.from_env(env)
-    assert (settings.provider, settings.foundry_api) == ("foundry", "anthropic")
-    with pytest.raises(ConfigError, match="DEVFACTORY_FOUNDRY_API"):
-        Settings.from_env({**env, "DEVFACTORY_FOUNDRY_API": "gemini"})
-
-    settings = dataclasses.replace(settings, model_strong="ri.x", foundry_api="openai")
-    with pytest.raises(ConfigError, match="DEVFACTORY_FOUNDRY_URL"):
-        make_client_factory(settings)
-    with pytest.raises(ConfigError, match="FOUNDRY_TOKEN"):
-        make_client_factory(dataclasses.replace(settings, foundry_url="https://example.palantirfoundry.com"))
-
-    monkeypatch.setenv("FOUNDRY_TOKEN", "t")
-    factory = make_client_factory(dataclasses.replace(settings, foundry_url="https://example.palantirfoundry.com"))
-    assert factory("coder") is factory("translator")  # one model -> one shared client
+def test_missing_settings_are_named():
+    url, models = "https://example.palantirfoundry.com", ModelNames("ri.x")
+    for incomplete, name in (
+        (PalantirSettings(models=models, token="t"), "DEVFACTORY_PALANTIR_URL"),
+        (PalantirSettings(url="http://example.palantirfoundry.com", models=models, token="t"), "DEVFACTORY_PALANTIR_URL"),
+        (PalantirSettings(url=url, token="t"), "DEVFACTORY_PALANTIR_MODEL_STRONG"),
+        (PalantirSettings(url=url, models=models, client_id="only-the-id"), "DEVFACTORY_PALANTIR_CLIENT_SECRET"),
+    ):
+        with pytest.raises(ConfigError, match=name):
+            create_client_factory(Settings(mode="palantir", palantir=incomplete))
 
 
-def test_proxy_urls():
-    assert foundry.proxy_base_url("https://x.palantirfoundry.com/", "openai") == (
-        "https://x.palantirfoundry.com/api/v2/llm/proxy/openai/v1"
-    )
-    assert foundry.proxy_base_url("https://x.palantirfoundry.com", "anthropic") == (
-        "https://x.palantirfoundry.com/api/v2/llm/proxy/anthropic"
-    )
+def test_one_model_shares_one_client():
+    factory = create_client_factory(settings_for("https://example.palantirfoundry.com", token="t"))
+    assert factory("coder") is factory("translator")
+
+
+@pytest.mark.parametrize("credentials, status, message", [
+    ({"client_id": "app-id", "client_secret": "app-secret"}, 200, None),
+    ({"client_id": "app-id", "client_secret": "wrong"}, 503, "refused the server's client credentials"),
+])
+def test_requests_use_the_servers_credentials(tmp_path, credentials, status, message):
+    fake = FakeFoundry()
+
+    async def scenario():
+        async with TestServer(fake.app()) as server:
+            settings = dataclasses.replace(settings_for(str(server.make_url("")).rstrip("/"), **credentials), data_dir=tmp_path)
+            async with TestClient(TestServer(create_app(settings))) as client:
+                response = await client.post("/v1/assist/ask", json={"question": "hi"})
+                return response.status, await response.json()
+
+    got, body = asyncio.run(scenario())
+    assert got == status
+    if message:
+        assert message in body["error"] and "auth" not in body, "signing in again would not help the developer"
+    else:
+        assert body["answer"] == "hola" and fake.seen[0][1] == "Bearer token-1"

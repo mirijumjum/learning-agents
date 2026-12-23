@@ -1,12 +1,12 @@
-# HTTPS en la red local para {$DEVFACTORY_DOMAIN} (definido en .env).
-# "tls internal" crea una CA propia: instala su certificado raiz en los PC
+# HTTPS on the local network for {$DEVFACTORY_DOMAIN} (set in .env).
+# "tls internal" creates its own certificate authority: install its root certificate on the PCs
 #   docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt ./devfactory-ca.crt
-# o cambialo por un certificado de la CA de la empresa:
-#   tls /etc/caddy/certs/devfactory.crt /etc/caddy/certs/devfactory.key   (y montar la carpeta en compose.yaml)
+# or replace it with a certificate of the company's authority:
+#   tls /etc/caddy/certs/devfactory.crt /etc/caddy/certs/devfactory.key   (and mount the folder in compose.yaml)
 {$DEVFACTORY_DOMAIN} {
 	tls internal
 
-	# Las propuestas grandes tardan minutos: sin limite de tiempo de respuesta en el proxy.
+	# Large proposals take minutes: the proxy must wait for them.
 	reverse_proxy devfactory:8080 {
 		transport http {
 			read_timeout 15m
@@ -14,7 +14,6 @@
 		}
 	}
 
-	# La API no sirve nada mas.
 	header {
 		Strict-Transport-Security "max-age=31536000"
 		X-Content-Type-Options nosniff
@@ -25,5 +24,5 @@
 		format console
 	}
 }
-# Caddy redirige solo de http:// a https://: sin HTTPS no se atiende nada (los tokens de Foundry
-# viajan en cada peticion).
+# Caddy redirects http:// to https:// by itself: nothing is served without HTTPS (every request carries
+# the developer's sign-in).

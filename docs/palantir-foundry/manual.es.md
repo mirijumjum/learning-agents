@@ -1,6 +1,6 @@
 # Palantir Foundry: guía para desarrollo de software
 
-*Versión 2.0 · Fuentes consultadas en diciembre de 2026 · [English version](manual.en.md)*
+*Versión 3.0 · Fuentes consultadas en diciembre de 2026 · [English version](manual.en.md)*
 
 Qué es Palantir Foundry, cómo se usan sus modelos de lenguaje desde fuera y cómo prepararlo para el servidor
 DevFactory y sus extensiones. Escrita para desarrolladores y para quien administra Foundry en la empresa.
@@ -88,7 +88,7 @@ Foundry ofrece, bajo su propia dirección, rutas con la misma forma que las de l
 
 Un programa que ya habla con OpenAI o Anthropic solo tiene que cambiar la dirección, el token y el nombre del
 modelo. El token viaja siempre como `Authorization: Bearer <token>`. DevFactory usa la primera ruta o la última,
-según `DEVFACTORY_FOUNDRY_API`.
+según `DEVFACTORY_PALANTIR_API`.
 
 La documentación pública de Palantir no dice si las respuestas se pueden recibir a medida que se escriben
 (*streaming*). DevFactory las pide así al responder preguntas: compruébalo en el piloto.
@@ -108,16 +108,17 @@ La documentación pública de Palantir no dice si las respuestas se pueden recib
 
 | Forma | Actúa en nombre de | Para qué |
 |---|---|---|
-| **Authorization code con PKCE** | La persona que entra en el navegador | **Las extensiones.** No necesita ningún secreto |
-| Client credentials | Un usuario de servicio de la aplicación | Procesos desatendidos, como GitHub Actions. Tiene un secreto |
+| **Client credentials** | Un usuario de servicio de la aplicación | **El servidor DevFactory.** Tiene un secreto, y el token se renueva solo |
+| Authorization code con PKCE | La persona que entra en el navegador | Aplicaciones en las que cada persona usa su propia cuenta de Foundry |
 | Token personal | Quien lo creó, con todos sus permisos | Solo pruebas manuales. Caduca y depende de una persona |
 
-Así inician sesión las extensiones:
+DevFactory usa **un único acceso para todos, el del servidor**. Los desarrolladores inician sesión en DevFactory con
+su correo de empresa (sección 4 del manual del servidor) y no necesitan una cuenta de Foundry.
 
-![Inicio de sesión](../img/sign-in-es.png)
-
-Tiene tres ventajas: no hay secreto que robar, cada persona usa sus propios permisos, y quitarle el acceso a
-alguien en Foundry basta para quitárselo en DevFactory.
+| A cambio de | Ten en cuenta |
+|---|---|
+| Una sola aplicación que aprobar y ningún usuario de Foundry que gestionar | Foundry ve todo el consumo en un usuario de servicio, no por persona |
+| Las credenciales están en un único fichero del servidor | Quien lea ese fichero puede usar los modelos: da acceso a la aplicación solo a ellos |
 
 ## 5. Preparar Foundry para DevFactory
 
@@ -125,48 +126,25 @@ Pasa esta lista a vuestro administrador de Foundry.
 
 ### 5.1 Modelos
 
-1. AIP habilitado y los desarrolladores con acceso para usar modelos.
+1. AIP habilitado.
 2. Los RID de **dos modelos de la misma familia** (los dos GPT o los dos Claude): uno potente para el código y
    uno rápido para la documentación. Puede ser el mismo para todo.
 3. Las tarifas de vuestro contrato y los límites de uso.
 
-### 5.2 Aplicación pública, para las extensiones
+### 5.2 Aplicación de servicio, para el servidor
 
 En **Developer Console**, una aplicación nueva:
 
 | Campo | Valor |
 |---|---|
-| Tipo de cliente | **Público**, sin secreto |
-| Flujo | *Authorization code* con PKCE |
-| Dirección de vuelta | `http://127.0.0.1:51789/callback` |
-| Permisos (*scopes*) | `api:use-language-models-execute`, `api:admin-read` y, si existe, `offline_access` |
-| Operaciones permitidas | Las del proxy LLM y la lectura del usuario actual |
-| Usuarios | Los desarrolladores del piloto |
-
-Apunta su **client id**: no es un secreto.
-
-### 5.3 Aplicación de servicio, solo para GitHub Actions
-
-Solo si queréis revisiones automáticas. Otra aplicación, distinta de la anterior:
-
-| Campo | Valor |
-|---|---|
 | Tipo de cliente | Confidencial, con secreto |
 | Flujo | *Client credentials* |
-| Permisos | `api:use-language-models-execute` |
+| Permisos (*scopes*) | `api:use-language-models-execute` |
+| Operaciones permitidas | Las del proxy LLM |
 | Usuario de servicio | Con acceso a los dos modelos y a nada más |
 
-El secreto se guarda solo en el servidor DevFactory.
-
-### 5.4 Tres cosas que confirmar
-
-La documentación pública no las aclara, así que compruébalas en el piloto:
-
-| Pregunta | Si la respuesta es no |
-|---|---|
-| ¿Acepta una vuelta a `127.0.0.1`? | Pregunta qué dirección local admite y ponla en `DEVFACTORY_FOUNDRY_OAUTH_REDIRECT_URI` |
-| ¿Existe `offline_access`? | Quítalo de `DEVFACTORY_FOUNDRY_OAUTH_SCOPES`. Todo funciona, pero cada persona vuelve a entrar cuando caduca el token |
-| ¿Responde `/api/v2/admin/users/getCurrent` con `api:admin-read`? | Pon la ruta de vuestra versión en `DEVFACTORY_FOUNDRY_WHOAMI_PATH` |
+Apunta su **client id** y su **secreto**. El secreto va solo en los ajustes del servidor DevFactory: ni en un correo,
+ni en un chat, ni en el repositorio.
 
 ## 6. Primera llamada desde tu PC
 
@@ -200,12 +178,13 @@ Con lo que te haya dado el administrador, rellena la configuración del servidor
 
 | Lo que te han dado | Variable |
 |---|---|
-| La dirección de la instancia | `DEVFACTORY_FOUNDRY_URL` |
-| GPT o Claude | `DEVFACTORY_FOUNDRY_API`: `openai` o `anthropic` |
-| RID del modelo potente | `DEVFACTORY_MODEL_STRONG` |
-| RID del modelo rápido | `DEVFACTORY_MODEL_FAST` |
-| Client id de la aplicación pública | `DEVFACTORY_FOUNDRY_OAUTH_CLIENT_ID` |
-| Client id y secreto de la aplicación de servicio, si la hay | `FOUNDRY_CLIENT_ID`, `FOUNDRY_CLIENT_SECRET` |
+| La dirección de la instancia | `DEVFACTORY_PALANTIR_URL` |
+| GPT o Claude | `DEVFACTORY_PALANTIR_API`: `openai` o `anthropic` |
+| RID del modelo potente | `DEVFACTORY_PALANTIR_MODEL_STRONG` |
+| RID del modelo rápido | `DEVFACTORY_PALANTIR_MODEL_FAST` |
+| Client id y secreto de la aplicación | `DEVFACTORY_PALANTIR_CLIENT_ID`, `DEVFACTORY_PALANTIR_CLIENT_SECRET` |
+
+Pon también `DEVFACTORY_MODE=palantir` y ejecuta `devfactory check`: pregunta algo a cada modelo y dice qué falla.
 
 Dónde van y cómo se instala el servidor está en su manual (`server/docs/manual.es.md`). Pruébalo primero en tu
 propio PC, con un solo desarrollador.
@@ -219,7 +198,7 @@ a los límites.
 Alguien del equipo tiene que añadir un descuento por volumen en `src/Billing/Invoice.cs`.
 
 1. **Entender.** En VS Code selecciona `Total()` y pregunta *«¿Qué pasa con una factura sin líneas?»*. La
-   pregunta y el archivo van al servidor, y de ahí al modelo de Foundry con el token de esa misma persona.
+   pregunta y el archivo van al servidor, y de ahí al modelo de Foundry con las credenciales del servidor.
 2. **Cambiar.** Pide *«Aplica un 5 % de descuento a partir de 1.000 euros»*. La propuesta aparece en el archivo,
    en colores; se queda con dos cambios y descarta uno.
 3. **Probar.** Con el modo **Tests**, pide los casos justo en el límite: 999,99, 1.000 y 1.000,01.
@@ -230,7 +209,7 @@ Alguien del equipo tiene que añadir un descuento por volumen en `src/Billing/In
    comentario en la pull request.
 7. **Revisión humana.** Otra persona del equipo la aprueba. Los agentes nunca aprueban ni fusionan nada.
 
-Foundry ha registrado quién usó qué modelo y cuánto, y en ningún momento alguien ha manejado un secreto.
+Foundry ha registrado qué modelo se usó y cuánto, y ningún desarrollador ha manejado un secreto.
 
 **Qué medir en el piloto:** cuántas propuestas se aceptan, comentarios útiles frente a ruido en las revisiones
 automáticas, coste semanal y errores por límite de uso.
@@ -240,10 +219,11 @@ automáticas, coste semanal y errores por límite de uso.
 | Aspecto | Valoración |
 |---|---|
 | Usar los modelos de Foundry desde un servidor propio | **Viable.** La API está documentada y es compatible con los SDK habituales |
-| Ningún secreto de Foundry fuera de Foundry | **Viable** con el inicio de sesión desde el IDE. **No** para procesos desatendidos: necesitan una credencial guardada |
+| Ningún secreto de Foundry en los PC | **Viable**: las únicas credenciales están en el servidor |
+| Ver en Foundry el consumo por persona | **No con este diseño**: Foundry ve un solo usuario de servicio |
 | Que GitHub Actions se conecte al servidor local | **No directamente**: las máquinas de GitHub no ven vuestra red. **Viable** con un runner autoalojado, que sale a GitHub a recoger el trabajo |
 | Publicar comentarios y crear pull requests | **Viable.** Las pull requests creadas con el token por defecto no lanzan otros workflows; una GitHub App lo resuelve |
-| Que el código no salga de la empresa | **No se cumple**: sale a Foundry y al proveedor del modelo. Si es un requisito estricto, la alternativa es un modelo abierto en un servidor propio con GPU |
+| Que el código no salga de la empresa | **No se cumple**: sale a Foundry y al proveedor del modelo. Si es un requisito estricto, usa el modo `local`, con un modelo abierto en vuestras máquinas |
 | Prever el coste | **En parte.** No hay precios públicos: pide vuestras tarifas y mide |
 | Autocompletar mientras escribes | **No es adecuado.** Cada petición tarda segundos o minutos |
 
@@ -251,12 +231,11 @@ automáticas, coste semanal y errores por límite de uso.
 
 | Respuesta | Significado | Qué hacer |
 |---|---|---|
-| 400 | El modelo no admite un parámetro o la familia no es la correcta | Revisa `DEVFACTORY_FOUNDRY_API` |
-| 401 | Token caducado o mal copiado | Vuelve a iniciar sesión o crea otro token |
+| 400 | El modelo no admite un parámetro o la familia no es la correcta | Revisa `DEVFACTORY_PALANTIR_API` |
+| 401 | Credenciales incorrectas o token caducado | Copia otra vez el client id y el secreto, o crea otro token |
 | 403 | Sin permiso para AIP, para ese modelo o para esa operación | Revisa los scopes, las operaciones permitidas y el acceso al modelo |
 | 404 | Ruta o RID incorrectos | Copia otra vez el RID del Model Catalog |
 | 429 | Límite de uso | Espera o pide un límite mayor |
-| Error de redirección al iniciar sesión | La dirección no coincide con la de la aplicación | Revisa la [sección 5.2](#52-aplicación-pública-para-las-extensiones) |
 | No responde | No hay salida a Internet | Pide a IT que permita HTTPS hacia vuestra instancia, o configura el proxy corporativo |
 
 ## 11. Glosario

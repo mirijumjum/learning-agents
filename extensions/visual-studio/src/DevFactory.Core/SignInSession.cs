@@ -5,34 +5,34 @@ using System.Text.Json;
 namespace DevFactory.Core;
 
 /// <summary>
-/// Keeps the developer's Foundry tokens. The access token lives in memory; the refresh token, if the
+/// Keeps the developer's sign-in. The ID token lives in memory; the refresh token, if the
 /// developer chose "remember", is stored encrypted for this Windows user only (DPAPI).
 /// Refresh tokens rotate, so renewals are serialised and the newest one is always saved.
 /// </summary>
-public sealed class FoundrySession
+public sealed class SignInSession
 {
-    private static readonly byte[] Entropy = Encoding.UTF8.GetBytes("DevFactory.FoundrySession.v1");
+    private static readonly byte[] Entropy = Encoding.UTF8.GetBytes("DevFactory.SignInSession.v1");
     private static readonly TimeSpan RenewBefore = TimeSpan.FromMinutes(2);
     private readonly SemaphoreSlim gate = new(1, 1);
     private readonly string storePath;
-    private FoundryTokens? tokens;
+    private SignInTokens? tokens;
 
-    public FoundrySession(string storePath)
+    public SignInSession(string storePath)
     {
         this.storePath = storePath;
     }
 
-    public static string DefaultStorePath(string foundryUrl)
+    public static string DefaultStorePath(string issuer)
     {
-        var name = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(foundryUrl.TrimEnd('/').ToLowerInvariant())))[..16];
-        return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DevFactory", $"foundry-{name}.bin");
+        var name = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(issuer.TrimEnd('/').ToLowerInvariant())))[..16];
+        return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DevFactory", $"signin-{name}.bin");
     }
 
     public bool Remember { get; set; } = true;
 
     public bool IsSignedIn => tokens is not null || File.Exists(storePath);
 
-    public async Task SignInAsync(FoundrySignIn signIn, Action<string> openBrowser, CancellationToken ct)
+    public async Task SignInAsync(CompanySignIn signIn, Action<string> openBrowser, CancellationToken ct)
     {
         var fresh = await signIn.SignInAsync(openBrowser, ct);
         await gate.WaitAsync(ct);
@@ -46,8 +46,8 @@ public sealed class FoundrySession
         }
     }
 
-    /// <summary>A valid access token, renewed with the refresh token when needed; null if not signed in.</summary>
-    public async Task<string?> GetAccessTokenAsync(FoundrySignIn signIn, bool forceRefresh, CancellationToken ct)
+    /// <summary>A valid token, renewed with the refresh token when needed; null if not signed in.</summary>
+    public async Task<string?> GetTokenAsync(CompanySignIn signIn, bool forceRefresh, CancellationToken ct)
     {
         await gate.WaitAsync(ct);
         try
@@ -59,7 +59,7 @@ public sealed class FoundrySession
             }
             if (!forceRefresh && tokens.ExpiresAt - DateTimeOffset.UtcNow > RenewBefore)
             {
-                return tokens.AccessToken;
+                return tokens.Token;
             }
             if (tokens.RefreshToken is null)
             {
@@ -72,10 +72,10 @@ public sealed class FoundrySession
             }
             catch (SignInException)
             {
-                SignOutLocked(); // the refresh token was revoked or already used
+                SignOutLocked(); // the refresh token was revoked, expired or already used
                 return null;
             }
-            return tokens!.AccessToken;
+            return tokens!.Token;
         }
         finally
         {
@@ -105,9 +105,9 @@ public sealed class FoundrySession
         }
     }
 
-    private void Keep(FoundryTokens fresh)
+    private void Keep(SignInTokens fresh)
     {
-        // Foundry may not return a new refresh token on every renewal: keep the previous one then.
+        // The issuer may not return a new refresh token on every renewal: keep the previous one then.
         tokens = fresh with { RefreshToken = fresh.RefreshToken ?? tokens?.RefreshToken };
         if (Remember && tokens.RefreshToken is not null)
         {
@@ -123,7 +123,7 @@ public sealed class FoundrySession
         }
     }
 
-    private FoundryTokens? Load()
+    private SignInTokens? Load()
     {
         if (!File.Exists(storePath))
         {
@@ -133,8 +133,8 @@ public sealed class FoundrySession
         {
             var plain = Dpapi.Unprotect(File.ReadAllBytes(storePath), Entropy);
             var stored = JsonSerializer.Deserialize<Stored>(plain);
-            // An already expired access token: the first call renews it with the refresh token.
-            return stored?.RefreshToken is { Length: > 0 } refresh ? new FoundryTokens("", DateTimeOffset.MinValue, refresh) : null;
+            // An already expired token: the first call renews it with the refresh token.
+            return stored?.RefreshToken is { Length: > 0 } refresh ? new SignInTokens("", DateTimeOffset.MinValue, refresh) : null;
         }
         catch (Exception ex) when (ex is CryptographicException or JsonException or IOException)
         {

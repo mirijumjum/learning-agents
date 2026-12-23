@@ -4,6 +4,7 @@ import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import * as vscode from "vscode";
+import type { Thread } from "../core/history";
 import { PendingChange } from "../core/proposal";
 import type { DevFactoryExtension } from "../extension";
 
@@ -522,6 +523,24 @@ export async function run(): Promise<void> {
       assert.equal(vscode.window.activeTextEditor!.selection.active.line, 1);
       await controller.handle({ type: "openLink", id: answer.id, text: "../../outside.txt" });
       assert.match(state().error, /no longer there/);
+    });
+
+    await step("an answer goes to the chat it was asked in, even if another one is opened meanwhile", async () => {
+      await controller.newConversation();
+      await vscode.window.showTextDocument(vscode.Uri.file(path.join(folder, "src", "One.cs")));
+      const kinds = (chat: Thread) => chat.entries.map((e) => (e.role === "user" ? "user" : e.kind));
+      for (const [mode, reply] of [["ask", "answer"], ["edit", "proposal"]] as const) {
+        controller.setMode(mode);
+        const running = controller.run("Asked in the first chat");
+        const first = controller.history.current;
+        await controller.newConversation();
+        const second = controller.history.current;
+        await running;
+        assert.notEqual(first.id, second.id);
+        assert.deepEqual(kinds(first), ["user", reply]);
+        assert.deepEqual(kinds(second), []);
+      }
+      await vscode.commands.executeCommand("devfactory.rejectFile");
     });
 
     await step("the welcome's buttons send their message", async () => {

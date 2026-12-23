@@ -1,4 +1,4 @@
-"""Offline scripted model: always builds the same tiny adder, whatever you ask.
+"""Demo mode: an offline scripted model that always builds the same tiny adder, whatever you ask.
 
 It exists to check the installation, the server and the workflow without a model or a key.
 The first version of the code has a deliberate bug so the fix loop can be seen.
@@ -10,8 +10,11 @@ import re
 
 from agent_framework import BaseChatClient, ChatResponse, ChatResponseUpdate, Content, Message, ResponseStream
 
+from devfactory.agents import ClientFactory
+from devfactory.config import Settings
+
 _TASK = """\
-TASK: Command line adder (mock)
+TASK: Command line adder (demo)
 
 REQUIREMENTS
 REQ-1: Add two numbers.
@@ -68,7 +71,11 @@ def _block(path: str, body: str) -> str:
     return f"=== FILE: {path} ===\n{body}=== END FILE ===\n"
 
 
-class MockClient(BaseChatClient):
+def create(settings: Settings) -> ClientFactory:
+    return DemoClient
+
+
+class DemoClient(BaseChatClient):
     def __init__(self, role: str) -> None:
         super().__init__()
         self.role = role
@@ -79,12 +86,12 @@ class MockClient(BaseChatClient):
         if stream:
             async def pieces():
                 for word in re.findall(r"\S+\s*|\s+", answer):
-                    yield ChatResponseUpdate(contents=[Content.from_text(word)], role="assistant", model="mock")
+                    yield ChatResponseUpdate(contents=[Content.from_text(word)], role="assistant", model="demo")
 
             return ResponseStream(pieces(), finalizer=ChatResponse.from_updates)
 
         async def whole():
-            return ChatResponse(messages=[Message(role="assistant", contents=[answer])], model="mock")
+            return ChatResponse(messages=[Message(role="assistant", contents=[answer])], model="demo")
 
         return whole()
 
@@ -103,20 +110,20 @@ class MockClient(BaseChatClient):
         if self.role in _TESTS:
             return _block(*_TESTS[self.role])
         if self.role == "translator":
-            return prompt.split("\n", 1)[0] + "\n\n(mock translation)"
-        return f"# Mock {self.role}\n\nUsage: `python -m app 2 3`"
+            return prompt.split("\n", 1)[0] + "\n\n(demo translation)"
+        return f"# Demo {self.role}\n\nUsage: `python -m app 2 3`"
 
     def _assist(self, prompt: str) -> str:
         if self.role == "assist_ask":
-            return "Mock answer to: " + prompt.split("\n")[1]
+            return "Demo answer to: " + prompt.split("\n")[1]
         if self.role == "assist_review":
             target = re.search(r"^\+\+\+ b/(.+)$", prompt, re.MULTILINE)
             path = target.group(1) if target else "unknown.txt"
-            return f"FINDING: {path}:1 | warning | Mock finding\n\nSUMMARY:\nMock review."
-        # assist_propose: append a line to the first file. "MOCK-BROKEN" in the instruction makes the
+            return f"FINDING: {path}:1 | warning | Demo finding\n\nSUMMARY:\nDemo review."
+        # assist_propose: append a line to the first file. "DEMO-BROKEN" in the instruction makes the
         # first answer unreadable, to exercise the retry.
-        if "MOCK-BROKEN" in prompt and "could not be used" not in prompt:
+        if "DEMO-BROKEN" in prompt and "could not be used" not in prompt:
             return "SUMMARY:\nBroken.\n=== FILE: x.cs ===\nnot closed"
         first = re.search(r"^=== FILE: (.+?) ===\n(.*?)^=== END FILE ===", prompt, re.DOTALL | re.MULTILINE)
         path, content = first.groups() if first else ("new.txt", "")
-        return f"SUMMARY:\nMock change.\n\n=== FILE: {path} ===\n{content}// changed by mock\n=== END FILE ===\n"
+        return f"SUMMARY:\nDemo change.\n\n=== FILE: {path} ===\n{content}// changed by the demo\n=== END FILE ===\n"

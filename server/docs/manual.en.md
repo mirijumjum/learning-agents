@@ -1,17 +1,18 @@
 # DevFactory server — Installation and operation manual
 
-*Version 0.6.0 · [Versión en español](manual.es.md)*
+*Version 0.7.0 · [Versión en español](manual.es.md)*
 
 The DevFactory server runs the agents that the VS Code and Visual Studio extensions use. It receives a
-question or an instruction together with some files, calls a **Palantir Foundry** model and returns an
-answer, a proposal of changes or a review. This manual is for whoever installs and looks after it.
+question or an instruction together with some files, calls a language model and returns an answer, a proposal
+of changes or a review. The model can be one of **Palantir Foundry**'s or **one that runs on your own
+machines**. This manual is for whoever installs and looks after it.
 
 ## Contents
 
 1. [How it works](#1-how-it-works)
 2. [Try it on your PC](#2-try-it-on-your-pc)
 3. [Install it on a server](#3-install-it-on-a-server)
-4. [Who can use it: authentication modes](#4-who-can-use-it-authentication-modes)
+4. [Who can use it: the company sign-in](#4-who-can-use-it-the-company-sign-in)
 5. [GitHub Actions: reviews and pull requests](#5-github-actions-reviews-and-pull-requests)
 6. [Settings reference](#6-settings-reference)
 7. [Full tasks and the sandbox](#7-full-tasks-and-the-sandbox)
@@ -30,9 +31,17 @@ answer, a proposal of changes or a review. This manual is for whoever installs a
 
 | Piece | What it does | Network |
 |---|---|---|
-| `devfactory` | The API with the agents | No open ports; goes out only to Foundry |
+| `devfactory` | The API with the agents | No open ports; goes out only to the model and to the company sign-in |
 | `caddy` | HTTPS for the developers' PCs | The only one with open ports: 443, and 80, which redirects to 443 |
 | `runner` | Self-hosted GitHub Actions runner. Optional | Goes out to GitHub; reaches the API over the internal network |
+
+`DEVFACTORY_MODE` decides which models answer:
+
+| Mode | Which models | What to fill in |
+|---|---|---|
+| `demo` | None: example answers | Nothing. To check the installation |
+| `palantir` | Palantir Foundry's, always with the server's one set of credentials | Address, models and credentials |
+| `local` | Yours: Ollama, vLLM, LM Studio, llama.cpp or any server with the OpenAI API | Its address and the model's name |
 
 There are two kinds of work:
 
@@ -52,20 +61,21 @@ You need Python 3.10 or later. From the repository's root folder, in PowerShell:
 .\dev.ps1 serve
 ```
 
-With no settings, the server uses a **simulated model**: nothing leaves your PC and it costs nothing. The
-answers are always the same, so it proves the installation works, not the quality. In the extension, set
-the server to `http://localhost:8080` and click **Connect**.
+With no settings, the server starts in **demo mode**: nothing leaves your PC and it costs nothing. The answers
+are always the same, so it proves the installation works, not the quality. In the extension, set the server to
+`http://localhost:8080` and click **Connect**.
 
-### With Foundry, still on your PC
+### With real models, still on your PC
 
 1. Copy `server/deploy/config/devfactory.env.example` to `server/.env`.
-2. Fill in Foundry's address, the two models and the public application's client id. The Palantir Foundry
-   manual (`docs/palantir-foundry/manual.en.md`) says where to get each value.
-3. If your models are Claude, set `DEVFACTORY_FOUNDRY_API=anthropic`.
+2. Set `DEVFACTORY_MODE` to `palantir` or `local` and fill in its section. For a local model on this same PC,
+   change the address to `http://127.0.0.1:11434/v1` (`host.docker.internal` only exists inside Docker).
+3. Try the settings from the `server` folder: `.\.venv\Scripts\devfactory --env-file .env check`.
 4. Run `.\dev.ps1 serve` again: it uses `server/.env` when it exists.
 
-> `server/.env` is never committed: `.gitignore` excludes it. Even so, prefer the `user` mode, which needs
-> no secret at all.
+The company sign-in is optional while the server only listens on your own PC.
+
+> `server/.env` holds secrets and is never committed: `.gitignore` excludes it.
 
 ### Without the helper script
 
@@ -82,14 +92,15 @@ python -m venv .venv
 
 | Requirement | Detail |
 |---|---|
-| Machine | 4 cores, 16 GB of memory and 100 GB of disk are plenty. No GPU: the models run in Foundry |
+| Machine | 4 cores, 16 GB of memory and 100 GB of disk are plenty with Palantir. With a local model, the memory and the GPU that model needs |
 | System | Ubuntu 22.04 or 24.04, or Debian 12 |
 | Software | Git, `openssl`, Docker Engine and the `docker compose` plugin |
 | Incoming network | Port 443 from the developers' network |
-| Outgoing network | HTTPS to `<company>.palantirfoundry.com`. To build the images: Docker Hub, PyPI and, with the runner, `ghcr.io` and the Ubuntu repositories |
+| Outgoing network | HTTPS to the company sign-in and, in `palantir` mode, to `<company>.palantirfoundry.com`. To build the images: Docker Hub, PyPI and, with the runner, `ghcr.io` and the Ubuntu repositories |
 | Outgoing network, runner only | `github.com`, `api.github.com`, `*.actions.githubusercontent.com` |
 | Name | An entry in the internal DNS, for example `devfactory.lan` |
-| Foundry | Two model RIDs and a public application (see the Palantir Foundry manual) |
+| Company sign-in | An application registered in your identity service ([section 4](#4-who-can-use-it-the-company-sign-in)) |
+| Models | Palantir's credentials and model RIDs, or a model server running |
 
 ### 3.2 First installation
 
@@ -99,17 +110,59 @@ cd /opt/devfactory/server/deploy
 sudo ./scripts/install.sh
 ```
 
-The first run creates the settings files and stops, because they are still empty. Fill them in:
+The first run creates the settings files, generates the API token, prepares the data folder
+(`/var/lib/devfactory`), builds the images and starts everything **in demo mode**. That way you check the network
+and the certificates before touching any credentials.
+
+Then choose the models and turn on the sign-in:
 
 ```bash
 sudo nano .env                      # DEVFACTORY_DOMAIN: the server's name
-sudo nano config/devfactory.env     # Foundry's address, models and public client id
+sudo nano config/devfactory.env     # the mode, its section and the company sign-in
 sudo ./scripts/install.sh
 ```
 
-The second run generates the API token, prepares the data folder (`/var/lib/devfactory`), builds the
-images, starts the services and checks them. You can run it as many times as you like: it only creates
-what is missing. The scripts print their messages in Spanish.
+Before starting, the script runs `devfactory check`, which **tries the settings for real**: it contacts the
+sign-in service and asks each model something. If anything fails, it says what and does not touch the version
+that is running. You can run the script as many times as you like: it only creates what is missing.
+
+#### With Palantir
+
+```ini
+DEVFACTORY_MODE=palantir
+DEVFACTORY_PALANTIR_URL=https://<company>.palantirfoundry.com
+DEVFACTORY_PALANTIR_API=openai
+DEVFACTORY_PALANTIR_MODEL_STRONG=<model RID>
+DEVFACTORY_PALANTIR_CLIENT_ID=<client id>
+DEVFACTORY_PALANTIR_CLIENT_SECRET=<secret>
+```
+
+The Palantir Foundry manual (`docs/palantir-foundry/manual.en.md`) says where each value comes from. For a first
+try, a fixed token in `DEVFACTORY_PALANTIR_TOKEN` can replace the client id and secret, but it expires.
+
+#### With a local model
+
+```ini
+DEVFACTORY_MODE=local
+DEVFACTORY_LOCAL_URL=http://host.docker.internal:11434/v1
+DEVFACTORY_LOCAL_MODEL_STRONG=<name of the model>
+```
+
+`host.docker.internal` is the server itself, seen from the container. A model on another machine uses that
+machine's address. The model server must accept connections from outside itself, and most only listen on
+`127.0.0.1` at first. With Ollama installed as a service, run `sudo systemctl edit ollama`, add these lines and
+restart it with `sudo systemctl restart ollama`:
+
+```ini
+[Service]
+Environment="OLLAMA_HOST=0.0.0.0"
+```
+
+> Ollama has no password. Block its port (11434) in the firewall for everybody but the Docker networks of this
+> server.
+
+Give the model a large context: with Ollama's default one, long files are cut without warning
+(`OLLAMA_CONTEXT_LENGTH`, in the same place).
 
 ### 3.3 The certificate on the PCs
 
@@ -132,25 +185,67 @@ explains the line to change, and nothing has to be installed on the PCs.
 
 1. From a PC, open `https://devfactory.lan/healthz`. It must answer `{"ok": true, ...}` with no
    certificate warning.
-2. In the extension, set `https://devfactory.lan`, click **Connect** and sign in to Foundry.
+2. In the extension, set `https://devfactory.lan`, click **Connect** and sign in with your company account.
 3. Ask something about an open file.
 
-## 4. Who can use it: authentication modes
+## 4. Who can use it: the company sign-in
 
-`DEVFACTORY_FOUNDRY_AUTH` decides whose Foundry permissions are used:
+Two separate things, and only the first one concerns the developers:
 
-| Mode | Who can call | Foundry secret on the server | When |
-|---|---|---|---|
-| `user` | Developers, each with their own Foundry sign-in | **None** | Recommended. The value in the template |
-| `mixed` | Developers and, with `DEVFACTORY_API_TOKEN`, the GitHub Actions runner | The service application's, in `config/devfactory.env` | If you want automatic reviews |
-| `service` | Anyone with `DEVFACTORY_API_TOKEN` | The service application's | Tests, or servers with no people |
+- **Who you are**: each developer signs in with their company e-mail, on the company's own page.
+- **Access to the models**: always the same one, the server's. Nobody needs a Palantir account or sees its
+  credentials.
 
-In `user` mode the server checks each token with Foundry, uses it for that request and never writes it
-anywhere. Foundry sees each person's usage, and each developer sees only their own tasks.
+![Sign-in](../../docs/img/sign-in-en.png)
 
-An unattended process cannot sign in through a browser, so GitHub Actions always needs a stored
-credential. In `mixed` mode it lives in one file on the server, readable only by root, and never on GitHub
-or the PCs.
+It works with any identity service that has OpenID Connect and allows public clients with PKCE: Microsoft
+Entra ID (Microsoft 365), Okta, Keycloak and others. **Google Workspace is not supported yet**: its desktop
+applications require a secret, and this sign-in uses none.
+
+### 4.1 Register the application
+
+Ask whoever manages the company's accounts for:
+
+| Field | Value |
+|---|---|
+| Client type | **Public** (native or desktop), with no secret |
+| Flow | *Authorization code* with PKCE, and refresh tokens |
+| Redirect address | `http://127.0.0.1:51789/callback` |
+| Scopes | `openid email profile offline_access` |
+
+In **Microsoft Entra ID**: *App registrations → New registration*, for accounts in this directory only; then
+*Authentication → Add a platform → Mobile and desktop applications*. Its form does not accept `http://127.0.0.1`
+(it has to be written in the *Manifest*), so it is easier to register `http://localhost:51789/callback` and set
+that same address in `DEVFACTORY_SIGNIN_REDIRECT_URI`.
+
+### 4.2 Fill in the settings
+
+```ini
+DEVFACTORY_SIGNIN_ISSUER=https://login.microsoftonline.com/<tenant id>/v2.0
+DEVFACTORY_SIGNIN_CLIENT_ID=<application id>
+DEVFACTORY_SIGNIN_EMAIL_DOMAINS=company.com
+```
+
+The issuer is the address that, followed by `/.well-known/openid-configuration`, shows the service's data in a
+browser. Do not use Entra's shared addresses (`common`, `organizations`): they accept accounts of other companies.
+
+### 4.3 What the server checks
+
+In every request: that the company signed the token, that it was issued for this application, that it has not
+expired and that the e-mail belongs to one of the allowed domains. It stores neither the token nor any password.
+Each developer sees only their own tasks. Whoever leaves the company loses access when their account is closed,
+at the latest when their current token expires (usually an hour).
+
+### 4.4 Programs that cannot sign in
+
+GitHub Actions and the command line use `DEVFACTORY_API_TOKEN`, which `install.sh` generates. Whoever has it can
+use the server and see everybody's tasks: do not hand it out to the developers.
+
+| The server listens on… | What it demands |
+|---|---|
+| Your own PC only | Nothing. If you set up the sign-in or the token, it asks for them |
+| The network, in `demo` mode | The sign-in or the API token |
+| The network, in `palantir` or `local` mode | The company sign-in. It does not start without it |
 
 ## 5. GitHub Actions: reviews and pull requests
 
@@ -158,21 +253,17 @@ Optional. The runner goes out to GitHub to collect work, so no port has to be op
 
 > Use it only with **private** repositories. A self-hosted runner executes whatever the workflows say.
 
-1. In Foundry, ask for a service application (*client credentials*) with the
-   `api:use-language-models-execute` permission.
-2. In `config/devfactory.env`, set `DEVFACTORY_FOUNDRY_AUTH=mixed`, `FOUNDRY_CLIENT_ID` and
-   `FOUNDRY_CLIENT_SECRET`.
-3. On GitHub: **Settings → Actions → Runners → New self-hosted runner**, and copy the registration token.
+1. On GitHub: **Settings → Actions → Runners → New self-hosted runner**, and copy the registration token.
    It lasts one hour.
-4. In `config/runner.env`, set `RUNNER_URL` (the repository or the organization) and `RUNNER_TOKEN`.
-5. Run `sudo ./scripts/install.sh --with-runner`. Afterwards you can delete `RUNNER_TOKEN`.
-6. Copy the workflows you want from `server/deploy/github/workflows/` to `.github/workflows/` in your
+2. In `config/runner.env`, set `RUNNER_URL` (the repository or the organization) and `RUNNER_TOKEN`.
+3. Run `sudo ./scripts/install.sh --with-runner`. Afterwards you can delete `RUNNER_TOKEN`.
+4. Copy the workflows you want from `server/deploy/github/workflows/` to `.github/workflows/` in your
    repository.
 
 | Workflow | When it runs | Result |
 |---|---|---|
 | `devfactory-review.yml` | When a pull request is opened or updated. Not for drafts or forks | A comment with the summary, and comments on the affected lines |
-| `devfactory-propose.yml` | By hand: **Actions → DevFactory - proponer → Run workflow** | A `devfactory/<number>` branch and a draft pull request |
+| `devfactory-propose.yml` | By hand: **Actions → DevFactory - propose → Run workflow** | A `devfactory/<number>` branch and a draft pull request |
 
 Good to know:
 
@@ -185,27 +276,34 @@ Good to know:
 ## 6. Settings reference
 
 On a server they go in `config/devfactory.env`; on your PC, in `server/.env`. After changing them, run
-`docker compose up -d` in `server/deploy`.
+`sudo ./scripts/install.sh` in `server/deploy`: it checks them before restarting.
 
-### Foundry
+### Models
 
 | Variable | Default | What it does |
 |---|---|---|
-| `DEVFACTORY_PROVIDER` | `mock` | `foundry`, or `mock` for the simulated model |
-| `DEVFACTORY_FOUNDRY_URL` | | `https://<company>.palantirfoundry.com` |
-| `DEVFACTORY_FOUNDRY_API` | `openai` | `openai` for GPT models, `anthropic` for Claude |
-| `DEVFACTORY_MODEL_STRONG` | | RID of the model for code, tests and reviews |
-| `DEVFACTORY_MODEL_FAST` | the strong one | RID of the model for documentation and translations |
-| `DEVFACTORY_FOUNDRY_AUTH` | `service` | `user`, `mixed` or `service` (see [section 4](#4-who-can-use-it-authentication-modes)) |
-| `DEVFACTORY_FOUNDRY_OAUTH_CLIENT_ID` | | Client id of the public application |
-| `DEVFACTORY_FOUNDRY_OAUTH_REDIRECT_URI` | `http://127.0.0.1:51789/callback` | Must match the application's |
-| `DEVFACTORY_FOUNDRY_OAUTH_SCOPES` | `api:use-language-models-execute api:admin-read offline_access` | Permissions requested at sign-in |
-| `DEVFACTORY_FOUNDRY_WHOAMI_PATH` | `/api/v2/admin/users/getCurrent` | Path used to check each token |
-| `FOUNDRY_CLIENT_ID`, `FOUNDRY_CLIENT_SECRET` | | Service application, only with `mixed` or `service` |
-| `FOUNDRY_TOKEN` | | A personal token, only for a quick test in `service` mode |
+| `DEVFACTORY_MODE` | `demo` | `demo`, `palantir` or `local`. The other mode's settings may stay filled in |
+| `DEVFACTORY_PALANTIR_URL` | | `https://<company>.palantirfoundry.com` |
+| `DEVFACTORY_PALANTIR_API` | `openai` | `openai` for GPT models, `anthropic` for Claude |
+| `DEVFACTORY_PALANTIR_MODEL_STRONG` | | RID of the model for code, tests and reviews |
+| `DEVFACTORY_PALANTIR_MODEL_FAST` | the strong one | RID of the model for documentation and translations |
+| `DEVFACTORY_PALANTIR_CLIENT_ID`, `DEVFACTORY_PALANTIR_CLIENT_SECRET` | | Credentials of the service application. The token is requested and renewed by itself |
+| `DEVFACTORY_PALANTIR_TOKEN` | | A fixed token, instead of the two above. If it is set, it is the one used |
+| `DEVFACTORY_LOCAL_URL` | `http://127.0.0.1:11434/v1` | Address of the model server, up to `/v1` |
+| `DEVFACTORY_LOCAL_MODEL_STRONG` | | Name of the model for code, tests and reviews |
+| `DEVFACTORY_LOCAL_MODEL_FAST` | the strong one | Name of the model for documentation and translations |
+| `DEVFACTORY_LOCAL_API_KEY` | | Only if the model server asks for one |
+| `DEVFACTORY_REASONING_EFFORT` | | Reasoning level, if the model accepts one. `none` skips it in some local models |
 
-The code also accepts the providers `ollama`, `openai`, `azure` and `anthropic`. They are not part of this
-project's architecture and are not covered here.
+### Company sign-in
+
+| Variable | Default | What it does |
+|---|---|---|
+| `DEVFACTORY_SIGNIN_ISSUER` | | Address of the identity service. Empty = no sign-in |
+| `DEVFACTORY_SIGNIN_CLIENT_ID` | | Id of the registered application |
+| `DEVFACTORY_SIGNIN_EMAIL_DOMAINS` | | Allowed e-mail domains, separated by commas |
+| `DEVFACTORY_SIGNIN_REDIRECT_URI` | `http://127.0.0.1:51789/callback` | Must match the application's |
+| `DEVFACTORY_SIGNIN_SCOPES` | `openid email profile offline_access` | Without `offline_access`, people sign in again each time the token expires |
 
 ### Server and limits
 
@@ -215,13 +313,12 @@ project's architecture and are not covered here.
 | `DEVFACTORY_API_TOKEN` | | Token for the runner and the command line; 24 characters or more. `install.sh` generates it |
 | `DEVFACTORY_HOST`, `DEVFACTORY_PORT` | `127.0.0.1`, `8080` | Listening address. Docker sets its own |
 | `DEVFACTORY_DATA_DIR` | `workspace/devfactory` | Folder of the full tasks. In Docker, `DEVFACTORY_DATA` in `.env` |
-| `DEVFACTORY_ASSIST_CONCURRENCY` | `4` | Assistant requests at the same time |
+| `DEVFACTORY_ASSIST_CONCURRENCY` | `4` | Assistant requests at the same time. With a local model, no more than it can take |
 | `DEVFACTORY_MAX_REQUEST_BYTES` | `4000000` | Largest request |
 | `DEVFACTORY_MAX_CONTEXT_CHARS` | `400000` | Characters of all the files in a request |
 | `DEVFACTORY_MAX_OUTPUT_TOKENS` | `16000` | Longest model answer |
 | `DEVFACTORY_MAX_TOKENS_PER_JOB` | `600000` | Token ceiling per request or task |
 | `DEVFACTORY_REQUEST_TIMEOUT` | `1800` | Seconds to wait for the model |
-| `DEVFACTORY_REASONING_EFFORT` | | Reasoning level, if the model accepts one |
 | `HTTPS_PROXY`, `NO_PROXY` | | Corporate proxy |
 
 ### Full tasks
@@ -267,6 +364,7 @@ Installing the server also gives you the `devfactory` command:
 
 | Command | What it does |
 |---|---|
+| `devfactory check` | Tries the settings for real: the sign-in and each model |
 | `devfactory serve` | Starts the server |
 | `devfactory run "<task>"` | Runs a full task on this PC, with no server |
 | `devfactory submit "<task>" --wait` | Sends it to a server, waits and downloads the result |
@@ -274,7 +372,7 @@ Installing the server also gives you the `devfactory` command:
 | `devfactory fetch <id>` | Downloads a finished task |
 
 Before any of them, `--env-file <file>` loads the settings from a file. `submit`, `status` and `fetch` use
-`DEVFACTORY_URL` and `DEVFACTORY_API_TOKEN`, so the server must be in `mixed` or `service` mode.
+`DEVFACTORY_URL` and `DEVFACTORY_API_TOKEN`.
 
 With no Python installed: `server/clients/devfactory.ps1` does the same as `submit --wait` in PowerShell,
 and `server/clients/devfactory.http` has example calls for the Visual Studio HTTP editor.
@@ -286,7 +384,7 @@ All routes except `/healthz` and `/v1/info` need `Authorization: Bearer <token>`
 | Route | Send | Returns |
 |---|---|---|
 | `GET /healthz` | | Whether it is running and how many tasks are waiting |
-| `GET /v1/info` | | Authentication mode, how to sign in and what it supports |
+| `GET /v1/info` | | Which models answer, how to sign in and what it supports |
 | `GET /v1/whoami` | | Your user and the models |
 | `POST /v1/assist/ask` | `question`, `files`, `selection` | `answer`, `tokens` |
 | `POST /v1/assist/ask/stream` | The same | The answer as it is written, one JSON object per line |
@@ -300,7 +398,7 @@ All routes except `/healthz` and `/v1/info` need `Authorization: Bearer <token>`
 
 `kind` is `edit`, `tests`, `fix`, `refactor` or `document`. Each file is
 `{"path": "src/Calc.cs", "content": "..."}`, up to 60 per request. An example, with the server running on
-your PC in simulated mode:
+your PC in demo mode:
 
 ```powershell
 $body = @{ question = "What does it do?"; files = @(@{ path = "a.py"; content = "print(1)" }) } | ConvertTo-Json -Depth 5
@@ -311,10 +409,10 @@ Invoke-RestMethod -Method Post -Uri http://localhost:8080/v1/assist/ask -Content
 |---|---|
 | 400 | The request is not valid; the message says why |
 | 401 | Sign-in missing, expired or rejected |
-| 403 | Foundry does not let that user use the model |
+| 403 | The model service does not let the server use that model |
 | 413 | The request is too large, or it used up its tokens |
-| 429 | Foundry's usage limit, or 20 tasks already waiting |
-| 502 | Foundry failed, could not be reached, or its answer could not be used |
+| 429 | The model service's usage limit, or 20 tasks already waiting |
+| 502 | The model or the sign-in service failed or could not be reached, or the answer could not be used |
 | 503 | The agents are switched off, or a setting is missing |
 
 ## 10. Day-to-day operation
@@ -327,7 +425,8 @@ Run these from `server/deploy`:
 | Logs | `sudo docker compose logs -f devfactory` (or `caddy`, `runner`) |
 | Update | `sudo ./scripts/update.sh`: makes a backup, downloads the code, rebuilds and restarts |
 | Back up | `sudo ./scripts/backup.sh`: leaves it in `/var/backups/devfactory` and keeps the latest 14 |
-| Apply new settings | `sudo docker compose up -d` |
+| Try the settings | `sudo docker compose run --rm --no-deps devfactory check` |
+| Apply new settings | `sudo ./scripts/install.sh` |
 | Emergency stop | `sudo docker compose stop devfactory` |
 | Reject new work only | `DEVFACTORY_ENABLED=false` and `sudo docker compose up -d` |
 
@@ -344,8 +443,8 @@ as the server itself.
 into `server/deploy`, and run `install.sh`. `caddy-data.tgz` goes into the `devfactory_caddy-data` volume;
 without it, Caddy creates a new authority and its certificate has to be installed on the PCs again.
 
-**Restarts.** A running task is lost and marked as failed. Tasks waiting are kept, except those of signed-in
-developers: their token was only in memory, so they have to be sent again.
+**Restarts.** A running task is lost and marked as failed. Tasks waiting are kept and run
+afterwards.
 
 **Old tasks.** They are not deleted by themselves. To delete, permanently, those older than 60 days:
 
@@ -357,33 +456,35 @@ sudo find /var/lib/devfactory/jobs -mindepth 1 -maxdepth 1 -mtime +60 -exec rm -
 
 | Risk | Protection |
 |---|---|
-| Someone steals Foundry's secret | In `user` mode there is none. In `mixed`, it is in one file with 600 permissions |
-| Someone on the network uses the API | HTTPS and a Foundry sign-in, or the API token |
+| Someone steals Palantir's credentials | They are in one file of the server with 600 permissions. They never reach the PCs, GitHub, the logs or the answers |
+| Someone on the network uses the API | HTTPS and the company sign-in, or the API token |
 | Tokens travelling in the clear | Only Caddy opens ports, and only for HTTPS |
 | A developer sees another's work | Each one lists only their own tasks |
 | A model proposes writing where it should not | Paths are checked on the server and again in the extension: nothing outside the repository or in `.git` |
 | Malicious instructions inside the code | The agents have no tools and no access to the system: they only return text, which a person reviews |
-| A workflow reaches Foundry's secret | The runner receives only the API token and has no access to Docker |
+| A workflow reaches Palantir's credentials | The runner receives only the API token and has no access to Docker |
 | Runaway spending | Token ceiling per request, limited concurrency and a queue of 20 tasks |
 
 The server **refuses to start** if it listens on the network without checking who calls, or with the `local`
 sandbox.
 
-Keep in mind that **the code you send leaves the company's network** towards Foundry, under your contract's
-terms. Get the security team's approval before using it with internal code.
+Keep in mind that in `palantir` mode **the code you send leaves the company's network** towards Foundry, under
+your contract's terms: get the security team's approval before using it with internal code. In `local` mode it
+goes no further than your model server.
 
 ## 12. Troubleshooting
 
 | Symptom | Likely cause and solution |
 |---|---|
-| `install.sh` stops with "Rellena config/devfactory.env" | Foundry's address or the models are not filled in |
-| `DEVFACTORY_API_TOKEN (24+ characters) is required` | It listens on the network with no token. Run `install.sh` again |
+| "Fix config/devfactory.env and run this script again" | The check failed. The `FAIL` line, or the error above it, says what to change |
+| "`DEVFACTORY_…` is no longer used" | The settings are from an earlier version. The message says the new name |
 | Certificate warning on a PC | Caddy's certificate is not installed on it ([section 3.3](#33-the-certificate-on-the-pcs)) |
-| "The server has no Foundry application configured" | `DEVFACTORY_FOUNDRY_OAUTH_CLIENT_ID` is missing |
-| Foundry's sign-in page shows a redirect error | The application's redirect address does not match `DEVFACTORY_FOUNDRY_OAUTH_REDIRECT_URI` |
-| 401 right after signing in | The token check failed: review the `api:admin-read` permission and `DEVFACTORY_FOUNDRY_WHOAMI_PATH` |
-| 403 | The user has no access to that model in Foundry |
-| 502 "Foundry could not be reached" | No outgoing connection. Check the firewall or set `HTTPS_PROXY` |
+| "The company sign-in service cannot be used" | Wrong issuer, or no way out to it. Open `<issuer>/.well-known/openid-configuration` from the server |
+| The sign-in page shows a redirect error | The application's address does not match `DEVFACTORY_SIGNIN_REDIRECT_URI` |
+| "… is not a company account" | The e-mail's domain is not in `DEVFACTORY_SIGNIN_EMAIL_DOMAINS` |
+| "The sign-in service sent no ID token" | `openid` is missing in `DEVFACTORY_SIGNIN_SCOPES` |
+| 403 | Palantir's service application has no access to that model |
+| The model service cannot be reached | `palantir`: check the firewall or set `HTTPS_PROXY`. `local`: check that it is running and listens beyond `127.0.0.1` ([section 3.2](#32-first-installation)) |
 | 502 "The model's answer could not be used" | The answer was cut off. Send fewer files or raise `DEVFACTORY_MAX_OUTPUT_TOKENS` |
 | "Install the extra" | Claude models need the `anthropic` extra: `pip install -e ".[anthropic]"` (already in the Docker image) |
 | The workflow stays in *Queued* | The runner is stopped or lacks the `devfactory` label: **Settings → Actions → Runners** |
@@ -392,10 +493,10 @@ terms. Get the security team's approval before using it with internal code.
 
 | Piece | Status |
 |---|---|
-| API, authentication, limits and tasks | Automated tests with the simulated model and a simulated Foundry |
+| API, sign-in, limits, tasks and the three modes | Automated tests with stand-ins for Palantir, the model server and the identity service |
 | Review and pull request from GitHub Actions | Automated tests against the real API and a simulated GitHub |
 | Docker files, workflows and scripts | Checked for consistency and syntax. **Not yet run on a machine with Docker** |
-| A real Foundry | **Not tested yet**: it needs the applications described in the Palantir Foundry manual |
+| A real Palantir, local model and company sign-in | **Not tested yet**: `devfactory check` is the first test of your own |
 
 Do the first installation on a test machine and follow [section 3.4](#34-check-it) before opening it to the
 team. To run the tests: `.\dev.ps1 test server`.

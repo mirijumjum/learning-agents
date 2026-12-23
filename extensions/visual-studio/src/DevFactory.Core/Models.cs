@@ -13,11 +13,12 @@ public static class Json
     };
 }
 
-public sealed record ServerInfo(string Name, string Version, string Auth, bool Enabled, IReadOnlyList<string> Kinds, FoundryInfo? Foundry);
+public sealed record ServerInfo(string Name, string Version, string Mode, string Auth, bool Enabled, IReadOnlyList<string> Kinds, SignInInfo? SignIn);
 
-public sealed record FoundryInfo(string Url, string AuthorizeUrl, string TokenUrl, string ClientId, string Scopes, string RedirectUri);
+/// <summary>How to sign in with the company account (OpenID Connect).</summary>
+public sealed record SignInInfo(string Issuer, string AuthorizeUrl, string TokenUrl, string ClientId, string Scopes, string RedirectUri);
 
-public sealed record WhoAmI(string User, string Auth, string Provider, IReadOnlyDictionary<string, string> Models);
+public sealed record WhoAmI(string User, string Auth, string Mode, IReadOnlyDictionary<string, string> Models);
 
 public sealed record SourceFile(string Path, string Content);
 

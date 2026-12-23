@@ -6,11 +6,11 @@ namespace DevFactory.Core.Tests;
 
 public class SignInTests
 {
-    private static FoundryInfo Foundry(int port) => new(
-        "https://example.palantirfoundry.com",
-        "https://example.palantirfoundry.com/multipass/api/oauth2/authorize",
-        "https://example.palantirfoundry.com/multipass/api/oauth2/token",
-        "public-client", "api:use-language-models-execute offline_access", $"http://127.0.0.1:{port}/callback");
+    private static SignInInfo Company(int port) => new(
+        "https://login.company.com",
+        "https://login.company.com/authorize",
+        "https://login.company.com/token",
+        "public-client", "openid email offline_access", $"http://127.0.0.1:{port}/callback");
 
     private static int FreePort()
     {
@@ -24,18 +24,18 @@ public class SignInTests
     [Fact]
     public void Pkce_matches_the_rfc_7636_example()
     {
-        Assert.Equal("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM", FoundrySignIn.Challenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"));
-        var (verifier, challenge) = FoundrySignIn.CreatePkce();
+        Assert.Equal("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM", CompanySignIn.Challenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"));
+        var (verifier, challenge) = CompanySignIn.CreatePkce();
         Assert.Equal(43, verifier.Length);
-        Assert.Equal(FoundrySignIn.Challenge(verifier), challenge);
+        Assert.Equal(CompanySignIn.Challenge(verifier), challenge);
     }
 
     [Fact]
     public async Task Sign_in_uses_pkce_ignores_foreign_requests_and_sends_no_secret()
     {
-        var foundry = Foundry(FreePort());
-        var token = new FakeHttp((_, _) => FakeHttp.Json("""{"access_token":"access-1","expires_in":3600,"refresh_token":"refresh-1"}"""));
-        var signIn = new FoundrySignIn(foundry, token);
+        var info = Company(FreePort());
+        var token = new FakeHttp((_, _) => FakeHttp.Json("""{"id_token":"token-1","expires_in":3600,"refresh_token":"refresh-1"}"""));
+        var signIn = new CompanySignIn(info, token);
         string? authorize = null;
         var pages = new List<HttpStatusCode>();
 
@@ -45,8 +45,8 @@ public class SignInTests
             var query = HttpUtility.ParseQueryString(new Uri(url).Query);
             using var browser = new HttpClient();
             // Another page tries its luck first: wrong state, then an unrelated path.
-            pages.Add((await browser.GetAsync($"{foundry.RedirectUri}?code=evil&state=guess")).StatusCode);
-            pages.Add((await browser.GetAsync(foundry.RedirectUri.Replace("/callback", "/other"))).StatusCode);
+            pages.Add((await browser.GetAsync($"{info.RedirectUri}?code=evil&state=guess")).StatusCode);
+            pages.Add((await browser.GetAsync(info.RedirectUri.Replace("/callback", "/other"))).StatusCode);
             pages.Add((await browser.GetAsync($"{query["redirect_uri"]}?code=the-code&state={Uri.EscapeDataString(query["state"]!)}")).StatusCode);
         }
 
@@ -54,13 +54,13 @@ public class SignInTests
         var tokens = await signIn.SignInAsync(url => browsing = Browser(url), CancellationToken.None);
         await browsing!;
 
-        Assert.Equal(("access-1", "refresh-1"), (tokens.AccessToken, tokens.RefreshToken));
+        Assert.Equal(("token-1", "refresh-1"), (tokens.Token, tokens.RefreshToken));
         Assert.Equal([HttpStatusCode.BadRequest, HttpStatusCode.NotFound, HttpStatusCode.OK], pages);
         var query = HttpUtility.ParseQueryString(new Uri(authorize!).Query);
         Assert.Equal(("code", "S256", "public-client"), (query["response_type"], query["code_challenge_method"], query["client_id"]));
         var form = HttpUtility.ParseQueryString(token.Requests.Single().Body);
         Assert.Equal("the-code", form["code"]);
-        Assert.Equal(query["code_challenge"], FoundrySignIn.Challenge(form["code_verifier"]!));
+        Assert.Equal(query["code_challenge"], CompanySignIn.Challenge(form["code_verifier"]!));
         Assert.Null(form["client_secret"]);
     }
 
@@ -75,27 +75,27 @@ public class SignInTests
             calls++;
             return form["refresh_token"] switch
             {
-                "refresh-1" => FakeHttp.Json("""{"access_token":"access-2","expires_in":3600,"refresh_token":"refresh-2"}"""),
+                "refresh-1" => FakeHttp.Json("""{"id_token":"token-2","expires_in":3600,"refresh_token":"refresh-2"}"""),
                 _ => FakeHttp.Json("{}", HttpStatusCode.BadRequest),
             };
         });
-        var signIn = new FoundrySignIn(Foundry(1), token);
+        var signIn = new CompanySignIn(Company(1), token);
         try
         {
             // A sign-in made earlier left refresh-1 on disk.
-            var first = new FoundrySession(store);
-            typeof(FoundrySession).GetMethod("Keep", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
-                .Invoke(first, [new FoundryTokens("access-1", DateTimeOffset.UtcNow.AddHours(1), "refresh-1")]);
+            var first = new SignInSession(store);
+            typeof(SignInSession).GetMethod("Keep", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+                .Invoke(first, [new SignInTokens("token-1", DateTimeOffset.UtcNow.AddHours(1), "refresh-1")]);
             Assert.DoesNotContain("refresh-1", File.ReadAllText(store));
 
-            var restarted = new FoundrySession(store);
-            Assert.Equal("access-2", await restarted.GetAccessTokenAsync(signIn, false, CancellationToken.None));
-            Assert.Equal("access-2", await restarted.GetAccessTokenAsync(signIn, false, CancellationToken.None));
+            var restarted = new SignInSession(store);
+            Assert.Equal("token-2", await restarted.GetTokenAsync(signIn, false, CancellationToken.None));
+            Assert.Equal("token-2", await restarted.GetTokenAsync(signIn, false, CancellationToken.None));
             Assert.Equal(1, calls); // cached until it is about to expire
 
             // The used refresh-1 was replaced by refresh-2 on disk; refresh-2 is refused here: signed out.
-            var again = new FoundrySession(store);
-            Assert.Null(await again.GetAccessTokenAsync(signIn, false, CancellationToken.None));
+            var again = new SignInSession(store);
+            Assert.Null(await again.GetTokenAsync(signIn, false, CancellationToken.None));
             Assert.False(File.Exists(store));
             Assert.False(again.IsSignedIn);
         }
@@ -106,11 +106,36 @@ public class SignInTests
     }
 
     [Fact]
+    public async Task A_token_is_renewed_by_its_own_date_and_an_unavailable_service_does_not_sign_out()
+    {
+        static string IdToken(DateTimeOffset expires) =>
+            $"e30.{Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes($$"""{"exp":{{expires.ToUnixTimeSeconds()}}}""")).TrimEnd('=')}.x";
+        var soon = IdToken(DateTimeOffset.UtcNow.AddSeconds(30));
+        var later = IdToken(DateTimeOffset.UtcNow.AddHours(1));
+        var calls = 0;
+        var service = new FakeHttp((_, _) => ++calls switch
+        {
+            1 => FakeHttp.Json($$"""{"id_token":"{{soon}}","expires_in":3600,"refresh_token":"r"}"""),
+            2 => FakeHttp.Json("{}", HttpStatusCode.ServiceUnavailable),
+            _ => FakeHttp.Json($$"""{"id_token":"{{later}}","expires_in":1}"""),
+        });
+        var signIn = new CompanySignIn(Company(1), service);
+        var session = new SignInSession(Path.Combine(Path.GetTempPath(), $"devfactory-test-{Guid.NewGuid():N}.bin")) { Remember = false };
+        typeof(SignInSession).GetMethod("Keep", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+            .Invoke(session, [await signIn.RefreshAsync("code", CancellationToken.None)]);
+
+        await Assert.ThrowsAsync<HttpRequestException>(() => session.GetTokenAsync(signIn, false, CancellationToken.None));
+        Assert.Equal(later, await session.GetTokenAsync(signIn, false, CancellationToken.None));
+        Assert.Equal(later, await session.GetTokenAsync(signIn, false, CancellationToken.None));
+        Assert.Equal(3, calls);
+    }
+
+    [Fact]
     public async Task Server_client_retries_once_with_a_fresh_token_after_401()
     {
         var server = new FakeHttp((request, _) => request.Headers.Authorization!.Parameter == "new"
-            ? FakeHttp.Json("""{"user":"ana","auth":"foundry","provider":"foundry","models":{}}""")
-            : FakeHttp.Json("""{"error":"Foundry rejected your sign-in","auth":"foundry"}""", HttpStatusCode.Unauthorized));
+            ? FakeHttp.Json("""{"user":"ana","auth":"company","mode":"palantir","models":{}}""")
+            : FakeHttp.Json("""{"error":"Your sign-in expired","auth":"sign_in"}""", HttpStatusCode.Unauthorized));
         var asked = new List<bool>();
         using var client = new ServerClient(new Uri("http://localhost:8080"), (force, _) =>
         {
@@ -125,11 +150,11 @@ public class SignInTests
     [Fact]
     public async Task Server_client_reports_a_needed_sign_in()
     {
-        var server = new FakeHttp((_, _) => FakeHttp.Json("""{"error":"Sign in to Foundry from the IDE.","auth":"foundry"}""", HttpStatusCode.Unauthorized));
+        var server = new FakeHttp((_, _) => FakeHttp.Json("""{"error":"Sign in with your company account.","auth":"sign_in"}""", HttpStatusCode.Unauthorized));
         using var client = new ServerClient(new Uri("http://localhost:8080"), (_, _) => Task.FromResult<string?>(null), server);
         var error = await Assert.ThrowsAsync<ApiException>(() => client.WhoAmIAsync(CancellationToken.None));
         Assert.True(error.NeedsSignIn);
-        Assert.Contains("Sign in to Foundry", error.Message);
+        Assert.Contains("company account", error.Message);
     }
 
     [Fact]

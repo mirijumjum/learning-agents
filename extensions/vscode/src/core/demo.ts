@@ -176,11 +176,11 @@ export class DemoClient implements DevFactoryApi {
   ) {}
 
   async info(): Promise<ServerInfo> {
-    return { name: "DevFactory", version: "demo", auth: "demo", enabled: true, kinds: [...KINDS], languages: ["en"], features: ["ask_stream"] };
+    return { name: "DevFactory", version: "demo", mode: "demo", auth: "demo", enabled: true, kinds: [...KINDS], languages: ["en"], features: ["ask_stream"] };
   }
 
   async whoami(): Promise<WhoAmI> {
-    return { user: t("demo"), auth: "demo", provider: "demo", models: { strong: "demo", fast: "demo" } };
+    return { user: t("demo"), auth: "demo", mode: "demo", models: { strong: "demo", fast: "demo" } };
   }
 
   async ask(request: AskRequest, signal?: AbortSignal): Promise<AskResponse> {
@@ -194,7 +194,7 @@ export class DemoClient implements DevFactoryApi {
     }
     return {
       answer: t(
-        "**Demo mode.** This answer is always the same: Patogramer is not connected to a server or to Palantir Foundry, so no model has read your code.\n\nWhat you can try:\n\n- **Edit**, **Tests**, **Fix**, **Refactor** and **Document** propose a comment in the open file (above the selection, if there is one). It appears in the file as a green line, with Keep and Discard above it; or write another message to refine it.\n- **Review changes** gives an example finding on your first uncommitted change.\n- **Full task** shows simulated progress and gives you a small zip.\n\nTo use the real agents, turn off demo mode and connect to your DevFactory server.",
+        "**Demo mode.** This answer is always the same: Patogramer is not connected to a server, so no model has read your code.\n\nWhat you can try:\n\n- **Edit**, **Tests**, **Fix**, **Refactor** and **Document** propose a comment in the open file (above the selection, if there is one). It appears in the file as a green line, with Keep and Discard above it; or write another message to refine it.\n- **Review changes** gives an example finding on your first uncommitted change.\n- **Full task** shows simulated progress and gives you a small zip.\n\nTo use the real agents, turn off demo mode and connect to your DevFactory server.",
       ),
       tokens: 0,
     };

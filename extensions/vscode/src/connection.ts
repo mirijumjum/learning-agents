@@ -1,8 +1,8 @@
-// The connection to the DevFactory server (or the demo): who we are, the Foundry sign-in and the API token.
+// The connection to the DevFactory server (or the demo): who we are, the company sign-in and the API token.
 import * as vscode from "vscode";
 import { DemoClient } from "./core/demo";
-import { FoundrySession, sessionKey } from "./core/foundrySession";
-import { FoundrySignIn } from "./core/foundrySignIn";
+import { SignInSession, sessionKey } from "./core/signInSession";
+import { CompanySignIn } from "./core/companySignIn";
 import { t } from "./core/i18n";
 import type { ServerInfo, WhoAmI } from "./core/models";
 import { ApiError, DevFactoryApi, ServerClient } from "./core/serverClient";
@@ -16,8 +16,8 @@ export class Connection {
   info: ServerInfo | undefined;
   who: WhoAmI | undefined;
   error = "";
-  private session: FoundrySession | undefined;
-  private signInHelper: FoundrySignIn | undefined;
+  private session: SignInSession | undefined;
+  private signInHelper: CompanySignIn | undefined;
 
   constructor(
     private readonly host: Host,
@@ -43,15 +43,9 @@ export class Connection {
 
   private async tokenFor(forceRefresh: boolean): Promise<string | undefined> {
     if (this.session && this.signInHelper) {
-      const token = await this.session.getAccessToken(this.signInHelper, forceRefresh);
-      if (token) {
-        return token;
-      }
+      return this.session.getToken(this.signInHelper, forceRefresh); // with a sign-in, never the shared token
     }
-    if (this.info?.auth !== "user") {
-      return (await this.secrets.get(API_TOKEN_KEY)) || process.env.DEVFACTORY_API_TOKEN || undefined;
-    }
-    return undefined;
+    return (await this.secrets.get(API_TOKEN_KEY)) || process.env.DEVFACTORY_API_TOKEN || undefined;
   }
 
   /** Reads the server's settings and who we are (or starts the demo). `quiet` keeps errors in the panel only. */
@@ -71,9 +65,9 @@ export class Connection {
       const info = await client.info();
       this.client = client;
       this.info = info;
-      if (info.foundry) {
-        this.signInHelper = new FoundrySignIn(info.foundry);
-        this.session = new FoundrySession(this.secrets, sessionKey(info.foundry.url), current.remember);
+      if (info.sign_in) {
+        this.signInHelper = new CompanySignIn(info.sign_in);
+        this.session = new SignInSession(this.secrets, sessionKey(info.sign_in.issuer), current.remember);
       }
       await this.refreshWho();
       return true;
@@ -103,9 +97,8 @@ export class Connection {
     if (!this.client) {
       return;
     }
-    const canSend = (this.session && (await this.session.isSignedIn())) || (this.info?.auth !== "user" && (await this.tokenFor(false)));
-    if (!canSend && this.info?.foundry) {
-      return; // nothing to send yet: the panel offers the Foundry sign-in
+    if (this.session && !(await this.session.isSignedIn())) {
+      return; // the panel offers the sign-in
     }
     try {
       this.who = await this.client.whoami();
@@ -130,15 +123,22 @@ export class Connection {
       return;
     }
     if (!this.session || !this.signInHelper) {
-      void vscode.window.showInformationMessage(t("This server does not use the Foundry sign-in: use the API token (Patogramer: Save the API token)."));
+      void vscode.window.showInformationMessage(t("This server has no company sign-in: use the API token (Patogramer: Save the API token)."));
       return;
     }
     const session = this.session;
     const helper = this.signInHelper;
     await this.host.withBusy(t("Waiting for the sign-in in the browser…"), async (signal) => {
       await session.signIn(helper, (url) => vscode.env.openExternal(vscode.Uri.parse(url, true)), signal);
-      await this.refreshWho();
-      this.host.say(this.who ? t("Signed in as {0}.", this.who.user) : t("Signed in."));
+      try {
+        this.who = await this.client!.whoami();
+      } catch (error) {
+        if (error instanceof ApiError && error.needsSignIn) {
+          await session.signOut(); // the server does not take this account: the error says why
+        }
+        throw error;
+      }
+      this.host.say(t("Signed in as {0}.", this.who.user));
     });
   }
 
@@ -147,7 +147,7 @@ export class Connection {
     if (!this.demo) {
       this.who = undefined;
     }
-    this.host.say(t("Signed out of Foundry."));
+    this.host.say(t("Signed out."));
     this.host.notify();
   }
 
@@ -157,7 +157,7 @@ export class Connection {
       return;
     }
     this.who = undefined;
-    void vscode.window.showWarningMessage(`Patogramer: ${message}`, t("Sign in to Foundry")).then((choice) => {
+    void vscode.window.showWarningMessage(`Patogramer: ${message}`, t("Sign in")).then((choice) => {
       if (choice) {
         void this.signIn();
       }
@@ -167,7 +167,7 @@ export class Connection {
   async setApiToken(): Promise<void> {
     const token = await vscode.window.showInputBox({
       title: t("DevFactory API token"),
-      prompt: t("Only for servers in service or mixed mode. It is kept in the system's secure store. Leave it empty to delete it."),
+      prompt: t("Only for servers without the company sign-in. It is kept in the system's secure store. Leave it empty to delete it."),
       password: true,
       ignoreFocusOut: true,
     });
@@ -190,7 +190,8 @@ export class Connection {
       demo: this.demo,
       error: this.error,
       auth: this.info?.auth ?? "",
-      foundry: Boolean(this.info?.foundry),
+      mode: this.info?.mode ?? "",
+      signIn: Boolean(this.session),
       user: this.who?.user ?? "",
       enabled: this.info?.enabled ?? true,
     };
@@ -202,7 +203,7 @@ export class Connection {
       return { text: "$(sync~spin) Patogramer", tooltip: busy };
     }
     if (this.demo) {
-      return { text: `$(beaker) Patogramer ${t("demo")}`, tooltip: t("Demo mode: no server or Foundry. Everything is an example.") };
+      return { text: `$(beaker) Patogramer ${t("demo")}`, tooltip: t("Demo mode: no server or model. Everything is an example.") };
     }
     if (this.who) {
       return { text: "$(hubot) Patogramer", tooltip: t("Connected to {0} as {1}", this.client?.baseUrl ?? "", this.who.user) };

@@ -9,13 +9,13 @@ public sealed class ApiException(HttpStatusCode status, string message, bool nee
 {
     public HttpStatusCode Status { get; } = status;
 
-    /// <summary>The server asked for a (new) Foundry sign-in.</summary>
+    /// <summary>The server asked for a (new) company sign-in.</summary>
     public bool NeedsSignIn { get; } = needsSignIn;
 }
 
 /// <summary>
-/// Gives the bearer token for the server: the developer's Foundry token (user mode), the API token
-/// (service mode) or nothing. <c>forceRefresh</c> is true after the server rejected the last one.
+/// Gives the bearer token for the server: the developer's company sign-in, the API token
+/// or nothing. <c>forceRefresh</c> is true after the server rejected the last one.
 /// </summary>
 public delegate Task<string?> TokenProvider(bool forceRefresh, CancellationToken cancellationToken);
 
@@ -29,7 +29,7 @@ public sealed class ServerClient : IDisposable
     {
         if (baseAddress.Scheme != Uri.UriSchemeHttps && !(baseAddress.Scheme == Uri.UriSchemeHttp && baseAddress.IsLoopback))
         {
-            // The Foundry token travels in every request: never over plain http beyond this machine.
+            // The sign-in travels in every request: never over plain http beyond this machine.
             throw new ArgumentException("Use https:// for a server on another machine (http:// only for localhost).");
         }
         http = handler is null ? new HttpClient() : new HttpClient(handler);
@@ -121,7 +121,7 @@ public sealed class ServerClient : IDisposable
             using var document = JsonDocument.Parse(text);
             var root = document.RootElement;
             var message = root.TryGetProperty("error", out var error) ? error.GetString() : null;
-            var signIn = root.TryGetProperty("auth", out var auth) && auth.GetString() == "foundry";
+            var signIn = root.TryGetProperty("auth", out var auth) && auth.GetString() == "sign_in";
             return ($"{(int)response.StatusCode}: {message ?? text}", signIn);
         }
         catch (JsonException)

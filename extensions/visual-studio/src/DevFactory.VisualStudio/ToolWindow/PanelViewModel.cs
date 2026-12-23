@@ -53,7 +53,7 @@ internal sealed class PanelViewModel : NotifyPropertyChangedObject
         serverUrl = settings.ServerUrl;
         rememberSignIn = settings.RememberSignIn;
         ConnectCommand = new AsyncCommand((_, ct) => RunAsync("Conectando…", ConnectAsync, ct));
-        SignInCommand = new AsyncCommand((_, ct) => RunAsync("Abre el navegador e inicia sesión en Foundry…", SignInAsync, ct));
+        SignInCommand = new AsyncCommand((_, ct) => RunAsync("Abre el navegador e inicia sesión con tu cuenta de empresa…", SignInAsync, ct));
         SignOutCommand = new AsyncCommand((_, ct) => RunAsync("", SignOutAsync, ct));
         AddActiveFileCommand = new AsyncCommand(async (_, context, ct) =>
         {
@@ -350,10 +350,10 @@ internal sealed class PanelViewModel : NotifyPropertyChangedObject
         }
         catch (ApiException ex) when (ex.NeedsSignIn)
         {
-            Status = "Inicia sesión en Foundry (botón «Iniciar sesión») y vuelve a intentarlo.";
+            Status = "Inicia sesión con tu cuenta de empresa (botón «Iniciar sesión») y vuelve a intentarlo.";
             await RefreshSignInAsync();
         }
-        catch (Exception ex) when (ex is ApiException or SignInException or InvalidOperationException or IOException or UnauthorizedAccessException or ArgumentException)
+        catch (Exception ex) when (ex is ApiException or SignInException or HttpRequestException or InvalidOperationException or IOException or UnauthorizedAccessException or ArgumentException)
         {
             Status = ex.Message;
         }
@@ -396,16 +396,16 @@ internal sealed class PanelViewModel : NotifyPropertyChangedObject
 
     private async Task RefreshSignInAsync()
     {
-        if (service?.Info is not { } info)
+        if (service?.Info is null)
         {
             return;
         }
-        var needsFoundry = service.UsesFoundrySignIn;
-        ShowSignIn = needsFoundry && !service.IsSignedIn;
-        ShowSignOut = needsFoundry && service.IsSignedIn;
-        if (needsFoundry && !service.IsSignedIn)
+        var needsSignIn = service.UsesCompanySignIn;
+        ShowSignIn = needsSignIn && !service.IsSignedIn;
+        ShowSignOut = needsSignIn && service.IsSignedIn;
+        if (needsSignIn && !service.IsSignedIn)
         {
-            Connection = $"Conectado a {service.Client.BaseAddress.Host}. Falta iniciar sesión en Foundry.";
+            Connection = $"Conectado a {service.Client.BaseAddress.Host}. Falta iniciar sesión con tu cuenta de empresa.";
             return;
         }
         try
@@ -413,15 +413,20 @@ internal sealed class PanelViewModel : NotifyPropertyChangedObject
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
             var me = await service.Client.WhoAmIAsync(timeout.Token);
             var model = me.Models.TryGetValue("strong", out var m) ? m.Split('.').Last() : "?";
-            Connection = me.Auth == "foundry"
-                ? $"Conectado como {me.User} (sesión de Foundry). Modelo: {model}."
-                : $"Conectado ({info.Auth}). Modelo: {model}.";
+            var source = me.Mode switch { "palantir" => "Palantir", "local" => "modelo local", _ => "servidor en modo demo" };
+            Connection = me.Auth == "company"
+                ? $"Conectado como {me.User}. {source}: {model}."
+                : $"Conectado. {source}: {model}.";
+        }
+        catch (HttpRequestException ex)
+        {
+            Connection = ex.Message;
         }
         catch (ApiException ex)
         {
-            ShowSignIn = needsFoundry;
+            ShowSignIn = needsSignIn;
             ShowSignOut = false;
-            Connection = ex.NeedsSignIn ? "Tu sesión de Foundry caducó: vuelve a iniciar sesión." : ex.Message;
+            Connection = ex.NeedsSignIn ? $"Vuelve a iniciar sesión. {ex.Message}" : ex.Message;
         }
     }
 

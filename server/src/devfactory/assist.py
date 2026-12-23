@@ -15,7 +15,7 @@ from devfactory.config import Settings
 from devfactory.files import FileProtocolError
 from collections.abc import AsyncIterator
 
-from devfactory.llm import ClientFactory, Meter, ask_agent, make_agent, stream_agent
+from devfactory.agents import ClientFactory, Meter, ask_agent, make_agent, stream_agent
 
 KINDS = {
     "edit": "Make the change the instruction describes.",

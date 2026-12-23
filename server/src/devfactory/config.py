@@ -1,18 +1,22 @@
-"""All settings come from environment variables, so the same code runs on a laptop or the server."""
+"""All settings come from environment variables, so the same code runs on a laptop or the server.
+
+The settings are grouped: how the server listens and limits work (Settings), one group per model backend
+(PalantirSettings, LocalSettings) and the company sign-in (SignInSettings). The groups of the modes that are
+not in use may stay filled in: DEVFACTORY_MODE alone decides which one works.
+"""
 
 from __future__ import annotations
 
 import os
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
+from urllib.parse import urlsplit
 
-PROVIDERS = ("mock", "ollama", "anthropic", "openai", "azure", "foundry")
-FOUNDRY_APIS = ("openai", "anthropic")
-# service: the server has its own Foundry credentials; user: every request brings the signed-in
-# developer's Foundry token and the server keeps no Foundry secret; mixed: both.
-FOUNDRY_AUTHS = ("service", "user", "mixed")
+MODES = ("demo", "local", "palantir")
+PALANTIR_APIS = ("openai", "anthropic")
 SANDBOX_MODES = ("off", "local", "docker")
+MIN_API_TOKEN_CHARS = 24
 
 LANGUAGES = {
     "es": "Spanish",
@@ -32,14 +36,27 @@ LANGUAGES = {
 
 LOOPBACK_HOSTS = ("127.0.0.1", "localhost", "::1")
 
+# Variables of earlier versions. Ignoring them would start the server in a mode nobody asked for.
+RETIRED_VARIABLES = {
+    "DEVFACTORY_PROVIDER": "DEVFACTORY_MODE (demo, local or palantir)",
+    "DEVFACTORY_MODEL_STRONG": "DEVFACTORY_PALANTIR_MODEL_STRONG or DEVFACTORY_LOCAL_MODEL_STRONG",
+    "DEVFACTORY_MODEL_FAST": "DEVFACTORY_PALANTIR_MODEL_FAST or DEVFACTORY_LOCAL_MODEL_FAST",
+    "DEVFACTORY_OLLAMA_URL": "DEVFACTORY_LOCAL_URL",
+    "DEVFACTORY_FOUNDRY_URL": "DEVFACTORY_PALANTIR_URL",
+    "DEVFACTORY_FOUNDRY_API": "DEVFACTORY_PALANTIR_API",
+    "DEVFACTORY_FOUNDRY_AUTH": "DEVFACTORY_SIGNIN_ISSUER (developers sign in with their company account)",
+    "DEVFACTORY_FOUNDRY_OAUTH_CLIENT_ID": "DEVFACTORY_SIGNIN_CLIENT_ID",
+}
+
 
 class ConfigError(RuntimeError):
-    pass
+    """The server is not set up correctly. The message says what to change and holds no secret."""
 
 
-def secure_url(url: str) -> bool:
+def is_secure_url(url: str) -> bool:
     """https, or plain http only to this machine (local tests and stand-ins)."""
-    return url.startswith("https://") or any(url.startswith(f"http://{h}") for h in ("127.0.0.1", "localhost", "[::1]"))
+    parts = urlsplit(url)
+    return bool(parts.hostname) and (parts.scheme == "https" or (parts.scheme == "http" and parts.hostname in LOOPBACK_HOSTS))
 
 
 def parse_languages(value: str | list[str]) -> tuple[str, ...]:
@@ -57,120 +74,235 @@ def parse_languages(value: str | list[str]) -> tuple[str, ...]:
     return tuple(codes)
 
 
+class Env:
+    """Reads typed values from environment variables. An empty variable counts as not set."""
+
+    def __init__(self, values: Mapping[str, str]) -> None:
+        self._values = values
+
+    def is_set(self, name: str) -> bool:
+        return bool(self.text(name))
+
+    def text(self, name: str, default: str = "") -> str:
+        return self._values.get(name, "").strip() or default
+
+    def number(self, name: str, default: int) -> int:
+        raw = self.text(name)
+        if not raw:
+            return default
+        try:
+            return int(raw)
+        except ValueError as exc:
+            raise ConfigError(f"{name} must be a whole number, got {raw!r}") from exc
+
+    def choice(self, name: str, default: str, options: tuple[str, ...]) -> str:
+        value = self.text(name, default).lower()
+        if value not in options:
+            raise ConfigError(f"{name} must be one of: {', '.join(options)}")
+        return value
+
+    def flag(self, name: str, default: bool) -> bool:
+        return self.text(name, str(default)).lower() in ("1", "true", "yes")
+
+
+@dataclass(frozen=True)
+class ModelNames:
+    """The two models of a backend: "strong" for code, "fast" for prose."""
+
+    strong: str = ""
+    fast_or_none: str = ""
+
+    @property
+    def fast(self) -> str:
+        return self.fast_or_none or self.strong
+
+    @classmethod
+    def from_env(cls, env: Env, prefix: str) -> ModelNames:
+        return cls(env.text(f"{prefix}_MODEL_STRONG"), env.text(f"{prefix}_MODEL_FAST"))
+
+
+@dataclass(frozen=True)
+class PalantirSettings:
+    """Palantir Foundry, always with the server's own credentials: a token, or a client id and secret."""
+
+    url: str = ""  # e.g. https://<company>.palantirfoundry.com
+    api: str = "openai"  # which of its proxies: "openai" (GPT models) or "anthropic" (Claude models)
+    models: ModelNames = ModelNames()  # model RIDs from the Model Catalog
+    token: str = field(default="", repr=False)
+    client_id: str = ""
+    client_secret: str = field(default="", repr=False)
+
+    @classmethod
+    def from_env(cls, env: Env) -> PalantirSettings:
+        prefix = "DEVFACTORY_PALANTIR"
+        return cls(
+            url=env.text(f"{prefix}_URL").rstrip("/"),
+            api=env.choice(f"{prefix}_API", cls.api, PALANTIR_APIS),
+            models=ModelNames.from_env(env, prefix),
+            token=env.text(f"{prefix}_TOKEN"),
+            client_id=env.text(f"{prefix}_CLIENT_ID"),
+            client_secret=env.text(f"{prefix}_CLIENT_SECRET"),
+        )
+
+    def check(self) -> None:
+        if not is_secure_url(self.url):
+            raise ConfigError("Set DEVFACTORY_PALANTIR_URL to your Foundry address, starting with https://")
+        if not self.models.strong:
+            raise ConfigError("Set DEVFACTORY_PALANTIR_MODEL_STRONG to a model RID from Foundry's Model Catalog.")
+        if not self.token and not (self.client_id and self.client_secret):
+            raise ConfigError(
+                "Set the server's Palantir credentials: DEVFACTORY_PALANTIR_CLIENT_ID and "
+                "DEVFACTORY_PALANTIR_CLIENT_SECRET, or DEVFACTORY_PALANTIR_TOKEN."
+            )
+
+
+@dataclass(frozen=True)
+class LocalSettings:
+    """A model server with the OpenAI API: Ollama, vLLM, LM Studio, llama.cpp..."""
+
+    url: str = "http://127.0.0.1:11434/v1"  # Ollama's default address
+    models: ModelNames = ModelNames()
+    api_key: str = field(default="", repr=False)  # only if the model server asks for one
+
+    @classmethod
+    def from_env(cls, env: Env) -> LocalSettings:
+        prefix = "DEVFACTORY_LOCAL"
+        return cls(
+            url=env.text(f"{prefix}_URL", cls.url).rstrip("/"),
+            models=ModelNames.from_env(env, prefix),
+            api_key=env.text(f"{prefix}_API_KEY"),
+        )
+
+    def check(self) -> None:
+        parts = urlsplit(self.url)
+        if parts.scheme not in ("http", "https") or not parts.hostname:
+            raise ConfigError("DEVFACTORY_LOCAL_URL must be an address such as http://127.0.0.1:11434/v1")
+        if not self.models.strong:
+            raise ConfigError("Set DEVFACTORY_LOCAL_MODEL_STRONG to the name of a model of your local server.")
+
+
+@dataclass(frozen=True)
+class SignInSettings:
+    """The developers' sign-in with their company account (OpenID Connect). Off if there is no issuer."""
+
+    issuer: str = ""  # e.g. https://login.microsoftonline.com/<tenant id>/v2.0
+    client_id: str = ""  # a public client (PKCE, no secret) registered with the issuer
+    email_domains: tuple[str, ...] = ()
+    scopes: str = "openid email profile offline_access"
+    redirect_uri: str = "http://127.0.0.1:51789/callback"  # where the IDE listens; registered with the issuer
+
+    @classmethod
+    def from_env(cls, env: Env) -> SignInSettings:
+        prefix = "DEVFACTORY_SIGNIN"
+        domains = env.text(f"{prefix}_EMAIL_DOMAINS").lower().split(",")
+        return cls(
+            issuer=env.text(f"{prefix}_ISSUER").rstrip("/"),
+            client_id=env.text(f"{prefix}_CLIENT_ID"),
+            email_domains=tuple(d.strip().lstrip("@") for d in domains if d.strip()),
+            scopes=env.text(f"{prefix}_SCOPES", cls.scopes),
+            redirect_uri=env.text(f"{prefix}_REDIRECT_URI", cls.redirect_uri),
+        )
+
+    @property
+    def enabled(self) -> bool:
+        return bool(self.issuer)
+
+    def check(self) -> None:
+        if not self.enabled:
+            return
+        if not is_secure_url(self.issuer):
+            raise ConfigError("DEVFACTORY_SIGNIN_ISSUER must start with https://")
+        if not self.client_id:
+            raise ConfigError("Set DEVFACTORY_SIGNIN_CLIENT_ID to the application registered for Patogramer.")
+        if not self.email_domains:
+            raise ConfigError("Set DEVFACTORY_SIGNIN_EMAIL_DOMAINS to your company's, e.g. company.com")
+
+
 @dataclass(frozen=True)
 class Settings:
-    provider: str = "mock"
-    model_strong: str = ""  # analyst, coder, testers
-    model_fast: str = ""  # documentation, translation
-    ollama_url: str = "http://127.0.0.1:11434/v1"
-    foundry_url: str = ""  # e.g. https://<company>.palantirfoundry.com
-    foundry_api: str = "openai"  # which proxy of Foundry: "openai" (GPT models) or "anthropic" (Claude models)
-    foundry_auth: str = "service"
-    foundry_whoami_path: str = "/api/v2/admin/users/getCurrent"  # checks a user's token; "" = do not check
-    foundry_oauth_client_id: str = ""  # public client (PKCE, no secret) the IDE uses to sign in
-    foundry_oauth_scopes: str = "api:use-language-models-execute api:admin-read offline_access"
-    foundry_oauth_redirect_uri: str = "http://127.0.0.1:51789/callback"  # must match the Foundry application
+    # Which models answer
+    mode: str = "demo"
+    palantir: PalantirSettings = PalantirSettings()
+    local: LocalSettings = LocalSettings()
+    reasoning_effort: str = ""  # optional, e.g. "none" to skip "thinking" on some local models
+    # Who can use the server
+    sign_in: SignInSettings = SignInSettings()
+    api_token: str = field(default="", repr=False)  # for GitHub Actions and the command line
+    # Where it listens and keeps its data
+    host: str = "127.0.0.1"
+    port: int = 8080
+    data_dir: Path = Path("workspace/devfactory")
+    enabled: bool = True
+    # Limits
     assist_concurrency: int = 4
     max_request_bytes: int = 4_000_000
     max_context_chars: int = 400_000
-    reasoning_effort: str = ""  # optional, e.g. "none" to skip "thinking" on Ollama reasoning models
     max_output_tokens: int = 16_000
-    request_timeout_seconds: int = 1800
     max_tokens_per_job: int = 600_000
+    request_timeout_seconds: int = 1800
+    # Full tasks
     max_fix_rounds: int = 2
     doc_language: str = "es"
     translate_to: tuple[str, ...] = ("en",)
     sandbox: str = "off"
     sandbox_image: str = "devfactory-sandbox:latest"
     sandbox_timeout_seconds: int = 180
-    data_dir: Path = Path("workspace/devfactory")
-    host: str = "127.0.0.1"
-    port: int = 8080
-    api_token: str = ""
-    enabled: bool = True
 
     @classmethod
-    def from_env(cls, env: Mapping[str, str] | None = None) -> Settings:
-        env = os.environ if env is None else env
-        defaults = cls()
-
-        def text(name: str, default: str) -> str:
-            return env.get(name, "").strip() or default
-
-        def number(name: str, default: int) -> int:
-            raw = env.get(name, "").strip()
-            if not raw:
-                return default
-            try:
-                return int(raw)
-            except ValueError as exc:
-                raise ConfigError(f"{name} must be a whole number, got {raw!r}") from exc
-
-        provider = text("DEVFACTORY_PROVIDER", defaults.provider).lower()
-        if provider not in PROVIDERS:
-            raise ConfigError(f"DEVFACTORY_PROVIDER must be one of: {', '.join(PROVIDERS)}")
-        sandbox = text("DEVFACTORY_SANDBOX", defaults.sandbox).lower()
-        if sandbox not in SANDBOX_MODES:
-            raise ConfigError(f"DEVFACTORY_SANDBOX must be one of: {', '.join(SANDBOX_MODES)}")
-        foundry_api = text("DEVFACTORY_FOUNDRY_API", defaults.foundry_api).lower()
-        if foundry_api not in FOUNDRY_APIS:
-            raise ConfigError(f"DEVFACTORY_FOUNDRY_API must be one of: {', '.join(FOUNDRY_APIS)}")
-        foundry_auth = text("DEVFACTORY_FOUNDRY_AUTH", defaults.foundry_auth).lower()
-        if foundry_auth not in FOUNDRY_AUTHS:
-            raise ConfigError(f"DEVFACTORY_FOUNDRY_AUTH must be one of: {', '.join(FOUNDRY_AUTHS)}")
-        doc_language = parse_languages(text("DEVFACTORY_DOC_LANGUAGE", defaults.doc_language))[0]
-        translate_to = env.get("DEVFACTORY_TRANSLATE_TO")
-
+    def from_env(cls, values: Mapping[str, str] | None = None) -> Settings:
+        values = os.environ if values is None else values
+        env = Env(values)
+        for old, new in RETIRED_VARIABLES.items():
+            if env.is_set(old):
+                raise ConfigError(f"{old} is no longer used. Use {new} instead.")
+        translate_to = values.get("DEVFACTORY_TRANSLATE_TO")  # present but empty means "no translations"
         return cls(
-            provider=provider,
-            model_strong=text("DEVFACTORY_MODEL_STRONG", ""),
-            model_fast=text("DEVFACTORY_MODEL_FAST", ""),
-            ollama_url=text("DEVFACTORY_OLLAMA_URL", defaults.ollama_url),
-            foundry_url=text("DEVFACTORY_FOUNDRY_URL", ""),
-            foundry_api=foundry_api,
-            foundry_auth=foundry_auth,
-            # Present but empty means "do not check": only for trying it on localhost.
-            foundry_whoami_path=env.get("DEVFACTORY_FOUNDRY_WHOAMI_PATH", defaults.foundry_whoami_path).strip(),
-            foundry_oauth_client_id=text("DEVFACTORY_FOUNDRY_OAUTH_CLIENT_ID", ""),
-            foundry_oauth_scopes=text("DEVFACTORY_FOUNDRY_OAUTH_SCOPES", defaults.foundry_oauth_scopes),
-            foundry_oauth_redirect_uri=text("DEVFACTORY_FOUNDRY_OAUTH_REDIRECT_URI", defaults.foundry_oauth_redirect_uri),
-            assist_concurrency=number("DEVFACTORY_ASSIST_CONCURRENCY", defaults.assist_concurrency),
-            max_request_bytes=number("DEVFACTORY_MAX_REQUEST_BYTES", defaults.max_request_bytes),
-            max_context_chars=number("DEVFACTORY_MAX_CONTEXT_CHARS", defaults.max_context_chars),
-            reasoning_effort=text("DEVFACTORY_REASONING_EFFORT", ""),
-            max_output_tokens=number("DEVFACTORY_MAX_OUTPUT_TOKENS", defaults.max_output_tokens),
-            request_timeout_seconds=number("DEVFACTORY_REQUEST_TIMEOUT", defaults.request_timeout_seconds),
-            max_tokens_per_job=number("DEVFACTORY_MAX_TOKENS_PER_JOB", defaults.max_tokens_per_job),
-            max_fix_rounds=number("DEVFACTORY_MAX_FIX_ROUNDS", defaults.max_fix_rounds),
-            doc_language=doc_language,
-            translate_to=defaults.translate_to if translate_to is None else parse_languages(translate_to),
-            sandbox=sandbox,
-            sandbox_image=text("DEVFACTORY_SANDBOX_IMAGE", defaults.sandbox_image),
-            sandbox_timeout_seconds=number("DEVFACTORY_SANDBOX_TIMEOUT", defaults.sandbox_timeout_seconds),
-            data_dir=Path(text("DEVFACTORY_DATA_DIR", str(defaults.data_dir))),
-            host=text("DEVFACTORY_HOST", defaults.host),
-            port=number("DEVFACTORY_PORT", defaults.port),
-            api_token=text("DEVFACTORY_API_TOKEN", ""),
-            enabled=text("DEVFACTORY_ENABLED", "true").lower() in ("1", "true", "yes"),
+            mode=env.choice("DEVFACTORY_MODE", cls.mode, MODES),
+            palantir=PalantirSettings.from_env(env),
+            local=LocalSettings.from_env(env),
+            reasoning_effort=env.text("DEVFACTORY_REASONING_EFFORT"),
+            sign_in=SignInSettings.from_env(env),
+            api_token=env.text("DEVFACTORY_API_TOKEN"),
+            host=env.text("DEVFACTORY_HOST", cls.host),
+            port=env.number("DEVFACTORY_PORT", cls.port),
+            data_dir=Path(env.text("DEVFACTORY_DATA_DIR", str(cls.data_dir))),
+            enabled=env.flag("DEVFACTORY_ENABLED", cls.enabled),
+            assist_concurrency=env.number("DEVFACTORY_ASSIST_CONCURRENCY", cls.assist_concurrency),
+            max_request_bytes=env.number("DEVFACTORY_MAX_REQUEST_BYTES", cls.max_request_bytes),
+            max_context_chars=env.number("DEVFACTORY_MAX_CONTEXT_CHARS", cls.max_context_chars),
+            max_output_tokens=env.number("DEVFACTORY_MAX_OUTPUT_TOKENS", cls.max_output_tokens),
+            max_tokens_per_job=env.number("DEVFACTORY_MAX_TOKENS_PER_JOB", cls.max_tokens_per_job),
+            request_timeout_seconds=env.number("DEVFACTORY_REQUEST_TIMEOUT", cls.request_timeout_seconds),
+            max_fix_rounds=env.number("DEVFACTORY_MAX_FIX_ROUNDS", cls.max_fix_rounds),
+            doc_language=parse_languages(env.text("DEVFACTORY_DOC_LANGUAGE", cls.doc_language))[0],
+            translate_to=cls.translate_to if translate_to is None else parse_languages(translate_to),
+            sandbox=env.choice("DEVFACTORY_SANDBOX", cls.sandbox, SANDBOX_MODES),
+            sandbox_image=env.text("DEVFACTORY_SANDBOX_IMAGE", cls.sandbox_image),
+            sandbox_timeout_seconds=env.number("DEVFACTORY_SANDBOX_TIMEOUT", cls.sandbox_timeout_seconds),
         )
 
     @property
-    def accepts_user_tokens(self) -> bool:
-        return self.foundry_auth in ("user", "mixed")
+    def models(self) -> ModelNames:
+        """The models of the mode in use."""
+        return {"palantir": self.palantir.models, "local": self.local.models}.get(self.mode, ModelNames("demo"))
 
     @property
-    def accepts_service_callers(self) -> bool:
-        return self.foundry_auth in ("service", "mixed")
+    def listens_only_here(self) -> bool:
+        return self.host in LOOPBACK_HOSTS
 
     def check_server(self) -> None:
-        """Refuse to expose an unsafe server to the network."""
-        if self.accepts_user_tokens and not secure_url(self.foundry_url):
-            raise ConfigError("DEVFACTORY_FOUNDRY_AUTH=user needs DEVFACTORY_FOUNDRY_URL (https://...).")
-        if self.host in LOOPBACK_HOSTS:
+        """Refuse to start half configured, or to expose an unsafe server to the network."""
+        self.sign_in.check()
+        if self.listens_only_here:
             return
-        if self.accepts_service_callers and len(self.api_token) < 24:
-            raise ConfigError("DEVFACTORY_API_TOKEN (24+ characters) is required when listening beyond localhost.")
-        if self.accepts_user_tokens and not self.foundry_whoami_path:
-            raise ConfigError("Beyond localhost, user tokens must be checked: set DEVFACTORY_FOUNDRY_WHOAMI_PATH.")
+        if self.api_token and len(self.api_token) < MIN_API_TOKEN_CHARS:
+            raise ConfigError(f"DEVFACTORY_API_TOKEN must have {MIN_API_TOKEN_CHARS} characters or more.")
+        if not self.sign_in.enabled and self.mode != "demo":
+            raise ConfigError(
+                "Beyond this machine, developers must sign in with their company account: set DEVFACTORY_SIGNIN_ISSUER, "
+                "DEVFACTORY_SIGNIN_CLIENT_ID and DEVFACTORY_SIGNIN_EMAIL_DOMAINS."
+            )
+        if not self.sign_in.enabled and not self.api_token:
+            raise ConfigError("Beyond this machine, set up the company sign-in or DEVFACTORY_API_TOKEN.")
         if self.sandbox == "local":
             raise ConfigError("DEVFACTORY_SANDBOX=local runs generated code unprotected: use 'docker' or 'off'.")

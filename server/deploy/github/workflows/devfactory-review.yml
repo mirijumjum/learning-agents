@@ -1,7 +1,7 @@
-# Revisión de cada pull request con DevFactory. Copiar a .github/workflows/ del repositorio (PRIVADO).
-# Necesita el runner de server/deploy con la etiqueta "devfactory". Sin secretos en GitHub:
-# el runner ya tiene la dirección y el token de la API, y el comentario se publica con GITHUB_TOKEN.
-name: DevFactory - revisión
+# Review of every pull request with DevFactory. Copy it to .github/workflows/ of the (PRIVATE) repository.
+# It needs the runner of server/deploy with the "devfactory" label. No secrets in GitHub: the runner already
+# has the API's address and token, and the comment is posted with GITHUB_TOKEN.
+name: DevFactory - review
 
 on:
   pull_request:
@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   review:
-    # Nunca código de forks en el runner del servidor, ni borradores.
+    # Never code from forks on the server's runner, nor drafts.
     if: >-
       github.event.pull_request.head.repo.full_name == github.repository &&
       !github.event.pull_request.draft
@@ -29,7 +29,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Revisar y comentar
+      - name: Review and comment
         env:
           GITHUB_TOKEN: ${{ github.token }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}

@@ -1,27 +1,30 @@
 #!/usr/bin/env bash
-# Actualiza DevFactory: trae el codigo, reconstruye las imagenes y reinicia sin perder datos.
-#   sudo ./scripts/update.sh            (git pull --ff-only antes)
-#   sudo ./scripts/update.sh --no-pull  (con el codigo que ya hay)
+# Updates DevFactory: gets the code, rebuilds the images and restarts without losing data.
+#   sudo ./scripts/update.sh            (runs git pull --ff-only first)
+#   sudo ./scripts/update.sh --no-pull  (with the code already here)
 source "$(dirname "$0")/common.sh"
 
 pull=true
 [[ ${1:-} == --no-pull ]] && pull=false
 
 if $pull; then
-    step "Codigo"
+    step "Code"
     git pull --ff-only
 fi
 
-step "Copia de seguridad antes de actualizar"
+step "Backup before updating"
 "$(dirname "$0")/backup.sh"
 
-step "Imagenes"
+step "Images"
 docker compose build --pull
 if [[ $(get_var .env COMPOSE_FILE) == *compose.sandbox.yaml* ]]; then
     docker compose --profile build build --pull sandbox-image
 fi
 
-step "Reiniciar"
+step "Check the settings"
+docker compose run --rm --no-deps devfactory check || die "Not restarted: the version that was running goes on. Fix config/devfactory.env and run it again."
+
+step "Restart"
 docker compose up -d --wait --remove-orphans
 docker image prune -f > /dev/null
 

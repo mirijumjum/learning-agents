@@ -1,12 +1,12 @@
 # Manual de usuario de Patogramer para VS Code
 
-*Versión 0.9.0 · [English version](manual.en.md)*
+*Versión 0.10.0 · [English version](manual.en.md)*
 
 Patogramer es un asistente de programación dentro de VS Code. Le preguntas por tu código o le pides un
 cambio, y él te propone las modificaciones **dentro del propio archivo**, en colores, para que te quedes con
-lo que quieras y descartes el resto. Por detrás usa el **servidor local de DevFactory** de tu equipo, que a
-su vez usa los modelos de **Palantir Foundry** con tu propio usuario. En tu PC no se guarda ningún secreto
-de Foundry.
+lo que quieras y descartes el resto. Por detrás usa el **servidor DevFactory** de tu empresa, que a su vez
+usa los modelos de **Palantir** o uno propio. Inicias sesión con tu correo de empresa; las credenciales de los
+modelos se quedan en el servidor.
 
 ## Índice
 
@@ -76,10 +76,9 @@ El fichero queda en `dist\devfactory-vscode.vsix`, y la última orden lo instala
    equipo, por ejemplo `https://devfactory.lan`. Para un servidor en tu mismo PC vale
    `http://localhost:8080`; para otras máquinas solo se acepta `https://`.
 2. En el panel, pulsa **Conectar**.
-3. Si el servidor usa el inicio de sesión de Foundry, pulsa **Iniciar sesión en Foundry**. Se abre el
-   navegador; entras con tu cuenta y vuelves a VS Code. La sesión se renueva sola y se guarda cifrada en el
+3. Pulsa **Iniciar sesión con tu cuenta de empresa**. Se abre el navegador; entras con tu correo de empresa y vuelves a VS Code. La sesión se renueva sola y se guarda cifrada en el
    almacén seguro del sistema (puedes desactivarlo con `devfactory.rememberSignIn`).
-4. Si el servidor está en modo servicio (pruebas), usa el comando **Patogramer: Guardar el token de la API**.
+4. Si el servidor no tiene inicio de sesión de empresa (pruebas), usa el comando **Patogramer: Guardar el token de la API**.
 
 Arriba del panel verás un punto verde con tu nombre cuando todo esté listo.
 
@@ -351,7 +350,7 @@ al terminar, **Descargar el resultado** (un zip). **Mis tareas** lista las tuyas
 
 ## 15. Modo demo
 
-Sirve para probar la extensión sin servidor ni Foundry. Se activa con **Probar el modo demo** en el panel,
+Sirve para probar la extensión sin servidor ni modelo. Se activa con **Probar el modo demo** en el panel,
 con el comando **Patogramer: Activar o desactivar el modo demo** o con `devfactory.demoMode`.
 
 En modo demo:
@@ -385,10 +384,10 @@ Puedes cambiarlos en **Archivo → Preferencias → Métodos abreviados de tecla
 | Ajuste | Por defecto | Qué hace |
 |---|---|---|
 | `devfactory.serverUrl` | `http://localhost:8080` | Dirección del servidor de DevFactory |
-| `devfactory.demoMode` | `false` | Modo demo, sin servidor ni Foundry |
+| `devfactory.demoMode` | `false` | Modo demo, sin servidor ni modelo |
 | `devfactory.proposalMode` | `review` | `review` (revisar en el archivo), `auto` (escribir al momento) o `diff` (solo listar) |
 | `devfactory.language` | `auto` | Idioma del panel: `auto`, `en` o `es` |
-| `devfactory.rememberSignIn` | `true` | Recordar la sesión de Foundry entre reinicios (cifrada) |
+| `devfactory.rememberSignIn` | `true` | Recordar la sesión entre reinicios (cifrada) |
 | `devfactory.saveAfterApply` | `false` | Guardar los archivos al quedarte con un cambio |
 | `devfactory.sendProblems` | `true` | Enviar los errores y avisos de los archivos |
 | `devfactory.includeRelatedFiles` | `true` | Enviar los archivos relacionados (hasta 4) |
@@ -445,8 +444,8 @@ animaciones* en desactivado (o *reducir movimiento* en tu sistema), el panel no 
 
 ## 19. Seguridad y privacidad
 
-- En tu PC **no hay ningún secreto de Foundry**: solo tu sesión, cifrada en el almacén seguro del sistema.
-- Lo que envías va a **tu servidor de DevFactory** y de ahí al modelo de Foundry. No se envía nada a otros
+- En tu PC **no hay credenciales de los modelos**: solo tu sesión, cifrada en el almacén seguro del sistema.
+- Lo que envías va a **tu servidor de DevFactory** y de ahí a su modelo (el de Palantir o uno local). No se envía nada a otros
   servicios.
 - Los archivos que pueden tener secretos (`.env*`, `*secret*`, claves, certificados,
   `appsettings.<entorno>.json`) **no se envían sin tu confirmación**.
@@ -460,8 +459,8 @@ animaciones* en desactivado (o *reducir movimiento* en tu sistema), el panel no 
 **«No conectado» o «No se puede llegar al servidor».** Revisa `devfactory.serverUrl`, que el servidor esté
 en marcha y que uses `https://` si no está en tu PC. Pulsa **Conectar** de nuevo.
 
-**Me pide iniciar sesión otra vez.** La sesión de Foundry caducó o se revocó. Pulsa **Iniciar sesión en
-Foundry**. En VS Code remoto (SSH, WSL, contenedores) el inicio de sesión no funciona, porque la dirección
+**Me pide iniciar sesión otra vez.** La sesión caducó o se revocó. Pulsa **Iniciar sesión con tu cuenta de
+empresa**. En VS Code remoto (SSH, WSL, contenedores) el inicio de sesión no funciona, porque la dirección
 de vuelta estaría en la máquina remota.
 
 **No veo los colores.** Comprueba que al lado del modo está elegido **HITL · Human in the loop**. Con el

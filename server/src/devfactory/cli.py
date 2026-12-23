@@ -50,14 +50,14 @@ def _prompt(args: argparse.Namespace) -> str:
 
 
 def _run_here(args: argparse.Namespace) -> int:
-    from devfactory.llm import make_client_factory
+    from devfactory.backends import create_client_factory
     from devfactory.workflow import run_job
 
     settings = Settings.from_env()
     if args.languages is not None:
         settings = dataclasses.replace(settings, translate_to=parse_languages(args.languages))
     job_dir = Path(args.out) if args.out else settings.data_dir / "local" / uuid.uuid4().hex[:8]
-    result = asyncio.run(run_job(_prompt(args), settings, make_client_factory(settings), job_dir, print))
+    result = asyncio.run(run_job(_prompt(args), settings, create_client_factory(settings), job_dir, print))
     print(f"\n{(job_dir / 'report.txt').read_text(encoding='utf-8')}\nFiles in {job_dir.resolve()}")
     return 1 if result.status == "tests_failed" else 0
 
@@ -113,6 +113,7 @@ def main(argv: list[str] | None = None) -> int:
 
     commands.add_parser("run", parents=[work], help="run the agents on this machine")
     commands.add_parser("serve", help="start the HTTP server")
+    commands.add_parser("check", help="try the settings: the sign-in service and the models")
     submit = commands.add_parser("submit", parents=[work, remote], help="send a task to the server")
     submit.add_argument("--wait", action="store_true", help="wait and download the result")
     submit.add_argument("--timeout", type=int, default=7200)
@@ -142,6 +143,10 @@ def main(argv: list[str] | None = None) -> int:
 
             serve(Settings.from_env())
             return 0
+        if args.command == "check":
+            from devfactory.check import check
+
+            return 0 if asyncio.run(check(Settings.from_env())) else 1
         if args.command == "submit":
             return _submit(args)
         if args.command == "status":

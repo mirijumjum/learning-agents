@@ -171,7 +171,7 @@ describe("streamed answers", () => {
 
   it("reports an error sent in the middle and an answer cut off", async () => {
     const failing = new ServerClient("http://localhost:1", async () => "t", (async () =>
-      ndjson(['{"delta":"Ho"}\n', '{"error":"Sign in again","status":401,"auth":"foundry"}\n'])) as typeof fetch);
+      ndjson(['{"delta":"Ho"}\n', '{"error":"Sign in again","status":401,"auth":"sign_in"}\n'])) as typeof fetch);
     await assert.rejects(failing.askStream({ question: "q", files: [] }, () => undefined), (e: ApiError) => e.status === 401 && e.needsSignIn);
     const cut = new ServerClient("http://localhost:1", async () => "t", (async () => ndjson(['{"delta":"Ho"}\n'])) as typeof fetch);
     await assert.rejects(cut.askStream({ question: "q", files: [] }, () => undefined), /cut off/);

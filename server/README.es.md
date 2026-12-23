@@ -2,7 +2,7 @@
 
 *[English version](README.md)*
 
-Los agentes que usan las extensiones de Visual Studio y VS Code, sobre los modelos de Palantir Foundry. Python,
+Los agentes que usan las extensiones de Visual Studio y VS Code, sobre Palantir, un modelo local o un modo demo. Python,
 aiohttp y Microsoft Agent Framework.
 
 **Manual:** `docs/manual.es.md` explica la instalación, la configuración, la API, la operación y la seguridad.
@@ -23,18 +23,20 @@ Desde la carpeta raíz del repositorio:
 .\dev.ps1 serve
 ```
 
-Los tests no necesitan Foundry ni red: usan un modelo, un Foundry y un GitHub simulados.
+Los tests no necesitan un modelo ni red: simulan Palantir, un servidor de modelos local, el inicio de sesión de
+empresa y GitHub.
 
 | Ruta | Contenido |
 |---|---|
-| `src/devfactory/server.py` | API HTTP, autenticación y cola de tareas |
+| `src/devfactory/server.py`, `jobs.py` | API HTTP y cola de tareas |
+| `src/devfactory/auth.py`, `signin.py` | Quién llama: el inicio de sesión de empresa y el token de la API |
 | `src/devfactory/assist.py` | Preguntar, proponer y revisar: qué se manda al modelo y cómo se comprueba su respuesta |
-| `src/devfactory/foundry.py` | Tokens de Foundry, proxy de modelos y comprobación del usuario |
-| `src/devfactory/llm.py` | Clientes de los modelos y topes de tokens |
+| `src/devfactory/backends/` | Un fichero por modo: `palantir.py`, `local.py`, `demo.py`. Un tipo de modelo nuevo es un fichero nuevo aquí |
+| `src/devfactory/agents.py`, `errors.py` | Agentes, topes de tokens y qué significa cada fallo de un modelo |
 | `src/devfactory/config.py` | Todos los ajustes |
+| `src/devfactory/check.py` | `devfactory check`: prueba los ajustes de verdad |
 | `src/devfactory/workflow.py`, `files.py`, `sandbox.py` | Tareas completas |
 | `src/devfactory/instructions/` | Las instrucciones de cada agente. Su comportamiento se cambia aquí, sin tocar código |
-| `src/devfactory/mock.py` | El modelo simulado |
 | `clients/` | Cliente de PowerShell y ejemplos HTTP |
 | `deploy/` | Docker, HTTPS, el runner de GitHub Actions y sus workflows |
 | `tests/` | Tests automáticos |

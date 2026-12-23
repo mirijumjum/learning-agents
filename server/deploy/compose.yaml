@@ -1,14 +1,14 @@
-# DevFactory en el servidor local: la API de agentes, HTTPS y el runner de GitHub Actions.
+# DevFactory on the local server: the agents' API, HTTPS and the GitHub Actions runner.
 #
 #   cd server/deploy
-#   sudo ./scripts/install.sh              # la primera vez (prepara la configuracion y arranca)
-#   docker compose ps                      # estado
+#   sudo ./scripts/install.sh              # the first time (prepares the settings and starts it)
+#   docker compose ps                      # state
 #
-# Manual: server/docs/manual.es.md (en ingles, manual.en.md).
+# Manual: server/docs/manual.en.md (in Spanish, manual.es.md).
 name: devfactory
 
 services:
-  # La API de agentes (server/src/devfactory). Sale a Internet solo para hablar con Foundry.
+  # The agents' API (server/src/devfactory). It goes out only to the model and the company sign-in.
   devfactory:
     build:
       context: ..
@@ -18,10 +18,13 @@ services:
     environment:
       DEVFACTORY_HOST: 0.0.0.0
       DEVFACTORY_PORT: "8080"
-      # Misma ruta dentro y fuera: el sandbox pide a Docker montar las carpetas de las tareas por su ruta.
+      # Same path inside and outside: the sandbox asks Docker to mount the tasks' folders by their path.
       DEVFACTORY_DATA_DIR: ${DEVFACTORY_DATA:-/var/lib/devfactory}
     volumes:
       - ${DEVFACTORY_DATA:-/var/lib/devfactory}:${DEVFACTORY_DATA:-/var/lib/devfactory}
+    extra_hosts:
+      # This server, seen from the container: for a local model that runs outside Docker.
+      - host.docker.internal:host-gateway
     expose:
       - "8080"
     read_only: true
@@ -40,14 +43,14 @@ services:
       driver: json-file
       options: {max-size: "20m", max-file: "5"}
 
-  # HTTPS para los PC y las extensiones. Unico servicio con puertos abiertos.
+  # HTTPS for the PCs and the extensions. The only service with open ports.
   caddy:
     image: caddy:2
     ports:
       - "443:443"
       - "80:80"
     environment:
-      DEVFACTORY_DOMAIN: ${DEVFACTORY_DOMAIN:?Define DEVFACTORY_DOMAIN en .env}
+      DEVFACTORY_DOMAIN: ${DEVFACTORY_DOMAIN:?Set DEVFACTORY_DOMAIN in .env}
     volumes:
       - ./config/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data
@@ -58,9 +61,9 @@ services:
     restart: unless-stopped
     logging: *logging
 
-  # Runner autoalojado de GitHub Actions. Ejecuta los workflows de github/workflows y habla con la API
-  # por la red interna (http://devfactory:8080). Sin el socket de Docker: un workflow no puede
-  # salir de su contenedor.
+  # Self-hosted GitHub Actions runner. It runs the workflows of github/workflows and reaches the API over
+  # the internal network (http://devfactory:8080). Without the Docker socket: a workflow cannot leave
+  # its container.
   runner:
     profiles: [runner]
     build:

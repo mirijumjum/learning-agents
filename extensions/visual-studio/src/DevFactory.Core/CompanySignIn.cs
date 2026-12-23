@@ -7,17 +7,17 @@ using System.Web;
 
 namespace DevFactory.Core;
 
-/// <summary>What Foundry gave after a sign-in. The refresh token changes every time it is used.</summary>
-public sealed record FoundryTokens(string AccessToken, DateTimeOffset ExpiresAt, string? RefreshToken);
+/// <summary>What the company's identity service gave after a sign-in. <c>Token</c> is the ID token, which says who the developer is.</summary>
+public sealed record SignInTokens(string Token, DateTimeOffset ExpiresAt, string? RefreshToken);
 
 public sealed class SignInException(string message) : Exception(message);
 
 /// <summary>
-/// Foundry sign-in for a public client: OAuth 2.0 authorization code with PKCE (RFC 7636) and a
-/// loopback redirect (RFC 8252). No client secret exists anywhere: the browser signs the developer
-/// in on Foundry's own page, and this code only sees the resulting tokens.
+/// Sign-in with the company account: OpenID Connect for a public client, with an authorization code, PKCE
+/// (RFC 7636) and a loopback redirect (RFC 8252). No client secret exists anywhere: the browser signs the
+/// developer in on the company's own page, and this code only sees the resulting tokens.
 /// </summary>
-public sealed class FoundrySignIn(FoundryInfo foundry, HttpMessageHandler? handler = null)
+public sealed class CompanySignIn(SignInInfo info, HttpMessageHandler? handler = null)
 {
     public static (string Verifier, string Challenge) CreatePkce()
     {
@@ -31,26 +31,26 @@ public sealed class FoundrySignIn(FoundryInfo foundry, HttpMessageHandler? handl
     {
         var query = HttpUtility.ParseQueryString(string.Empty);
         query["response_type"] = "code";
-        query["client_id"] = foundry.ClientId;
-        query["redirect_uri"] = foundry.RedirectUri;
-        query["scope"] = foundry.Scopes;
+        query["client_id"] = info.ClientId;
+        query["redirect_uri"] = info.RedirectUri;
+        query["scope"] = info.Scopes;
         query["state"] = state;
         query["code_challenge"] = challenge;
         query["code_challenge_method"] = "S256";
-        return $"{foundry.AuthorizeUrl}?{query}";
+        return $"{info.AuthorizeUrl}?{query}";
     }
 
     /// <summary>
-    /// Opens Foundry's sign-in page with <paramref name="openBrowser"/> and waits for it to come back to
+    /// Opens the company's sign-in page with <paramref name="openBrowser"/> and waits for it to come back to
     /// the loopback address. Only the request that carries our random <c>state</c> is accepted.
     /// </summary>
-    public async Task<FoundryTokens> SignInAsync(Action<string> openBrowser, CancellationToken ct)
+    public async Task<SignInTokens> SignInAsync(Action<string> openBrowser, CancellationToken ct)
     {
-        if (string.IsNullOrWhiteSpace(foundry.ClientId))
+        if (string.IsNullOrWhiteSpace(info.ClientId))
         {
-            throw new SignInException("The server has no Foundry application (DEVFACTORY_FOUNDRY_OAUTH_CLIENT_ID) configured.");
+            throw new SignInException("The server has no sign-in application configured (DEVFACTORY_SIGNIN_CLIENT_ID).");
         }
-        var redirect = new Uri(foundry.RedirectUri);
+        var redirect = new Uri(info.RedirectUri);
         if (redirect.Scheme != Uri.UriSchemeHttp || !redirect.IsLoopback)
         {
             throw new SignInException($"The redirect address must be http://127.0.0.1:<port>/... or http://localhost:<port>/..., not {redirect}.");
@@ -68,35 +68,56 @@ public sealed class FoundrySignIn(FoundryInfo foundry, HttpMessageHandler? handl
         {
             ["grant_type"] = "authorization_code",
             ["code"] = code,
-            ["redirect_uri"] = foundry.RedirectUri,
-            ["client_id"] = foundry.ClientId,
+            ["redirect_uri"] = info.RedirectUri,
+            ["client_id"] = info.ClientId,
             ["code_verifier"] = verifier,
         }, ct);
     }
 
-    public Task<FoundryTokens> RefreshAsync(string refreshToken, CancellationToken ct) =>
+    public Task<SignInTokens> RefreshAsync(string refreshToken, CancellationToken ct) =>
         PostAsync(new Dictionary<string, string>
         {
             ["grant_type"] = "refresh_token",
             ["refresh_token"] = refreshToken,
-            ["client_id"] = foundry.ClientId,
+            ["client_id"] = info.ClientId,
+            ["scope"] = info.Scopes,
         }, ct);
 
-    private async Task<FoundryTokens> PostAsync(Dictionary<string, string> form, CancellationToken ct)
+    private async Task<SignInTokens> PostAsync(Dictionary<string, string> form, CancellationToken ct)
     {
         using var http = handler is null ? new HttpClient() : new HttpClient(handler, disposeHandler: false);
-        using var response = await http.PostAsync(foundry.TokenUrl, new FormUrlEncodedContent(form), ct);
+        using var response = await http.PostAsync(info.TokenUrl, new FormUrlEncodedContent(form), ct);
+        if ((int)response.StatusCode >= 500)
+        {
+            throw new HttpRequestException($"Cannot reach the sign-in service (HTTP {(int)response.StatusCode}).");
+        }
         if (!response.IsSuccessStatusCode)
         {
             // Never show the body: it may echo what was sent.
-            throw new SignInException($"Foundry refused the sign-in (HTTP {(int)response.StatusCode}).");
+            throw new SignInException($"The sign-in was refused (HTTP {(int)response.StatusCode}).");
         }
         using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
         var root = body.RootElement;
-        var access = root.GetProperty("access_token").GetString() ?? throw new SignInException("Foundry sent no access token.");
+        var token = (root.TryGetProperty("id_token", out var id) ? id.GetString() : null)
+            ?? throw new SignInException("The sign-in service sent no ID token: the scopes must include openid.");
         var seconds = root.TryGetProperty("expires_in", out var expires) && expires.TryGetInt32(out var value) ? value : 3600;
         var refresh = root.TryGetProperty("refresh_token", out var r) ? r.GetString() : null;
-        return new FoundryTokens(access, DateTimeOffset.UtcNow.AddSeconds(seconds), refresh);
+        return new SignInTokens(token, ExpiryOf(token) ?? DateTimeOffset.UtcNow.AddSeconds(seconds), refresh);
+    }
+
+    /// <summary>When a token says it expires. Only to renew it in time: the server verifies it.</summary>
+    private static DateTimeOffset? ExpiryOf(string token)
+    {
+        try
+        {
+            var payload = token.Split('.')[1].Replace('-', '+').Replace('_', '/');
+            using var claims = JsonDocument.Parse(Convert.FromBase64String(payload.PadRight((payload.Length + 3) / 4 * 4, '=')));
+            return DateTimeOffset.FromUnixTimeSeconds(claims.RootElement.GetProperty("exp").GetInt64());
+        }
+        catch (Exception ex) when (ex is IndexOutOfRangeException or FormatException or JsonException or KeyNotFoundException or InvalidOperationException or ArgumentOutOfRangeException)
+        {
+            return null;
+        }
     }
 
     private static string Base64Url(byte[] bytes) => Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
@@ -197,15 +218,15 @@ public sealed class FoundrySignIn(FoundryInfo foundry, HttpMessageHandler? handl
             }
             if (query["error"] is { } error)
             {
-                await RespondAsync(stream, 400, "Foundry did not sign you in. You can close this tab.", ct);
-                throw new SignInException($"Foundry did not sign you in: {error}.");
+                await RespondAsync(stream, 400, "You are not signed in. You can close this tab.", ct);
+                throw new SignInException($"The company did not sign you in: {error}.");
             }
             if (query["code"] is not { Length: > 0 } code)
             {
-                await RespondAsync(stream, 400, "Foundry sent no code.", ct);
+                await RespondAsync(stream, 400, "The sign-in service sent no code.", ct);
                 return null;
             }
-            await RespondAsync(stream, 200, "You are signed in to Foundry. You can close this tab and go back to Visual Studio.", ct);
+            await RespondAsync(stream, 200, "You are signed in. You can close this tab and go back to Visual Studio.", ct);
             return code;
         }
 

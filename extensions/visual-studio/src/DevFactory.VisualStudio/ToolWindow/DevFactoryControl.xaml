@@ -54,7 +54,7 @@
             </Grid>
             <TextBlock Text="{Binding Connection}" Style="{StaticResource Quiet}" Margin="0,4,0,4" />
             <WrapPanel>
-                <Button Content="Iniciar sesión en Foundry" Command="{Binding SignInCommand}" Visibility="{Binding ShowSignIn, Converter={StaticResource Visible}}" IsEnabled="{Binding IsIdle}" />
+                <Button Content="Iniciar sesión con tu cuenta de empresa" Command="{Binding SignInCommand}" Visibility="{Binding ShowSignIn, Converter={StaticResource Visible}}" IsEnabled="{Binding IsIdle}" />
                 <Button Content="Cerrar sesión" Command="{Binding SignOutCommand}" Visibility="{Binding ShowSignOut, Converter={StaticResource Visible}}" />
                 <CheckBox Content="Recordar la sesión en este PC (cifrada para tu usuario)" IsChecked="{Binding RememberSignIn}" VerticalAlignment="Center" Margin="0,0,0,4" />
             </WrapPanel>

@@ -6,7 +6,7 @@ import { ContextFiles, ReadContext } from "./contextFiles";
 import { Connection } from "./connection";
 import { Conversations } from "./conversations";
 import { MAX_TEXT, answerText, checkFailedText, conversationText, openFileText, withContext } from "./core/context";
-import { ChatHistory, Entry } from "./core/history";
+import { ChatHistory, Entry, NewEntry } from "./core/history";
 import { FileLink, findLinks, resolveLink } from "./core/links";
 import { getLanguage, t } from "./core/i18n";
 import type { Proposal, Selection, SourceFile } from "./core/models";
@@ -60,7 +60,7 @@ export class Controller implements Host, vscode.Disposable {
   private readonly connection: Connection;
 
   mode: ModeId = "ask";
-  private busy: { label: string; abort: AbortController } | undefined;
+  private busy: { label: string; abort: AbortController; /** The conversation its replies go to. */ thread: string } | undefined;
   private status = "";
   private error = "";
 
@@ -186,13 +186,13 @@ export class Controller implements Host, vscode.Disposable {
     }
   }
 
-  async withBusy(label: string, action: (signal: AbortSignal) => Promise<void>): Promise<void> {
+  async withBusy(label: string, action: (signal: AbortSignal) => Promise<void>, thread = this.history.current.id): Promise<void> {
     if (this.busy) {
       void vscode.window.showInformationMessage(t("Patogramer is already working: wait or press Cancel."));
       return;
     }
     const abort = new AbortController();
-    this.busy = { label, abort };
+    this.busy = { label, abort, thread };
     this.error = "";
     this.status = "";
     this.notify();
@@ -200,10 +200,10 @@ export class Controller implements Host, vscode.Disposable {
       await action(abort.signal);
     } catch (error) {
       if (error instanceof CancelledError || abort.signal.aborted) {
-        this.history.add({ role: "assistant", kind: "note", text: t("Cancelled.") });
+        this.reply({ role: "assistant", kind: "note", text: t("Cancelled.") });
       } else {
         const text = describe(error);
-        this.history.add({ role: "assistant", kind: "error", text });
+        this.reply({ role: "assistant", kind: "error", text });
         if (error instanceof ApiError && error.needsSignIn) {
           this.connection.signInExpired(text);
         }
@@ -211,7 +211,12 @@ export class Controller implements Host, vscode.Disposable {
     } finally {
       this.busy = undefined;
       this.notify();
+      this.conversations.announceReply(thread);
     }
+  }
+
+  reply(entry: NewEntry): Entry {
+    return this.history.add(entry, new Date(), this.busy?.thread);
   }
 
   cancel(): void {
@@ -398,11 +403,11 @@ export class Controller implements Host, vscode.Disposable {
     const request = { question, files: context.files, selection: context.selection };
     if (!this.connection.streams) {
       const response = await client.ask(request, signal);
-      this.history.add({ role: "assistant", kind: "answer", text: response.answer });
+      this.reply({ role: "assistant", kind: "answer", text: response.answer });
       this.status = this.isDemo ? "" : t("{0} tokens.", response.tokens);
       return;
     }
-    const entry = this.history.add({ role: "assistant", kind: "answer", text: "", streaming: true });
+    const entry = this.reply({ role: "assistant", kind: "answer", text: "", streaming: true });
     let text = "";
     let scheduled = false;
     try {
@@ -434,13 +439,14 @@ export class Controller implements Host, vscode.Disposable {
     const earlier = this.conversation;
     const shown = earlier?.changes.filter((c) => this.inline.blocksLeft(c) !== undefined) ?? [];
     const earlierRoot = this.proposalRoot;
+    const thread = this.busy?.thread ?? this.history.current.id;
     await this.inline.withdrawAll(); // a new round replaces what is shown in the files
     let proposal: Proposal;
     let conversation = earlier;
     try {
       const files = await this.context.reread(root, context.files);
       // Another chat or another repository: nothing to refine there.
-      if (!conversation || !earlierRoot || !samePath(root, earlierRoot) || this.proposalThread !== this.history.current.id) {
+      if (!conversation || !earlierRoot || !samePath(root, earlierRoot) || this.proposalThread !== thread) {
         conversation = new ProposalConversation(kind, files, selection, active);
       } else {
         conversation.kind = kind;
@@ -457,7 +463,7 @@ export class Controller implements Host, vscode.Disposable {
     if (conversation !== earlier) {
       const left = earlier?.changes.filter((c) => c.status === "pending").map((c) => c.path) ?? [];
       if (left.length) {
-        this.history.add({ role: "assistant", kind: "note", text: t("Withdrawn without deciding: {0} (from another chat or repository).", left.join(", ")) });
+        this.reply({ role: "assistant", kind: "note", text: t("Withdrawn without deciding: {0} (from another chat or repository).", left.join(", ")) });
       }
       this.conversationNumber++;
       this.round = 0;
@@ -465,9 +471,9 @@ export class Controller implements Host, vscode.Disposable {
     conversation.accept(instruction, proposal);
     this.conversation = conversation;
     this.proposalRoot = root;
-    this.proposalThread = this.history.current.id;
+    this.proposalThread = thread;
     this.round++;
-    this.proposalEntry = this.history.add({
+    this.proposalEntry = this.reply({
       role: "assistant",
       kind: "proposal",
       summary: proposal.summary,
@@ -547,7 +553,7 @@ export class Controller implements Host, vscode.Disposable {
       throw new Error(t("There are no uncommitted changes in the repository."));
     }
     const review = await client.review({ diff, request, files: [] }, signal);
-    this.history.add({ role: "assistant", kind: "review", source: t("Your uncommitted changes"), summary: review.summary, findings: review.findings, root });
+    this.reply({ role: "assistant", kind: "review", source: t("Your uncommitted changes"), summary: review.summary, findings: review.findings, root });
   }
 
   async reviewProposal(): Promise<void> {
@@ -563,7 +569,7 @@ export class Controller implements Host, vscode.Disposable {
     await this.withBusy(t("Reviewing the proposal…"), async (signal) => {
       const client = await this.ensureConnected();
       const review = await client.review({ diff, request: "Review this proposed change before it is applied.", files: [] }, signal);
-      this.history.add({ role: "assistant", kind: "review", source: t("The proposal, before applying it"), summary: review.summary, findings: review.findings, root });
+      this.reply({ role: "assistant", kind: "review", source: t("The proposal, before applying it"), summary: review.summary, findings: review.findings, root });
     });
   }
 
@@ -605,7 +611,7 @@ export class Controller implements Host, vscode.Disposable {
   private async flushCheck(): Promise<void> {
     if (this.checkSoon && !this.busy) {
       this.checkSoon = false;
-      await this.runCheck();
+      await this.check.run(this.proposalThread);
     }
   }
 

@@ -1,23 +1,44 @@
-// Against a running DevFactory server (the mock model is enough):
+// Against a running DevFactory server (the demo mode is enough):
 //   DEVFACTORY_TEST_SERVER=http://127.0.0.1:8766 DEVFACTORY_TEST_TOKEN=<api token> npm test
+// If the server has a company sign-in whose page asks nothing (a stand-in), it signs in instead of using the token.
 import assert from "node:assert/strict";
-import { describe, it } from "node:test";
+import { before, describe, it } from "node:test";
+import { CompanySignIn } from "../core/companySignIn";
 import { ProposalConversation } from "../core/proposal";
-import { ServerClient } from "../core/serverClient";
+import { ApiError, ServerClient } from "../core/serverClient";
 
 const server = process.env.DEVFACTORY_TEST_SERVER;
 const token = process.env.DEVFACTORY_TEST_TOKEN;
 const CS = "namespace Demo;\n\npublic static class Calc\n{\n    public static int Add(int a, int b) => a - b;\n}\n";
 
 describe("against a DevFactory server", { skip: server ? false : "DEVFACTORY_TEST_SERVER is not set" }, () => {
-  const client = new ServerClient(server ?? "http://127.0.0.1:1", async () => token);
+  let signedIn: string | undefined;
+  const client = new ServerClient(server ?? "http://127.0.0.1:1", async () => signedIn ?? token);
+
+  before(async () => {
+    const info = await client.info();
+    if (info.sign_in) {
+      const signIn = new CompanySignIn(info.sign_in);
+      signedIn = (await signIn.signIn((url) => void fetch(url))).token;
+    }
+  });
 
   it("connects and knows who we are", async () => {
     const info = await client.info();
     assert.equal(info.name, "DevFactory");
     assert.ok(info.kinds.includes("tests"));
     const who = await client.whoami();
-    assert.ok(who.user);
+    assert.ok(["demo", "local", "palantir"].includes(who.mode));
+    assert.match(who.user, info.sign_in ? /@/ : /^service$/);
+  });
+
+  it("says why an account is refused", async (test) => {
+    const info = await client.info();
+    if (!info.sign_in) {
+      return test.skip("the server has no company sign-in");
+    }
+    const forged = new ServerClient(server!, async () => "not-a-token");
+    await assert.rejects(forged.whoami(), (e: ApiError) => e.needsSignIn && /sign in again/.test(e.message));
   });
 
   it("answers a question about the selection", async () => {

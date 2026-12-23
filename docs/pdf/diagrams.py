@@ -118,15 +118,17 @@ TEXT = {
                                        "Resource Management (usage), permissions, lineage and auditing in every piece"]),
         "pcs": "DEVELOPERS' PCS", "lan": "LOCAL SERVER", "out": "OUTSIDE",
         "ext": "extension",
-        "caddy": ["HTTPS, port 443"], "api": ["the agents", "keeps no user tokens"],
+        "caddy": ["HTTPS, port 443"], "api": ["the agents", "holds the credentials"],
+        "local": ("Local model", ["Ollama, vLLM..."]), "account": ("Company account", ["who you are"]),
         "runner": ("GitHub Actions runner", ["optional"]),
-        "foundry": ["models (AIP)", "sign-in"], "github": ["pull requests", "Actions"],
-        "arch_note": "Only Caddy accepts connections from the network. The server and the runner only go out, over HTTPS.",
-        "cols": ["Extension", "Browser", "Foundry", "DevFactory"],
+        "foundry": ["models (AIP)"], "github": ["pull requests", "Actions"],
+        "arch_note": ["The models come from Palantir or from the local model: DEVFACTORY_MODE decides.",
+                      "Only Caddy accepts connections from the network. The server and the runner only go out, over HTTPS."],
+        "cols": ["Extension", "Browser", "Company account", "DevFactory", "Models"],
         "steps": ["1  open the sign-in page", "2  the developer signs in", "3  one-time code (127.0.0.1)",
-                  "4  code + PKCE verifier", "5  the developer's token", "6  request + the developer's token",
-                  "7  is it valid? whose is it?", "8  model call with that same token", "9  answer or proposal"],
-        "sign_note": "No application secret exists. The server uses the token for that request and never stores it.",
+                  "4  code + PKCE verifier", "5  identity token", "6  request + identity token",
+                  "7  the keys to check its signature", "8  call with the server's credentials", "9  answer or proposal"],
+        "sign_note": "The identity token only says who the developer is. The models' credentials never leave the server.",
     },
     "es": {
         "sources": ("Fuentes", ["ERP, bases de datos,", "ficheros, APIs"]),
@@ -145,15 +147,17 @@ TEXT = {
                                         "Resource Management (consumo), permisos, linaje y auditoría en todas las piezas"]),
         "pcs": "PC DE LOS DESARROLLADORES", "lan": "SERVIDOR LOCAL", "out": "FUERA",
         "ext": "extensión",
-        "caddy": ["HTTPS, puerto 443"], "api": ["los agentes", "no guarda tokens de usuario"],
+        "caddy": ["HTTPS, puerto 443"], "api": ["los agentes", "guarda las credenciales"],
+        "local": ("Modelo local", ["Ollama, vLLM..."]), "account": ("Cuenta de empresa", ["quién eres"]),
         "runner": ("Runner de GitHub Actions", ["opcional"]),
-        "foundry": ["modelos (AIP)", "inicio de sesión"], "github": ["pull requests", "Actions"],
-        "arch_note": "Solo Caddy acepta conexiones de la red. El servidor y el runner solo salen, por HTTPS.",
-        "cols": ["Extensión", "Navegador", "Foundry", "DevFactory"],
+        "foundry": ["modelos (AIP)"], "github": ["pull requests", "Actions"],
+        "arch_note": ["Los modelos son los de Palantir o el modelo local: lo decide DEVFACTORY_MODE.",
+                      "Solo Caddy acepta conexiones de la red. El servidor y el runner solo salen, por HTTPS."],
+        "cols": ["Extensión", "Navegador", "Cuenta de empresa", "DevFactory", "Modelos"],
         "steps": ["1  abre la página de inicio de sesión", "2  el desarrollador entra", "3  código de un solo uso (127.0.0.1)",
-                  "4  código + verificador PKCE", "5  el token del desarrollador", "6  petición + token del desarrollador",
-                  "7  ¿es válido? ¿de quién es?", "8  llamada al modelo con ese mismo token", "9  respuesta o propuesta"],
-        "sign_note": "No existe ningún secreto de aplicación. El servidor usa el token en esa petición y nunca lo guarda.",
+                  "4  código + verificador PKCE", "5  token de identidad", "6  petición + token de identidad",
+                  "7  las claves para comprobar su firma", "8  llamada con las credenciales del servidor", "9  respuesta o propuesta"],
+        "sign_note": "El token de identidad solo dice quién es la persona. Las credenciales de los modelos no salen del servidor.",
     },
 }
 
@@ -183,7 +187,7 @@ def foundry_parts(lang: str) -> Path:
 
 def architecture(lang: str) -> Path:
     t = TEXT[lang]
-    f = Fig(800, 330)
+    f = Fig(800, 346)
     f.zone(14, 14, 200, 270, t["pcs"])
     f.zone(262, 14, 316, 270, t["lan"])
     f.zone(626, 14, 160, 270, t["out"])
@@ -192,35 +196,40 @@ def architecture(lang: str) -> Path:
     f.box(278, 100, 110, 66, "Caddy", t["caddy"], GREY_BG, LINE)
     f.box(418, 100, 146, 66, "DevFactory", t["api"], TEAL_BG, TEAL)
     f.box(418, 204, 146, 62, *t["runner"], AMBER_BG, AMBER)
-    f.box(644, 100, 124, 66, "Palantir Foundry", t["foundry"], CORAL_BG, CORAL)
+    f.box(418, 28, 146, 46, *t["local"], CORAL_BG, CORAL)
+    f.box(644, 36, 124, 50, *t["account"], BLUE_BG, BLUE)
+    f.box(644, 112, 124, 54, "Palantir Foundry", t["foundry"], CORAL_BG, CORAL)
     f.box(644, 204, 124, 62, "GitHub", t["github"], GREY_BG, LINE)
     f.arrow(196, 89, 278, 124, BLUE)
     f.arrow(196, 189, 278, 144, BLUE)
     f.label(238, 82, "HTTPS", 9.5, BLUE)
     f.arrow(388, 133, 418, 133)
-    f.arrow(564, 133, 644, 133, CORAL)
-    f.label(602, 123, "HTTPS", 9.5, CORAL)
+    f.arrow(491, 100, 491, 74, CORAL)
+    f.arrow(564, 112, 644, 70, BLUE)
+    f.arrow(564, 142, 644, 142, CORAL)
+    f.label(602, 132, "HTTPS", 9.5, CORAL)
     f.arrow(491, 204, 491, 166, AMBER)
     f.arrow(564, 235, 644, 235, AMBER)
     f.label(602, 225, "HTTPS", 9.5, AMBER)
-    f.text(400, 312, t["arch_note"], 10.5, False, SLATE, "middle")
+    for i, line in enumerate(t["arch_note"]):
+        f.text(400, 308 + i * 18, line, 10.5, False, SLATE, "middle")
     return f.save(f"architecture-{lang}")
 
 
 def sign_in(lang: str) -> Path:
     t = TEXT[lang]
-    f = Fig(800, 380)
-    xs = [90, 290, 500, 710]
-    styles = [(BLUE_BG, BLUE), (GREY_BG, LINE), (CORAL_BG, CORAL), (TEAL_BG, TEAL)]
+    f = Fig(960, 380)
+    xs = [80, 280, 480, 680, 880]
+    styles = [(BLUE_BG, BLUE), (GREY_BG, LINE), (AMBER_BG, AMBER), (TEAL_BG, TEAL), (CORAL_BG, CORAL)]
     for name, x, (fill, stroke) in zip(t["cols"], xs, styles):
         f.box(x - 60, 12, 120, 34, name, (), fill, stroke, 11)
         f.d.add(Line(x, f._y(46), x, f._y(346), strokeColor=LINE, strokeWidth=1, strokeDashArray=[4, 4]))
-    route = [(0, 1, BLUE), (1, 2, LINE), (1, 0, LINE), (0, 2, BLUE), (2, 0, CORAL), (0, 3, BLUE), (3, 2, TEAL), (3, 2, TEAL), (3, 0, TEAL)]
+    route = [(0, 1, BLUE), (1, 2, LINE), (1, 0, LINE), (0, 2, BLUE), (2, 0, AMBER), (0, 3, BLUE), (3, 2, TEAL), (3, 4, TEAL), (3, 0, TEAL)]
     for i, ((a, b, color), text) in enumerate(zip(route, t["steps"])):
         y = 76 + i * 32
         f.arrow(xs[a], y, xs[b], y, color, 1.5, dashed=b < a and a != 3)
         f.label((xs[a] + xs[b]) / 2, y - 6, text, 9.5)
-    f.text(400, 370, t["sign_note"], 10.5, False, SLATE, "middle")
+    f.text(480, 370, t["sign_note"], 10.5, False, SLATE, "middle")
     return f.save(f"sign-in-{lang}")
 
 

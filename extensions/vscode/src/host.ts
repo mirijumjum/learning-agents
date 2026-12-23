@@ -1,6 +1,6 @@
 // What the parts of the panel need from the controller, so each part can live in its own module.
 import * as vscode from "vscode";
-import type { ChatHistory } from "./core/history";
+import type { ChatHistory, Entry, NewEntry } from "./core/history";
 import { t } from "./core/i18n";
 import type { DevFactoryApi } from "./core/serverClient";
 
@@ -85,8 +85,13 @@ export interface Host {
   readonly isDemo: boolean;
   /** Something is running (an answer, a proposal, a check). */
   readonly isBusy: boolean;
-  /** Runs an action with the panel's "working" state, a Cancel button and errors shown in the chat. */
-  withBusy(label: string, action: (signal: AbortSignal) => Promise<void>): Promise<void>;
+  /**
+   * Runs an action with the panel's "working" state, a Cancel button and errors shown in the chat.
+   * What it replies goes to `thread` (the current conversation by default), even if another is opened meanwhile.
+   */
+  withBusy(label: string, action: (signal: AbortSignal) => Promise<void>, thread?: string): Promise<void>;
+  /** Adds a message to the conversation the running action belongs to. */
+  reply(entry: NewEntry): Entry;
   ensureConnected(): Promise<DevFactoryApi>;
   /** Redraws the panel. */
   notify(): void;

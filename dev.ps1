@@ -135,8 +135,8 @@ switch ($Command) {
             Invoke-In $server $venvPython @("-m", "devfactory", "--env-file", ".env", "serve")
         }
         else {
-            Write-Host "No server\.env: simulated model, nothing leaves this PC. http://localhost:8080 - stop with Ctrl+C."
-            $env:DEVFACTORY_PROVIDER = "mock"
+            Write-Host "No server\.env: demo mode, nothing leaves this PC. http://localhost:8080 - stop with Ctrl+C."
+            $env:DEVFACTORY_MODE = "demo"
             Invoke-In $server $venvPython @("-m", "devfactory", "serve")
         }
     }

@@ -3,22 +3,22 @@ using System.Diagnostics;
 namespace DevFactory.Core;
 
 /// <summary>
-/// One connection to a DevFactory server and the developer's Foundry session for it.
-/// User mode: the Foundry token goes with each request. Service mode: DEVFACTORY_API_TOKEN, if set
+/// One connection to a DevFactory server and the developer's sign-in for it.
+/// With a company sign-in, its token goes with each request. Without one: DEVFACTORY_API_TOKEN, if set
 /// in the environment (for trying a server on this machine); never saved by the extension.
 /// </summary>
 public sealed class DevFactoryService : IDisposable
 {
     private readonly HttpMessageHandler? handler;
     private readonly Func<string, string> storePath;
-    private FoundrySession? session;
-    private FoundrySignIn? signIn;
+    private SignInSession? session;
+    private CompanySignIn? signIn;
 
     public DevFactoryService(ClientSettings settings, HttpMessageHandler? handler = null, Func<string, string>? storePath = null)
     {
         Settings = settings;
         this.handler = handler;
-        this.storePath = storePath ?? FoundrySession.DefaultStorePath;
+        this.storePath = storePath ?? SignInSession.DefaultStorePath;
         Client = new ServerClient(new Uri(settings.ServerUrl), TokenAsync, handler);
     }
 
@@ -28,17 +28,17 @@ public sealed class DevFactoryService : IDisposable
 
     public ServerInfo? Info { get; private set; }
 
-    public bool UsesFoundrySignIn => Info?.Foundry is not null && Info.Auth is "user" or "mixed";
+    public bool UsesCompanySignIn => Info?.SignIn is not null;
 
     public bool IsSignedIn => session?.IsSignedIn ?? false;
 
     public async Task<ServerInfo> ConnectAsync(CancellationToken ct)
     {
         Info = await Client.InfoAsync(ct);
-        if (UsesFoundrySignIn)
+        if (UsesCompanySignIn)
         {
-            signIn = new FoundrySignIn(Info.Foundry!, handler);
-            session = new FoundrySession(storePath(Info.Foundry!.Url)) { Remember = Settings.RememberSignIn };
+            signIn = new CompanySignIn(Info!.SignIn!, handler);
+            session = new SignInSession(storePath(Info.SignIn!.Issuer)) { Remember = Settings.RememberSignIn };
         }
         return Info;
     }
@@ -47,7 +47,7 @@ public sealed class DevFactoryService : IDisposable
     {
         if (session is null || signIn is null)
         {
-            throw new SignInException("This server does not use Foundry sign-in.");
+            throw new SignInException("This server has no company sign-in.");
         }
         session.Remember = Settings.RememberSignIn;
         await session.SignInAsync(signIn, openBrowser ?? OpenInBrowser, ct);
@@ -59,19 +59,11 @@ public sealed class DevFactoryService : IDisposable
 
     private async Task<string?> TokenAsync(bool forceRefresh, CancellationToken ct)
     {
-        if (session is not null && signIn is not null && session.IsSignedIn)
+        if (session is not null && signIn is not null)
         {
-            var token = await session.GetAccessTokenAsync(signIn, forceRefresh, ct);
-            if (token is not null)
-            {
-                return token;
-            }
+            return await session.GetTokenAsync(signIn, forceRefresh, ct); // with a sign-in, never the shared token
         }
-        if (Info?.Auth is "service" or "mixed")
-        {
-            return Environment.GetEnvironmentVariable("DEVFACTORY_API_TOKEN");
-        }
-        return null;
+        return Environment.GetEnvironmentVariable("DEVFACTORY_API_TOKEN");
     }
 
     public void Dispose() => Client.Dispose();

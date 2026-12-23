@@ -34,7 +34,7 @@ export class Jobs implements vscode.Disposable {
 
   async start(client: DevFactoryApi, prompt: string, signal: AbortSignal): Promise<void> {
     const job = await client.createJob({ prompt, languages: settings().languages }, signal);
-    this.host.history.add({ role: "assistant", kind: "job", job: job.id, prompt });
+    this.host.reply({ role: "assistant", kind: "job", job: job.id, prompt });
     void this.watch(job.id);
   }
 
