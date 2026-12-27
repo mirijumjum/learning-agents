@@ -127,6 +127,9 @@ Antes de arrancar, el script ejecuta `devfactory check`, que **prueba los ajuste
 servicio de inicio de sesión y pregunta algo a cada modelo. Si algo falla, dice qué es y no toca la versión que
 esté en marcha. Se puede repetir las veces que haga falta: solo crea lo que falta.
 
+También comprueba si el modelo principal sabe **usar las herramientas** con las que mira en el proyecto. La línea
+`WARN  tools` dice qué falla y cómo arreglarlo. No impide arrancar: lo demás funciona igual.
+
 #### Con Palantir
 
 ```ini
@@ -165,6 +168,10 @@ Environment="OLLAMA_HOST=0.0.0.0"
 
 Dale al modelo un contexto grande: con el que Ollama trae por defecto, los archivos largos se cortan sin avisar
 (`OLLAMA_CONTEXT_LENGTH`, en el mismo sitio).
+
+Para que pueda buscar y leer en el proyecto por su cuenta, el modelo tiene que admitir **herramientas** (*tool
+calling*), como Qwen3-Coder. En Ollama, elige uno con la etiqueta *tools*. vLLM necesita
+`--enable-auto-tool-choice` y el `--tool-call-parser` de ese modelo; llama.cpp, `--jinja`.
 
 ### 3.3 El certificado en los PC
 
@@ -320,6 +327,10 @@ En un servidor van en `config/devfactory.env`; en tu PC, en `server/.env`. Despu
 | `DEVFACTORY_ASSIST_CONCURRENCY` | `4` | Peticiones del asistente a la vez. Con un modelo local, no más de las que aguante |
 | `DEVFACTORY_MAX_REQUEST_BYTES` | `4000000` | Tamaño máximo de una petición |
 | `DEVFACTORY_MAX_CONTEXT_CHARS` | `400000` | Caracteres de todos los archivos de una petición |
+| `DEVFACTORY_TOOLS` | `true` | Dejar que el modelo pida mirar en el proyecto del desarrollador (lo ejecuta su editor, nunca el servidor) |
+| `DEVFACTORY_AGENT` | `true` | Ofrecer el modo Agente, que cambia archivos y lanza comandos en una copia del proyecto, en el PC del desarrollador. Necesita `DEVFACTORY_TOOLS` |
+| `DEVFACTORY_MCP_ALLOWED` | `*` | Los servidores MCP que puede usar el Agente. Por defecto, cualquiera: avisa al desarrollador y le pregunta. Para limitarlos, sepáralos por comas: el principio del comando (`npx -y @empresa/incidencias`) o de la dirección (`https://mcp.empresa.com`), o `none` para ninguno |
+| `DEVFACTORY_GUIDE_CHARS` | `60000` | Caracteres de código que se leen de una vez al leer un repositorio entero, y lo que puede traer cada mensaje al mirar en el proyecto (con Palantir, cuatro veces más). Tiene que caber en el contexto del modelo: `16000` para uno de 8k tokens, `60000` para uno de 32k |
 | `DEVFACTORY_MAX_OUTPUT_TOKENS` | `16000` | Longitud máxima de una respuesta del modelo |
 | `DEVFACTORY_MAX_TOKENS_PER_JOB` | `600000` | Tope de tokens por petición o tarea |
 | `DEVFACTORY_REQUEST_TIMEOUT` | `1800` | Segundos que espera al modelo |
@@ -368,7 +379,7 @@ Al instalar el servidor también tienes el comando `devfactory`:
 
 | Comando | Qué hace |
 |---|---|
-| `devfactory check` | Prueba los ajustes de verdad: el inicio de sesión y cada modelo |
+| `devfactory check` | Prueba los ajustes de verdad: el inicio de sesión, cada modelo y las herramientas |
 | `devfactory serve` | Arranca el servidor |
 | `devfactory run "<tarea>"` | Ejecuta una tarea completa en este PC, sin servidor |
 | `devfactory submit "<tarea>" --wait` | La manda a un servidor, espera y descarga el resultado |
@@ -390,17 +401,30 @@ Todas las rutas, salvo `/healthz` y `/v1/info`, necesitan `Authorization: Bearer
 | `GET /healthz` | | Si está en marcha y cuántas tareas esperan |
 | `GET /v1/info` | | Qué modelos responden, cómo iniciar sesión y qué admite |
 | `GET /v1/whoami` | | Tu usuario y los modelos |
-| `POST /v1/assist/ask` | `question`, `files`, `selection` | `answer`, `tokens` |
+| `POST /v1/assist/ask` | `question`, `files`, `selection`, `guide` | `answer`, `tokens` |
 | `POST /v1/assist/ask/stream` | Lo mismo | La respuesta a medida que se escribe, un objeto JSON por línea |
-| `POST /v1/assist/propose` | `instruction`, `kind`, `files`, `selection`, `history` | `summary`, `changes`, `tokens` |
+| `POST /v1/assist/agent/stream` | Lo de `ask/stream`, más `tools`, `external` y `environment` | Un paso del modo Agente, un objeto JSON por línea |
+| `POST /v1/assist/propose` | `instruction`, `kind`, `files`, `selection`, `history`, `guide` | `summary`, `changes`, `tokens` |
 | `POST /v1/assist/review` | `diff`, `request`, `files` | `summary`, `findings`, `tokens` |
+| `POST /v1/assist/guide` | `part` (`area` u `overview`), `name`, `files` | `text`, `tokens`: una parte de la guía del proyecto |
 | `POST /v1/jobs` | `prompt`, `languages` | El `id` de la tarea en cola |
 | `GET /v1/jobs` | | Tus últimas 50 tareas |
 | `GET /v1/jobs/{id}` | | Estado, progreso y resultado |
 | `POST /v1/jobs/{id}/cancel` | | La cancela |
 | `GET /v1/jobs/{id}/artifacts.zip` | | El resultado |
 
-`kind` es `edit`, `tests`, `fix`, `refactor` o `document`. Cada archivo es
+**Herramientas.** `ask/stream` y `propose` admiten además `tools`, los nombres de las que sabe ejecutar el editor. Si
+el modelo quiere usarlas, en vez de la respuesta llega `calls`: `[{"id", "name", "arguments"}]`. El editor las
+ejecuta en el PC y repite la petición añadiendo a `steps` un `{"text", "calls", "results": [{"id", "text"}]}` por cada
+ronda. Con `last: true` el modelo ya no puede pedir más, y `opened` lleva los archivos que leyó enteros, para que
+pueda cambiarlos. El servidor no guarda nada entre peticiones. Las herramientas están en `devfactory/tools.py`.
+
+**Agente.** `agent/stream` funciona igual, con herramientas que además actúan (`edit_file`, `run_command`, `run_check`…), hasta
+120 rondas. `external` describe las de los servidores MCP del desarrollador: `[{"name", "description", "parameters"}]`.
+El servidor no ejecuta ninguna: la extensión lo hace todo y es quien pide permiso. Con un modelo que no sabe usar
+herramientas responde 400.
+
+`guide` es texto opcional con lo que ya se sabe del proyecto. `kind` es `edit`, `tests`, `fix`, `refactor` o `document`. Cada archivo es
 `{"path": "src/Calc.cs", "content": "..."}`, hasta 60 por petición. Un ejemplo, con el servidor en marcha en
 tu PC en modo demo:
 
@@ -466,7 +490,9 @@ sudo find /var/lib/devfactory/jobs -mindepth 1 -maxdepth 1 -mtime +60 -exec rm -
 | Tokens viajando sin cifrar | Solo Caddy abre puertos, y solo para HTTPS |
 | Un desarrollador ve el trabajo de otro | Cada uno lista solo sus tareas |
 | Un modelo propone escribir donde no debe | Las rutas se comprueban en el servidor y otra vez en la extensión: nada fuera del repositorio ni en `.git` |
-| Instrucciones maliciosas dentro del código | Los agentes no tienen herramientas ni acceso al sistema: solo devuelven texto, que revisa una persona |
+| Instrucciones maliciosas dentro del código | En el servidor los modelos solo devuelven texto, que revisa una persona. En el PC, el modo Agente trabaja en una copia y pide permiso para cada cambio y comando |
+| Un desarrollador deja al Agente sin preguntar | Rechaza los comandos que parecen peligrosos, pero **no es un aislamiento**: los comandos se ejecutan con su usuario. `DEVFACTORY_AGENT=false` quita el modo a todos |
+| El Agente manda datos a programas externos | Avisa y pregunta antes de usar cada herramienta, salvo en *Sin preguntar*. `DEVFACTORY_MCP_ALLOWED` limita los servidores MCP. Lo comprueba la extensión: es una norma para los desarrolladores, no una barrera |
 | Un workflow llega a las credenciales de Palantir | El runner recibe solo el token de la API y no tiene acceso a Docker |
 | Gasto descontrolado | Tope de tokens por petición, pocas a la vez y una cola de 20 tareas |
 
@@ -480,6 +506,7 @@ condiciones de vuestro contrato: consigue el visto bueno de seguridad antes de u
 
 | Síntoma | Causa probable y solución |
 |---|---|
+| `WARN  tools` en la comprobación, o `<tool_call>` escrito en el chat | El modelo no usa bien las herramientas. La línea `WARN` dice qué cambiar; `DEVFACTORY_TOOLS=false` las quita |
 | «Fix config/devfactory.env and run this script again» | La comprobación falló. La línea `FAIL`, o el error de encima, dice qué cambiar |
 | «`DEVFACTORY_…` is no longer used» | Los ajustes son de una versión anterior. El mensaje dice el nombre nuevo |
 | Aviso de certificado en un PC | No tiene instalado el certificado de Caddy ([sección 3.3](#33-el-certificado-en-los-pc)) |

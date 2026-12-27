@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Sequence
 from importlib import resources
 
-from agent_framework import Agent, AgentResponse, SupportsChatGetResponse
+from agent_framework import Agent, AgentResponse, FunctionTool, Message, SupportsChatGetResponse
 
 from devfactory.config import ModelNames, Settings
 
@@ -29,6 +29,10 @@ ASSIST_ROLES = {
     "assist_ask": "strong",
     "assist_propose": "strong",
     "assist_review": "strong",
+    "assist_agent": "strong",
+    # The project guide: many readings of plain notes, then one page that has to make sense of them all.
+    "assist_guide_area": "fast",
+    "assist_guide_overview": "strong",
 }
 TIERS = {**ROLES, **ASSIST_ROLES}
 
@@ -61,13 +65,20 @@ class Meter:
         if self.used >= self.limit:
             raise BudgetExceeded(f"Token budget exhausted ({self.used} of {self.limit}).")
 
-    def add(self, response: AgentResponse, prompt: str, answer: str) -> None:
+    def add(self, response: AgentResponse, prompt: str | Sequence[Message], answer: str) -> None:
         usage = response.usage_details or {}
         total = usage.get("total_token_count") or (
             (usage.get("input_token_count") or 0) + (usage.get("output_token_count") or 0)
         )
         # Some local servers report no usage: estimate so the ceiling still works.
-        self.used += total or (len(prompt) + len(answer)) // 4
+        self.used += total or (_length(prompt) + len(answer)) // 4
+
+
+def _length(prompt: str | Sequence[Message]) -> int:
+    if isinstance(prompt, str):
+        return len(prompt)
+    parts = (content for message in prompt for content in message.contents)
+    return sum(len(str(part.text or part.result or part.arguments or "")) for part in parts)
 
 
 class Team:
@@ -90,20 +101,34 @@ def agent_options(settings: Settings) -> dict[str, object]:
     return options
 
 
-def make_agent(settings: Settings, client_factory: ClientFactory, role: str) -> Agent:
-    return Agent(client_factory(role), load_instructions(role), name=role, default_options=agent_options(settings))
+def make_agent(
+    settings: Settings, client_factory: ClientFactory, role: str, tools: Sequence[FunctionTool] = (), last: bool = False
+) -> Agent:
+    """The agent of a role. With `tools` it may ask the IDE for them, unless it is its `last` chance to answer."""
+    instructions, options = load_instructions(role), agent_options(settings)
+    if tools:
+        if role != "assist_agent":  # its own instructions already say how to use them
+            instructions += "\n" + load_instructions("assist_tools")
+        options["tool_choice"] = "none" if last else "auto"
+    return Agent(client_factory(role), instructions, name=role, default_options=options, tools=list(tools) or None)
 
 
-async def ask_agent(agent: Agent, prompt: str, meter: Meter) -> str:
+async def run_agent(agent: Agent, prompt: str | Sequence[Message], meter: Meter) -> AgentResponse:
     """One call to an agent, counted against the meter."""
     meter.check()
     response = await agent.run(prompt)
     meter.add(response, prompt, response.text)
-    return response.text
+    return response
 
 
-async def stream_agent(agent: Agent, prompt: str, meter: Meter) -> AsyncIterator[str]:
-    """Like ask_agent, but yields the answer as the model writes it."""
+async def ask_agent(agent: Agent, prompt: str, meter: Meter) -> str:
+    return (await run_agent(agent, prompt, meter)).text
+
+
+async def stream_agent(
+    agent: Agent, prompt: str | Sequence[Message], meter: Meter, ended: Callable[[AgentResponse], None]
+) -> AsyncIterator[str]:
+    """Yields the answer as the model writes it, and gives the whole response to `ended`."""
     meter.check()
     stream = agent.run(prompt, stream=True)
     parts: list[str] = []
@@ -113,3 +138,4 @@ async def stream_agent(agent: Agent, prompt: str, meter: Meter) -> AsyncIterator
             yield update.text
     response = await stream.get_final_response()
     meter.add(response, prompt, "".join(parts))
+    ended(response)

@@ -9,13 +9,13 @@ from __future__ import annotations
 
 import difflib
 import re
+from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 
+from devfactory.agents import ClientFactory, Meter, ask_agent, make_agent
 from devfactory.config import Settings
-from devfactory.files import FileProtocolError
-from collections.abc import AsyncIterator
-
-from devfactory.agents import ClientFactory, Meter, ask_agent, make_agent, stream_agent
+from devfactory.files import AssistError, FileProtocolError
+from devfactory.tools import Call, ToolAgent, parse_tool_use
 
 KINDS = {
     "edit": "Make the change the instruction describes.",
@@ -27,6 +27,7 @@ KINDS = {
 }
 MAX_FILES = 60
 MAX_HISTORY = 10
+MAX_GUIDE_CHARS = 60_000
 
 _BAD_CHARS = re.compile(r'[\x00-\x1f<>:"|?*]')
 _FILE = re.compile(r"^=== FILE: *(.+?) *===[ \t]*\n(.*?)^=== END FILE ===[ \t]*$", re.DOTALL | re.MULTILINE)
@@ -35,10 +36,6 @@ _DELETE = re.compile(r"^=== DELETE: *(.+?) *===[ \t]*$", re.MULTILINE)
 _THINK = re.compile(r"<think>.*?</think>", re.DOTALL)
 _FENCE = re.compile(r"\A\s*```[\w+#.-]*[ \t]*\n(.*?)\n?```\s*\Z", re.DOTALL)
 _FINDING = re.compile(r"^FINDING: *(.+?):(\d+) *\| *(error|warning|info) *\| *(.+?) *$", re.MULTILINE | re.IGNORECASE)
-
-
-class AssistError(ValueError):
-    """The request is not valid. The message goes back to the IDE."""
 
 
 @dataclass
@@ -68,6 +65,7 @@ class Proposal:
     summary: str
     changes: list[Change] = field(default_factory=list)
     tokens: int = 0
+    calls: list[Call] = field(default_factory=list)  # not a proposal yet: the model wants to look at the project
 
 
 @dataclass
@@ -106,7 +104,7 @@ def check_repo_path(path: object) -> str:
     return "/".join(parts)
 
 
-def _text(body: dict, name: str, *, required: bool = True, limit: int = 20_000) -> str:
+def parse_text(body: dict, name: str, *, required: bool = True, limit: int = 20_000) -> str:
     value = body.get(name, "")
     if not isinstance(value, str):
         raise AssistError(f"'{name}' must be text.")
@@ -118,10 +116,10 @@ def _text(body: dict, name: str, *, required: bool = True, limit: int = 20_000) 
     return value
 
 
-def parse_files(body: dict, settings: Settings, *, required: bool) -> list[SourceFile]:
-    items = body.get("files", [])
+def parse_files(body: dict, settings: Settings, *, required: bool, name: str = "files") -> list[SourceFile]:
+    items = body.get(name, [])
     if not isinstance(items, list) or len(items) > MAX_FILES:
-        raise AssistError(f"'files' must be a list of at most {MAX_FILES} files.")
+        raise AssistError(f"'{name}' must be a list of at most {MAX_FILES} files.")
     files: list[SourceFile] = []
     seen: set[str] = set()
     total = 0
@@ -151,7 +149,7 @@ def parse_selection(body: dict) -> Selection | None:
     start, end = raw.get("start_line", 0), raw.get("end_line", 0)
     if not isinstance(start, int) or not isinstance(end, int):
         raise AssistError("'start_line' and 'end_line' must be numbers.")
-    return Selection(check_repo_path(raw.get("path")), _text(raw, "text", limit=100_000), start, end)
+    return Selection(check_repo_path(raw.get("path")), parse_text(raw, "text", limit=100_000), start, end)
 
 
 def parse_history(body: dict) -> list[dict[str, str]]:
@@ -162,8 +160,13 @@ def parse_history(body: dict) -> list[dict[str, str]]:
     for item in raw:
         if not isinstance(item, dict):
             raise AssistError('Every round must look like {"instruction": "...", "summary": "..."}.')
-        rounds.append({"instruction": _text(item, "instruction"), "summary": _text(item, "summary", required=False)})
+        rounds.append({"instruction": parse_text(item, "instruction"), "summary": parse_text(item, "summary", required=False)})
     return rounds
+
+
+def parse_guide(body: dict) -> str:
+    """What the IDE knows about the whole project (devfactory.project_guide), if it has read it."""
+    return parse_text(body, "guide", required=False, limit=MAX_GUIDE_CHARS)
 
 
 # --- Prompts ------------------------------------------------------------------
@@ -182,12 +185,24 @@ def _selection_text(selection: Selection | None) -> str:
     return f"SELECTED FRAGMENT in {selection.path}{where}:\n<<<\n{selection.text}\n>>>\n\n"
 
 
-def ask_prompt(question: str, files: list[SourceFile], selection: Selection | None) -> str:
-    return f"QUESTION:\n{question}\n\n{_selection_text(selection)}FILES:\n{render_files(files) or '(none)'}"
+def _guide_text(guide: str) -> str:
+    return f"PROJECT GUIDE (notes written earlier about the whole project):\n<<<\n{guide}\n>>>\n\n" if guide else ""
+
+
+def ask_prompt(question: str, files: list[SourceFile], selection: Selection | None, guide: str = "") -> str:
+    return (
+        f"QUESTION:\n{question}\n\n{_guide_text(guide)}{_selection_text(selection)}"
+        f"FILES:\n{render_files(files) or '(none)'}"
+    )
 
 
 def propose_prompt(
-    instruction: str, kind: str, files: list[SourceFile], selection: Selection | None, history: list[dict[str, str]]
+    instruction: str,
+    kind: str,
+    files: list[SourceFile],
+    selection: Selection | None,
+    history: list[dict[str, str]],
+    guide: str = "",
 ) -> str:
     earlier = ""
     if history:
@@ -195,8 +210,8 @@ def propose_prompt(
                  for i, r in enumerate(history, 1)]
         earlier = "EARLIER ROUNDS (the files below already include them):\n" + "\n".join(lines) + "\n\n"
     return (
-        f"KIND OF CHANGE: {kind}. {KINDS[kind]}\n\nINSTRUCTION:\n{instruction}\n\n{earlier}"
-        f"{_selection_text(selection)}FILES YOU MAY CHANGE:\n{render_files(files)}"
+        f"KIND OF CHANGE: {kind}. {KINDS[kind]}\n\nINSTRUCTION:\n{instruction}\n\n{earlier}{_guide_text(guide)}"
+        f"{_selection_text(selection)}FILES YOU MAY CHANGE:\n{render_files(files) or '(none sent: find them with your tools)'}"
     )
 
 
@@ -207,6 +222,11 @@ def review_prompt(diff: str, files: list[SourceFile], request: str) -> str:
 
 
 # --- Answers ------------------------------------------------------------------
+def clean_text(answer: str) -> str:
+    """The answer without the model's reasoning."""
+    return _THINK.sub("", answer).strip()
+
+
 def _clean_body(body: str) -> str:
     fenced = _FENCE.match(body)
     body = fenced.group(1) if fenced else body
@@ -277,32 +297,51 @@ def parse_review(answer: str) -> Review:
 
 
 # --- Running ------------------------------------------------------------------
-async def ask(settings: Settings, factory: ClientFactory, body: dict) -> tuple[str, int]:
-    question = _text(body, "question")
+def _parse_question(settings: Settings, body: dict) -> str:
+    question = parse_text(body, "question")
     files = parse_files(body, settings, required=False)
-    selection = parse_selection(body)
+    return ask_prompt(question, files, parse_selection(body), parse_guide(body))
+
+
+def _parse_task(settings: Settings, body: dict) -> str:
+    task = parse_text(body, "question")
+    files = parse_files(body, settings, required=False)
+    environment = parse_text(body, "environment", required=False)
+    return (
+        f"TASK:\n{task}\n\nENVIRONMENT:\n{environment or '(unknown)'}\n\n{_guide_text(parse_guide(body))}"
+        f"{_selection_text(parse_selection(body))}FILES THE DEVELOPER SENT:\n{render_files(files) or '(none)'}"
+    )
+
+
+async def ask(settings: Settings, factory: ClientFactory, body: dict) -> tuple[str, int]:
+    prompt = _parse_question(settings, body)
     meter = Meter(settings.max_tokens_per_job)
-    agent = make_agent(settings, factory, "assist_ask")
-    answer = await ask_agent(agent, ask_prompt(question, files, selection), meter)
-    return _THINK.sub("", answer).strip(), meter.used
+    answer = await ask_agent(make_agent(settings, factory, "assist_ask"), prompt, meter)
+    return clean_text(answer), meter.used
 
 
 class AskStream:
-    """A question answered piece by piece. Built before anything is sent, so bad input is still a 400."""
+    """An answer written piece by piece. Built before anything is sent, so bad input is still a 400.
 
-    def __init__(self, settings: Settings, factory: ClientFactory, body: dict) -> None:
-        question = _text(body, "question")
-        files = parse_files(body, settings, required=False)
-        selection = parse_selection(body)
+    The agent mode is the same with other instructions and more tools: the IDE does the work between the calls.
+    """
+
+    def __init__(self, settings: Settings, factory: ClientFactory, body: dict, *, agent: bool = False) -> None:
+        role = "assist_agent" if agent else "assist_ask"
+        self._prompt = _parse_task(settings, body) if agent else _parse_question(settings, body)
         self.meter = Meter(settings.max_tokens_per_job)
-        self._agent = make_agent(settings, factory, "assist_ask")
-        self._prompt = ask_prompt(question, files, selection)
+        self._agent = ToolAgent(settings, factory, role, parse_tool_use(body, settings, acting=agent), self.meter)
+
+    @property
+    def calls(self) -> list[Call]:
+        """What the model wants to look at before answering, once the pieces end. If any, there is no answer yet."""
+        return self._agent.calls
 
     async def pieces(self) -> AsyncIterator[str]:
         """The visible text, without <think> blocks and without leading blank space."""
         hidden = ThinkFilter()
         started = False
-        async for delta in stream_agent(self._agent, self._prompt, self.meter):
+        async for delta in self._agent.stream(self._prompt):
             text = hidden.feed(delta)
             if not started:
                 text = text.lstrip()
@@ -348,30 +387,39 @@ class ThinkFilter:
 
 
 async def propose(settings: Settings, factory: ClientFactory, body: dict) -> Proposal:
-    instruction = _text(body, "instruction")
+    instruction = parse_text(body, "instruction")
     kind = body.get("kind", "edit")
     if kind not in KINDS:
         raise AssistError(f"'kind' must be one of: {', '.join(KINDS)}")
-    files = parse_files(body, settings, required=True)
+    use = parse_tool_use(body, settings)
+    files = parse_files(body, settings, required=not use.tools)
+    # Files the model read whole with its tools: it may change them too.
+    known = {f.path.lower() for f in files}
+    opened = [f for f in parse_files(body, settings, required=False, name="opened") if f.path.lower() not in known]
     selection = parse_selection(body)
     history = parse_history(body)
     meter = Meter(settings.max_tokens_per_job)
-    agent = make_agent(settings, factory, "assist_propose")
-    prompt = propose_prompt(instruction, kind, files, selection, history)
-    answer = await ask_agent(agent, prompt, meter)
+    agent = ToolAgent(settings, factory, "assist_propose", use, meter)
+    prompt = propose_prompt(instruction, kind, files, selection, history, parse_guide(body))
+    answer = await agent.ask(prompt)
+    if agent.calls:
+        return Proposal(clean_text(answer), tokens=meter.used, calls=agent.calls)
     try:
-        proposal = parse_proposal(answer, files)
+        proposal = parse_proposal(answer, files + opened)
     except FileProtocolError as exc:
         # One retry with the reason: models sometimes cut a block or echo a forbidden path.
         retry = f"{prompt}\n\nYour previous answer could not be used: {exc}\nAnswer again in the exact format."
-        proposal = parse_proposal(await ask_agent(agent, retry, meter), files)
+        answer = await agent.ask(retry)
+        if agent.calls:
+            return Proposal(clean_text(answer), tokens=meter.used, calls=agent.calls)
+        proposal = parse_proposal(answer, files + opened)
     proposal.tokens = meter.used
     return proposal
 
 
 async def review(settings: Settings, factory: ClientFactory, body: dict) -> Review:
-    diff = _text(body, "diff", limit=settings.max_context_chars)
-    request = _text(body, "request", required=False)
+    diff = parse_text(body, "diff", limit=settings.max_context_chars)
+    request = parse_text(body, "request", required=False)
     files = parse_files(body, settings, required=False)
     meter = Meter(settings.max_tokens_per_job)
     agent = make_agent(settings, factory, "assist_review")

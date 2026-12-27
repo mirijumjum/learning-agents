@@ -91,8 +91,19 @@ export class ProposalConversation {
     return [...(first ? [first] : []), ...rest].map((f) => ({ ...f }));
   }
 
-  request(instruction: string): ProposeRequest {
-    return { instruction, kind: this.kind, files: this.files, selection: this.selection, history: [...this.rounds] };
+  request(instruction: string, guide?: string): ProposeRequest {
+    return { instruction, kind: this.kind, files: this.files, selection: this.selection, history: [...this.rounds], guide };
+  }
+
+  /** Files the model read by itself: it may change them, so they are now part of the conversation. */
+  open(files: SourceFile[]): void {
+    for (const file of files) {
+      const k = key(file.path);
+      if (!this.baseline.has(k) && !this.working.has(k)) {
+        this.baseline.set(k, { ...file });
+        this.working.set(k, { ...file });
+      }
+    }
   }
 
   /** Takes a proposal. Files it does not mention keep their earlier proposed content. */

@@ -83,18 +83,27 @@ export function tail(text: string, max = MAX_CHECK_OUTPUT): string {
 }
 
 /** Runs the check in the project's folder, through the shell. Cancelling stops it. */
-export function runCheck(command: string, cwd: string, signal?: AbortSignal, timeoutMs = 15 * 60_000): Promise<CheckResult> {
+export function runCheck(command: string, cwd: string, signal?: AbortSignal, timeoutMs = 15 * 60_000, env: NodeJS.ProcessEnv = process.env): Promise<CheckResult> {
   return new Promise((resolve, reject) => {
     let output = "";
     const keep = (chunk: Buffer) => {
       output = (output + chunk.toString("utf8")).slice(-MAX_CHECK_OUTPUT * 4);
     };
-    const child = spawn(command, { cwd, shell: true, windowsHide: true, env: { ...process.env, CI: "1", FORCE_COLOR: "0", NO_COLOR: "1" } });
+    const windows = process.platform === "win32";
+    const child = spawn(command, {
+      cwd, shell: true, windowsHide: true, env: { ...env, CI: "1", FORCE_COLOR: "0", NO_COLOR: "1" },
+      stdio: ["ignore", "pipe", "pipe"], // nobody can answer it: it must not wait
+      detached: !windows, // a group of its own, to stop all it starts
+    });
     const stop = () => {
-      if (process.platform === "win32" && child.pid) {
+      if (windows && child.pid) {
         spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true });
-      } else {
-        child.kill("SIGTERM");
+      } else if (child.pid) {
+        try {
+          process.kill(-child.pid, "SIGTERM");
+        } catch {
+          // it has just ended
+        }
       }
     };
     const timer = setTimeout(() => {

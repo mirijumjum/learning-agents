@@ -67,5 +67,17 @@
   "command.deleteConversation": "Delete this chat",
   "command.nextFile": "Go to the next file with proposed changes",
   "command.saveReviewed": "Decide the proposed changes and save",
-  "color.modifiedTextBackground": "Background of the words that change inside a modified line."
+  "color.modifiedTextBackground": "Background of the words that change inside a modified line.",
+  "command.learnProject": "Read the whole repository (project guide)…",
+  "config.includeProjectGuide": "Send with each message what Patogramer knows about the whole project, once it has read the repository (its .patogramer folder).",
+  "config.exploreProject": "Let the model search and read the project by itself to answer or propose changes. It only reads, never what Git ignores or files that may hold secrets, and the chat shows what it looked at.",
+  "command.agent": "Give the agent a task",
+  "command.forgetPermissions": "Forget what the agent may do in this project",
+  "command.projectNotes": "Open the project notes",
+  "config.agentPermissions": "Whether the agent asks for permission.",
+  "config.agentPermissions.ask": "Ask: you say yes or no to each change, command and external tool.",
+  "config.agentPermissions.auto": "Without asking: it works on its own in a separate copy of the project, refuses commands that look risky and writes the result into your files if the check passes. Commands run with your user: use it only with projects you trust.",
+  "config.agentMaxRounds": "The most steps the agent may take in one task.",
+  "config.agentMaxTokens": "The most tokens the agent may use in one task. It is stopped after the step that goes over it.",
+  "config.mcpServers": "MCP servers whose tools the agent may use, by name: `{\"issues\": {\"command\": \"npx\", \"args\": [\"-y\", \"some-server\"], \"env\": {\"TOKEN\": \"${env:MY_TOKEN}\"}}, \"docs\": {\"url\": \"https://…\", \"headers\": {}}}`. The agent warns you and asks before using them, unless it works without asking. Write secrets as `${env:NAME}`, not here."
 }

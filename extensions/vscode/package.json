@@ -2,7 +2,7 @@
   "name": "devfactory",
   "displayName": "%displayName%",
   "description": "%description%",
-  "version": "0.10.0",
+  "version": "0.13.0",
   "publisher": "devfactory-local",
   "private": true,
   "license": "UNLICENSED",
@@ -49,6 +49,11 @@
       {
         "command": "devfactory.explain",
         "title": "%command.explain%",
+        "category": "Patogramer"
+      },
+      {
+        "command": "devfactory.agent",
+        "title": "%command.agent%",
         "category": "Patogramer"
       },
       {
@@ -157,6 +162,22 @@
         "title": "%command.runCheck%",
         "category": "Patogramer",
         "icon": "$(pass)"
+      },
+      {
+        "command": "devfactory.learnProject",
+        "title": "%command.learnProject%",
+        "category": "Patogramer",
+        "icon": "$(book)"
+      },
+      {
+        "command": "devfactory.projectNotes",
+        "title": "%command.projectNotes%",
+        "category": "Patogramer"
+      },
+      {
+        "command": "devfactory.forgetPermissions",
+        "title": "%command.forgetPermissions%",
+        "category": "Patogramer"
       },
       {
         "command": "devfactory.conversations",
@@ -309,6 +330,10 @@
           "group": "3_review@1"
         },
         {
+          "command": "devfactory.agent",
+          "group": "2_change@0"
+        },
+        {
           "command": "devfactory.fullTask",
           "group": "3_review@2"
         },
@@ -377,6 +402,21 @@
           "command": "devfactory.prDescription",
           "when": "view == devfactory.panel",
           "group": "3_tools@3"
+        },
+        {
+          "command": "devfactory.learnProject",
+          "when": "view == devfactory.panel",
+          "group": "3_tools@4"
+        },
+        {
+          "command": "devfactory.projectNotes",
+          "when": "view == devfactory.panel",
+          "group": "3_tools@5"
+        },
+        {
+          "command": "devfactory.forgetPermissions",
+          "when": "view == devfactory.panel",
+          "group": "3_tools@6"
         },
         {
           "command": "devfactory.deleteConversation",
@@ -563,6 +603,53 @@
           "type": "boolean",
           "default": true,
           "description": "%config.includeRelatedFiles%"
+        },
+        "devfactory.includeProjectGuide": {
+          "type": "boolean",
+          "default": true,
+          "description": "%config.includeProjectGuide%"
+        },
+        "devfactory.exploreProject": {
+          "type": "boolean",
+          "default": true,
+          "description": "%config.exploreProject%"
+        },
+        "devfactory.agentPermissions": {
+          "type": "string",
+          "enum": [
+            "ask",
+            "auto"
+          ],
+          "default": "ask",
+          "scope": "application",
+          "description": "%config.agentPermissions%",
+          "enumDescriptions": [
+            "%config.agentPermissions.ask%",
+            "%config.agentPermissions.auto%"
+          ]
+        },
+        "devfactory.agentMaxRounds": {
+          "type": "integer",
+          "default": 60,
+          "minimum": 1,
+          "scope": "application",
+          "description": "%config.agentMaxRounds%"
+        },
+        "devfactory.agentMaxTokens": {
+          "type": "integer",
+          "default": 2000000,
+          "minimum": 1000,
+          "scope": "application",
+          "description": "%config.agentMaxTokens%"
+        },
+        "devfactory.mcpServers": {
+          "type": "object",
+          "default": {},
+          "scope": "application",
+          "additionalProperties": {
+            "type": "object"
+          },
+          "markdownDescription": "%config.mcpServers%"
         },
         "devfactory.checkCommand": {
           "type": "string",

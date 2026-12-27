@@ -22,6 +22,10 @@ export class PanelView implements vscode.WebviewViewProvider, vscode.Disposable 
     ];
   }
 
+  get visible(): boolean {
+    return Boolean(this.view?.visible);
+  }
+
   dispose(): void {
     this.subscriptions.forEach((s) => s.dispose());
   }

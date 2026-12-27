@@ -65,6 +65,8 @@ export function conversationText(entries: readonly Entry[], room: number, talkOn
       }
     } else if (entry.kind === "answer" && asked === "ask") {
       turns.push(`You: ${clip(entry.text, MAX_TURN)}`);
+    } else if (entry.kind === "agent") {
+      turns.push(`You worked on it and said: ${clip(entry.text, MAX_TURN)}`);
     } else if (entry.kind === "proposal" && !talkOnly) {
       turns.push(`You proposed changes to ${entry.files.map((f) => f.path).join(", ") || "no file"}: ${clip(entry.summary, 1000)}`);
     } else if (entry.kind === "review") {

@@ -2,9 +2,11 @@
 import * as vscode from "vscode";
 import type { ChatHistory, Entry, NewEntry } from "./core/history";
 import { t } from "./core/i18n";
+import type { McpSettings } from "./core/mcp";
+import type { Autonomy } from "./core/permissions";
 import type { DevFactoryApi } from "./core/serverClient";
 
-export type ModeId = "ask" | "edit" | "tests" | "fix" | "refactor" | "document" | "review" | "job";
+export type ModeId = "ask" | "agent" | "edit" | "tests" | "fix" | "refactor" | "document" | "review" | "job";
 
 export interface Mode {
   id: ModeId;
@@ -15,6 +17,7 @@ export interface Mode {
 
 export const MODES: Mode[] = [
   { id: "ask" },
+  { id: "agent" },
   { id: "edit", kind: "edit" },
   { id: "tests", kind: "tests", optional: true },
   { id: "fix", kind: "fix" },
@@ -28,6 +31,8 @@ export function modeText(id: ModeId): { label: string; placeholder: string; work
   switch (id) {
     case "ask":
       return { label: t("Ask"), placeholder: t("What do you want to know about this code?"), working: t("Thinking about the answer…") };
+    case "agent":
+      return { label: t("Agent"), placeholder: t("Describe the task: it does it, tries it and fixes it…"), working: t("Working on the task…") };
     case "edit":
       return { label: t("Edit"), placeholder: t("Describe the change you want…"), working: t("Preparing the proposal…") };
     case "tests":
@@ -56,6 +61,11 @@ export function proposalMode(value: string | undefined): ProposalMode {
   return value === "auto" || value === "diff" ? value : "review";
 }
 
+/** The agent asks for permission unless it was told not to. */
+export function autonomy(value: string | undefined): Autonomy {
+  return value === "auto" ? "auto" : "ask";
+}
+
 /** The extension's settings, read fresh every time (they can change at any moment). */
 export function settings() {
   const config = vscode.workspace.getConfiguration("devfactory");
@@ -68,6 +78,10 @@ export function settings() {
     proposalMode: proposalMode(config.get<string>("proposalMode", "review")),
     sendProblems: config.get<boolean>("sendProblems", true),
     checkCommand: config.get<string>("checkCommand", "").trim(),
+    agentPermissions: autonomy(config.get<string>("agentPermissions")),
+    agentMaxRounds: Math.max(1, config.get<number>("agentMaxRounds", 60)),
+    agentMaxTokens: Math.max(1000, config.get<number>("agentMaxTokens", 2_000_000)),
+    mcpServers: config.get<Record<string, McpSettings>>("mcpServers", {}),
     checkAfterApply: config.get<boolean>("checkAfterApply", false),
   };
 }
@@ -77,6 +91,25 @@ export function describe(error: unknown): string {
     return error.message;
   }
   return String(error);
+}
+
+/** Something the developer has to answer in the chat before the work goes on. */
+export interface Prompt {
+  kind: "permission" | "question";
+  title: string;
+  reason?: string;
+  /** The command or the change, exactly. */
+  detail?: string;
+  diff?: boolean;
+  warning?: string;
+  options: Array<{ value: string; label: string }>;
+  /** They can also write something. */
+  input: boolean;
+}
+
+export interface PromptReply {
+  value: string;
+  text: string;
 }
 
 /** The controller, as the parts see it. */
@@ -93,6 +126,8 @@ export interface Host {
   /** Adds a message to the conversation the running action belongs to. */
   reply(entry: NewEntry): Entry;
   ensureConnected(): Promise<DevFactoryApi>;
+  /** Asks in the chat and waits for the answer. Cancelling the task cancels it. */
+  prompt(prompt: Prompt, signal: AbortSignal): Promise<PromptReply>;
   /** Redraws the panel. */
   notify(): void;
   /** The line under the message box. */

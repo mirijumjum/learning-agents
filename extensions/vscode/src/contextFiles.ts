@@ -285,8 +285,11 @@ export class ContextFiles implements vscode.Disposable {
     return { chars, files: items.length, limit: MAX_CONTEXT_CHARS };
   }
 
-  /** The files to send (active file first) and the selection, after asking about possible secrets. */
-  async read(related: boolean, demo: boolean): Promise<ReadContext> {
+  /**
+   * The files to send (active file first) and the selection, after asking about possible secrets. With
+   * `noneIsFine` (the project guide goes with the message) there may be no file at all.
+   */
+  async read(related: boolean, demo: boolean, noneIsFine = false): Promise<ReadContext> {
     const editor = this.lastEditor; // the developer may open another file while this is being read
     const active = this.includeActive ? this.activeFile() : undefined;
     const items = this.items();
@@ -298,6 +301,10 @@ export class ContextFiles implements vscode.Disposable {
           items.push({ full, relative, root });
         }
       }
+    }
+    const start = this.startPath();
+    if (items.length === 0 && noneIsFine && start) {
+      return { root: this.rootFor(start), files: [], problems: [] };
     }
     if (items.length === 0) {
       throw new Error(t("Open a file or add some to the context (the + button, or right click → Patogramer)."));

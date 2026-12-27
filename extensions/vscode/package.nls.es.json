@@ -67,5 +67,17 @@
   "command.deleteConversation": "Borrar este chat",
   "command.nextFile": "Ir al siguiente archivo con cambios propuestos",
   "command.saveReviewed": "Decidir los cambios propuestos y guardar",
-  "color.modifiedTextBackground": "Fondo de las palabras que cambian dentro de una línea modificada."
+  "color.modifiedTextBackground": "Fondo de las palabras que cambian dentro de una línea modificada.",
+  "command.learnProject": "Leer el repositorio entero (guía del proyecto)…",
+  "config.includeProjectGuide": "Enviar con cada mensaje lo que Patogramer sabe del proyecto entero, cuando ya ha leído el repositorio (su carpeta .patogramer).",
+  "config.exploreProject": "Dejar que el modelo busque y lea en el proyecto por su cuenta para responder o proponer cambios. Solo lee, nunca lo que Git ignora ni archivos que puedan tener secretos, y el chat muestra lo que ha consultado.",
+  "command.agent": "Darle una tarea al agente",
+  "command.forgetPermissions": "Olvidar los permisos del agente en este proyecto",
+  "command.projectNotes": "Abrir las notas del proyecto",
+  "config.agentPermissions": "Si el agente pide permiso.",
+  "config.agentPermissions.ask": "Pedir permiso: dices sí o no a cada cambio, comando y herramienta externa.",
+  "config.agentPermissions.auto": "Sin preguntar: trabaja solo en una copia aparte del proyecto, rechaza los comandos que parecen peligrosos y escribe el resultado en tus ficheros si la comprobación pasa. Los comandos se ejecutan con tu usuario: úsalo solo con proyectos de confianza.",
+  "config.agentMaxRounds": "Pasos que puede dar el agente como máximo en una tarea.",
+  "config.agentMaxTokens": "Tokens que puede gastar el agente como máximo en una tarea. Se para tras el paso que lo supere.",
+  "config.mcpServers": "Servidores MCP cuyas herramientas puede usar el agente, por nombre: `{\"issues\": {\"command\": \"npx\", \"args\": [\"-y\", \"un-servidor\"], \"env\": {\"TOKEN\": \"${env:MI_TOKEN}\"}}, \"docs\": {\"url\": \"https://…\", \"headers\": {}}}`. El agente te avisa y pregunta antes de usarlas, salvo que trabaje sin preguntar. Escribe los secretos como `${env:NOMBRE}`, no aquí."
 }

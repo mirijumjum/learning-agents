@@ -105,5 +105,5 @@ def test_check_tries_both_models(tmp_path):
         return await check(settings, good.append), good, await check(broken, bad.append), bad
 
     passed, good, failed, bad = run(scenario)
-    assert passed and [line[:5].strip() for line in good] == ["ok", "--", "ok"]
+    assert passed and [line[:5].strip() for line in good] == ["ok", "--", "ok", "WARN"]
     assert not failed and bad[-1].startswith("FAIL  fast model typo") and "does not have" in bad[-1]

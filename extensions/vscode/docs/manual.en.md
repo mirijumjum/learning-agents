@@ -1,6 +1,6 @@
 # Patogramer for VS Code — User manual
 
-*Version 0.10.0 · [Versión en español](manual.es.md)*
+*Version 0.13.0 · [Versión en español](manual.es.md)*
 
 Patogramer is a coding assistant inside VS Code. You ask about your code or ask for a change, and it
 proposes the edits **inside the file itself**, in colors, so you keep what you want and discard the rest.
@@ -123,6 +123,7 @@ conversation.
 | Mode | What it is for | Changes files? |
 |---|---|---|
 | **Ask** | Questions about your code: what it does, why it fails, how to use something | No |
+| **Agent** | Hand over a whole task: it does it, tries it and fixes it (see [Agent mode](#agent-mode)) | In a copy; you decide |
 | **Edit** | Any change you describe in your own words | Proposes |
 | **Tests** | Tests for the selected code (the description is optional) | Proposes |
 | **Fix** | Describe a bug or paste the error message, and it fixes it | Proposes |
@@ -138,6 +139,79 @@ type.
 
 **Tip:** select the lines you care about before sending. The selection is sent marked, and the assistant
 focuses on it.
+
+### Agent mode
+
+In the other modes the model proposes a change and that is it. The **Agent** works on the task until it is done: it
+looks at the project, makes a plan, changes files, runs the tests or the build and, if they fail, fixes it and tries
+again.
+
+All of that happens in a **separate copy** of your project, in your PC's temporary folder, with no Git history and no
+connection to the remote. Your files are not touched until the end, when the result appears in the chat like any
+other proposal, in colors. The message says whether the check **passes, fails or was not run**, from what the
+extension saw, not from what the model says.
+
+To the right of the mode you choose how much it asks you:
+
+| | Ask permission (default) | Without asking |
+|---|---|---|
+| Read and search the project | Does not ask | Does not ask |
+| Change a file of the copy | Shows the change: **Allow**, **Allow all changes in this task** or **No** | Does it |
+| Run a command or the tests | Shows the exact command: **Allow**, **Always in this project** or **No** | Does it |
+| Risky commands (publishing, `git push`, deleting outside the copy, downloading, administrator…) | Warns, and asks every time | Refuses them |
+| Use an external tool (MCP) | Warns and shows what is sent: **Allow**, **Always in this project** or **No** | Does it |
+| Remember something about the project | Asks | Does it |
+| The final result | You review it in the file, in colors | Written into your files if the check passes or there is none |
+
+With **Without asking**, sensitive files, deletions and anything that does not pass the check still wait for you. **Undo
+this round** takes it all back. The first time you choose it, Patogramer explains what it means.
+
+**Mind the commands.** They run on your PC, with your user, and can do whatever you can. The copy protects your files
+from mistakes, and the list of risky commands helps, but it is not a wall. Use *Without asking* only with projects and
+models you trust. Commands do not get the environment variables that look like passwords or tokens.
+
+While it works:
+
+- The **plan** is ticked off in the chat, and under it you see the last thing it did. Click it for the list.
+- When you say **no**, you can write why or what to do instead: the agent reads it and goes on.
+- If in doubt, it **asks you**, with options (only with *Ask permission*). If the panel is not on screen, a
+  notification appears.
+- **Stop** stops it. What it has done is shown for you to decide; it is never written by itself.
+- You can go on editing. If you touch a file it also changes, both changes are put together; if they are the same
+  lines, it tells you.
+
+It stops by itself after 60 steps or 2 million tokens (`devfactory.agentMaxRounds` and
+`devfactory.agentMaxTokens`). A task uses far more than a question, because every step is another request.
+
+**What else it can do:**
+
+- **Rename** something with VS Code everywhere it is used, if you have that language's extension.
+- **See the errors** VS Code marks in what it changed.
+- **Ask helpers**: up to four searches at a time, that only read.
+- **Remember**: it writes facts about the project ("tests here use xUnit") in `.patogramer/notes.md`, which goes with
+  all your messages, in every mode. Open and correct it with **Patogramer: Open the project notes**.
+
+**Forget what the agent may do in this project** (**…** menu) takes back all you marked as *Always*.
+
+The copy has your code as it is now, with what you have not saved. It does not have what Git ignores (`.env` files, for
+example), so a test that needs them will fail. Installed dependencies (`node_modules`, `.venv`, `vendor`) are not copied:
+they are shared with your project, and a command that changes them changes them for real.
+
+### Connecting the Agent to other tools (MCP)
+
+The agent can use **MCP** servers: programs that give access to issues, documentation, a database… They go in
+`devfactory.mcpServers`, in your user settings:
+
+```json
+"devfactory.mcpServers": {
+  "issues": { "command": "npx", "args": ["-y", "the-mcp-server"], "env": { "TOKEN": "${env:MY_TOKEN}" } },
+  "docs": { "url": "https://mcp.mycompany.com/docs" }
+}
+```
+
+You can add any you like. They start with each of the agent's tasks and, with *Ask permission*, before using each tool it
+warns you that it belongs to another program and asks. With *Without asking* it uses them directly. If your company has
+limited which ones may be used, the chat says which is left out and the agent goes on without it. What they return goes to the model. Do not write passwords in the settings: use `${env:NAME}`.
 
 ## 5. What is sent with your message
 
@@ -188,6 +262,57 @@ Under the message box a meter shows the size of what will be sent: characters, a
 - **Red** (over 100%): it does not fit. Remove a file with its ✕ before sending.
 
 Related files are looked up when you send and are only added if they fit, so the meter does not count them.
+Nor does it count the project guide, which is about 4,500 tokens at most.
+
+### Letting it search the project by itself
+
+When what you send is not enough, the model can **look at your project** before it answers or proposes a change.
+It does so on your PC, through the extension: the server never gets into your computer. It can:
+
+- list the files, search for a text, and read a file whole or some of its lines;
+- ask VS Code where something is defined, where it is used and which errors there are now (this needs the
+  extension of that language);
+- see the latest commits, what one of them changed and what is not committed yet.
+
+So you can ask *"find where VAT is calculated and fix it"* without opening or adding anything. While it works you
+see what it is looking at, and the answer keeps **What it looked at in the project**: click it to see the list.
+
+**It only reads.** It runs nothing, and you still decide on every change. It cannot read anything outside the
+repository, what Git ignores, or files that may hold secrets; those are only sent if you add them and confirm it.
+What it reads goes to your server and its model, like the files you send.
+
+Every look is one more request to the model, so it takes more time and tokens. It makes 15 at most per message.
+The **explore the project** chip switches it off, and `devfactory.exploreProject` keeps it off always.
+
+If the chip is not there, the server is an old one or has it switched off. With a local model that cannot use
+tools, Patogramer answers only with what you send.
+
+### Letting it know the whole project
+
+Patogramer can read the complete repository and write a **project guide**: notes on what each part does, how
+they fit together and which conventions they follow. From then on, each message carries the overview and the
+notes that have to do with what you ask. You can ask *"where are orders validated?"* with no file open at all.
+
+1. In a new chat, click **Read the whole repository** (it is also in the panel's **…** menu and in the Command
+   Palette).
+2. **Before it starts** you see how many files it will read, how long it will take, how many tokens it will use
+   and what is left out. Nothing is sent until you click **Read it**.
+3. While it reads, a notification says how far it is and how much is left. You can go on working, or cancel:
+   what was read is saved, and the next time it goes on from there.
+
+The **first estimate** with a server is a wide range, because its speed is not known yet. When it ends, the time
+and tokens it really took are kept, and the next estimates start from them.
+
+The guide is kept in the repository's `.patogramer` folder: `overview.md`, `areas/` (the notes of each folder)
+and `index.json`. They are text files in English. If you commit them, your team uses them without paying for the
+reading again. Do not edit them by hand: they are written again.
+
+When the code changes, click **Update the project guide**: only the areas that changed are read. It is not
+updated by itself, so no tokens are spent without you knowing. The **project guide** chip leaves it out of your
+messages, and `devfactory.includeProjectGuide` leaves it out always.
+
+It **does not read** what Git ignores, files that may hold secrets (here you are not asked one by one: they are
+left out), generated and data files, binaries, and files over 400 KB.
 
 ## 6. Reviewing proposed changes
 
@@ -352,6 +477,12 @@ In demo mode:
 - The modes that change code add a comment to the open file, above the selection.
 - *Review changes* gives an example finding; *Full task* simulates progress and gives a small zip.
 - The commit message and the pull request description are written from the diff, with no model.
+- *Explore the project* really searches for the longest word of your question, so you see how it is shown. Nothing
+  leaves your PC.
+- *Agent* makes a plan, writes an example comment in the copy and runs `git status`, so you see how it asks for
+  permission.
+- *Read the whole repository* says what it would take with a real model and writes an example guide, which is
+  never sent to a model.
 
 To leave it: **Leave demo mode** at the top of the panel.
 
@@ -384,6 +515,12 @@ Change them in **File → Preferences → Keyboard Shortcuts** by searching for 
 | `devfactory.saveAfterApply` | `false` | Save the files when you keep a change |
 | `devfactory.sendProblems` | `true` | Send the files' errors and warnings |
 | `devfactory.includeRelatedFiles` | `true` | Send the related files (up to 4) |
+| `devfactory.exploreProject` | `true` | Let the model search and read the project by itself |
+| `devfactory.agentPermissions` | `ask` | `ask` (the agent asks for permission) or `auto` (without asking) |
+| `devfactory.agentMaxRounds` | `60` | The most steps in one of the agent's tasks |
+| `devfactory.agentMaxTokens` | `2000000` | The most tokens in one of the agent's tasks |
+| `devfactory.mcpServers` | `{}` | MCP servers the agent may use |
+| `devfactory.includeProjectGuide` | `true` | Send the project guide, if there is one |
 | `devfactory.checkCommand` | *(empty)* | The check command; empty = found from the repository |
 | `devfactory.checkAfterApply` | `false` | Run the check by itself at the end of a round |
 | `devfactory.languages` | `en` | Languages of the full tasks' documentation |
@@ -399,6 +536,8 @@ on the left and the marks). For example:
   "devfactory.addedLineBackground": "#2ea04370"
 }
 ```
+
+The agent's four settings are only read from your user settings: a repository cannot change them.
 
 ## 18. Accessibility and themes
 
@@ -444,6 +583,14 @@ animate anything.
   any other service.
 - Files that may hold secrets (`.env*`, `*secret*`, keys, certificates, `appsettings.<environment>.json`)
   **are not sent without your confirmation**.
+- **Read the whole repository** sends all its code to that server and its model, except the files that may hold
+  secrets. They are recognised by their name, and private keys also by their content; a password written inside
+  the code would be sent.
+- With **explore the project**, the same goes for what the model searches and reads by itself: it does not see those
+  files, but it would see a password written inside the code. All it looks at is shown in the chat.
+- The **Agent** runs commands on your PC, with your user. With *Ask permission* it runs none without your yes. With
+  *Without asking* it refuses those that look risky, but it cannot recognise them all. It works in a copy that is
+  deleted when it ends.
 - Changes to sensitive files (CI, settings, dependencies, `.vscode/`) are never accepted for you, in
   *Auto* either.
 - Nothing is ever written outside the repository, inside `.git` or through symbolic links.
@@ -465,6 +612,17 @@ sensitive files open as a diff (the panel says so). If the colors are faint in y
 
 **Answers do not appear bit by bit.** Your server is older and does not support it; the answer arrives
 whole at the end. Ask for it to be updated.
+
+**Reading the repository fails with a local model.** Most likely each piece of code does not fit in its context.
+Ask for `DEVFACTORY_GUIDE_CHARS` to be lowered on the server; what was read is not lost.
+
+**The agent says "Not tried".** It found no tests or build, or you said no to running them. Set the command in
+`devfactory.checkCommand`.
+
+**The tests pass in my project and fail with the agent.** The copy usually lacks something Git ignores: a `.env`, a
+generated file. Say in the message how to make it.
+
+**"This server does not offer the agent mode".** It is an old version, or it is switched off (`DEVFACTORY_AGENT`).
 
 **The terminal chip does not appear.** It needs the terminal's shell integration (VS Code 1.93+, on by
 default in PowerShell, bash and zsh). Open a new terminal after installing the extension.

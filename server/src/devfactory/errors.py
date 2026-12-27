@@ -9,9 +9,8 @@ import httpx
 import openai
 
 from devfactory.agents import BudgetExceeded
-from devfactory.assist import AssistError
 from devfactory.config import ConfigError
-from devfactory.files import FileProtocolError
+from devfactory.files import AssistError, FileProtocolError
 
 log = logging.getLogger("devfactory")
 
@@ -39,7 +38,7 @@ UPSTREAM = {
 def describe_failure(exc: BaseException) -> tuple[int, str]:
     """HTTP status and message for a failed request to the agents."""
     # The agent library wraps errors, so the one that matters may be inside.
-    causes = list(_causes(exc))
+    causes = list(causes_of(exc))
     for cause in causes:
         if isinstance(cause, AssistError):
             return 400, str(cause)
@@ -59,7 +58,7 @@ def describe_failure(exc: BaseException) -> tuple[int, str]:
     return 502, f"The model service failed ({type(exc).__name__})."
 
 
-def _causes(exc: BaseException) -> Iterator[BaseException]:
+def causes_of(exc: BaseException) -> Iterator[BaseException]:
     """The error and everything it was raised from, including errors kept as arguments."""
     pending, seen = [exc], set()
     while pending and len(seen) < MAX_CAUSES:

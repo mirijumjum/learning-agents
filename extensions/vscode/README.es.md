@@ -10,6 +10,11 @@ quedan en el servidor. En español y en inglés.
 - **Pide cambios** y míralos dentro del archivo, en colores: quédate con cada uno o descártalo.
 - **Genera tests, corrige errores, refactoriza y documenta**, desde el panel, el clic derecho o la bombilla.
 - **Revisa** tus cambios sin confirmar, y escribe mensajes de commit y descripciones de pull request.
+- **Busca y lee en tu proyecto por su cuenta** antes de responder o cambiar algo, sin tocar los archivos que pueden tener
+  secretos; el chat enseña lo que ha consultado.
+- **Encarga una tarea al Agente**: trabaja en una copia del proyecto, lanza los tests y corrige hasta que pasan. Tú
+  eliges si te pide permiso para cada cosa o trabaja sin preguntar.
+- **Lee el repositorio entero** y recuerda cómo funciona; antes te dice cuánto tarda y cuántos tokens usa.
 - **Pruébala sin servidor** en modo demo: pulsa **Probar el modo demo** en el panel.
 
 **Manual de usuario:** `docs/manual.es.md`.
@@ -50,7 +55,8 @@ carpeta:
 | `src/core/` | Lo que no depende de VS Code: cliente del servidor, inicio de sesión, demo, diff, propuestas, historial |
 | `src/controller.ts` | El panel y sus acciones |
 | `src/inlinePreview.ts`, `src/inlineChat.ts` | Los cambios dentro del archivo y Ctrl+I |
-| `src/connection.ts`, `contextFiles.ts`, `conversations.ts`, `rounds.ts`, `projectCheck.ts`, `gitWriter.ts`, `jobs.ts` | Una responsabilidad cada uno |
+| `src/connection.ts`, `contextFiles.ts`, `conversations.ts`, `rounds.ts`, `projectCheck.ts`, `projectGuide.ts`, `projectTools.ts`, `gitWriter.ts`, `jobs.ts` | Una responsabilidad cada uno |
+| `src/agent.ts`, `src/core/agentLoop.ts`, `agentTools.ts`, `workCopy.ts`, `permissions.ts`, `mcp.ts` | El modo Agente: el bucle, sus herramientas, la copia aparte, los permisos y los servidores MCP |
 | `media/` | La página del panel, sus estilos e iconos |
 | `l10n/`, `package.nls*.json` | Los textos en español. Un test comprueba que no falte ninguno |
 | `src/test/`, `src/itest/` | Tests del núcleo y dentro de VS Code |

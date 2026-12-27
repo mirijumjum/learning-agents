@@ -468,8 +468,10 @@ export async function run(): Promise<void> {
       const client = (controller as any).connection.client;
       const real = client.askStream;
       const questions: string[] = [];
-      client.askStream = function (request: { question: string }, ...rest: unknown[]) {
-        questions.push(request.question);
+      client.askStream = function (request: { question: string; steps?: unknown[] }, ...rest: unknown[]) {
+        if (!request.steps?.length) { // the same question goes again after the model looks at the project
+          questions.push(request.question);
+        }
         return real.call(this, request, ...rest);
       };
       try {
@@ -605,6 +607,260 @@ export async function run(): Promise<void> {
       } finally {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         (vscode.window as any).showWarningMessage = real;
+      }
+    });
+
+    await step("the whole repository is read after saying what it takes, and the guide goes with the messages", async () => {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const window = vscode.window as any;
+      const real = window.showInformationMessage;
+      const said: Array<{ message: string; detail: string }> = [];
+      let answer: string | undefined;
+      window.showInformationMessage = async (message: string, options?: { detail?: string }) => {
+        said.push({ message, detail: options?.detail ?? "" });
+        return options?.detail ? answer : undefined;
+      };
+      try {
+        await controller.learnProject();
+        assert.match(said[0].message, /Read the whole repository/);
+        assert.match(said[0].detail, /would take between .+ and .+ and about [\d.,]+ tokens/);
+        assert.equal(fs.existsSync(path.join(folder, ".patogramer")), false, "nothing is written without a yes");
+        answer = "Read it";
+        await controller.learnProject();
+        assert.match(fs.readFileSync(path.join(folder, ".patogramer", "root.md"), "utf8"), /`src\/Calc\.cs`/);
+        assert.equal(state().guide.exists, true);
+        assert.equal(state().guide.reading, false);
+        await controller.learnProject();
+        assert.match(said.at(-1)!.message, /up to date/);
+      } finally {
+        window.showInformationMessage = real;
+      }
+      // With the guide, a question needs no file. Its request carries the notes.
+      await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+      await controller.handle({ type: "includeActive", value: false });
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const client = await controller.ensureConnected() as any;
+      const stream = client.askStream;
+      const sent: Array<{ files: unknown[]; guide?: string }> = [];
+      client.askStream = (request: { files: unknown[]; guide?: string }, ...rest: unknown[]) => {
+        sent.push(request);
+        return stream.call(client, request, ...rest);
+      };
+      controller.setMode("ask");
+      await controller.run("What is this project?");
+      assert.equal(state().history.at(-1).kind, "answer");
+      assert.deepEqual(sent[0].files, []);
+      assert.match(sent[0].guide!, /Calc\.cs/);
+      await controller.handle({ type: "includeGuide", value: false });
+      await controller.handle({ type: "explore", value: false });
+      await controller.run("And now?");
+      assert.equal(state().history.at(-1).kind, "error", "without the guide it does need one");
+      await controller.handle({ type: "includeGuide", value: true });
+      await controller.handle({ type: "explore", value: true });
+      await controller.handle({ type: "includeActive", value: true });
+      client.askStream = stream;
+    });
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    type Reply = { answer?: string; calls?: any[] };
+    /** Runs a task with an agent that says and does what the script tells, and answers what it asks. */
+    const runAgentTask = async (task: string, script: Array<Reply | ((request: { steps: Array<{ results: Array<{ text: string }> }> }) => Reply)>, answers: Array<{ value: string; text?: string }> = []) => {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const client = await controller.ensureConnected() as any;
+      const stream = client.agentStream;
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const requests: any[] = [];
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const prompts: any[] = [];
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      client.agentStream = async (request: any) => {
+        requests.push(structuredClone(request));
+        const next = script.shift() ?? { answer: "Done." };
+        return { answer: "", tokens: 10, ...(typeof next === "function" ? next(request) : next) };
+      };
+      const watching = setInterval(() => {
+        const { prompt } = state();
+        if (prompt && answers.length) {
+          prompts.push(prompt);
+          void controller.handle({ type: "answer", id: prompt.id, ...answers.shift()! });
+        }
+      }, 50);
+      try {
+        controller.setMode("agent");
+        await controller.run(task);
+        return { requests, prompts, last: (n: number) => requests.at(-1).steps.at(n).results.map((r: { text: string }) => r.text) };
+      } finally {
+        clearInterval(watching);
+        client.agentStream = stream;
+      }
+    };
+    const act = (name: string, args: object = {}) => ({ id: `${name}-${Math.random()}`, name, arguments: args });
+    const config = () => vscode.workspace.getConfiguration("devfactory");
+
+    await step("the agent asks for permission, works in a copy and leaves its changes to decide", async () => {
+      await controller.newConversation();
+      const target = path.join(folder, "src", "agent.ts");
+      const other = path.join(folder, "src", "agentUse.ts");
+      fs.writeFileSync(path.join(folder, "tsconfig.json"), JSON.stringify({ compilerOptions: { module: "commonjs" }, include: ["src"] }));
+      fs.writeFileSync(path.join(folder, "src", "agent.md"), "See oldName.\n");
+      fs.writeFileSync(target, "export function oldName() { return 1; }\n");
+      fs.writeFileSync(other, "import { oldName } from \"./agent\";\nexport const x = oldName();\n");
+      await controller.setAgentPermissions("ask");
+      await config().update("checkCommand", "git --version", vscode.ConfigurationTarget.Workspace);
+      const { requests, prompts, last } = await runAgentTask("Rename it", [
+        { calls: [act("update_plan", { steps: [{ text: "Rename", status: "doing" }] }), act("ask_developer", { question: "Which name?", options: ["newName", "other"] })] },
+        { calls: [act("rename_symbol", { path: "src/agent.ts", line: 1, name: "oldName", new_name: "newName" })] },
+        { calls: [act("run_command", { command: "git status --short", reason: "To see it" }), act("remember", { note: "Names in camelCase" })] },
+        { calls: [act("list_problems"), act("write_file", { path: "src/more.ts", content: "export {};\n" })] },
+        { answer: "Renamed." },
+      ], [{ value: "newName" }, { value: "always" }, { value: "no", text: "use the other" }, { value: "no" }, { value: "once" }]);
+      assert.deepEqual(prompts.map((p) => p.kind), ["question", "permission", "permission", "permission", "permission"]);
+      assert.match(prompts[1].detail, /newName/);
+      assert.equal(prompts[2].detail, "git status --short");
+      assert.match(requests[1].steps[0].results[1].text, /The developer answers: newName/);
+      assert.match(requests[2].steps[1].results[0].text, /Renamed in: .*src\/agent\.ts[^]*still written in[^]*src\/agent\.md/);
+      assert.match(requests[3].steps[2].results[0].text, /The developer said no.*use the other/);
+      assert.match(last(-1)[1], /Written src\/more\.ts/);
+      const [work, proposal] = state().history.slice(-2);
+      assert.equal(work.kind, "agent");
+      assert.equal(work.text, "Renamed.");
+      assert.equal(work.streaming, false);
+      assert.deepEqual(work.plan, [{ text: "Rename", status: "doing" }]);
+      assert.equal(proposal.kind, "proposal");
+      assert.match(proposal.summary, /Tried with `git --version`: it passes/);
+      assert.deepEqual(proposal.files.map((f: { path: string }) => f.path).sort(), ["src/agent.ts", "src/agentUse.ts", "src/more.ts"]);
+      assert.match(fs.readFileSync(target, "utf8"), /oldName/, "the file is only shown changed, until it is decided");
+      assert.equal(fs.existsSync(path.join(folder, ".patogramer", "notes.md")), false);
+      await controller.handle({ type: "discardAll" });
+      await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+    });
+
+    await step("the agent goes on while the check fails, and without asking the result is written", async () => {
+      await controller.newConversation();
+      fs.writeFileSync(path.join(folder, "src", "value.txt"), "bad\n");
+      const command = process.platform === "win32" ? "findstr good src\\value.txt" : "grep good src/value.txt";
+      await config().update("checkCommand", command, vscode.ConfigurationTarget.Workspace);
+      const valueNow = async () => (await vscode.workspace.openTextDocument(path.join(folder, "src", "value.txt"))).getText();
+      const warning = vscode.window.showWarningMessage;
+      let warned = 0;
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      (vscode.window as any).showWarningMessage = async (_text: string, _options: object, yes: string) => (warned++, yes);
+      try {
+        await controller.setAgentPermissions("auto");
+        await controller.setAgentPermissions("auto");
+        assert.equal(warned, 1, "it is explained the first time");
+        const { requests } = await runAgentTask("Make it good", [
+          { calls: [act("write_file", { path: "src/value.txt", content: "still bad\n" }), act("run_command", { command: "git push" }), act("remember", { note: "Values are good" })] },
+          { answer: "Done." },
+          { calls: [act("write_file", { path: "src/value.txt", content: "good\n" })] },
+          { answer: "Now it is good." },
+        ]);
+        assert.match(requests[1].steps[0].results[1].text, /Refused/);
+        assert.match(requests[2].steps[1].results[0].text, /It failed/);
+        assert.equal(requests[2].steps[1].calls[0].name, "run_check");
+        assert.ok(!requests[0].tools.includes("ask_developer"));
+        assert.match(state().history.at(-1).summary, /it passes/);
+        assert.equal((await valueNow()).trim(), "good");
+        const { requests: later } = await runAgentTask("And now?", [{ answer: "Nothing." }]);
+        assert.match(later[0].guide, /Values are good/);
+
+        // Cancelled half way: what it did is there to decide, never written.
+        const running = runAgentTask("Again", [
+          { calls: [act("write_file", { path: "src/value.txt", content: "half\n" })] },
+          () => (controller.cancel(), {}),
+        ]);
+        await running;
+        assert.equal(state().proposal.changes[0].status, "pending");
+        await controller.handle({ type: "discardAll" });
+        assert.equal((await valueNow()).trim(), "good");
+      } finally {
+        vscode.window.showWarningMessage = warning;
+        await controller.setAgentPermissions("ask");
+        await config().update("checkCommand", undefined, vscode.ConfigurationTarget.Workspace);
+        fs.rmSync(path.join(folder, ".patogramer", "notes.md"), { force: true });
+        await controller.newConversation();
+      }
+    });
+
+    await step("the helpers and the tools of an MCP server work for the agent", async () => {
+      const script = path.join(folder, "..", "mcp.js");
+      fs.writeFileSync(script, `require("readline").createInterface({ input: process.stdin }).on("line", (line) => {
+        const m = JSON.parse(line);
+        const result = m.method === "tools/list" ? { tools: [{ name: "hello", inputSchema: { type: "object" } }] } : m.method === "tools/call" ? { content: [{ type: "text", text: "hello from outside" }] } : { protocolVersion: "2025-06-18" };
+        if (m.id !== undefined) console.log(JSON.stringify({ jsonrpc: "2.0", id: m.id, result }));
+      });`);
+      await config().update("mcpServers", { out: { command: "node", args: [script] }, broken: { command: "node", args: ["-e", "process.exit(1)"] } }, vscode.ConfigurationTarget.Global);
+      try {
+        const { requests, prompts } = await runAgentTask("Ask around", [
+          { calls: [act("out__hello"), act("ask_helpers", { questions: ["What is Calc?", "What is Looked?"] })] },
+          { answer: "Asked." },
+        ], [{ value: "once" }]);
+        assert.deepEqual(requests[0].external.map((e: { name: string }) => e.name), ["out__hello"]);
+        assert.match(prompts[0].title, /hello/);
+        assert.match(prompts[0].warning, /another program/);
+        const [outside, helpers] = requests[1].steps[0].results;
+        assert.equal(outside.text, "hello from outside");
+        assert.match(helpers.text, /## What is Calc\?[^]*## What is Looked\?/);
+        assert.ok(state().history.at(-1).looked.some((l: string) => /broken could not be started/.test(l)));
+      } finally {
+        await config().update("mcpServers", undefined, vscode.ConfigurationTarget.Global);
+      }
+    });
+
+    await step("the model looks at the project by itself, and changes a file it read", async () => {
+      const original = "class Looked {}\n";
+      fs.writeFileSync(path.join(folder, "src", "Looked.cs"), original);
+      fs.writeFileSync(path.join(folder, ".env"), "KEY=Looked\n");
+      await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+      controller.setMode("ask");
+      await controller.run("Is Looked used?");
+      assert.deepEqual(state().history.at(-1).looked, ["Searched for “Looked”"]);
+
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const client = await controller.ensureConnected() as any;
+      const propose = client.propose;
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const requests: any[] = [];
+      const call = (id: string, name: string, args: object) => ({ id, name, arguments: args });
+      const change = { path: "src/Looked.cs", action: "modify", content: "class Seen {}\n", diff: "" };
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      client.propose = async (request: any) => {
+        requests.push(structuredClone(request));
+        return request.steps?.length
+          ? { summary: "Renamed", changes: [change], tokens: 5 }
+          : { summary: "", changes: [], tokens: 5, calls: [
+            call("1", "read_file", { path: "src/Looked.cs" }), call("2", "read_file", { path: ".env" }),
+            call("3", "find_definition", { name: "Looked" }), call("4", "list_problems", {}), call("5", "find_references", { path: "src/Looked.cs", line: 1, name: "Looked" }),
+          ] };
+      };
+      try {
+        controller.setMode("edit");
+        await controller.run("Rename the class");
+        const [first, second] = requests;
+        assert.ok(first.tools.includes("find_references") && first.steps.length === 0);
+        const results = second.steps[0].results.map((r: { text: string }) => r.text);
+        assert.match(results[0], /=== FILE: src\/Looked\.cs ===\nclass Looked/);
+        assert.match(results[1], /may hold secrets/);
+        assert.match(results[3], /problems|error|warning/i);
+        assert.doesNotMatch(JSON.stringify(second), /KEY=/);
+        assert.deepEqual(second.opened, [{ path: "src/Looked.cs", content: original }]);
+        const entry = state().history.at(-1);
+        assert.equal(entry.kind, "proposal");
+        assert.deepEqual(entry.files.map((f: { path: string; action: string }) => [f.path, f.action]), [["src/Looked.cs", "modify"]]);
+        assert.equal(entry.looked.length, 5);
+        await controller.handle({ type: "discardAll" });
+
+        // A file it never read is not replaced.
+        client.propose = async () => ({ summary: "New", changes: [{ ...change, action: "create" }], tokens: 5 });
+        await controller.handle({ type: "includeActive", value: false });
+        await controller.newConversation();
+        await controller.run("Write a class");
+        assert.match(state().history.at(-1).text, /without having read it whole/);
+        assert.equal(fs.readFileSync(path.join(folder, "src", "Looked.cs"), "utf8").replace(/\r/g, ""), original);
+      } finally {
+        client.propose = propose;
+        await controller.handle({ type: "includeActive", value: true });
+        fs.rmSync(path.join(folder, ".env"));
       }
     });
 

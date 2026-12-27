@@ -17,6 +17,7 @@ MODES = ("demo", "local", "palantir")
 PALANTIR_APIS = ("openai", "anthropic")
 SANDBOX_MODES = ("off", "local", "docker")
 MIN_API_TOKEN_CHARS = 24
+MIN_GUIDE_CHARS = 4_000
 
 LANGUAGES = {
     "es": "Spanish",
@@ -237,6 +238,10 @@ class Settings:
     assist_concurrency: int = 4
     max_request_bytes: int = 4_000_000
     max_context_chars: int = 400_000
+    agent: bool = True  # the agent mode: the model works in a copy of the project, on the developer's computer
+    mcp_allowed: tuple[str, ...] = ("*",)  # the MCP servers developers may connect: commands or addresses, or "*"
+    tools: bool = True  # let the model ask the IDE to look at the project (devfactory.tools)
+    guide_chars: int = 60_000  # code read at a time for the project guide: it has to fit in the model
     max_output_tokens: int = 16_000
     max_tokens_per_job: int = 600_000
     request_timeout_seconds: int = 1800
@@ -270,6 +275,10 @@ class Settings:
             assist_concurrency=env.number("DEVFACTORY_ASSIST_CONCURRENCY", cls.assist_concurrency),
             max_request_bytes=env.number("DEVFACTORY_MAX_REQUEST_BYTES", cls.max_request_bytes),
             max_context_chars=env.number("DEVFACTORY_MAX_CONTEXT_CHARS", cls.max_context_chars),
+            agent=env.flag("DEVFACTORY_AGENT", cls.agent),
+            mcp_allowed=tuple(filter(None, (item.strip() for item in env.text("DEVFACTORY_MCP_ALLOWED", "*").split(",")))),
+            tools=env.flag("DEVFACTORY_TOOLS", cls.tools),
+            guide_chars=env.number("DEVFACTORY_GUIDE_CHARS", cls.guide_chars),
             max_output_tokens=env.number("DEVFACTORY_MAX_OUTPUT_TOKENS", cls.max_output_tokens),
             max_tokens_per_job=env.number("DEVFACTORY_MAX_TOKENS_PER_JOB", cls.max_tokens_per_job),
             request_timeout_seconds=env.number("DEVFACTORY_REQUEST_TIMEOUT", cls.request_timeout_seconds),
@@ -287,12 +296,20 @@ class Settings:
         return {"palantir": self.palantir.models, "local": self.local.models}.get(self.mode, ModelNames("demo"))
 
     @property
+    def tool_chars(self) -> int:
+        """How much the tools may bring into one conversation: a local model usually has a much smaller context."""
+        readings = 1 if self.mode == "local" else 4
+        return min(readings * self.guide_chars, self.max_context_chars)
+
+    @property
     def listens_only_here(self) -> bool:
         return self.host in LOOPBACK_HOSTS
 
     def check_server(self) -> None:
         """Refuse to start half configured, or to expose an unsafe server to the network."""
         self.sign_in.check()
+        if self.guide_chars < MIN_GUIDE_CHARS:
+            raise ConfigError(f"DEVFACTORY_GUIDE_CHARS must be {MIN_GUIDE_CHARS} or more.")
         if self.listens_only_here:
             return
         if self.api_token and len(self.api_token) < MIN_API_TOKEN_CHARS:

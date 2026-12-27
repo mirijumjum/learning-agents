@@ -1,14 +1,20 @@
+import type { PlanStep } from "./agentTools";
 import type { Finding } from "./models";
 
 /** One message of the chat. Kept in the workspace, so it is still there after a reload. */
 export type Entry =
   | { id: string; time: string; role: "user"; mode: string; text: string; files: string[]; /** The repository of the files. */ root?: string }
-  | { id: string; time: string; role: "assistant"; kind: "answer"; text: string; streaming?: boolean }
+  | { id: string; time: string; role: "assistant"; kind: "answer"; text: string; streaming?: boolean; /** What the model looked at in the project. */ looked?: string[] }
   | {
     id: string; time: string; role: "assistant"; kind: "proposal"; summary: string;
     /** Which conversation and round: only the latest round of the current conversation has live buttons. */
     conversation: number; round: number;
     files: Array<{ path: string; action: string; added: number; removed: number }>;
+    looked?: string[];
+  }
+  | {
+    /** The agent at work: what it says, what it does and its plan. Its changes come in a proposal after it. */
+    id: string; time: string; role: "assistant"; kind: "agent"; text: string; streaming?: boolean; looked: string[]; plan: PlanStep[];
   }
   | { id: string; time: string; role: "assistant"; kind: "review"; source: string; summary: string; findings: Finding[]; root: string }
   | { id: string; time: string; role: "assistant"; kind: "job"; job: string; prompt: string }
@@ -51,6 +57,7 @@ export function entryText(entry: Entry): string {
   }
   switch (entry.kind) {
     case "answer":
+    case "agent":
     case "error":
     case "note":
       return entry.text;
@@ -82,7 +89,7 @@ export class ChatHistory {
     } else if (saved && typeof saved === "object" && Array.isArray((saved as Saved).threads)) {
       for (const thread of (saved as Saved).threads) {
         if (thread && typeof thread.id === "string" && Array.isArray(thread.entries)) {
-          this.threads.push({ ...thread, entries: thread.entries.filter(isEntry).slice(-maxEntries) });
+          this.threads.push({ ...thread, entries: thread.entries.filter(isEntry).map(notWriting).slice(-maxEntries) });
         }
       }
     }
@@ -311,6 +318,11 @@ function titleFrom(text: string): string {
 
 function fold(text: string): string {
   return text.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+}
+
+/** VS Code was closed while a message was being written: it will not go on. */
+function notWriting(entry: Entry): Entry {
+  return entry.role === "assistant" && "streaming" in entry && entry.streaming ? { ...entry, streaming: false } : entry;
 }
 
 function isEntry(value: unknown): value is Entry {

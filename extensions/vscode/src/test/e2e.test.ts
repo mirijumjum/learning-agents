@@ -6,6 +6,8 @@ import { before, describe, it } from "node:test";
 import { CompanySignIn } from "../core/companySignIn";
 import { ProposalConversation } from "../core/proposal";
 import { ApiError, ServerClient } from "../core/serverClient";
+import { runAgent } from "../core/agentLoop";
+import { Tools, askWithTools } from "../core/toolLoop";
 
 const server = process.env.DEVFACTORY_TEST_SERVER;
 const token = process.env.DEVFACTORY_TEST_TOKEN;
@@ -50,6 +52,35 @@ describe("against a DevFactory server", { skip: server ? false : "DEVFACTORY_TES
     assert.ok(response.answer.length > 0);
   });
 
+  it("lets the model look at the project before it answers", async () => {
+    const seen: string[] = [];
+    const tools: Tools = {
+      names: ["search_code"], limit: 10_000, onCall: (call) => seen.push(call.name),
+      run: async () => ({ text: "src/Calc.cs:5: Add" }),
+    };
+    const signal = new AbortController().signal;
+    const { reply } = await askWithTools((use) => client.askStream({ question: "Where is Add?", files: [], ...use }, () => undefined, signal), tools, signal);
+    assert.ok(reply.answer.length > 0);
+    assert.deepEqual(seen, ["search_code"]);
+  });
+
+  it("lets the agent work with the tools of the editor", async () => {
+    assert.ok((await client.info()).features?.includes("agent"));
+    const seen: string[] = [];
+    const signal = new AbortController().signal;
+    const done = await runAgent({
+      send: (use) => client.agentStream({ question: "Add a note", files: [], environment: "Windows", external: [], ...use }, () => undefined, signal),
+      run: async (call) => {
+        seen.push(call.name);
+        return { text: "ok" };
+      },
+      verify: async () => undefined,
+      names: ["list_files", "write_file", "update_plan"], limit: 60_000, maxRounds: 10, maxTokens: 1_000_000, signal, onTokens: () => undefined,
+    });
+    assert.ok(done.text.length > 0 && !done.stopped);
+    assert.ok(seen.includes("write_file"), seen.join());
+  });
+
   it("proposes, refines and reviews the proposal", async () => {
     const conversation = new ProposalConversation("fix", [{ path: "src/Calc.cs", content: CS }], undefined);
     conversation.accept("Add must add", await client.propose(conversation.request("Add must add")));
@@ -64,6 +95,16 @@ describe("against a DevFactory server", { skip: server ? false : "DEVFACTORY_TES
     const diff = conversation.changes.map((c) => c.unifiedDiff()).join("");
     const review = await client.review({ diff, request: "Review this proposed change before it is applied.", files: [] });
     assert.ok(review.summary.length > 0);
+  });
+
+  it("writes the parts of the project guide and takes it with a question", async () => {
+    const info = await client.info();
+    assert.ok(info.features?.includes("project_guide") && info.guide_chars! > 0);
+    const files = [{ path: "src/Calc.cs", content: CS }];
+    const area = await client.writeGuide({ part: "area", name: "src", files });
+    const overview = await client.writeGuide({ part: "overview", name: "demo", files: [{ path: "NOTES.md", content: area.text }] });
+    assert.ok(overview.text.length > 0 && overview.tokens > 0);
+    assert.ok((await client.ask({ question: "What is it?", files: [], guide: overview.text })).answer.length > 0);
   });
 
   it("runs a full task and downloads its result", async () => {

@@ -7,6 +7,11 @@ A coding assistant inside VS Code that works with your company's DevFactory serv
 - **Ask for changes** and see them inside the file, in colors: keep or discard each one.
 - **Generate tests, fix errors, refactor and document**, from the panel, the right-click menu or the lightbulb.
 - **Review** your uncommitted changes, and write commit messages and pull request descriptions.
+- **Let it search and read your project by itself** before it answers or changes something, never files that may
+  hold secrets; the chat shows what it looked at.
+- **Hand a task to the Agent**: it works in a copy of the project, runs the tests and fixes until they pass. You choose
+  whether it asks for permission for each thing or works without asking.
+- **Read the whole repository** and remember how it works; it says first how long it takes and how many tokens.
 - **Try it with no server** in demo mode: click **Try demo mode** in the panel.
 
 **User manual / Manual de usuario:** `docs/manual.en.md` (English) and `docs/manual.es.md` (español).
@@ -45,7 +50,8 @@ To debug, open `extensions/vscode` in VS Code and press F5. Two more test suites
 | `src/core/` | Everything that does not depend on VS Code: server client, sign-in, demo, diff, proposals, history |
 | `src/controller.ts` | The panel and its actions |
 | `src/inlinePreview.ts`, `src/inlineChat.ts` | Changes inside the file, and Ctrl+I |
-| `src/connection.ts`, `contextFiles.ts`, `conversations.ts`, `rounds.ts`, `projectCheck.ts`, `gitWriter.ts`, `jobs.ts` | One responsibility each |
+| `src/connection.ts`, `contextFiles.ts`, `conversations.ts`, `rounds.ts`, `projectCheck.ts`, `projectGuide.ts`, `projectTools.ts`, `gitWriter.ts`, `jobs.ts` | One responsibility each |
+| `src/agent.ts`, `src/core/agentLoop.ts`, `agentTools.ts`, `workCopy.ts`, `permissions.ts`, `mcp.ts` | Agent mode: the loop, its tools, the separate copy, the permissions and the MCP servers |
 | `media/` | The panel's page, styles and icons |
 | `l10n/`, `package.nls*.json` | Spanish texts. A test checks that none is missing |
 | `src/test/`, `src/itest/` | Tests of the core, and inside VS Code |

@@ -82,18 +82,51 @@ class DemoClient(BaseChatClient):
 
     def _inner_get_response(self, *, messages, stream, options, **kwargs):  # type: ignore[override]
         prompt = "\n".join(m.text for m in messages if m.role == "user")
-        answer = self._answer(prompt)
+        found = "\n".join(c.result or "" for m in messages if m.role == "tool" for c in m.contents)
+        may_look = options.get("tools") and options.get("tool_choice") != "none" and not found
+        call = self._tool_call(prompt) if may_look else None
+        if self.role == "assist_agent" and options.get("tool_choice") != "none":
+            call = self._agent_step(sum(m.role == "tool" for m in messages))
+        answer = "" if call else self._answer(f"{found}\n{prompt}" if self.role == "assist_propose" else prompt)
+        contents = [call] if call else [Content.from_text(word) for word in re.findall(r"\S+\s*|\s+", answer)]
         if stream:
             async def pieces():
-                for word in re.findall(r"\S+\s*|\s+", answer):
-                    yield ChatResponseUpdate(contents=[Content.from_text(word)], role="assistant", model="demo")
+                for content in contents:
+                    yield ChatResponseUpdate(contents=[content], role="assistant", model="demo")
 
             return ResponseStream(pieces(), finalizer=ChatResponse.from_updates)
 
         async def whole():
-            return ChatResponse(messages=[Message(role="assistant", contents=[answer])], model="demo")
+            return ChatResponse(messages=[Message(role="assistant", contents=[call or answer])], model="demo")
 
         return whole()
+
+    @staticmethod
+    def _agent_step(done: int) -> Content | None:
+        """The agent mode at work: a plan, a file and the end."""
+        def plan(*statuses: str) -> dict:
+            steps = zip(("Look at the project", "Write a demo file"), statuses, strict=True)
+            return {"steps": [{"text": text, "status": status} for text, status in steps]}
+
+        script = [
+            ("update_plan", plan("doing", "pending")),
+            ("list_files", {}),
+            ("write_file", {"path": "demo-agent.md", "content": "# Demo\n\nWritten by the agent mode, with no model.\n"}),
+            ("update_plan", plan("done", "done")),
+        ]
+        if done >= len(script):
+            return None
+        name, arguments = script[done]
+        return Content.from_function_call(f"demo-{done}", name, arguments=arguments)
+
+    def _tool_call(self, prompt: str) -> Content | None:
+        """Shows the tools at work: a question looks for its longest word, and "DEMO-READ <path>" reads that file."""
+        if read := re.search(r"DEMO-READ (\S+)", prompt):
+            return Content.from_function_call("demo-1", "read_file", arguments={"path": read.group(1)})
+        if self.role == "assist_ask":
+            word = max(re.findall(r"\w+", prompt.split("\n")[1]) or ["TODO"], key=len)
+            return Content.from_function_call("demo-1", "search_code", arguments={"query": word})
+        return None
 
     def _answer(self, prompt: str) -> str:
         if self.role.startswith("assist_"):
@@ -116,10 +149,15 @@ class DemoClient(BaseChatClient):
     def _assist(self, prompt: str) -> str:
         if self.role == "assist_ask":
             return "Demo answer to: " + prompt.split("\n")[1]
+        if self.role == "assist_agent":
+            return "Demo task: I wrote `demo-agent.md`. No model was used."
         if self.role == "assist_review":
             target = re.search(r"^\+\+\+ b/(.+)$", prompt, re.MULTILINE)
             path = target.group(1) if target else "unknown.txt"
             return f"FINDING: {path}:1 | warning | Demo finding\n\nSUMMARY:\nDemo review."
+        if self.role.startswith("assist_guide_"):
+            paths = re.findall(r"^=== FILE: (.+?) ===$", prompt, re.MULTILINE)
+            return "Demo notes: no model read the code.\n\n## Files\n\n" + "\n".join(f"- `{path}`" for path in paths)
         # assist_propose: append a line to the first file. "DEMO-BROKEN" in the instruction makes the
         # first answer unreadable, to exercise the retry.
         if "DEMO-BROKEN" in prompt and "could not be used" not in prompt:

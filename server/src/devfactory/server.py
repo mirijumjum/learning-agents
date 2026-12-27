@@ -7,6 +7,7 @@
     POST /v1/assist/ask/stream        the same, sent as it is written (NDJSON)     (immediate)
     POST /v1/assist/propose           propose changes to some files                (immediate)
     POST /v1/assist/review            review a diff                                (immediate)
+    POST /v1/assist/guide             write one part of the project guide          (immediate)
     POST /v1/jobs                     {"prompt": "...", "languages": ["en", "fr"]}  (queued)
     GET  /v1/jobs                     your latest jobs
     GET  /v1/jobs/{id}                status, progress and result
@@ -27,7 +28,7 @@ import logging
 
 from aiohttp import web
 
-from devfactory import assist
+from devfactory import assist, project_guide
 from devfactory.agents import ClientFactory
 from devfactory.auth import CALLER, auth_kind, authentication, json_error
 from devfactory.backends import create_client_factory
@@ -53,6 +54,12 @@ async def read_json(request: web.Request) -> dict:
     if not isinstance(body, dict):
         raise web.HTTPBadRequest(text='{"error": "Send a JSON object."}', content_type="application/json")
     return body
+
+
+def features(settings: Settings) -> list[str]:
+    """What this server can do, for the IDEs."""
+    optional = {"tools": settings.tools, "agent": settings.tools and settings.agent}
+    return ["ask_stream", "project_guide", *(name for name, on in optional.items() if on)]
 
 
 class GeneralApi:
@@ -81,7 +88,10 @@ class GeneralApi:
             "auth": auth_kind(self.settings),
             "enabled": self.settings.enabled,
             "kinds": list(assist.KINDS),
-            "features": ["ask_stream"],
+            "features": features(self.settings),
+            "mcp_allowed": list(self.settings.mcp_allowed),
+            "guide_chars": min(self.settings.guide_chars, self.settings.max_context_chars),
+            "tool_chars": self.settings.tool_chars,
             "languages": list(self.settings.translate_to),
         }
         if self.sign_in is not None:
@@ -114,8 +124,10 @@ class AssistApi:
         return [
             web.post("/v1/assist/ask", self.ask),
             web.post("/v1/assist/ask/stream", self.ask_stream),
+            web.post("/v1/assist/agent/stream", self.agent_stream),
             web.post("/v1/assist/propose", self.propose),
             web.post("/v1/assist/review", self.review),
+            web.post("/v1/assist/guide", self.guide),
         ]
 
     async def ask(self, request: web.Request) -> web.Response:
@@ -131,17 +143,27 @@ class AssistApi:
     async def review(self, request: web.Request) -> web.Response:
         return await self._answer(request, "review", self._as_dict(assist.review))
 
-    async def ask_stream(self, request: web.Request) -> web.StreamResponse:
+    async def guide(self, request: web.Request) -> web.Response:
+        return await self._answer(request, "guide", self._as_dict(project_guide.write_part))
+
+    async def agent_stream(self, request: web.Request) -> web.StreamResponse:
+        """One turn of the agent mode. As ask_stream, with the tools that act (devfactory.tools)."""
+        if not self.settings.agent:
+            return json_error(403, "The agent mode is switched off on this server.")
+        return await self.ask_stream(request, agent=True)
+
+    async def ask_stream(self, request: web.Request, agent: bool = False) -> web.StreamResponse:
         """Like ask, answered as it is written: one JSON object per line (application/x-ndjson).
 
-        {"delta": "text"} ... then {"done": true, "tokens": n}, or {"error": "...", "status": n} if it fails
+        {"delta": "text"} ... then {"done": true, "tokens": n}, or {"calls": [...], "tokens": n} if the model needs to
+        look at something in the project first (devfactory.tools), or {"error": "...", "status": n} if it fails
         once started. Errors found before anything is sent are ordinary JSON responses.
         """
         if not self.settings.enabled:
             return json_error(503, SWITCHED_OFF)
         body = await read_json(request)
         try:
-            stream = assist.AskStream(self.settings, self.client_factory, body)
+            stream = assist.AskStream(self.settings, self.client_factory, body, agent=agent)
         except Exception as exc:
             return json_error(*self._failure(exc, "ask"))
         response = web.StreamResponse(headers={"Content-Type": "application/x-ndjson", "Cache-Control": "no-cache"})
@@ -154,8 +176,9 @@ class AssistApi:
             try:
                 async for piece in stream.pieces():
                     await send({"delta": piece})
-                await send({"done": True, "tokens": stream.meter.used})
-                log.info("assist ask (stream) by %s: %d tokens", request[CALLER].name, stream.meter.used)
+                end = {"calls": [dataclasses.asdict(call) for call in stream.calls]} if stream.calls else {"done": True}
+                await send({**end, "tokens": stream.meter.used})
+                log.info("assist %s (stream) by %s: %d tokens", "agent" if agent else "ask", request[CALLER].name, stream.meter.used)
             except (ConnectionResetError, asyncio.CancelledError):
                 raise  # the IDE went away
             except Exception as exc:

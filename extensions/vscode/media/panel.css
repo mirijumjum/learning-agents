@@ -320,12 +320,14 @@ pre code {
 
 /* One color per mode, for your messages and the mode list. Only a soft tint: the text keeps the theme's color. */
 .mode-ask { --mode: var(--vscode-charts-blue, #3794ff); }
+.mode-agent { --mode: #00a5c8; }
 .mode-edit { --mode: var(--vscode-charts-green, #89d185); }
 .mode-tests { --mode: var(--vscode-charts-purple, #b180d7); }
 .mode-fix { --mode: var(--vscode-charts-red, #f14c4c); }
 .mode-refactor { --mode: #f0640a; }
 .mode-document { --mode: #e6c700; }
 .mode-review { --mode: #1fa8a8; }
+.mode-learn { --mode: #8a8a8a; }
 .mode-job { --mode: #d6559b; }
 .mode-check,
 .mode-commit,
@@ -1002,4 +1004,71 @@ body.vscode-high-contrast-light .meter .track {
   .meter .fill {
     background: Highlight;
   }
+}
+
+/* What the model looked at in the project by itself. */
+.looked {
+  margin: 0 0 6px;
+  font-size: 0.92em;
+  overflow-wrap: anywhere;
+}
+
+.looked ul {
+  margin: 4px 0 0;
+  padding-left: 18px;
+}
+
+/* --- Agent ------------------------------------------------------------------------------------- */
+.plan {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+}
+.plan .mark {
+  display: inline-block;
+  width: 1.4em;
+}
+.plan .done {
+  color: var(--vscode-descriptionForeground);
+}
+.plan .done .mark {
+  color: var(--vscode-charts-green, #89d185);
+}
+.plan .doing {
+  font-weight: 600;
+}
+
+.msg.assistant.prompt .bubble {
+  border: 1px solid var(--vscode-charts-yellow, #cca700);
+}
+.prompt .row {
+  flex-wrap: wrap;
+}
+.prompt .detail {
+  max-height: 260px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.prompt .detail .add {
+  background: var(--vscode-diffEditor-insertedLineBackground, rgba(80, 200, 80, 0.2));
+}
+.prompt .detail .del {
+  background: var(--vscode-diffEditor-removedLineBackground, rgba(255, 80, 80, 0.2));
+}
+.prompt .warning {
+  border-left: 3px solid var(--vscode-editorWarning-foreground);
+  padding-left: 8px;
+}
+.prompt .comment {
+  width: 100%;
+  box-sizing: border-box;
+  margin: 6px 0;
+  padding: 4px 6px;
+  border: 1px solid var(--vscode-widget-border, var(--vscode-panel-border));
+  border-radius: 4px;
+  resize: vertical;
+}
+.accept-choice.unattended {
+  border-color: var(--vscode-editorWarning-foreground);
 }

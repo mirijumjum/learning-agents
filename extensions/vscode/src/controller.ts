@@ -1,6 +1,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import * as vscode from "vscode";
+import { Agent, AgentResult } from "./agent";
 import { DiagnosticRequest, diagnosticMessage } from "./codeActions";
 import { ContextFiles, ReadContext } from "./contextFiles";
 import { Connection } from "./connection";
@@ -9,22 +10,28 @@ import { MAX_TEXT, answerText, checkFailedText, conversationText, openFileText, 
 import { ChatHistory, Entry, NewEntry } from "./core/history";
 import { FileLink, findLinks, resolveLink } from "./core/links";
 import { getLanguage, t } from "./core/i18n";
-import type { Proposal, Selection, SourceFile } from "./core/models";
+import { notesFile, readProjectNotes } from "./core/notes";
+import type { Proposal, SourceFile, ToolCall } from "./core/models";
 import { PendingChange, ProposalConversation } from "./core/proposal";
+import { Tools, askWithTools } from "./core/toolLoop";
 import { ApiError, CancelledError, DevFactoryApi } from "./core/serverClient";
 import { MAX_CONTEXT_CHARS, gitDiff, samePath, toFull } from "./core/workspace";
 import { ProposalContentProvider, applyChange, confirmSensitive, openAtLine, readCurrent, showDiff } from "./editorOps";
 import { GitWriter } from "./gitWriter";
-import { Host, MODES, ModeId, describe, explainText, modeText, proposalMode, settings } from "./host";
+import { Host, MODES, ModeId, Prompt, PromptReply, ProposalMode, autonomy, describe, explainText, modeText, proposalMode, settings } from "./host";
 import { InlinePreviews, Settled } from "./inlinePreview";
 import { Jobs } from "./jobs";
 import { ProjectCheck } from "./projectCheck";
+import { ProjectGuide } from "./projectGuide";
+import { describeCall, projectTools } from "./projectTools";
 import { RoundSnapshots } from "./rounds";
 
 export { MODES, describe } from "./host";
 export type { ModeId, ProposalMode } from "./host";
 
 const HISTORY_KEY = "devfactory.history";
+/** The developer knows what the agent does when it does not ask. */
+const UNATTENDED_KEY = "devfactory.unattendedAgreed";
 
 /** Extra context for one message, and how the chat names it. */
 interface Attachment {
@@ -48,6 +55,8 @@ export class Controller implements Host, vscode.Disposable {
   private readonly conversations: Conversations;
   private readonly snapshots = new RoundSnapshots();
   private readonly check: ProjectCheck;
+  private readonly guide: ProjectGuide;
+  private readonly agent: Agent;
   private readonly git: GitWriter;
   private readonly jobs: Jobs;
   /** The messages sent since VS Code opened, as they were written, to send them again. */
@@ -60,9 +69,15 @@ export class Controller implements Host, vscode.Disposable {
   private readonly connection: Connection;
 
   mode: ModeId = "ask";
+  /** The model may look at the project by itself. */
+  private explore = vscode.workspace.getConfiguration("devfactory").get<boolean>("exploreProject", true);
   private busy: { label: string; abort: AbortController; /** The conversation its replies go to. */ thread: string } | undefined;
   private status = "";
   private error = "";
+  /** What the running task needs to know from the developer. */
+  private asking: { id: string; prompt: Prompt; resolve: (reply: PromptReply) => void } | undefined;
+  /** Whether the panel is on screen, to say elsewhere that it needs an answer. */
+  isPanelVisible: () => boolean = () => true;
 
   private conversation: ProposalConversation | undefined;
   /** The repository of the live proposal, and the chat it belongs to. */
@@ -76,7 +91,7 @@ export class Controller implements Host, vscode.Disposable {
   private conversationNumber = Date.now();
   private round = 0;
 
-  constructor(extension: vscode.ExtensionContext) {
+  constructor(private readonly extension: vscode.ExtensionContext) {
     this.proposals = new ProposalContentProvider((id) => this.conversation?.changes.find((c) => c.id === id));
     this.history = new ChatHistory(extension.workspaceState.get(HISTORY_KEY), (data) => void extension.workspaceState.update(HISTORY_KEY, data));
     this.context = new ContextFiles(this);
@@ -87,6 +102,8 @@ export class Controller implements Host, vscode.Disposable {
     });
     this.conversations = new Conversations(this, (thread) => this.dropLiveConversation(thread));
     this.check = new ProjectCheck(this, this.context, () => (this.conversation && this.proposalRoot ? { root: this.proposalRoot, changes: this.conversation.changes } : undefined));
+    this.guide = new ProjectGuide(this, this.context, this.connection, extension.globalState);
+    this.agent = new Agent(this, extension.workspaceState);
     this.git = new GitWriter(this, this.context);
     this.jobs = new Jobs(this, this.context);
     this.statusItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 50);
@@ -143,6 +160,40 @@ export class Controller implements Host, vscode.Disposable {
       ? t("Auto: changes are written at once (Ctrl+Z undoes them). Sensitive files wait for you.")
       : proposalMode(mode) === "review" ? t("Human in the loop: you decide every change in the file.") : t("Changes will only be shown as a diff.");
     this.notify();
+  }
+
+  /** Whether the agent asks for permission for each thing, or works without asking. */
+  async setAgentPermissions(value: string): Promise<void> {
+    if (autonomy(value) === "auto" && !this.extension.globalState.get<boolean>(UNATTENDED_KEY)) {
+      const yes = t("Work without asking");
+      const detail = t("The agent will change files, run commands and use your MCP servers by itself, and write the result into your files if the project's check passes.\n\nIt works in a separate copy, and commands that look risky (publishing, deleting outside the copy, downloading...) are refused. But that is a help, not a wall: a command runs with your user and can do what you can. Use it only with projects and models you trust.");
+      if ((await vscode.window.showWarningMessage(t("Let the agent work without asking you?"), { modal: true, detail }, yes)) !== yes) {
+        this.notify(); // the panel goes back to what it was
+        return;
+      }
+      await this.extension.globalState.update(UNATTENDED_KEY, true);
+    }
+    await vscode.workspace.getConfiguration("devfactory").update("agentPermissions", autonomy(value), vscode.ConfigurationTarget.Global);
+    this.status = autonomy(value) === "auto"
+      ? t("Without asking: the agent works on its own and writes the result if the check passes. Sensitive files wait for you.")
+      : t("Asking: the agent needs your yes for each change and command, and you decide on the result.");
+    this.notify();
+  }
+
+  async forgetPermissions(): Promise<void> {
+    await this.agent.forgetPermissions();
+    void vscode.window.showInformationMessage(t("Patogramer will ask again for everything in this project."));
+  }
+
+  /** Opens what the agent wrote down about the project, to read or change it. */
+  async openNotes(): Promise<void> {
+    await this.guard(async () => {
+      const start = this.context.startPath();
+      if (!start) {
+        throw new Error(t("Open a folder or a file of the repository first."));
+      }
+      await vscode.window.showTextDocument(vscode.Uri.file(notesFile(this.context.rootFor(start))));
+    });
   }
 
   setDemo(on: boolean): Promise<void> {
@@ -219,6 +270,48 @@ export class Controller implements Host, vscode.Disposable {
     return this.history.add(entry, new Date(), this.busy?.thread);
   }
 
+  /** Says what the running action is doing now. */
+  private busyWith(label: string): void {
+    if (this.busy) {
+      this.busy.label = `${label}…`;
+      this.notify();
+    }
+  }
+
+  /** Asks in the chat; if the panel is not on screen, a notification says so. */
+  prompt(prompt: Prompt, signal: AbortSignal): Promise<PromptReply> {
+    return new Promise((resolve, reject) => {
+      const id = `p${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+      const end = () => {
+        signal.removeEventListener("abort", cancel);
+        this.asking = undefined;
+        this.notify();
+      };
+      const cancel = () => {
+        end();
+        reject(new CancelledError());
+      };
+      if (signal.aborted) {
+        reject(new CancelledError());
+        return;
+      }
+      signal.addEventListener("abort", cancel, { once: true });
+      this.asking = { id, prompt, resolve: (reply) => {
+        end();
+        resolve(reply);
+      } };
+      this.notify();
+      if (!this.isPanelVisible()) {
+        const open = t("Open");
+        void vscode.window.showInformationMessage(t("Patogramer needs your answer: {0}", prompt.title), open).then((choice) => {
+          if (choice === open) {
+            void vscode.commands.executeCommand("devfactory.openPanel");
+          }
+        });
+      }
+    });
+  }
+
   cancel(): void {
     this.busy?.abort.abort();
   }
@@ -250,8 +343,8 @@ export class Controller implements Host, vscode.Disposable {
     this.sent.set(message.id, { mode: mode.id, text: input, attach });
     await this.withBusy(modeText(mode.id).working, async (signal) => {
       const client = await this.ensureConnected();
-      if (mode.id === "ask" || mode.kind) {
-        const context = await this.context.read(true, this.connection.demo);
+      if (mode.id === "ask" || mode.id === "agent" || mode.kind) {
+        const context = await this.context.read(true, this.connection.demo, this.explores || mode.id === "agent" ? Boolean(input) : mode.id === "ask" && this.guide.ready);
         const sentNames = context.files.map((f) => f.path);
         this.history.update(message.id, { root: context.root, files: attach ? [...sentNames, attach.label] : sentNames });
         const extras = [openFileText(context.active), ...(attach ? [attach.extra] : []), ...this.context.extras(context.problems)];
@@ -259,10 +352,13 @@ export class Controller implements Host, vscode.Disposable {
           // One that brings its own (the answer to apply, the output to fix) is about that and nothing else.
           extras.push(conversationText(earlier, MAX_TEXT - withContext(input, extras).length, mode.id !== "ask"));
         }
+        const guide = [readProjectNotes(context.root), this.guide.textFor(context.root, input, sentNames)].filter(Boolean).join("\n\n") || undefined;
         if (mode.id === "ask") {
-          await this.answer(client, withContext(input, extras), context, signal);
+          await this.answer(client, withContext(input, extras), context, guide, signal);
+        } else if (mode.id === "agent") {
+          await this.work(client, input, withContext(input, extras), context, guide, signal);
         } else {
-          await this.propose(client, mode.kind!, input, withContext(input, extras), context, signal);
+          await this.propose(client, mode.kind!, input, withContext(input, extras), context, guide, signal);
         }
       } else if (mode.id === "review") {
         await this.reviewChanges(client, input, signal);
@@ -329,7 +425,7 @@ export class Controller implements Host, vscode.Disposable {
     if (found) {
       return found;
     }
-    const text = entry.role === "user" ? "" : entry.kind === "answer" ? entry.text : entry.kind === "proposal" || entry.kind === "review" ? entry.summary : "";
+    const text = entry.role === "user" ? "" : entry.kind === "answer" || entry.kind === "agent" ? entry.text : entry.kind === "proposal" || entry.kind === "review" ? entry.summary : "";
     const files = entry.role === "user" ? entry.files : [];
     const where = text || files.length ? this.filesOf(entry) : undefined;
     const links = where ? (files.length ? files.filter(where.exists) : findLinks(text, where.known, where.exists)) : [];
@@ -398,9 +494,19 @@ export class Controller implements Host, vscode.Disposable {
     }
   }
 
+  /** The server can pass on what the model wants to look at, and the developer lets it. */
+  private get explores(): boolean {
+    return this.explore && this.connection.streams && Boolean(this.connection.info?.features?.includes("tools"));
+  }
+
+  private tools(root: string, known: SourceFile[], onCall: (call: ToolCall) => void): Tools | undefined {
+    return this.explores ? projectTools(root, this.connection.info?.tool_chars ?? 60_000, known, onCall) : undefined;
+  }
+
   /** Answers a question; with a server that streams, the answer appears as it is written. */
-  private async answer(client: DevFactoryApi, question: string, context: { files: SourceFile[]; selection?: Selection }, signal: AbortSignal): Promise<void> {
-    const request = { question, files: context.files, selection: context.selection };
+  private async answer(client: DevFactoryApi, question: string, context: ReadContext, guide: string | undefined, signal: AbortSignal): Promise<void> {
+    const request = { question, files: context.files, selection: context.selection, guide };
+    const looked: string[] = [];
     if (!this.connection.streams) {
       const response = await client.ask(request, signal);
       this.reply({ role: "assistant", kind: "answer", text: response.answer });
@@ -410,20 +516,30 @@ export class Controller implements Host, vscode.Disposable {
     const entry = this.reply({ role: "assistant", kind: "answer", text: "", streaming: true });
     let text = "";
     let scheduled = false;
+    const receive = (piece: string) => {
+      text += piece;
+      this.history.update(entry.id, { text }, false);
+      if (!scheduled) {
+        scheduled = true;
+        setTimeout(() => {
+          scheduled = false;
+          this.notify();
+        }, 50);
+      }
+    };
     try {
-      const response = await client.askStream(request, (piece) => {
-        text += piece;
+      const show = (call: ToolCall) => {
+        looked.push(describeCall(call));
+        this.history.update(entry.id, { looked: [...looked] }, false);
+        this.notify();
+      };
+      const { reply, tokens } = await askWithTools((use) => {
+        text = ""; // what it said before looking at something is not the answer
         this.history.update(entry.id, { text }, false);
-        if (!scheduled) {
-          scheduled = true;
-          setTimeout(() => {
-            scheduled = false;
-            this.notify();
-          }, 50);
-        }
-      }, signal);
-      this.history.update(entry.id, { text: response.answer || text, streaming: false });
-      this.status = this.isDemo ? "" : t("{0} tokens.", response.tokens);
+        return client.askStream({ ...request, ...use }, receive, signal);
+      }, this.tools(context.root, context.files, show), signal);
+      this.history.update(entry.id, { text: reply.answer || text, streaming: false });
+      this.status = this.isDemo ? "" : t("{0} tokens.", tokens);
     } catch (error) {
       if (text) {
         this.history.update(entry.id, { text, streaming: false });
@@ -434,7 +550,7 @@ export class Controller implements Host, vscode.Disposable {
     }
   }
 
-  private async propose(client: DevFactoryApi, kind: string, instruction: string, request: string, context: ReadContext, signal: AbortSignal): Promise<void> {
+  private async propose(client: DevFactoryApi, kind: string, instruction: string, request: string, context: ReadContext, guide: string | undefined, signal: AbortSignal): Promise<void> {
     const { root, active, selection } = context;
     const earlier = this.conversation;
     const shown = earlier?.changes.filter((c) => this.inline.blocksLeft(c) !== undefined) ?? [];
@@ -442,6 +558,7 @@ export class Controller implements Host, vscode.Disposable {
     const thread = this.busy?.thread ?? this.history.current.id;
     await this.inline.withdrawAll(); // a new round replaces what is shown in the files
     let proposal: Proposal;
+    const looked: string[] = [];
     let conversation = earlier;
     try {
       const files = await this.context.reread(root, context.files);
@@ -452,7 +569,18 @@ export class Controller implements Host, vscode.Disposable {
         conversation.kind = kind;
         conversation.follow(files, selection, active);
       }
-      proposal = await client.propose(conversation.request(request), signal);
+      const asked = conversation.request(request, guide);
+      const { reply, opened, tokens } = await askWithTools((use) => client.propose({ ...asked, ...use }, signal), this.tools(root, asked.files, (call) => {
+        looked.push(describeCall(call));
+        this.busyWith(looked.at(-1)!);
+      }), signal);
+      const unread = await this.overwritten(root, reply, [...asked.files, ...opened]);
+      if (unread) {
+        throw new Error(t("The model wanted to replace {0} without having read it whole, so nothing was changed. Add the file to the message and try again.", unread));
+      }
+      conversation.open(opened);
+      proposal = reply;
+      this.status = this.isDemo ? "" : t("{0} tokens.", tokens);
     } catch (error) {
       // Nothing came: what was waiting for a decision goes back to the files.
       for (const pending of shown) {
@@ -460,6 +588,62 @@ export class Controller implements Host, vscode.Disposable {
       }
       throw error;
     }
+    await this.present(conversation, instruction, proposal, { root, thread, active, looked, mode: settings().proposalMode });
+  }
+
+  /** Lets the agent do a task in a copy of the project, and shows what it changed as a proposal. */
+  private async work(client: DevFactoryApi, task: string, request: string, context: ReadContext, guide: string | undefined, signal: AbortSignal): Promise<void> {
+    if (!this.connection.info?.features?.includes("agent")) {
+      throw new Error(t("This server does not offer the agent mode: it is an old version, or it is switched off there."));
+    }
+    const { root, active } = context;
+    const thread = this.busy?.thread ?? this.history.current.id;
+    const earlier = this.proposalRoot && samePath(root, this.proposalRoot) && this.proposalThread === thread ? this.conversation : undefined;
+    const undecided = earlier?.changes.filter((c) => c.status === "pending") ?? [];
+    const shown = this.conversation?.changes.filter((c) => this.inline.blocksLeft(c) !== undefined) ?? [];
+    const shownRoot = this.proposalRoot;
+    await this.inline.withdrawAll(); // the files as they are, without what is only proposed
+    let result: AgentResult;
+    try {
+      result = await this.agent.run(client, this.connection.info, {
+        task: request, context, guide, signal, proposed: undecided.map((c) => ({ path: c.path, content: c.after })),
+      });
+    } catch (error) {
+      for (const pending of shown) {
+        await this.showQuietly(shownRoot!, pending, false);
+      }
+      throw error;
+    }
+    if (result.failure) {
+      const cancelled = result.failure instanceof CancelledError;
+      this.reply({ role: "assistant", kind: cancelled ? "note" : "error", text: describe(result.failure) });
+      if (result.failure instanceof ApiError && result.failure.needsSignIn) {
+        this.connection.signInExpired(describe(result.failure));
+      }
+    }
+    if (!result.changes.length && !undecided.length) {
+      for (const pending of shown) {
+        await this.showQuietly(shownRoot!, pending, false); // of another chat: still to be decided
+      }
+      return;
+    }
+    const existing = new Set(result.files.map((f) => f.path));
+    const conversation = new ProposalConversation("edit", result.files, undefined, active);
+    const proposal: Proposal = {
+      summary: result.summary, tokens: result.tokens,
+      changes: result.changes.map(({ path: name, content }) => ({ path: name, action: content === undefined ? "delete" : existing.has(name) ? "modify" : "create", content: content ?? "", diff: "" })),
+    };
+    const { agentPermissions, proposalMode: asked } = settings();
+    const mode = agentPermissions === "auto" && result.sound ? "auto" : asked === "diff" ? "diff" : "review";
+    if (earlier) {
+      this.conversation = undefined; // the new proposal already has what was left to decide
+    }
+    await this.present(conversation, task, proposal, { root, thread, active, looked: [], mode });
+  }
+
+  /** Makes a proposal the live one, and shows it: in the files, written at once or only listed. */
+  private async present(conversation: ProposalConversation, instruction: string, proposal: Proposal, { root, thread, active, looked, mode }: { root: string; thread: string; active: string | undefined; looked: string[]; mode: ProposalMode }): Promise<void> {
+    const earlier = this.conversation;
     if (conversation !== earlier) {
       const left = earlier?.changes.filter((c) => c.status === "pending").map((c) => c.path) ?? [];
       if (left.length) {
@@ -480,13 +664,13 @@ export class Controller implements Host, vscode.Disposable {
       conversation: this.conversationNumber,
       round: this.round,
       files: conversation.changes.map((c) => ({ path: c.path, action: c.action, ...c.counts() })),
+      ...(looked.length && { looked }),
     }).id;
     const count = conversation.changes.length;
     if (count === 0) {
       this.status = t("No changes proposed.");
       return;
     }
-    const mode = settings().proposalMode;
     if (mode === "auto") {
       let applied = 0;
       let waiting = false;
@@ -527,6 +711,17 @@ export class Controller implements Host, vscode.Disposable {
     this.status = visible
       ? t("The changes are in the file: green is added, red is removed, yellow is changed. Keep or discard each one there (Alt+Y / Alt+N), or everything here.")
       : t("{0} file(s) with changes. Check the diff and apply what you want; write another instruction to refine it.", count);
+  }
+
+  /** A file the model takes for new but is there, and it never saw whole: writing it would lose what it has. */
+  private async overwritten(root: string, proposal: Proposal, seen: SourceFile[]): Promise<string | undefined> {
+    for (const change of proposal.changes) {
+      const known = change.action !== "create" || seen.some((f) => samePath(f.path, change.path));
+      if (!known && (await readCurrent(vscode.Uri.file(toFull(root, change.path)))) !== undefined) {
+        return change.path;
+      }
+    }
+    return undefined;
   }
 
   /** Shows a change in its file without asking anything; if it cannot, the panel says why and the rest go on. */
@@ -780,6 +975,21 @@ export class Controller implements Host, vscode.Disposable {
     return this.conversations.export();
   }
 
+  // --- Project guide (see ProjectGuide) ----------------------------------------------------------------
+  /** Reads the whole repository, after saying what it takes (`ask`), so every later answer knows the project. */
+  async learnProject(ask = true): Promise<void> {
+    try {
+      await this.guide.learn(ask);
+    } catch (error) {
+      if (error instanceof ApiError && error.needsSignIn && this.connection.view().signIn) {
+        this.connection.signInExpired(describe(error));
+      } else {
+        void vscode.window.showErrorMessage(`Patogramer: ${describe(error)}`);
+      }
+      this.notify();
+    }
+  }
+
   // --- Git (see GitWriter) ---------------------------------------------------------------------------
   commitMessage(): Promise<void> {
     return this.git.commitMessage();
@@ -852,6 +1062,14 @@ export class Controller implements Host, vscode.Disposable {
         break;
       case "proposalMode":
         await this.setProposalMode(String(message.value));
+        break;
+      case "agentPermissions":
+        await this.setAgentPermissions(String(message.value));
+        break;
+      case "answer":
+        if (this.asking?.id === id) {
+          this.asking.resolve({ value: String(message.value ?? ""), text: String(message.text ?? "").trim().slice(0, 4000) });
+        }
         break;
       case "signIn":
         await this.signIn();
@@ -987,6 +1205,17 @@ export class Controller implements Host, vscode.Disposable {
         this.context.includeTerminal = Boolean(message.value);
         this.notify();
         break;
+      case "learnProject":
+        await this.learnProject();
+        break;
+      case "explore":
+        this.explore = Boolean(message.value);
+        this.notify();
+        break;
+      case "includeGuide":
+        this.guide.include = Boolean(message.value);
+        this.notify();
+        break;
       case "includeRelated":
         this.context.includeRelated = Boolean(message.value);
         this.notify();
@@ -999,7 +1228,7 @@ export class Controller implements Host, vscode.Disposable {
         break;
       case "copy": {
         const entry = this.history.find(id);
-        if (entry?.role === "assistant" && entry.kind === "answer") {
+        if (entry?.role === "assistant" && (entry.kind === "answer" || entry.kind === "agent")) {
           await vscode.env.clipboard.writeText(entry.text);
           this.status = t("Answer copied.");
           this.notify();
@@ -1016,7 +1245,7 @@ export class Controller implements Host, vscode.Disposable {
   }
 
   private updateStatusItem(): void {
-    const { text, tooltip } = this.connection.describeStatus(this.busy?.label);
+    const { text, tooltip } = this.connection.describeStatus(this.asking ? t("It needs your answer") : this.busy?.label);
     this.statusItem.text = text;
     this.statusItem.tooltip = tooltip;
     this.statusItem.show();
@@ -1031,6 +1260,8 @@ export class Controller implements Host, vscode.Disposable {
       modes: MODES.map(({ id, optional }) => ({ id, label: modeText(id).label, placeholder: modeText(id).placeholder, optional: Boolean(optional) })),
       mode: this.mode,
       proposalMode: settings().proposalMode,
+      agentPermissions: settings().agentPermissions,
+      prompt: this.asking && { id: this.asking.id, ...this.asking.prompt },
       connection: this.connection.view(),
       busy: this.busy?.label ?? "",
       status: this.status,
@@ -1039,6 +1270,8 @@ export class Controller implements Host, vscode.Disposable {
       thread: { title: this.history.current.title, count: this.history.list.length },
       focus: this.conversations.takeFocus(),
       check: this.checkCommand() ?? "",
+      guide: this.guide.view(),
+      explore: { available: this.connection.streams && Boolean(this.connection.info?.features?.includes("tools")), on: this.explore },
       history: this.history.all.map((entry) => {
         if (entry.role === "assistant" && entry.kind === "proposal") {
           const live = Boolean(conversation) && entry.conversation === this.conversationNumber && entry.round === this.round;
@@ -1049,6 +1282,9 @@ export class Controller implements Host, vscode.Disposable {
         }
         if (entry.role === "assistant" && entry.kind === "answer") {
           return entry.streaming ? entry : { ...entry, doable: this.questionOf(entry.id) !== undefined, links: this.linksOf(entry) };
+        }
+        if (entry.role === "assistant" && entry.kind === "agent") {
+          return entry.streaming ? entry : { ...entry, links: this.linksOf(entry) };
         }
         if (entry.role === "user" ? entry.files.length : entry.kind === "review") {
           return { ...entry, links: this.linksOf(entry) };

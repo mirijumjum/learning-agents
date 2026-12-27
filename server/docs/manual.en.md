@@ -126,6 +126,9 @@ Before starting, the script runs `devfactory check`, which **tries the settings 
 sign-in service and asks each model something. If anything fails, it says what and does not touch the version
 that is running. You can run the script as many times as you like: it only creates what is missing.
 
+It also tries whether the main model can **use the tools** that look at the project. The `WARN  tools` line says
+what is wrong and how to fix it. It does not stop the server from starting: everything else works the same.
+
 #### With Palantir
 
 ```ini
@@ -163,6 +166,10 @@ Environment="OLLAMA_HOST=0.0.0.0"
 
 Give the model a large context: with Ollama's default one, long files are cut without warning
 (`OLLAMA_CONTEXT_LENGTH`, in the same place).
+
+To search and read the project by itself, the model has to support **tools** (tool calling), like Qwen3-Coder. In
+Ollama, choose one with the *tools* label. vLLM needs `--enable-auto-tool-choice` and the `--tool-call-parser` of
+that model; llama.cpp needs `--jinja`.
 
 ### 3.3 The certificate on the PCs
 
@@ -316,6 +323,10 @@ On a server they go in `config/devfactory.env`; on your PC, in `server/.env`. Af
 | `DEVFACTORY_ASSIST_CONCURRENCY` | `4` | Assistant requests at the same time. With a local model, no more than it can take |
 | `DEVFACTORY_MAX_REQUEST_BYTES` | `4000000` | Largest request |
 | `DEVFACTORY_MAX_CONTEXT_CHARS` | `400000` | Characters of all the files in a request |
+| `DEVFACTORY_TOOLS` | `true` | Let the model ask to look at the developer's project (their editor does it, never the server) |
+| `DEVFACTORY_AGENT` | `true` | Offer the Agent mode, which changes files and runs commands in a copy of the project, on the developer's PC. Needs `DEVFACTORY_TOOLS` |
+| `DEVFACTORY_MCP_ALLOWED` | `*` | The MCP servers the Agent may use. By default any: it warns the developer and asks. To limit them, write them separated by commas: the beginning of the command (`npx -y @company/issues`) or of the address (`https://mcp.company.com`), or `none` for none |
+| `DEVFACTORY_GUIDE_CHARS` | `60000` | Characters of code read at a time when reading a whole repository, and what each message may bring when looking at the project (four times more with Palantir). It has to fit in the model's context: `16000` for one of 8k tokens, `60000` for one of 32k |
 | `DEVFACTORY_MAX_OUTPUT_TOKENS` | `16000` | Longest model answer |
 | `DEVFACTORY_MAX_TOKENS_PER_JOB` | `600000` | Token ceiling per request or task |
 | `DEVFACTORY_REQUEST_TIMEOUT` | `1800` | Seconds to wait for the model |
@@ -364,7 +375,7 @@ Installing the server also gives you the `devfactory` command:
 
 | Command | What it does |
 |---|---|
-| `devfactory check` | Tries the settings for real: the sign-in and each model |
+| `devfactory check` | Tries the settings for real: the sign-in, each model and the tools |
 | `devfactory serve` | Starts the server |
 | `devfactory run "<task>"` | Runs a full task on this PC, with no server |
 | `devfactory submit "<task>" --wait` | Sends it to a server, waits and downloads the result |
@@ -386,17 +397,30 @@ All routes except `/healthz` and `/v1/info` need `Authorization: Bearer <token>`
 | `GET /healthz` | | Whether it is running and how many tasks are waiting |
 | `GET /v1/info` | | Which models answer, how to sign in and what it supports |
 | `GET /v1/whoami` | | Your user and the models |
-| `POST /v1/assist/ask` | `question`, `files`, `selection` | `answer`, `tokens` |
+| `POST /v1/assist/ask` | `question`, `files`, `selection`, `guide` | `answer`, `tokens` |
 | `POST /v1/assist/ask/stream` | The same | The answer as it is written, one JSON object per line |
-| `POST /v1/assist/propose` | `instruction`, `kind`, `files`, `selection`, `history` | `summary`, `changes`, `tokens` |
+| `POST /v1/assist/agent/stream` | As `ask/stream`, plus `tools`, `external` and `environment` | One step of the Agent mode, one JSON object per line |
+| `POST /v1/assist/propose` | `instruction`, `kind`, `files`, `selection`, `history`, `guide` | `summary`, `changes`, `tokens` |
 | `POST /v1/assist/review` | `diff`, `request`, `files` | `summary`, `findings`, `tokens` |
+| `POST /v1/assist/guide` | `part` (`area` or `overview`), `name`, `files` | `text`, `tokens`: one part of the project guide |
 | `POST /v1/jobs` | `prompt`, `languages` | The `id` of the queued task |
 | `GET /v1/jobs` | | Your latest 50 tasks |
 | `GET /v1/jobs/{id}` | | Status, progress and result |
 | `POST /v1/jobs/{id}/cancel` | | Cancels it |
 | `GET /v1/jobs/{id}/artifacts.zip` | | The result |
 
-`kind` is `edit`, `tests`, `fix`, `refactor` or `document`. Each file is
+**Tools.** `ask/stream` and `propose` also take `tools`, the names of the ones the editor can run. If the model wants
+to use them, `calls` comes instead of the answer: `[{"id", "name", "arguments"}]`. The editor runs them on the PC and
+repeats the request, adding to `steps` one `{"text", "calls", "results": [{"id", "text"}]}` per round. With
+`last: true` the model cannot ask for more, and `opened` carries the files it read whole, so it may change them. The
+server keeps nothing between requests. The tools are in `devfactory/tools.py`.
+
+**Agent.** `agent/stream` works the same way, with tools that also act (`edit_file`, `run_command`, `run_check`…), up to 120
+rounds. `external` describes those of the developer's MCP servers: `[{"name", "description", "parameters"}]`. The server
+runs none of them: the extension does it all, and asks for permission. With a model that cannot use tools it answers
+400.
+
+`guide` is optional text with what is already known about the project. `kind` is `edit`, `tests`, `fix`, `refactor` or `document`. Each file is
 `{"path": "src/Calc.cs", "content": "..."}`, up to 60 per request. An example, with the server running on
 your PC in demo mode:
 
@@ -461,7 +485,9 @@ sudo find /var/lib/devfactory/jobs -mindepth 1 -maxdepth 1 -mtime +60 -exec rm -
 | Tokens travelling in the clear | Only Caddy opens ports, and only for HTTPS |
 | A developer sees another's work | Each one lists only their own tasks |
 | A model proposes writing where it should not | Paths are checked on the server and again in the extension: nothing outside the repository or in `.git` |
-| Malicious instructions inside the code | The agents have no tools and no access to the system: they only return text, which a person reviews |
+| Malicious instructions inside the code | On the server the models only return text, which a person reviews. On the PC, the Agent mode works in a copy and asks for permission for each change and command |
+| A developer lets the Agent work without asking | It refuses commands that look risky, but this is **not isolation**: commands run with their user. `DEVFACTORY_AGENT=false` takes the mode away from everybody |
+| The Agent sends data to outside programs | It warns and asks before using each tool, except in *Without asking*. `DEVFACTORY_MCP_ALLOWED` limits the MCP servers. The extension checks it: it is a rule for developers, not a barrier |
 | A workflow reaches Palantir's credentials | The runner receives only the API token and has no access to Docker |
 | Runaway spending | Token ceiling per request, limited concurrency and a queue of 20 tasks |
 
@@ -476,6 +502,7 @@ goes no further than your model server.
 
 | Symptom | Likely cause and solution |
 |---|---|
+| `WARN  tools` in the check, or `<tool_call>` written in the chat | The model does not use the tools well. The `WARN` line says what to change; `DEVFACTORY_TOOLS=false` does without them |
 | "Fix config/devfactory.env and run this script again" | The check failed. The `FAIL` line, or the error above it, says what to change |
 | "`DEVFACTORY_…` is no longer used" | The settings are from an earlier version. The message says the new name |
 | Certificate warning on a PC | Caddy's certificate is not installed on it ([section 3.3](#33-the-certificate-on-the-pcs)) |

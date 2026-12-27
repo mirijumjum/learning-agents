@@ -1,0 +1,195 @@
+// The tools that act, for the agent mode: they change files of its copy of the project and run commands there. The
+// server only passes on what the model asks for (ACTING in server/src/devfactory/tools.py describes them to it).
+import { CheckResult, runCheck } from "./check";
+import { unifiedDiff } from "./lineDiff";
+import { t } from "./i18n";
+import { PermissionRequest, Permissions, safeEnvironment } from "./permissions";
+import { isSecret } from "./repository";
+import { Tool, ToolError, Toolbox, cleanPath, numberArg, required, textArg } from "./toolbox";
+import type { WorkCopy } from "./workCopy";
+import { matchLineEndings, normalize } from "./workspace";
+
+const DEFAULT_MINUTES = 5;
+const MAX_MINUTES = 15;
+const MAX_DETAIL = 20_000;
+
+export interface PlanStep {
+  text: string;
+  status: "pending" | "doing" | "done";
+}
+
+/** The last time the project's check ran, and on which state of the copy. */
+export interface Checked {
+  state: string;
+  result: CheckResult;
+}
+
+export class AgentTools {
+  checked: Checked | undefined;
+  /** The developer does not want the check to run. */
+  checkRefused = false;
+  private readonly start: Promise<string>;
+
+  constructor(
+    private readonly copy: WorkCopy,
+    private readonly box: Toolbox,
+    private readonly permissions: Permissions,
+    private readonly checkCommand: string | undefined,
+    private readonly onPlan: (steps: PlanStep[]) => void,
+  ) {
+    this.start = copy.state();
+    this.start.catch(() => undefined); // told when it is needed
+    Object.assign(box.tools, {
+      edit_file: (args) => this.edit(args),
+      write_file: (args) => this.write(args),
+      delete_file: (args) => this.remove(args),
+      run_command: (args, limit, signal) => this.command(args, limit, signal),
+      update_plan: async (args) => this.plan(args),
+      ...(checkCommand && { run_check: (_args, limit, signal) => this.check(limit, signal) } satisfies Record<string, Tool>),
+    } satisfies Record<string, Tool>);
+  }
+
+  /** Something changed and the check has not run since: it is time to try it. */
+  async needsCheck(): Promise<boolean> {
+    if (!this.checkCommand || this.checkRefused) {
+      return false;
+    }
+    const now = await this.copy.state();
+    return now !== (await this.start) && now !== this.checked?.state;
+  }
+
+  async allow(request: PermissionRequest): Promise<void> {
+    const refusal = await this.permissions.refusal(request);
+    if (refusal) {
+      throw new ToolError(refusal);
+    }
+  }
+
+  /** Changes a file of the copy, if the developer lets it. `after` undefined deletes it. */
+  async change(relative: string, before: string | undefined, after: string | undefined): Promise<string> {
+    const title = before === undefined ? t("Create {0}", relative) : after === undefined ? t("Delete {0}", relative) : t("Change {0}", relative);
+    await this.allow({ kind: "edit", key: relative, title, detail: unifiedDiff(relative, before, after).slice(0, MAX_DETAIL) });
+    if (after === undefined) {
+      this.copy.remove(relative);
+    } else {
+      this.copy.write(relative, after);
+    }
+    this.box.forget();
+    return after === undefined ? `Deleted ${relative}.` : `Written ${relative}.`;
+  }
+
+  /** The path as the copy has it. Secrets and the project guide are out of reach, new files included. */
+  target(args: Record<string, unknown>): string {
+    const relative = cleanPath(required(args, "path"));
+    if (isSecret(relative)) {
+      throw new ToolError(`${relative} cannot be changed: it may hold secrets.`);
+    }
+    this.copy.full(relative);
+    return relative;
+  }
+
+  private async existing(args: Record<string, unknown>): Promise<{ relative: string; before: string }> {
+    this.target(args);
+    const relative = await this.box.resolve(required(args, "path"));
+    return { relative, before: this.copy.read(relative) ?? "" };
+  }
+
+  private async edit(args: Record<string, unknown>): Promise<string> {
+    const { relative, before } = await this.existing(args);
+    const text = normalize(before);
+    const wanted = typeof args.old_text === "string" ? normalize(args.old_text) : "";
+    if (!wanted || typeof args.new_text !== "string") {
+      throw new ToolError('"old_text" and "new_text" are needed.');
+    }
+    const count = text.split(wanted).length - 1;
+    if (count !== 1) {
+      throw new ToolError(count ? `old_text appears ${count} times in ${relative}: include more lines around it.` : `old_text is not in ${relative}. Read the file again and copy it exactly.`);
+    }
+    const at = text.indexOf(wanted);
+    const after = text.slice(0, at) + normalize(args.new_text) + text.slice(at + wanted.length);
+    return after === text ? "Nothing changes." : this.change(relative, before, matchLineEndings(after, before));
+  }
+
+  private async write(args: Record<string, unknown>): Promise<string> {
+    if (typeof args.content !== "string") {
+      throw new ToolError('"content" is missing.');
+    }
+    let relative = this.target(args);
+    relative = (await this.box.paths()).get(relative.toLowerCase()) ?? relative;
+    const before = this.copy.read(relative);
+    return before !== undefined && normalize(before) === normalize(args.content) ? "Nothing changes." : this.change(relative, before, args.content);
+  }
+
+  private async remove(args: Record<string, unknown>): Promise<string> {
+    const { relative, before } = await this.existing(args);
+    return this.change(relative, before, undefined);
+  }
+
+  private async command(args: Record<string, unknown>, limit: number, signal: AbortSignal): Promise<string> {
+    const command = required(args, "command");
+    const minutes = Math.min(numberArg(args, "minutes") ?? DEFAULT_MINUTES, MAX_MINUTES);
+    await this.allow({ kind: "command", key: command, title: t("Run a command"), reason: textArg(args, "reason"), detail: command });
+    return resultText(await this.execute(command, minutes, signal), limit);
+  }
+
+  async check(limit: number, signal: AbortSignal): Promise<string> {
+    const command = this.checkCommand!;
+    try {
+      await this.allow({ kind: "command", key: command, title: t("Run the project's check"), detail: command, chosen: true });
+    } catch (error) {
+      this.checkRefused = true;
+      throw error;
+    }
+    const result = await this.execute(command, MAX_MINUTES, signal);
+    this.checked = { state: await this.copy.state(), result };
+    return resultText(result, limit);
+  }
+
+  private async execute(command: string, minutes: number, signal: AbortSignal): Promise<CheckResult> {
+    const env = { ...safeEnvironment(process.env), ...this.copy.environment };
+    try {
+      return await runCheck(command, this.copy.folder, signal, minutes * 60_000, env);
+    } finally {
+      this.box.forget();
+    }
+  }
+
+  private plan(args: Record<string, unknown>): string {
+    const steps = (Array.isArray(args.steps) ? args.steps : []).flatMap((raw: unknown): PlanStep[] => {
+      const { text, status } = (raw ?? {}) as Partial<PlanStep>;
+      return typeof text === "string" && text.trim() ? [{ text: text.trim().slice(0, 200), status: status === "doing" || status === "done" ? status : "pending" }] : [];
+    });
+    if (!steps.length) {
+      throw new ToolError('"steps" is missing.');
+    }
+    this.onPlan(steps.slice(0, 20));
+    return "Shown.";
+  }
+}
+
+/** The end of the output: that is where the errors usually are. */
+function resultText({ exitCode, output }: CheckResult, limit: number): string {
+  const head = exitCode === 0 ? "It worked (exit code 0)." : `It failed (exit code ${exitCode}).`;
+  const room = Math.max(0, limit - head.length - 40);
+  return `${head}\n${output.length > room ? `…${output.slice(-room)}` : output || "(no output)"}`;
+}
+
+export interface TextEdit {
+  start: { line: number; character: number };
+  end: { line: number; character: number };
+  text: string;
+}
+
+/** Applies the edits of a language extension to a text (positions from 0, as in VS Code). */
+export function applyTextEdits(content: string, edits: TextEdit[]): string {
+  const starts = [0];
+  for (const match of content.matchAll(/\r\n|\n/g)) {
+    starts.push(match.index + match[0].length);
+  }
+  const offset = ({ line, character }: TextEdit["start"]) => (line >= starts.length ? content.length : starts[line] + character);
+  let result = content;
+  for (const edit of [...edits].sort((a, b) => offset(b.start) - offset(a.start))) {
+    result = result.slice(0, offset(edit.start)) + edit.text + result.slice(offset(edit.end));
+  }
+  return result;
+}

@@ -263,9 +263,18 @@
       el("div", { class: "starters" },
         start("explain", t("Explain this file"), file ? file.split("/").pop() : "", true),
         start("tests", t("Generate tests"), file ? file.split("/").pop() : "", true),
-        start("review", t("Review my changes"), t("What you have not committed yet"), false)),
+        start("review", t("Review my changes"), t("What you have not committed yet"), false),
+        learnStarter(s)),
       el("p", { class: "hint" }, t("Or write below what you want. Changes appear in the file, in colors, and you decide.")),
       s.connection.connected ? null : el("p", { class: "hint" }, t("Without a server, try demo mode.")));
+  }
+
+  /** Reading the whole repository: it says how long it takes before starting. */
+  function learnStarter(s) {
+    const g = s.guide;
+    const hint = g.reading ? t("Reading it now…") : g.exists ? t("Written on {0}. Only what changed is read", g.updated) : t("It says first how long it takes and the tokens it uses");
+    return el("button", { type: "button", class: "starter mode-learn", disabled: g.reading, onclick: () => post("learnProject") },
+      el("strong", {}, g.exists ? t("Update the project guide") : t("Read the whole repository")), el("span", {}, hint));
   }
 
   function userEntry(s, e) {
@@ -320,15 +329,57 @@
       el("div", { class: "body" }, byline("Patogramer", e.time), el("div", { class: "bubble" }, ...body)));
   }
 
+  /** What the model looked at in the project by itself: the last thing while it works, then a list to open. */
+  function lookedAt(e) {
+    if (!e.looked || !e.looked.length) return null;
+    if (e.streaming) return el("p", { class: "looked muted", role: "status" }, e.looked[e.looked.length - 1]);
+    return el("details", { class: "looked" },
+      el("summary", {}, t("What it looked at in the project ({0})", e.looked.length)),
+      el("ul", {}, e.looked.map((what) => el("li", {}, what))));
+  }
+
   function answerEntry(s, e) {
     if (e.streaming) {
-      return assistant(e, e.text ? markdown(e.text, e) : null, el("span", { class: "typing", role: "status", "aria-label": t("Writing…") }, el("i"), el("i"), el("i")),
+      return assistant(e, lookedAt(e), e.text ? markdown(e.text, e) : null, el("span", { class: "typing", role: "status", "aria-label": t("Writing…") }, el("i"), el("i"), el("i")),
         el("div", { class: "row end" }, link(t("Stop"), () => post("cancel"))));
     }
-    return assistant(e, markdown(e.text, e), el("div", { class: "row end" },
+    return assistant(e, lookedAt(e), markdown(e.text, e), el("div", { class: "row end" },
       e.doable ? button(t("Do it in the file"), () => post("doIt", { id: e.id }), { class: "secondary small", disabled: Boolean(s.busy), title: t("Propose in the file the change this answer describes") }) : null,
       e.doable ? el("span", { class: "grow" }) : null,
       link(t("Copy"), () => post("copy", { id: e.id }))));
+  }
+
+  /** The agent at work: its plan, what it is doing and what it says. Its changes come in the proposal after it. */
+  function agentEntry(e) {
+    const marks = { done: "✓", doing: "▸", pending: "○" };
+    const names = { done: t("done"), doing: t("in progress"), pending: t("to do") };
+    const plan = e.plan.length ? el("ol", { class: "plan", "aria-label": t("Plan") }, e.plan.map((step) => el("li", { class: step.status },
+      el("span", { class: "mark", title: names[step.status], role: "img", "aria-label": names[step.status] }, marks[step.status]), step.text))) : null;
+    const log = e.looked.length ? el("details", { class: "looked", open: outputs.get(e.id) || false, ontoggle: (event) => outputs.set(e.id, event.target.open) },
+      el("summary", {}, e.streaming ? e.looked[e.looked.length - 1] : t("What it did ({0})", e.looked.length)),
+      el("ul", {}, e.looked.map((what) => el("li", {}, what)))) : null;
+    return assistant(e, plan, log, e.text ? markdown(e.text, e) : null, e.streaming
+      ? el("div", { class: "row" }, el("span", { class: "typing", role: "status", "aria-label": t("Working…") }, el("i"), el("i"), el("i")), el("span", { class: "grow" }),
+        button(t("Stop"), () => post("cancel"), { class: "secondary small", title: t("Stop the agent. What it has done so far is shown for you to decide.") }))
+      : e.text ? el("div", { class: "row end" }, link(t("Copy"), () => post("copy", { id: e.id }))) : null);
+  }
+
+  /** The agent asks something and waits: permission for one thing, or a question. */
+  function promptCard(p) {
+    const comment = p.input ? el("textarea", { class: "comment", rows: "1", "aria-label": p.kind === "question" ? t("Your answer") : t("Why not, or what to do instead"), placeholder: p.kind === "question" ? t("Or write your answer…") : t("If not, say why or what to do instead (optional)") }) : null;
+    const answer = (value) => post("answer", { id: p.id, value, text: comment ? comment.value : "" });
+    const detail = p.detail ? el("pre", { class: "detail", tabindex: "0" }, p.diff
+      ? p.detail.split("\n").map((line) => el("span", { class: /^(\+\+\+|---) /.test(line) ? "" : line.startsWith("+") ? "add" : line.startsWith("-") ? "del" : "" }, `${line}\n`))
+      : p.detail) : null;
+    return el("div", { class: `msg assistant prompt ${p.kind}`, role: "group", "aria-label": p.title }, duck(), el("div", { class: "body" }, byline("Patogramer"), el("div", { class: "bubble" },
+      el("div", { class: "title" }, p.title),
+      p.reason ? el("p", { class: "muted" }, p.reason) : null,
+      detail,
+      p.warning ? el("p", { class: "warning", role: "alert" }, p.warning) : null,
+      comment,
+      el("div", { class: "row" },
+        p.options.map((o, i) => button(o.label, () => answer(o.value), { class: i && p.kind === "permission" ? "secondary" : "" })),
+        p.kind === "question" ? button(t("Send"), () => (comment.value.trim() ? answer("") : comment.focus()), { class: "secondary" }) : null))));
   }
 
   /** Puts back the files of a round, as they were before it. */
@@ -352,7 +403,7 @@
     const action = { create: t("new"), modify: t("change"), delete: t("delete") };
     const head = el("div", { class: "title" }, t("Proposal"));
     if (!e.live || !s.proposal) {
-      return assistant(e, head, e.summary ? markdown(e.summary, e) : null,
+      return assistant(e, head, lookedAt(e), e.summary ? markdown(e.summary, e) : null,
         e.files.length
           ? el("ul", { class: "changes static" }, e.files.map((f) => el("li", {},
             el("span", { class: `badge ${f.action}` }, action[f.action] || f.action),
@@ -392,7 +443,7 @@
         el("div", { class: "change-foot" }, actions));
     });
     const decided = changes.length - pending;
-    return assistant(e, head, e.summary ? markdown(e.summary, e) : null,
+    return assistant(e, head, lookedAt(e), e.summary ? markdown(e.summary, e) : null,
       pending && changes.length > 1 ? el("p", { class: "muted" }, t("{0} of {1} files decided", decided, changes.length)) : null,
       changes.length ? el("ul", { class: "changes" }, rows) : el("p", { class: "muted" }, t("No changes.")),
       pending ? el("div", { class: "row" },
@@ -442,6 +493,7 @@
     if (e.role === "user") return userEntry(s, e);
     switch (e.kind) {
       case "answer": return answerEntry(s, e);
+      case "agent": return agentEntry(e);
       case "proposal": return proposalEntry(s, e);
       case "review": return reviewEntry(e);
       case "job": return jobEntry(s, e);
@@ -463,7 +515,7 @@
   function chat(s) {
     const list = [];
     if (!s.history.length && !s.busy) {
-      list.push(keep("welcome", [s.context.active && s.context.active.path, s.connection.connected], () => welcome(s)));
+      list.push(keep("welcome", [s.context.active && s.context.active.path, s.connection.connected, s.guide], () => welcome(s)));
     }
     for (const e of s.history) list.push(keep(`entry ${e.id}`, [e, around(s, e)], () => entry(s, e)));
     if (s.jobs) {
@@ -480,6 +532,7 @@
           el("span", { class: "typing" }, el("i"), el("i"), el("i")), el("span", { class: "muted" }, s.busy),
           button(t("Cancel"), () => post("cancel"), { class: "secondary small" }))))));
     }
+    if (s.prompt) list.push(keep("prompt", s.prompt, () => promptCard(s.prompt)));
     place(chatBox, list);
     return chatBox;
   }
@@ -570,11 +623,11 @@
 
     const sends = !["review", "job"].includes(s.mode);
     place(box, [
-      sends ? keep("chips", [s.context.active, s.context.includeActive, s.context.files, s.related, s.failure], () => contextChips(s)) : null,
+      sends ? keep("chips", [s.context.active, s.context.includeActive, s.context.files, s.related, s.failure, s.guide, s.explore, s.mode], () => contextChips(s)) : null,
       suggesting ? keep("mentions", [mention.items, mention.index], mentionList) : null,
       textarea,
       sends ? keep("meter", [s.context.size, s.related], () => sizeMeter(s) || el("span", { hidden: true })) : null,
-      keep("bar", [s.modes, s.mode, s.proposalMode, Boolean(s.busy), refining], () => bar(s, refining)),
+      keep("bar", [s.modes, s.mode, s.proposalMode, s.agentPermissions, Boolean(s.busy), refining], () => bar(s, refining)),
     ]);
     place(footer, [
       s.error ? keep("error", s.error, () => el("p", { class: "error", role: "alert" }, s.error)) : null,
@@ -615,6 +668,28 @@
         onclick: () => post("includeRelated", { value: !s.related }),
       }, el("span", { "aria-hidden": "true" }, s.related ? "◉ " : "○ "), t("related files")));
     }
+    if (s.explore.available && s.mode !== "agent") { // the agent always does
+      const on = s.explore.on;
+      chips.append(el("button", {
+        type: "button",
+        class: `chip extra ${on ? "on" : "off"}`,
+        "aria-pressed": on ? "true" : "false",
+        title: on
+          ? t("Patogramer can search and read the project by itself, never files that may hold secrets (click to allow only what you send)")
+          : t("Patogramer only sees what you send (click to let it search and read the project)"),
+        onclick: () => post("explore", { value: !on }),
+      }, el("span", { "aria-hidden": "true" }, on ? "◉ " : "○ "), t("explore the project")));
+    }
+    if (s.guide.exists) {
+      const on = s.guide.include;
+      chips.append(el("button", {
+        type: "button",
+        class: `chip extra ${on ? "on" : "off"}`,
+        "aria-pressed": on ? "true" : "false",
+        title: on ? t("What Patogramer knows about the whole project goes with your message (guide of {0}; click to leave it out)", s.guide.updated) : t("The project guide is left out (click to send it)"),
+        onclick: () => post("includeGuide", { value: !on }),
+      }, el("span", { "aria-hidden": "true" }, on ? "◉ " : "○ "), t("project guide")));
+    }
     if (s.failure) {
       chips.append(el("button", {
         type: "button",
@@ -631,7 +706,7 @@
   function bar(s, refining) {
     const select = el("select", { class: `mode-select mode-${s.mode}`, "aria-label": t("Mode"), title: t("Mode"), onchange: (e) => post("mode", { mode: e.target.value }), disabled: Boolean(s.busy) },
       s.modes.map((m) => el("option", { value: m.id, selected: m.id === s.mode }, m.label)));
-    const actions = el("div", { class: "bar" }, select, CHANGE_MODES.includes(s.mode) ? acceptChoice(s) : null, el("span", { class: "grow" }));
+    const actions = el("div", { class: "bar" }, select, CHANGE_MODES.includes(s.mode) ? acceptChoice(s) : s.mode === "agent" ? permissionChoice(s) : null, el("span", { class: "grow" }));
     if (s.mode === "job") actions.append(button(t("My tasks"), () => post("listJobs"), { class: "secondary small" }));
     actions.append(s.busy
       ? button("■", () => post("cancel"), { class: "send", title: t("Cancel"), "aria-label": t("Cancel") })
@@ -745,6 +820,27 @@
     s.proposalMode === "diff" ? option("diff", t("Only the diff")) : null);
   }
 
+  /** Whether the agent asks before each thing, or works on its own. */
+  function permissionChoice(s) {
+    const titles = {
+      ask: t("It asks you before each change, command and external tool, and you decide on the result"),
+      auto: t("It never asks. It works in a separate copy, refuses risky commands and writes the result if the check passes"),
+    };
+    return el("select", {
+      class: `accept-choice ${s.agentPermissions === "auto" ? "unattended" : ""}`,
+      "aria-label": t("Permissions of the agent"),
+      title: titles[s.agentPermissions],
+      disabled: Boolean(s.busy),
+      onchange: (e) => {
+        const value = e.target.value;
+        e.target.value = s.agentPermissions; // until the extension says it has changed: it may ask first
+        post("agentPermissions", { value });
+      },
+    },
+    el("option", { value: "ask", selected: s.agentPermissions === "ask", title: titles.ask }, t("Ask permission")),
+    el("option", { value: "auto", selected: s.agentPermissions === "auto", title: titles.auto }, t("Without asking")));
+  }
+
   function grow(box) {
     box.style.height = "auto";
     box.style.height = `${Math.min(box.scrollHeight, 220)}px`;
@@ -775,7 +871,7 @@
     }
     if (first) grow(textarea);
 
-    const count = state.history.length + (state.busy ? 1 : 0);
+    const count = state.history.length + (state.busy ? 1 : 0) + (state.prompt ? 1 : 0);
     if (atBottom || count !== lastCount) chatBox.scrollTop = chatBox.scrollHeight;
     lastCount = count;
     if (state.focus) {
