@@ -173,6 +173,10 @@ public sealed class Connection(Controller host)
         }
     }
 
+    /// <summary>The model's name when it says something: the team's own models. Foundry's are long identifiers.</summary>
+    private string ModelName =>
+        Who is { Provider: not "foundry", Models: { } models } && models.TryGetValue("strong", out var name) ? name : "";
+
     /// <summary>The panel's view of the connection.</summary>
     public object View() => new
     {
@@ -183,6 +187,7 @@ public sealed class Connection(Controller host)
         auth = Info?.Auth ?? "",
         foundry = Info?.Foundry is not null,
         user = Who?.User ?? "",
+        model = ModelName,
         enabled = Info?.Enabled ?? true,
     };
 }

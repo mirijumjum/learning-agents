@@ -8,7 +8,7 @@
 name: devfactory
 
 services:
-  # La API de agentes (server/src/devfactory). Sale a Internet solo para hablar con Foundry.
+  # La API de agentes (server/src/devfactory). Sale solo para hablar con el modelo: Foundry o vuestro vLLM.
   devfactory:
     build:
       context: ..
@@ -22,6 +22,9 @@ services:
       DEVFACTORY_DATA_DIR: ${DEVFACTORY_DATA:-/var/lib/devfactory}
     volumes:
       - ${DEVFACTORY_DATA:-/var/lib/devfactory}:${DEVFACTORY_DATA:-/var/lib/devfactory}
+    # Para un vLLM en esta misma maquina: http://host.docker.internal:8000/v1
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     expose:
       - "8080"
     read_only: true

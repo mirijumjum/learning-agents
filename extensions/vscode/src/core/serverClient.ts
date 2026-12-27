@@ -62,7 +62,7 @@ export function checkServerUrl(address: string): URL {
   if (url.protocol === "https:" || (url.protocol === "http:" && isLoopback(url))) {
     return url;
   }
-  throw new Error(t("Use https:// for a server on another machine (http:// only for localhost): the Foundry token travels in every request."));
+  throw new Error(t("Use https:// for a server on another machine (http:// only for localhost): your token travels in every request."));
 }
 
 /** Talks to the DevFactory server. Never logs or stores the token it sends. */

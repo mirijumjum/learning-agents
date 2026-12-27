@@ -134,7 +134,7 @@
     const c = s.connection;
     if (c.demo) {
       return el("header", { class: "top demo" },
-        el("span", { class: "dot demo", title: t("Demo mode: no server or Foundry. The answers and changes are examples.") }, t("Demo mode")),
+        el("span", { class: "dot demo", title: t("Demo mode: no server or model. The answers and changes are examples.") }, t("Demo mode")),
         link(t("Leave demo mode"), () => post("demo", { value: false })));
     }
     if (!c.connected) {
@@ -143,11 +143,12 @@
         el("span", { class: "row" },
           button(t("Connect"), () => post("connect"), { class: "small" }),
           button(t("Server…"), () => post("settings"), { class: "secondary small" }),
-          button(t("Try demo mode"), () => post("demo", { value: true }), { class: "secondary small", title: t("Without a server or Foundry: example answers and changes") })));
+          button(t("Try demo mode"), () => post("demo", { value: true }), { class: "secondary small", title: t("Without a server or model: example answers and changes") })));
     }
     if (c.user) {
+      // With a shared API token everyone is "service": the model says more.
       return el("header", { class: "top" },
-        el("span", { class: "dot on", title: c.server }, c.user),
+        el("span", { class: "dot on", title: c.model ? c.server + " · " + c.model : c.server }, c.foundry ? c.user : c.model || c.user),
         c.foundry ? link(t("Sign out"), () => post("signOut")) : null,
         !c.enabled ? el("span", { class: "warning" }, t("The agents are switched off on the server.")) : null);
     }
@@ -156,7 +157,9 @@
         el("span", { class: "dot warn" }, t("Connected to {0}", c.server)),
         button(t("Sign in to Foundry"), () => post("signIn"), { class: "small" }));
     }
-    return el("header", { class: "top" }, el("span", { class: "dot warn" }, t("The API token is missing (server in service mode)")));
+    return el("header", { class: "top" },
+      el("span", { class: "dot warn", title: c.server }, t("The API token is missing or wrong")),
+      button(t("Save the API token…"), () => post("setApiToken"), { class: "small" }));
   }
 
   /** The conversation's name: click to see the others. */

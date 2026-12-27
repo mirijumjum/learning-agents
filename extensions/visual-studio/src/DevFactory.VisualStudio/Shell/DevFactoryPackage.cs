@@ -10,7 +10,7 @@ using Task = System.Threading.Tasks.Task;
 namespace DevFactory.VisualStudio;
 
 [PackageRegistration(UseManagedResourcesOnly = true, AllowsBackgroundLoading = true)]
-[InstalledProductRegistration("#110", "#112", "2.0.0")]
+[InstalledProductRegistration("#110", "#112", "2.1.0")]
 [ProvideMenuResource("Menus.ctmenu", 1)]
 [ProvideToolWindow(typeof(PanelWindow), Style = VsDockStyle.Tabbed, Window = ToolWindowGuids.SolutionExplorer)]
 [ProvideOptionPage(typeof(OptionsPage), "DevFactory", "General", 0, 0, true)]

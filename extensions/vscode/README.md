@@ -1,7 +1,7 @@
 # DevFactory for VS Code
 
-A coding assistant inside VS Code that uses **Palantir Foundry**'s models through your team's DevFactory server.
-No Foundry secret is stored on your PC. In English and Spanish.
+A coding assistant inside VS Code that uses your own models on **vLLM**, or **Palantir Foundry**'s, through your
+team's DevFactory server. No key of the models is stored on your PC. In English and Spanish.
 
 - **Ask** about your code in a chat, or without leaving the editor (Ctrl+I).
 - **Ask for changes** and see them inside the file, in colors: keep or discard each one.
@@ -15,7 +15,7 @@ No Foundry secret is stored on your PC. In English and Spanish.
 
 1. Click the **duck** in the activity bar.
 2. Set **DevFactory: Server Url** to your team's address, for example `https://devfactory.lan`.
-3. Click **Connect** and then **Sign in to Foundry**.
+3. Click **Connect** and then **Sign in to Foundry** or, with your own models, **Save the API token…**.
 4. Open a file, type what you want and press Enter.
 
 ## Develop

@@ -2,8 +2,8 @@
 
 *[English version](README.md)*
 
-Un asistente de programación dentro de VS Code que usa los modelos de **Palantir Foundry** a través del servidor
-DevFactory de tu equipo. En tu PC no se guarda ningún secreto de Foundry. En español y en inglés.
+Un asistente de programación dentro de VS Code que usa modelos propios en **vLLM** o los de **Palantir Foundry** a
+través del servidor DevFactory de tu equipo. En tu PC no se guarda ninguna clave de los modelos. En español y en inglés.
 
 - **Pregunta** por tu código en un chat, o sin salir del editor (Ctrl+I).
 - **Pide cambios** y míralos dentro del archivo, en colores: quédate con cada uno o descártalo.
@@ -17,7 +17,7 @@ DevFactory de tu equipo. En tu PC no se guarda ningún secreto de Foundry. En es
 
 1. Pulsa el **pato** de la barra de actividad.
 2. Pon en **DevFactory: Server Url** la dirección de tu equipo, por ejemplo `https://devfactory.lan`.
-3. Pulsa **Conectar** y después **Iniciar sesión en Foundry**.
+3. Pulsa **Conectar** y después **Iniciar sesión en Foundry** o, con modelos propios, **Guardar el token de la API…**.
 4. Abre un archivo, escribe qué quieres y pulsa Enter.
 
 ## Desarrollar

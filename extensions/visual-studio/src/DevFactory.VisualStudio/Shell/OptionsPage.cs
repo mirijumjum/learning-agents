@@ -16,7 +16,7 @@ public sealed class OptionsPage : DialogPage
     [TSection("Server"), TName("Server address"), TText("DevFactory server address, for example https://devfactory.lan. http:// is only accepted for this same machine.")]
     public string ServerUrl { get; set; } = "";
 
-    [TSection("Server"), TName("Demo mode"), TText("Works without a server or Palantir Foundry. The chat always gives the same answer and proposals add a comment to the open file. To try the extension.")]
+    [TSection("Server"), TName("Demo mode"), TText("Works without a server or a model. The chat always gives the same answer and proposals add a comment to the open file. To try the extension.")]
     public bool DemoMode { get; set; }
 
     [TSection("Server"), TName("Remember the sign-in"), TText("Remember the Foundry sign-in across restarts (kept encrypted for your Windows user).")]

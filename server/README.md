@@ -2,7 +2,7 @@
 
 *[Versión en español](README.es.md)*
 
-The agents behind the Visual Studio and VS Code extensions, on Palantir Foundry's models. Python, aiohttp and
+The agents behind the Visual Studio and VS Code extensions, on your own models (vLLM) or Palantir Foundry's. Python, aiohttp and
 Microsoft Agent Framework.
 
 **Manual:** `docs/manual.en.md` covers installing, settings, the API, operation and security.
@@ -23,7 +23,7 @@ From the repository's root folder:
 .\dev.ps1 serve
 ```
 
-The tests need neither Foundry nor the network: they use a simulated model, a simulated Foundry and a
+The tests need neither Foundry nor the network: they use a simulated model, a simulated vLLM, a simulated Foundry and a
 simulated GitHub.
 
 | Path | Contents |

@@ -25,5 +25,5 @@
 		format console
 	}
 }
-# Caddy redirige solo de http:// a https://: sin HTTPS no se atiende nada (los tokens de Foundry
+# Caddy redirige solo de http:// a https://: sin HTTPS no se atiende nada (los tokens
 # viajan en cada peticion).

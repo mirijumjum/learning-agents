@@ -2,15 +2,16 @@
 
 *[English version](README.md)*
 
-Un asistente de programación para **Visual Studio** y **VS Code** que usa los modelos de lenguaje de
-**Palantir Foundry**. Le preguntas por tu código o le pides un cambio; él propone las modificaciones y tú
+Un asistente de programación para **Visual Studio** y **VS Code** que usa modelos de lenguaje propios, servidos
+con **vLLM**, o los de **Palantir Foundry**. Le preguntas por tu código o le pides un cambio; él propone las modificaciones y tú
 decides con qué te quedas.
 
 ![Arquitectura](docs/img/architecture-es.png)
 
 - Las **extensiones** hablan con el **servidor DevFactory** de tu equipo, en la red local.
-- El servidor ejecuta los agentes y llama a Foundry con **el inicio de sesión de cada desarrollador**.
-- **Ningún secreto de Foundry** se guarda en los PC, en GitHub ni en este repositorio.
+- El servidor ejecuta los agentes y llama al modelo: a **vuestro vLLM**, o a Foundry con **el inicio de sesión de
+  cada desarrollador**.
+- **Ningún secreto del modelo** (la clave de vLLM o los de Foundry) se guarda en los PC, en GitHub ni en este repositorio.
 
 ## Qué hay en este repositorio
 
@@ -71,11 +72,12 @@ cd devfactory
 Esto instala la de VS Code. Para Visual Studio, ciérralo y haz doble clic en
 `dist\devfactory-visual-studio.vsix`.
 
-**5. Pruébala, sin Foundry ni servidor.** En VS Code, pulsa el pato de la barra izquierda; en Visual
+**5. Pruébala, sin modelo ni servidor.** En VS Code, pulsa el pato de la barra izquierda; en Visual
 Studio, **Extensiones → DevFactory → Abrir el panel**. Después, **Probar el modo demo**. Para probar también el servidor, ejecuta `.\dev.ps1 serve` y conéctate a
 `http://localhost:8080`: usa un modelo simulado y nada sale de tu PC.
 
-Para usar los modelos reales, sigue la [guía de Palantir Foundry](docs/palantir-foundry/manual.es.md) y después
+Para usar un modelo propio con vLLM, sigue el [manual del servidor](server/docs/manual.es.md), secciones 2 y 3.5.
+Para usar los de Foundry, sigue la [guía de Palantir Foundry](docs/palantir-foundry/manual.es.md) y después
 el [manual del servidor](server/docs/manual.es.md).
 
 ## Por dónde seguir
@@ -105,5 +107,5 @@ el [manual del servidor](server/docs/manual.es.md).
 ## Estado
 
 Las tres piezas tienen tests automáticos y funcionan juntas con el modelo simulado. **Aún sin probar:** un
-Foundry real y el despliegue con Docker en un servidor de verdad. Cada
+vLLM o un Foundry reales y el despliegue con Docker en un servidor de verdad. Cada
 manual dice qué está comprobado.

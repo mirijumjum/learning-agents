@@ -16,7 +16,8 @@
 Authentication (DEVFACTORY_FOUNDRY_AUTH):
     user     "Authorization: Bearer <the developer's Foundry token>". The server checks it with Foundry,
              uses it for the model calls of that request and never stores it. It keeps no Foundry secret.
-    service  "Authorization: Bearer <DEVFACTORY_API_TOKEN>"; the server uses its own Foundry credentials.
+    service  "Authorization: Bearer <DEVFACTORY_API_TOKEN>"; the server uses its own Foundry credentials, or a
+             model that needs no Foundry (DEVFACTORY_PROVIDER=vllm).
     mixed    both: the API token means a service caller (GitHub Actions), anything else a user token.
 
 Jobs run one at a time; assistant requests run alongside them, a few at a time.
@@ -34,10 +35,12 @@ import logging
 import re
 import uuid
 import zipfile
+from collections.abc import Iterator
 from datetime import datetime, timezone
 from pathlib import Path
 
 from aiohttp import web
+from openai import APIConnectionError
 
 from devfactory import assist, foundry
 from devfactory.config import ConfigError, Settings, parse_languages
@@ -54,6 +57,8 @@ MAX_LISTED = 50
 OPEN_PATHS = ("/healthz", "/v1/info")
 SERVICE_USER = "service"
 _JOB_ID = re.compile(r"[0-9a-f]{32}")
+# How vLLM and OpenAI say that the prompt plus the answer exceed the model's context.
+_TOO_LONG = re.compile(r"context length|context window|maximum model length|max_model_len", re.IGNORECASE)
 
 
 def _now() -> str:
@@ -64,7 +69,7 @@ def _error(status: int, message: str, **extra: object) -> web.Response:
     return web.json_response({"error": message, **extra}, status=status)
 
 
-def _assist_failure(exc: BaseException, name: str) -> tuple[int, str, dict[str, object]]:
+def _assist_failure(exc: BaseException, name: str, provider: str) -> tuple[int, str, dict[str, object]]:
     """HTTP status, message and extra fields for an assistant request that failed."""
     if isinstance(exc, assist.AssistError):
         return 400, str(exc), {}
@@ -74,31 +79,57 @@ def _assist_failure(exc: BaseException, name: str) -> tuple[int, str, dict[str, 
         return 413, str(exc), {}
     if isinstance(exc, ConfigError):
         return 503, str(exc), {}
-    status = _upstream_status(exc)
-    if status == 401:
+    status, reason = _upstream_error(exc)
+    if status == 400 and _TOO_LONG.search(reason):
+        return 413, (
+            "The request does not fit in the model's context: send fewer or smaller files, "
+            "or lower DEVFACTORY_MAX_OUTPUT_TOKENS on the server."
+        ), {}
+    if provider != "foundry":
+        # Never a 401 here: the IDE would blame the developer's token for a problem of the server.
+        message = {
+            401: "The model server rejected this server's key: check it (VLLM_API_KEY for vLLM).",
+            403: "The model server does not let this server use the model.",
+            404: "The model server does not have that model: check DEVFACTORY_MODEL_STRONG and DEVFACTORY_MODEL_FAST.",
+            429: "The model server is busy: try again in a minute.",
+        }.get(status or 0)
+        if message is None and _unreachable(exc):
+            message = "The model server could not be reached: check that it is running."
+        if message:
+            log.warning("assist %s failed: %s (%s)", name, message, reason[:300])
+            return 429 if status == 429 else 502, message, {}
+    elif status == 401:
         return 401, "Foundry rejected your sign-in: sign in again.", {"auth": "foundry"}
-    if status == 403:
+    elif status == 403:
         return 403, "Foundry does not let you use this model.", {}
-    if status == 429:
+    elif status == 429:
         return 429, "Foundry's usage limit was reached: try again in a minute.", {}
     log.error("assist %s failed", name, exc_info=exc)
     return 502, f"The model service failed ({type(exc).__name__}).", {}
 
 
-def _upstream_status(exc: BaseException) -> int | None:
-    """HTTP status of the model provider's error, if one is buried in the exception chain."""
+def _chain(exc: BaseException) -> Iterator[BaseException]:
+    """The exception, the ones it carries as arguments and the ones that caused it."""
     seen = 0
     current: BaseException | None = exc
     while current is not None and seen < 10:
-        status = getattr(current, "status_code", None)
-        if isinstance(status, int):
-            return status
-        for arg in getattr(current, "args", ()):
-            if isinstance(arg, BaseException) and isinstance(getattr(arg, "status_code", None), int):
-                return arg.status_code
+        yield current
+        yield from (arg for arg in getattr(current, "args", ()) if isinstance(arg, BaseException))
         current = current.__cause__ or current.__context__
         seen += 1
-    return None
+
+
+def _upstream_error(exc: BaseException) -> tuple[int | None, str]:
+    """HTTP status and text of the model provider's error, if one is buried in the exception chain."""
+    for error in _chain(exc):
+        status = getattr(error, "status_code", None)
+        if isinstance(status, int):
+            return status, str(error)
+    return None, str(exc)
+
+
+def _unreachable(exc: BaseException) -> bool:
+    return any(isinstance(error, (APIConnectionError, ConnectionError)) for error in _chain(exc))
 
 
 class JobStore:
@@ -275,7 +306,7 @@ class Service:
             async with self.assist_slots:
                 result = await action(self.settings, factory, body)
         except Exception as exc:
-            status, message, extra = _assist_failure(exc, name)
+            status, message, extra = _assist_failure(exc, name, self.settings.provider)
             return _error(status, message, **extra)
         tokens = result[1] if isinstance(result, tuple) else result.tokens
         files = body.get("files") if isinstance(body.get("files"), list) else []
@@ -299,7 +330,7 @@ class Service:
         try:
             stream = assist.AskStream(self.settings, self.factory_for(request.get("foundry_token")), body)
         except Exception as exc:
-            status, message, extra = _assist_failure(exc, "ask")
+            status, message, extra = _assist_failure(exc, "ask", self.settings.provider)
             return _error(status, message, **extra)
         response = web.StreamResponse(headers={"Content-Type": "application/x-ndjson", "Cache-Control": "no-cache"})
         await response.prepare(request)
@@ -316,7 +347,7 @@ class Service:
             except (ConnectionResetError, asyncio.CancelledError):
                 raise  # the IDE went away
             except Exception as exc:
-                status, message, extra = _assist_failure(exc, "ask")
+                status, message, extra = _assist_failure(exc, "ask", self.settings.provider)
                 await send({"error": message, "status": status, **extra})
         await response.write_eof()
         return response

@@ -850,6 +850,7 @@ public sealed class Controller : IDisposable
             case "settings": Ide.OpenSettings(); break;
             case "demo": SetDemo(on); break;
             case "proposalMode": SetProposalMode(message.Value<string>("value") ?? ""); break;
+            case "setApiToken": await GuardAsync(Connection.SetApiTokenAsync); break;
             case "signIn": await GuardAsync(Connection.SignInAsync); break;
             case "signOut": Connection.SignOut(); break;
             case "mode": SetMode(message.Value<string>("mode") ?? ""); break;

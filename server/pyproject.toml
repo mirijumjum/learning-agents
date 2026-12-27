@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "devfactory"
-version = "0.6.0"
-description = "DevFactory server: the agents behind the Visual Studio and VS Code extensions, on Palantir Foundry models."
+version = "0.7.0"
+description = "DevFactory server: the agents behind the Visual Studio and VS Code extensions, on your own models (vLLM) or Palantir Foundry's."
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [

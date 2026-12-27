@@ -2,7 +2,8 @@
 
 *[Versión en español](README.es.md)*
 
-A coding assistant inside Visual Studio 2022 (17.9+) that uses **Palantir Foundry**'s models through your team's
+A coding assistant inside Visual Studio 2022 (17.9+) that uses your own models on **vLLM**, or
+**Palantir Foundry**'s, through your team's
 DevFactory server. It is the same extension as the VS Code one: the same panel, the same modes, and the changes
 inside the file, in colors. In English and Spanish.
 

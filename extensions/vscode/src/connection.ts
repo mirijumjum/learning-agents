@@ -182,6 +182,11 @@ export class Connection {
     await this.connect();
   }
 
+  /** The model's name when it says something: the team's own models. Foundry's are long identifiers. */
+  private get modelName(): string {
+    return !this.who || this.who.provider === "foundry" ? "" : (this.who.models?.strong ?? "");
+  }
+
   /** The panel's view of the connection. */
   view() {
     return {
@@ -192,6 +197,7 @@ export class Connection {
       auth: this.info?.auth ?? "",
       foundry: Boolean(this.info?.foundry),
       user: this.who?.user ?? "",
+      model: this.modelName,
       enabled: this.info?.enabled ?? true,
     };
   }
@@ -202,7 +208,7 @@ export class Connection {
       return { text: "$(sync~spin) DevFactory", tooltip: busy };
     }
     if (this.demo) {
-      return { text: `$(beaker) DevFactory ${t("demo")}`, tooltip: t("Demo mode: no server or Foundry. Everything is an example.") };
+      return { text: `$(beaker) DevFactory ${t("demo")}`, tooltip: t("Demo mode: no server or model. Everything is an example.") };
     }
     if (this.who) {
       return { text: "$(hubot) DevFactory", tooltip: t("Connected to {0} as {1}", this.client?.baseUrl ?? "", this.who.user) };

@@ -6,8 +6,9 @@ import os
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import urlsplit
 
-PROVIDERS = ("mock", "ollama", "anthropic", "openai", "azure", "foundry")
+PROVIDERS = ("mock", "vllm", "anthropic", "openai", "azure", "foundry")
 FOUNDRY_APIS = ("openai", "anthropic")
 # service: the server has its own Foundry credentials; user: every request brings the signed-in
 # developer's Foundry token and the server keeps no Foundry secret; mixed: both.
@@ -57,12 +58,21 @@ def parse_languages(value: str | list[str]) -> tuple[str, ...]:
     return tuple(codes)
 
 
+def _vllm_url(url: str) -> str:
+    """The base address of vLLM's API. "/v1" is easy to forget, so it is added to a bare address."""
+    parts = urlsplit(url)
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        raise ConfigError(f"DEVFACTORY_VLLM_URL must look like http://server:8000/v1, got {url!r}")
+    url = url.rstrip("/")
+    return url if parts.path.strip("/") else url + "/v1"
+
+
 @dataclass(frozen=True)
 class Settings:
     provider: str = "mock"
     model_strong: str = ""  # analyst, coder, testers
     model_fast: str = ""  # documentation, translation
-    ollama_url: str = "http://127.0.0.1:11434/v1"
+    vllm_url: str = "http://127.0.0.1:8000/v1"  # its key, if it has one, is VLLM_API_KEY
     foundry_url: str = ""  # e.g. https://<company>.palantirfoundry.com
     foundry_api: str = "openai"  # which proxy of Foundry: "openai" (GPT models) or "anthropic" (Claude models)
     foundry_auth: str = "service"
@@ -73,8 +83,8 @@ class Settings:
     assist_concurrency: int = 4
     max_request_bytes: int = 4_000_000
     max_context_chars: int = 400_000
-    reasoning_effort: str = ""  # optional, e.g. "none" to skip "thinking" on Ollama reasoning models
-    max_output_tokens: int = 16_000
+    reasoning_effort: str = ""  # optional, e.g. "none" to skip the "thinking" of a reasoning model on vLLM
+    max_output_tokens: int = 16_000  # 0 = no limit of ours: on vLLM, whatever is left of the context
     request_timeout_seconds: int = 1800
     max_tokens_per_job: int = 600_000
     max_fix_rounds: int = 2
@@ -125,7 +135,7 @@ class Settings:
             provider=provider,
             model_strong=text("DEVFACTORY_MODEL_STRONG", ""),
             model_fast=text("DEVFACTORY_MODEL_FAST", ""),
-            ollama_url=text("DEVFACTORY_OLLAMA_URL", defaults.ollama_url),
+            vllm_url=_vllm_url(text("DEVFACTORY_VLLM_URL", defaults.vllm_url)),
             foundry_url=text("DEVFACTORY_FOUNDRY_URL", ""),
             foundry_api=foundry_api,
             foundry_auth=foundry_auth,

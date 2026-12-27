@@ -2,8 +2,8 @@
 
 *[English version](README.md)*
 
-Un asistente de programación dentro de Visual Studio 2022 (17.9+) que usa los modelos de **Palantir Foundry** a
-través del servidor DevFactory de tu equipo. Es la misma extensión que la de VS Code: el mismo panel, los
+Un asistente de programación dentro de Visual Studio 2022 (17.9+) que usa modelos propios en **vLLM** o los de
+**Palantir Foundry** a través del servidor DevFactory de tu equipo. Es la misma extensión que la de VS Code: el mismo panel, los
 mismos modos y los cambios dentro del archivo, en colores. En español y en inglés.
 
 - **Pregunta** por tu código en un chat, o sin salir del editor (Alt+I).

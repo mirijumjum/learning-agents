@@ -292,7 +292,7 @@ public sealed class ContextFiles(Controller host)
             if (!host.IsDemo && Workspace.MayHoldSecrets(item.Relative) && !secretsAllowed.Contains(item.Full))
             {
                 if (!await Ide.ConfirmAsync(
-                    T("{0} may hold secrets.", item.Relative), T("Its content would be sent to the DevFactory server and to the Foundry model."), T("Send anyway")))
+                    T("{0} may hold secrets.", item.Relative), T("Its content would be sent to the DevFactory server and to the model it uses."), T("Send anyway")))
                 {
                     continue;
                 }

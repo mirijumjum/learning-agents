@@ -2,14 +2,15 @@
 
 *[Versión en español](README.es.md)*
 
-A coding assistant for **Visual Studio** and **VS Code** that uses the language models of **Palantir Foundry**.
+A coding assistant for **Visual Studio** and **VS Code** that uses your own language models, served with
+**vLLM**, or those of **Palantir Foundry**.
 You ask about your code or ask for a change; it proposes the edits, and you decide what to keep.
 
 ![Architecture](docs/img/architecture-en.png)
 
 - The **extensions** talk to your team's **DevFactory server**, on the local network.
-- The server runs the agents and calls Foundry with **each developer's own sign-in**.
-- **No Foundry secret** is stored on the PCs, on GitHub or in this repository.
+- The server runs the agents and calls the model: **your vLLM**, or Foundry with **each developer's own sign-in**.
+- **No secret of the model** (vLLM's key or Foundry's) is stored on the PCs, on GitHub or in this repository.
 
 ## What is in this repository
 
@@ -70,11 +71,12 @@ cd devfactory
 This installs the VS Code one. For Visual Studio, close it and double-click
 `dist\devfactory-visual-studio.vsix`.
 
-**5. Try it, without Foundry or a server.** In VS Code, click the duck in the left bar; in Visual
+**5. Try it, without a model or a server.** In VS Code, click the duck in the left bar; in Visual
 Studio, **Extensions → DevFactory → Open the panel**. Then, **Try demo mode**. To try the server too, run `.\dev.ps1 serve` and connect to `http://localhost:8080`: it uses a
 simulated model and nothing leaves your PC.
 
-To use the real models, follow the [Palantir Foundry guide](docs/palantir-foundry/manual.en.md) and then the
+To use your own model with vLLM, follow the [server manual](server/docs/manual.en.md), sections 2 and 3.5.
+To use Foundry's, follow the [Palantir Foundry guide](docs/palantir-foundry/manual.en.md) and then the
 [server manual](server/docs/manual.en.md).
 
 ## Where to go
@@ -104,5 +106,5 @@ To use the real models, follow the [Palantir Foundry guide](docs/palantir-foundr
 ## Status
 
 The three pieces have automated tests and work together with the simulated model. **Not yet tested:** a real
-Foundry and the Docker deployment on a real server. Each manual says
+vLLM or Foundry, and the Docker deployment on a real server. Each manual says
 what is confirmed.

@@ -120,8 +120,8 @@ TEXT = {
         "ext": "extension",
         "caddy": ["HTTPS, port 443"], "api": ["the agents", "keeps no user tokens"],
         "runner": ("GitHub Actions runner", ["optional"]),
-        "foundry": ["models (AIP)", "sign-in"], "github": ["pull requests", "Actions"],
-        "arch_note": "Only Caddy accepts connections from the network. The server and the runner only go out, over HTTPS.",
+        "vllm": ["your own models, on a GPU"], "foundry": ["models (AIP)", "sign-in"], "github": ["pull requests", "Actions"],
+        "arch_note": "The models come from vLLM or from Foundry: use one of them. Only Caddy accepts connections from the network.",
         "cols": ["Extension", "Browser", "Foundry", "DevFactory"],
         "steps": ["1  open the sign-in page", "2  the developer signs in", "3  one-time code (127.0.0.1)",
                   "4  code + PKCE verifier", "5  the developer's token", "6  request + the developer's token",
@@ -147,8 +147,8 @@ TEXT = {
         "ext": "extensión",
         "caddy": ["HTTPS, puerto 443"], "api": ["los agentes", "no guarda tokens de usuario"],
         "runner": ("Runner de GitHub Actions", ["opcional"]),
-        "foundry": ["modelos (AIP)", "inicio de sesión"], "github": ["pull requests", "Actions"],
-        "arch_note": "Solo Caddy acepta conexiones de la red. El servidor y el runner solo salen, por HTTPS.",
+        "vllm": ["modelos propios, con GPU"], "foundry": ["modelos (AIP)", "inicio de sesión"], "github": ["pull requests", "Actions"],
+        "arch_note": "Los modelos salen de vLLM o de Foundry: se usa uno de los dos. Solo Caddy acepta conexiones de la red.",
         "cols": ["Extensión", "Navegador", "Foundry", "DevFactory"],
         "steps": ["1  abre la página de inicio de sesión", "2  el desarrollador entra", "3  código de un solo uso (127.0.0.1)",
                   "4  código + verificador PKCE", "5  el token del desarrollador", "6  petición + token del desarrollador",
@@ -194,6 +194,8 @@ def architecture(lang: str) -> Path:
     f.box(418, 204, 146, 62, *t["runner"], AMBER_BG, AMBER)
     f.box(644, 100, 124, 66, "Palantir Foundry", t["foundry"], CORAL_BG, CORAL)
     f.box(644, 204, 124, 62, "GitHub", t["github"], GREY_BG, LINE)
+    f.box(418, 30, 146, 46, "vLLM", t["vllm"], CORAL_BG, CORAL)
+    f.arrow(491, 100, 491, 76, CORAL)
     f.arrow(196, 89, 278, 124, BLUE)
     f.arrow(196, 189, 278, 144, BLUE)
     f.label(238, 82, "HTTPS", 9.5, BLUE)

@@ -12,7 +12,7 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <!-- The whole extension runs on the main thread (the classes say so): these rules ask to repeat it in every method. -->
     <NoWarn>$(NoWarn);VSTHRD001;VSTHRD010;VSTHRD109;VSTHRD200;VSSDK007</NoWarn>
-    <Version>2.0.0</Version>
+    <Version>2.1.0</Version>
     <GeneratePkgDefFile>true</GeneratePkgDefFile>
     <UseCodebase>true</UseCodebase>
     <IncludeAssemblyInVSIXContainer>true</IncludeAssemblyInVSIXContainer>

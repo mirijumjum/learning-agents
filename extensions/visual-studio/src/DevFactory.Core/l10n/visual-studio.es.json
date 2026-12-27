@@ -67,7 +67,7 @@
   "Visual Studio could not apply the change to {0}.": "Visual Studio no ha podido aplicar el cambio a {0}.",
   "What answers at {0} is not a DevFactory server.": "Lo que responde en {0} no es un servidor DevFactory.",
   "Working… (the task goes on on the server even if you close Visual Studio)": "Trabajando… (la tarea sigue en el servidor aunque cierres Visual Studio)",
-  "Works without a server or Palantir Foundry. The chat always gives the same answer and proposals add a comment to the open file. To try the extension.": "Funciona sin servidor ni Palantir Foundry. El chat da siempre la misma respuesta y las propuestas añaden un comentario al archivo abierto. Para probar la extensión.",
+  "Works without a server or a model. The chat always gives the same answer and proposals add a comment to the open file. To try the extension.": "Funciona sin servidor ni modelo. El chat da siempre la misma respuesta y las propuestas añaden un comentario al archivo abierto. Para probar la extensión.",
   "You are signed in to Foundry. You can close this tab and go back to Visual Studio.": "Has iniciado sesión en Foundry. Puedes cerrar esta pestaña y volver a Visual Studio.",
   "review: show them inside the file and keep or discard each one. auto: accept everything at once (Ctrl+Z undoes it). diff: only list them.": "review: verlos dentro del archivo y conservar o descartar cada uno. auto: aceptarlo todo de una vez (Ctrl+Z lo deshace). diff: solo listarlos.",
   "{0} no longer exists.": "{0} ya no existe."

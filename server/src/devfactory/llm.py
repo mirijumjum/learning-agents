@@ -90,12 +90,14 @@ def _client(settings: Settings, model: str) -> SupportsChatGetResponse:
     from agent_framework.openai import OpenAIChatCompletionClient
     from openai import AsyncOpenAI
 
-    if settings.provider == "ollama":
-        # Local models can take minutes per answer, hence the long timeout.
+    if settings.provider == "vllm":
+        # Our own GPU can take minutes per answer, hence the long timeout. Without --api-key vLLM accepts any key.
         return OpenAIChatCompletionClient(
             model=model,
             async_client=AsyncOpenAI(
-                base_url=settings.ollama_url, api_key="ollama", timeout=settings.request_timeout_seconds
+                base_url=settings.vllm_url,
+                api_key=os.environ.get("VLLM_API_KEY", "").strip() or "EMPTY",
+                timeout=settings.request_timeout_seconds,
             ),
         )
     if settings.provider == "openai":
@@ -143,7 +145,9 @@ class Team:
 
 
 def agent_options(settings: Settings) -> dict[str, object]:
-    options: dict[str, object] = {"max_tokens": settings.max_output_tokens}
+    options: dict[str, object] = {}
+    if settings.max_output_tokens > 0:
+        options["max_tokens"] = settings.max_output_tokens
     if settings.reasoning_effort:
         options["reasoning_effort"] = settings.reasoning_effort
     return options

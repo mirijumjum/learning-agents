@@ -678,6 +678,9 @@ export class Controller implements Host, vscode.Disposable {
       case "proposalMode":
         await this.setProposalMode(String(message.value));
         break;
+      case "setApiToken":
+        await this.setApiToken();
+        break;
       case "signIn":
         await this.signIn();
         break;

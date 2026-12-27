@@ -75,7 +75,7 @@ public sealed class ServerClient : IDevFactoryApi
         }
         return url.Scheme == Uri.UriSchemeHttps || (url.Scheme == Uri.UriSchemeHttp && url.IsLoopback)
             ? url
-            : throw new ArgumentException(T("Use https:// for a server on another machine (http:// only for localhost): the Foundry token travels in every request."));
+            : throw new ArgumentException(T("Use https:// for a server on another machine (http:// only for localhost): your token travels in every request."));
     }
 
     public Task<ServerInfo> InfoAsync(CancellationToken ct) => SendAsync<ServerInfo>(HttpMethod.Get, "v1/info", null, ct, authenticate: false);

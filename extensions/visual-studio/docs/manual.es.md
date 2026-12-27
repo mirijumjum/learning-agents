@@ -1,12 +1,12 @@
 # Manual de usuario de DevFactory para Visual Studio
 
-*Versión 2.0 · [English version](manual.en.md)*
+*Versión 2.1 · [English version](manual.en.md)*
 
 DevFactory es un asistente de programación dentro de Visual Studio. Le preguntas por tu código o le pides un
 cambio, y él te propone las modificaciones **dentro del propio archivo**, en colores, para que te quedes con
 lo que quieras y descartes el resto. Por detrás usa el **servidor local de DevFactory** de tu equipo, que a
-su vez usa los modelos de **Palantir Foundry** con tu propio usuario. En tu PC no se guarda ningún secreto
-de Foundry.
+su vez usa modelos propios, servidos con **vLLM**, o los de **Palantir Foundry** con tu propio usuario. En tu PC no se
+guarda ninguna clave de los modelos.
 
 ## Índice
 
@@ -68,9 +68,10 @@ El archivo queda en `dist\devfactory-visual-studio.vsix`.
 3. Si el servidor usa el inicio de sesión de Foundry, pulsa **Iniciar sesión en Foundry**. Se abre el
    navegador; entras con tu cuenta y vuelves a Visual Studio. La sesión se renueva sola y se guarda cifrada
    para tu usuario de Windows (puedes desactivarlo en las opciones).
-4. Si el servidor está en modo servicio (pruebas), usa **Extensiones → DevFactory → Guardar el token de la API**.
+4. Si el servidor usa modelos propios (vLLM), pulsa **Guardar el token de la API…** y pega el token que te dé tu
+   equipo. Solo se hace una vez. También está en **Extensiones → DevFactory → Guardar el token de la API**.
 
-Arriba del panel verás un punto verde con tu nombre cuando todo esté listo.
+Arriba del panel verás un punto verde con tu nombre, o con el del modelo si es propio, cuando todo esté listo.
 
 ### Sin servidor: el modo demo
 
@@ -313,7 +314,7 @@ al terminar, **Descargar el resultado** (un zip). **Mis tareas** lista las tuyas
 
 ## 15. Modo demo
 
-Sirve para probar la extensión sin servidor ni Foundry. Se activa con **Probar el modo demo** en el panel,
+Sirve para probar la extensión sin servidor ni modelo. Se activa con **Probar el modo demo** en el panel,
 con **Extensiones → DevFactory → Activar o desactivar el modo demo** o en las opciones.
 
 En modo demo:
@@ -350,7 +351,7 @@ En **Herramientas → Opciones → DevFactory**, o **Extensiones → DevFactory 
 | Ajuste | Por defecto | Qué hace |
 |---|---|---|
 | **Dirección del servidor** | `http://localhost:8080` | Dirección del servidor de DevFactory |
-| **Modo demo** | No | Modo demo, sin servidor ni Foundry |
+| **Modo demo** | No | Modo demo, sin servidor ni modelo |
 | **Recordar el inicio de sesión** | Sí | Recordar la sesión de Foundry entre reinicios (cifrada) |
 | **Idiomas de la documentación** | `en` | Idiomas de la documentación de las tareas completas |
 | **Cambios propuestos** | `review` | `review` (revisar en el archivo), `auto` (aceptar todo) o `diff` (solo listar) |
@@ -393,8 +394,8 @@ Windows están desactivadas las animaciones, el panel no anima nada.
 
 ## 19. Seguridad y privacidad
 
-- En tu PC **no hay ningún secreto de Foundry**: solo tu sesión, cifrada para tu usuario de Windows.
-- Lo que envías va a **tu servidor de DevFactory** y de ahí al modelo de Foundry. No se envía nada a otros
+- En tu PC **no hay ninguna clave de los modelos**: solo tu sesión de Foundry o el token de la API, cifrados para tu usuario de Windows.
+- Lo que envías va a **tu servidor de DevFactory** y de ahí al modelo: el vuestro en vLLM o el de Foundry. No se envía nada a otros
   servicios.
 - Los archivos que pueden tener secretos (`.env*`, `*secret*`, claves, certificados,
   `appsettings.<entorno>.json`) **no se envían sin tu confirmación**.
@@ -407,6 +408,12 @@ Windows están desactivadas las animaciones, el panel no anima nada.
 
 **«No conectado» o «No se puede llegar al servidor».** Revisa la **Dirección del servidor**, que el servidor esté
 en marcha y que uses `https://` si no está en tu PC. Pulsa **Conectar** de nuevo.
+
+**«El token de la API falta o no es correcto».** Pulsa **Guardar el token de la API…** y pega el que te dé tu
+equipo. Si ya lo habías puesto, lo habrán cambiado en el servidor.
+
+**«The request does not fit in the model's context».** Quita archivos del contexto o selecciona solo el fragmento
+que importa: los modelos propios suelen admitir menos texto.
 
 **Me pide iniciar sesión otra vez.** La sesión de Foundry caducó o se revocó. Pulsa **Iniciar sesión en
 Foundry**.

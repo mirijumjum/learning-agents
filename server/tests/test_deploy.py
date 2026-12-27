@@ -222,14 +222,24 @@ def test_foundry_secrets_are_optional():
     assert "\nDEVFACTORY_FOUNDRY_AUTH=user\n" in text
 
 
+def test_vllm_template_loads_and_needs_no_foundry():
+    text = (DEPLOY / "config" / "devfactory-vllm.env.example").read_text(encoding="utf-8")
+    env = dict(line.split("=", 1) for line in text.splitlines() if "=" in line and not line.startswith("#"))
+    env |= {"DEVFACTORY_VLLM_URL": "http://gpu:8000/v1", "DEVFACTORY_API_TOKEN": TOKEN, "DEVFACTORY_HOST": "0.0.0.0"}
+    settings = Settings.from_env(env)
+    settings.check_server()
+    assert (settings.provider, settings.accepts_user_tokens) == ("vllm", False)
+    assert not any("FOUNDRY_URL" in key or "CLIENT" in key for key in env)
+
+
 def test_secrets_stay_out_of_git():
     ignored = (DEPLOY / ".gitignore").read_text(encoding="utf-8").split()
     assert {".env", "config/devfactory.env", "config/runner.env"} <= set(ignored)
-    for example in ("config/devfactory.env.example", "config/runner.env.example"):
+    for example in ("config/devfactory.env.example", "config/devfactory-vllm.env.example", "config/runner.env.example"):
         values = dict(
             line.split("=", 1) for line in (DEPLOY / example).read_text(encoding="utf-8").splitlines() if "=" in line and not line.startswith("#")
         )
-        for key in ("DEVFACTORY_API_TOKEN", "FOUNDRY_CLIENT_SECRET", "RUNNER_TOKEN"):
+        for key in ("DEVFACTORY_API_TOKEN", "FOUNDRY_CLIENT_SECRET", "VLLM_API_KEY", "RUNNER_TOKEN"):
             assert values.get(key, "") == "", f"{example} must not ship a value for {key}"
 
 

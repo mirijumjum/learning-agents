@@ -1,11 +1,11 @@
 # DevFactory for VS Code — User manual
 
-*Version 0.6.1 · [Versión en español](manual.es.md)*
+*Version 0.7.0 · [Versión en español](manual.es.md)*
 
 DevFactory is a coding assistant inside VS Code. You ask about your code or ask for a change, and it
 proposes the edits **inside the file itself**, in colors, so you keep what you want and discard the rest.
-Behind it is your team's **local DevFactory server**, which uses **Palantir Foundry**'s models with your
-own user. No Foundry secret is stored on your PC.
+Behind it is your team's **local DevFactory server**, which uses your own models, served with
+**vLLM**, or **Palantir Foundry**'s with your own user. No key of the models is stored on your PC.
 
 ## Contents
 
@@ -77,9 +77,11 @@ The file is left in `dist\devfactory-vscode.vsix`, and the last command installs
 3. If the server uses the Foundry sign-in, click **Sign in to Foundry**. Your browser opens; sign in with
    your account and come back to VS Code. The session renews by itself and is kept encrypted in the
    system's secure store (turn that off with `devfactory.rememberSignIn`).
-4. If the server is in service mode (testing), use the command **DevFactory: Save the API token**.
+4. If the server uses your own models (vLLM), click **Save the API token…** and paste the token your team gives
+   you. You only do it once. It is also in the command **DevFactory: Save the API token**.
 
-When everything is ready, the top of the panel shows a green dot with your name.
+When everything is ready, the top of the panel shows a green dot with your name, or the
+model's if it is your own.
 
 ### No server yet: demo mode
 
@@ -322,7 +324,7 @@ languages the documentation it writes is translated into.
 
 ## 15. Demo mode
 
-Demo mode lets you try the extension with no server and no Foundry. Turn it on with **Try demo mode** in
+Demo mode lets you try the extension with no server and no model. Turn it on with **Try demo mode** in
 the panel, the command **DevFactory: Turn demo mode on or off**, or `devfactory.demoMode`.
 
 In demo mode:
@@ -355,7 +357,7 @@ Change them in **File → Preferences → Keyboard Shortcuts** by searching for 
 | Setting | Default | What it does |
 |---|---|---|
 | `devfactory.serverUrl` | `http://localhost:8080` | The DevFactory server's address |
-| `devfactory.demoMode` | `false` | Demo mode, with no server or Foundry |
+| `devfactory.demoMode` | `false` | Demo mode, with no server or model |
 | `devfactory.proposalMode` | `review` | `review` (in the file), `auto` (accept everything) or `diff` (list only) |
 | `devfactory.language` | `auto` | Panel language: `auto`, `en` or `es` |
 | `devfactory.rememberSignIn` | `true` | Remember the Foundry sign-in across restarts (encrypted) |
@@ -415,8 +417,8 @@ animate anything.
 
 ## 19. Security and privacy
 
-- There is **no Foundry secret on your PC**: only your session, encrypted in the system's secure store.
-- What you send goes to **your DevFactory server** and from there to the Foundry model. Nothing is sent to
+- There is **no key of the models on your PC**: only your Foundry session or the API token, encrypted in the system's secure store.
+- What you send goes to **your DevFactory server** and from there to the model: your own on vLLM, or Foundry's. Nothing is sent to
   any other service.
 - Files that may hold secrets (`.env*`, `*secret*`, keys, certificates, `appsettings.<environment>.json`)
   **are not sent without your confirmation**.
@@ -429,6 +431,12 @@ animate anything.
 
 **"Not connected" or "Cannot reach the DevFactory server".** Check `devfactory.serverUrl`, that the server
 is running, and that you use `https://` if it is not on your PC. Click **Connect** again.
+
+**"The API token is missing or wrong".** Click **Save the API token…** and paste the one your team gives you. If
+you had already done it, it has been changed on the server.
+
+**"The request does not fit in the model's context".** Remove files from the context or select only the fragment
+that matters: your own models usually take less text.
 
 **It asks me to sign in again.** The Foundry session expired or was revoked. Click **Sign in to Foundry**.
 In remote VS Code (SSH, WSL, containers) the sign-in does not work, because the return address would be on

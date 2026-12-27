@@ -315,8 +315,30 @@ public sealed class ControllerTests : IDisposable
         Assert.Equal(("fix", 3, 3), (request.Kind, request.Selection!.StartLine, request.Selection.EndLine));
     }
 
+    [Fact]
+    public async Task A_server_with_its_own_models_asks_for_the_api_token_and_shows_the_model()
+    {
+        server.Who = () => throw new ApiException(System.Net.HttpStatusCode.Unauthorized, "401: Missing or wrong token.", true);
+        await Send(new { type = "connect" });
+        var connection = State()["connection"]!;
+        Assert.True(connection.Value<bool>("connected"));
+        Assert.False(connection.Value<bool>("foundry"));
+        Assert.Equal("", connection.Value<string>("user"));
+
+        server.Who = () => new WhoAmI("service", "service", "vllm", new Dictionary<string, string> { ["strong"] = "coder", ["fast"] = "coder" });
+        await Send(new { type = "setApiToken" });
+        connection = State()["connection"]!;
+        Assert.Equal(("service", "coder"), (connection.Value<string>("user"), connection.Value<string>("model")));
+
+        server.Who = () => new WhoAmI("ana", "foundry", "foundry", new Dictionary<string, string> { ["strong"] = "ri.language-model" });
+        await Send(new { type = "connect" });
+        Assert.Equal("", State()["connection"]!.Value<string>("model"));
+    }
+
     private sealed class ScriptedServer : IDevFactoryApi
     {
+        public Func<WhoAmI> Who { get; set; } = () => new WhoAmI("ana", "service", "mock", null);
+
         public List<AskRequest> Asked { get; } = [];
 
         public List<ProposeRequest> Proposed { get; } = [];
@@ -329,7 +351,7 @@ public sealed class ControllerTests : IDisposable
 
         public Task<ServerInfo> InfoAsync(CancellationToken ct) => Task.FromResult(new ServerInfo("DevFactory", "1", "service", true, Kinds.All, null, ["ask_stream"]));
 
-        public Task<WhoAmI> WhoAmIAsync(CancellationToken ct) => Task.FromResult(new WhoAmI("ana", "service", "mock", null));
+        public Task<WhoAmI> WhoAmIAsync(CancellationToken ct) => Task.FromResult(Who());
 
         public Task<AskResponse> AskAsync(AskRequest request, CancellationToken ct) => AskStreamAsync(request, _ => { }, ct);
 

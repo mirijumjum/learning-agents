@@ -1,10 +1,11 @@
 # Servidor DevFactory: manual de instalación y operación
 
-*Versión 0.6.0 · [English version](manual.en.md)*
+*Versión 0.7.0 · [English version](manual.en.md)*
 
 El servidor DevFactory ejecuta los agentes que usan las extensiones de VS Code y Visual Studio. Recibe una
-pregunta o una instrucción junto con unos archivos, llama a un modelo de **Palantir Foundry** y devuelve
-una respuesta, una propuesta de cambios o una revisión. Este manual es para quien lo instala y lo mantiene.
+pregunta o una instrucción junto con unos archivos, llama a un modelo y devuelve una
+respuesta, una propuesta de cambios o una revisión. El modelo puede ser vuestro, servido con **vLLM** en una
+máquina con GPU, o de **Palantir Foundry**. Este manual es para quien lo instala y lo mantiene.
 
 ## Índice
 
@@ -30,7 +31,7 @@ una respuesta, una propuesta de cambios o una revisión. Este manual es para qui
 
 | Pieza | Qué hace | Red |
 |---|---|---|
-| `devfactory` | La API con los agentes | Sin puertos abiertos; solo sale hacia Foundry |
+| `devfactory` | La API con los agentes | Sin puertos abiertos; solo sale hacia el modelo (vLLM o Foundry) |
 | `caddy` | HTTPS para los PC de los desarrolladores | El único con puertos abiertos: el 443 y el 80, que redirige al 443 |
 | `runner` | Runner autoalojado de GitHub Actions. Opcional | Sale hacia GitHub; llega a la API por la red interna |
 
@@ -56,6 +57,15 @@ Necesitas Python 3.10 o posterior. Desde la carpeta raíz del repositorio, en Po
 Sin configurar nada, el servidor usa un **modelo simulado**: nada sale de tu PC y no cuesta dinero. Las
 respuestas son siempre las mismas, así que sirve para comprobar la instalación, no la calidad. En la
 extensión, pon el servidor `http://localhost:8080` y pulsa **Conectar**.
+
+### Con un modelo propio en vLLM
+
+1. Ten vLLM en marcha ([sección 3.5](#35-el-modelo-con-vllm)). vLLM necesita Linux; en Windows, WSL.
+2. Copia `server/deploy/config/devfactory-vllm.env.example` a `server/.env`.
+3. Pon la dirección de vLLM, el nombre del modelo y, si tiene, su clave.
+4. En `DEVFACTORY_API_TOKEN`, pon un valor largo inventado. En tu PC también puedes dejarlo vacío: el servidor
+   solo escucha en `localhost`.
+5. Vuelve a ejecutar `.\dev.ps1 serve`: usa `server/.env` cuando existe.
 
 ### Con Foundry, también en tu PC
 
@@ -83,28 +93,30 @@ python -m venv .venv
 
 | Requisito | Detalle |
 |---|---|
-| Máquina | Sobra con 4 núcleos, 16 GB de memoria y 100 GB de disco. Sin GPU: los modelos corren en Foundry |
+| Máquina | Sobra con 4 núcleos, 16 GB de memoria y 100 GB de disco. Sin GPU: los modelos corren en Foundry o en la máquina de vLLM |
 | Sistema | Ubuntu 22.04 o 24.04, o Debian 12 |
 | Programas | Git, `openssl`, Docker Engine y el plugin `docker compose` |
 | Red de entrada | Puerto 443 desde la red de los desarrolladores |
-| Red de salida | HTTPS hacia `<empresa>.palantirfoundry.com`. Para construir las imágenes: Docker Hub, PyPI y, con el runner, `ghcr.io` y los repositorios de Ubuntu |
+| Red de salida | HTTPS hacia `<empresa>.palantirfoundry.com`, o el puerto de vLLM (8000). Para construir las imágenes: Docker Hub, PyPI y, con el runner, `ghcr.io` y los repositorios de Ubuntu |
 | Red de salida, solo con runner | `github.com`, `api.github.com`, `*.actions.githubusercontent.com` |
 | Nombre | Una entrada en el DNS interno, por ejemplo `devfactory.lan` |
-| Foundry | Los RID de dos modelos y una aplicación pública (ver el manual de Palantir Foundry) |
+| Modelo propio | Una máquina Linux con GPU y vLLM ([sección 3.5](#35-el-modelo-con-vllm)). No hace falta Foundry |
+| O Foundry | Los RID de dos modelos y una aplicación pública (ver el manual de Palantir Foundry) |
 
 ### 3.2 Primera instalación
 
 ```bash
 sudo git clone --branch feature/vscode-extension https://github.com/mirijumjum/learning-agents.git /opt/devfactory
 cd /opt/devfactory/server/deploy
-sudo ./scripts/install.sh
+sudo ./scripts/install.sh           # con modelos propios en vLLM: sudo ./scripts/install.sh --vllm
 ```
 
 La primera ejecución crea los ficheros de configuración y se para, porque aún están vacíos. Rellénalos:
 
 ```bash
 sudo nano .env                      # DEVFACTORY_DOMAIN: el nombre del servidor
-sudo nano config/devfactory.env     # dirección de Foundry, modelos y client id público
+sudo nano config/devfactory.env     # con Foundry: su dirección, modelos y client id público
+                                    # con vLLM: su dirección, su clave y el modelo
 sudo ./scripts/install.sh
 ```
 
@@ -133,12 +145,51 @@ Si la empresa tiene su propia autoridad de certificación, usa mejor un certific
 
 1. Desde un PC, abre `https://devfactory.lan/healthz`. Tiene que responder `{"ok": true, ...}` sin aviso de
    certificado.
-2. En la extensión, pon `https://devfactory.lan`, pulsa **Conectar** e inicia sesión en Foundry.
+2. En la extensión, pon `https://devfactory.lan`, pulsa **Conectar** e inicia sesión en Foundry. Con vLLM, en
+   su lugar, pulsa **Guardar el token de la API…** y pega el `DEVFACTORY_API_TOKEN` de
+   `config/devfactory.env`.
 3. Pregunta algo sobre un archivo abierto.
+
+### 3.5 El modelo con vLLM
+
+Solo si usáis modelos propios. En la máquina con GPU (Linux, con Docker y el *NVIDIA Container Toolkit*):
+
+```bash
+docker run -d --name vllm --restart unless-stopped --gpus all --ipc=host -p 8000:8000 \
+  -v ~/.cache/huggingface:/root/.cache/huggingface \
+  vllm/vllm-openai:latest \
+  --model Qwen/Qwen3-8B --served-model-name coder \
+  --max-model-len 32768 --reasoning-parser qwen3 \
+  --api-key <clave-larga>
+```
+
+El modelo es un ejemplo: elige uno que quepa en la memoria de la GPU. Después, en DevFactory:
+
+```text
+DEVFACTORY_PROVIDER=vllm
+DEVFACTORY_VLLM_URL=http://<servidor-vllm>:8000/v1
+VLLM_API_KEY=<clave-larga>
+DEVFACTORY_MODEL_STRONG=coder
+```
+
+- **Contexto.** `--max-model-len` es lo que cabe entre lo que envías y la respuesta. Con 32768 tokens valen los
+  topes de la plantilla (`DEVFACTORY_MAX_CONTEXT_CHARS=60000` y `DEVFACTORY_MAX_OUTPUT_TOKENS=8000`). Con otro
+  contexto, cámbialos en proporción.
+- **Modelos que razonan** (Qwen3, DeepSeek-R1). Pon siempre su `--reasoning-parser`: separa el razonamiento de la
+  respuesta, y DevFactory solo enseña la respuesta. Para que Qwen3 conteste antes, sin razonar, añade
+  `--default-chat-template-kwargs '{"enable_thinking": false}'`.
+- **Red.** El código viaja sin cifrar entre DevFactory y vLLM si la dirección es `http://`. Ponlos en la misma
+  máquina o en una red privada, o pon HTTPS delante de vLLM. No abras el puerto 8000 al resto de la red: la clave
+  solo protege las rutas `/v1`.
+- **En la misma máquina que DevFactory con Docker**, la dirección es `http://host.docker.internal:8000/v1`.
 
 ## 4. Quién puede usarlo: modos de autenticación
 
-`DEVFACTORY_FOUNDRY_AUTH` decide con qué permisos de Foundry se trabaja:
+**Con vLLM** usa siempre `DEVFACTORY_FOUNDRY_AUTH=service`: no hay nadie con quien iniciar sesión, y cada
+desarrollador guarda el `DEVFACTORY_API_TOKEN` en su extensión. Al ser el mismo para todos, el servidor no los
+distingue: **todos ven las tareas completas de todos**. Si alguien deja el equipo, cambia el token.
+
+**Con Foundry**, `DEVFACTORY_FOUNDRY_AUTH` decide con qué permisos se trabaja:
 
 | Modo | Quién puede llamar | Secreto de Foundry en el servidor | Cuándo |
 |---|---|---|---|
@@ -158,6 +209,8 @@ nunca en GitHub ni en los PC.
 Opcional. El runner sale a GitHub a recoger el trabajo, así que no hay que abrir ningún puerto a Internet.
 
 > Úsalo solo con repositorios **privados**. Un runner autoalojado ejecuta lo que digan los workflows.
+
+Con vLLM, salta los pasos 1 y 2: el modo `service` ya vale para el runner.
 
 1. En Foundry, pide una aplicación de servicio (*client credentials*) con el permiso
    `api:use-language-models-execute`.
@@ -189,11 +242,22 @@ Conviene saber:
 En un servidor van en `config/devfactory.env`; en tu PC, en `server/.env`. Después de cambiarlas, ejecuta
 `docker compose up -d` en `server/deploy`.
 
+### vLLM
+
+| Variable | Por defecto | Qué hace |
+|---|---|---|
+| `DEVFACTORY_PROVIDER` | `mock` | `vllm` |
+| `DEVFACTORY_VLLM_URL` | `http://127.0.0.1:8000/v1` | Dirección de vLLM. Si falta `/v1`, se añade |
+| `VLLM_API_KEY` | | La clave de vLLM (`--api-key`), si tiene |
+| `DEVFACTORY_MODEL_STRONG` | | Nombre del modelo que sirve vLLM (`--served-model-name`) |
+| `DEVFACTORY_MODEL_FAST` | el potente | Otro modelo del mismo vLLM para documentación y traducciones |
+| `DEVFACTORY_FOUNDRY_AUTH` | `service` | Déjalo en `service` |
+
 ### Foundry
 
 | Variable | Por defecto | Qué hace |
 |---|---|---|
-| `DEVFACTORY_PROVIDER` | `mock` | `foundry`, o `mock` para el modelo simulado |
+| `DEVFACTORY_PROVIDER` | `mock` | `foundry`; `mock` es el modelo simulado |
 | `DEVFACTORY_FOUNDRY_URL` | | `https://<empresa>.palantirfoundry.com` |
 | `DEVFACTORY_FOUNDRY_API` | `openai` | `openai` para modelos GPT, `anthropic` para Claude |
 | `DEVFACTORY_MODEL_STRONG` | | RID del modelo para código, tests y revisiones |
@@ -206,7 +270,7 @@ En un servidor van en `config/devfactory.env`; en tu PC, en `server/.env`. Despu
 | `FOUNDRY_CLIENT_ID`, `FOUNDRY_CLIENT_SECRET` | | Aplicación de servicio, solo con `mixed` o `service` |
 | `FOUNDRY_TOKEN` | | Un token personal, solo para una prueba rápida en modo `service` |
 
-El código también admite los proveedores `ollama`, `openai`, `azure` y `anthropic`. No forman parte de la
+El código también admite los proveedores `openai`, `azure` y `anthropic`. No forman parte de la
 arquitectura de este proyecto y no se tratan aquí.
 
 ### Servidor y límites
@@ -220,7 +284,7 @@ arquitectura de este proyecto y no se tratan aquí.
 | `DEVFACTORY_ASSIST_CONCURRENCY` | `4` | Peticiones del asistente a la vez |
 | `DEVFACTORY_MAX_REQUEST_BYTES` | `4000000` | Tamaño máximo de una petición |
 | `DEVFACTORY_MAX_CONTEXT_CHARS` | `400000` | Caracteres de todos los archivos de una petición |
-| `DEVFACTORY_MAX_OUTPUT_TOKENS` | `16000` | Longitud máxima de una respuesta del modelo |
+| `DEVFACTORY_MAX_OUTPUT_TOKENS` | `16000` | Longitud máxima de una respuesta del modelo. `0` no pone límite |
 | `DEVFACTORY_MAX_TOKENS_PER_JOB` | `600000` | Tope de tokens por petición o tarea |
 | `DEVFACTORY_REQUEST_TIMEOUT` | `1800` | Segundos que espera al modelo |
 | `DEVFACTORY_REASONING_EFFORT` | | Nivel de razonamiento, si el modelo lo admite |
@@ -315,9 +379,9 @@ Invoke-RestMethod -Method Post -Uri http://localhost:8080/v1/assist/ask -Content
 | 400 | La petición no es válida; el mensaje dice por qué |
 | 401 | Falta iniciar sesión, o la sesión caducó o se rechazó |
 | 403 | Foundry no deja a ese usuario usar el modelo |
-| 413 | La petición es demasiado grande o agotó sus tokens |
-| 429 | Límite de uso de Foundry, o ya hay 20 tareas esperando |
-| 502 | Foundry falló, no se pudo contactar o su respuesta no se puede usar |
+| 413 | La petición es demasiado grande, no cabe en el contexto del modelo o agotó sus tokens |
+| 429 | Límite de uso de Foundry, vLLM saturado, o ya hay 20 tareas esperando |
+| 502 | El modelo (vLLM o Foundry) falló, no se pudo contactar o su respuesta no se puede usar |
 | 503 | Los agentes están apagados o falta un ajuste |
 
 ## 10. Operación diaria
@@ -365,7 +429,7 @@ sudo find /var/lib/devfactory/jobs -mindepth 1 -maxdepth 1 -mtime +60 -exec rm -
 | Alguien roba el secreto de Foundry | En modo `user` no existe. En `mixed` está en un único fichero con permisos 600 |
 | Alguien de la red usa la API | HTTPS e inicio de sesión de Foundry, o el token de la API |
 | Tokens viajando sin cifrar | Solo Caddy abre puertos, y solo para HTTPS |
-| Un desarrollador ve el trabajo de otro | Cada uno lista solo sus tareas |
+| Un desarrollador ve el trabajo de otro | Con Foundry, cada uno lista solo sus tareas. **Con vLLM no hay protección**: comparten token |
 | Un modelo propone escribir donde no debe | Las rutas se comprueban en el servidor y otra vez en la extensión: nada fuera del repositorio ni en `.git` |
 | Instrucciones maliciosas dentro del código | Los agentes no tienen herramientas ni acceso al sistema: solo devuelven texto, que revisa una persona |
 | Un workflow llega al secreto de Foundry | El runner recibe solo el token de la API y no tiene acceso a Docker |
@@ -373,14 +437,15 @@ sudo find /var/lib/devfactory/jobs -mindepth 1 -maxdepth 1 -mtime +60 -exec rm -
 
 El servidor **se niega a arrancar** si escucha en la red sin comprobar quién llama, o con el sandbox `local`.
 
-Ten en cuenta que **el código que envías sale de la red de la empresa** hacia Foundry, con las condiciones de
+**Con vLLM** en vuestra red, el código no sale de ella. **Con Foundry, el código que envías sale de la red de la
+empresa**, con las condiciones de
 vuestro contrato. Consigue el visto bueno de seguridad antes de usarlo con código interno.
 
 ## 12. Problemas frecuentes
 
 | Síntoma | Causa probable y solución |
 |---|---|
-| `install.sh` se para con «Rellena config/devfactory.env» | Faltan la dirección de Foundry o los modelos |
+| `install.sh` se para con «Rellena config/devfactory.env» | Faltan la dirección de Foundry o de vLLM, o los modelos |
 | `DEVFACTORY_API_TOKEN (24+ characters) is required` | Escucha en la red sin token. Ejecuta otra vez `install.sh` |
 | Aviso de certificado en un PC | No tiene instalado el certificado de Caddy ([sección 3.3](#33-el-certificado-en-los-pc)) |
 | «El servidor no tiene configurada la aplicación de Foundry» | Falta `DEVFACTORY_FOUNDRY_OAUTH_CLIENT_ID` |
@@ -388,6 +453,11 @@ vuestro contrato. Consigue el visto bueno de seguridad antes de usarlo con códi
 | 401 nada más iniciar sesión | Falla la comprobación del token: revisa el permiso `api:admin-read` y `DEVFACTORY_FOUNDRY_WHOAMI_PATH` |
 | 403 | El usuario no tiene acceso a ese modelo en Foundry |
 | 502 «Foundry could not be reached» | No hay salida a Internet. Revisa el cortafuegos o define `HTTPS_PROXY` |
+| 502 «The model server could not be reached» | vLLM está parado o la dirección no es correcta. Desde el servidor: `curl http://<servidor-vllm>:8000/health` |
+| 502 «The model server does not have that model» | `DEVFACTORY_MODEL_STRONG` no coincide con `--served-model-name`. La lista está en `/v1/models` de vLLM |
+| 502 «The model server rejected this server's key» | `VLLM_API_KEY` no es la clave de `--api-key` |
+| 413 «does not fit in the model's context» | Envía menos archivos, baja `DEVFACTORY_MAX_OUTPUT_TOKENS` o sube `--max-model-len` en vLLM |
+| La respuesta incluye el razonamiento del modelo | Falta `--reasoning-parser` en vLLM |
 | 502 «The model's answer could not be used» | La respuesta se cortó. Envía menos archivos o sube `DEVFACTORY_MAX_OUTPUT_TOKENS` |
 | «Install the extra» | Los modelos Claude necesitan el extra `anthropic`: `pip install -e ".[anthropic]"` (la imagen de Docker ya lo trae) |
 | El workflow se queda en *Queued* | El runner está parado o le falta la etiqueta `devfactory`: **Settings → Actions → Runners** |
@@ -399,6 +469,7 @@ vuestro contrato. Consigue el visto bueno de seguridad antes de usarlo con códi
 | API, autenticación, límites y tareas | Tests automáticos con el modelo simulado y un Foundry simulado |
 | Revisión y pull request desde GitHub Actions | Tests automáticos contra la API real y un GitHub simulado |
 | Ficheros de Docker, workflows y scripts | Comprobadas la coherencia y la sintaxis. **Aún sin ejecutar en una máquina con Docker** |
+| vLLM | Tests automáticos contra un servidor simulado con su misma API. **Aún sin probar con un vLLM real** |
 | Un Foundry real | **Aún sin probar**: hacen falta las aplicaciones que describe el manual de Palantir Foundry |
 
 Haz la primera instalación en una máquina de pruebas y sigue la [sección 3.4](#34-comprobarlo) antes de
