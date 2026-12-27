@@ -222,7 +222,7 @@ export class ContextFiles implements vscode.Disposable {
     const picked = await vscode.window.showQuickPick(items, {
       canPickMany: true,
       matchOnDescription: true,
-      title: t("Files for DevFactory"),
+      title: t("Files for Patogramer"),
       placeHolder: t("Type to search; Space ticks a file. What is ticked is sent with your message."),
     });
     if (picked) {
@@ -285,8 +285,11 @@ export class ContextFiles implements vscode.Disposable {
     return { chars, files: items.length, limit: MAX_CONTEXT_CHARS };
   }
 
-  /** The files to send (active file first) and the selection, after asking about possible secrets. */
-  async read(related: boolean, demo: boolean): Promise<ReadContext> {
+  /**
+   * The files to send (active file first) and the selection, after asking about possible secrets. With
+   * `noneIsFine` (the project guide goes with the message) there may be no file at all.
+   */
+  async read(related: boolean, demo: boolean, noneIsFine = false): Promise<ReadContext> {
     const editor = this.lastEditor; // the developer may open another file while this is being read
     const active = this.includeActive ? this.activeFile() : undefined;
     const items = this.items();
@@ -299,8 +302,12 @@ export class ContextFiles implements vscode.Disposable {
         }
       }
     }
+    const start = this.startPath();
+    if (items.length === 0 && noneIsFine && start) {
+      return { root: this.rootFor(start), files: [], problems: [] };
+    }
     if (items.length === 0) {
-      throw new Error(t("Open a file or add some to the context (the + button, or right click → DevFactory)."));
+      throw new Error(t("Open a file or add some to the context (the + button, or right click → Patogramer)."));
     }
     const root = items[0].root;
     const files: SourceFile[] = [];
@@ -310,7 +317,7 @@ export class ContextFiles implements vscode.Disposable {
         const send = t("Send anyway");
         const choice = await vscode.window.showWarningMessage(
           t("{0} may hold secrets.", item.relative),
-          { modal: true, detail: t("Its content would be sent to the DevFactory server and to the model it uses.") },
+          { modal: true, detail: t("Its content would be sent to the DevFactory server and to its model.") },
           send,
         );
         if (choice !== send) {

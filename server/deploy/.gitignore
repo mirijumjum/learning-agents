@@ -1,4 +1,4 @@
-# Configuracion con secretos: solo se suben los *.example.
+# Settings with secrets: only the *.example files are committed.
 .env
 config/devfactory.env
 config/runner.env

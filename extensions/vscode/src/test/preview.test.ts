@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { findLinks, resolveLink } from "../core/links";
 import { LineEdit, PreviewModel, hunkLength } from "../core/previewModel";
 import { ProposalConversation } from "../core/proposal";
+import { around, changedWords } from "../core/wordDiff";
 
 const ORIGINAL = ["using System;", "", "class Calc", "{", "    int Add(int a, int b) => a - b;", "    // keep", "    int Old() => 0;", "}"].join("\n") + "\n";
 const PROPOSED = ["using System;", "using System.Linq;", "", "class Calc", "{", "    int Add(int a, int b) => a + b;", "    // keep", "}"].join("\n") + "\n";
@@ -21,6 +23,47 @@ class Doc {
     return this.lines.join("\n") + "\n";
   }
 }
+
+describe("words that change inside a line", () => {
+  const pieces = (before: string[], after: string[]) => changedWords(before, after).map((c, i) => (c.old === undefined ? undefined : c.pieces.map((p) => after[i].slice(p.start, p.end))));
+
+  it("marks only the different words", () => {
+    assert.deepEqual(pieces(["    return a - b;"], ["    return a + b;"]), [["+"]]);
+    assert.deepEqual(pieces(["int Sides = 3;"], ["long Sides = 4;"]), [["long"], ["4"]].flat().length ? [["long", "4"]] : []);
+    assert.deepEqual(pieces(["call(a, b);"], ["call(a);"]), [[]], "something taken out marks nothing");
+    assert.deepEqual(pieces(["año = 1"], ["años = 1"]), [["años"]]);
+  });
+
+  it("pairs each line with the one it comes from", () => {
+    assert.deepEqual(pieces(["int a = 1;", "int b = 2;"], ["// new", "int a = 1L;", "int b = 3;"]), [undefined, ["1L"], ["3"]]);
+    assert.deepEqual(pieces(["foo(bar)"], ["while (x) {"]), [undefined], "another line, not a changed one");
+    assert.equal(changedWords(Array.from({ length: 300 }, (_, i) => `x ${i}`), Array.from({ length: 300 }, (_, i) => `x ${i} y`)).length, 300);
+  });
+
+  it("cuts long lines around the change", () => {
+    const line = `    ${"a".repeat(100)} CHANGE ${"b".repeat(100)}`;
+    const cut = around(line, line.indexOf("CHANGE"));
+    assert.ok(cut.includes("CHANGE") && cut.startsWith("…") && cut.endsWith("…") && cut.length <= 62, cut);
+    assert.equal(around("   short ", 0), "short");
+  });
+});
+
+describe("files named in the chat", () => {
+  const files = ["src/Calc.cs", "src/a/x.ts", "src/b/x.ts", ".github/workflows/tests.yml", "package.json", "año/día.md", "app/(main)/my page.tsx"];
+  const exists = (f: string) => files.includes(f);
+
+  it("finds the ones that exist, with their line", () => {
+    const text = "Mira `src/Calc.cs:12`, Calc.cs:3-5, (src/a/x.ts), `app/(main)/my page.tsx`, .github/workflows/tests.yml#L4 y año/día.md. No: console.log, e.g. https://x.com/package.json, x.ts, nope/Calc.cs:1.";
+    assert.deepEqual(findLinks(text, files, exists), ["src/Calc.cs:12", "Calc.cs:3-5", "src/a/x.ts", ".github/workflows/tests.yml#L4", "año/día.md", "app/(main)/my page.tsx"]);
+  });
+
+  it("resolves names without their folder only when there is no doubt", () => {
+    assert.deepEqual(resolveLink("Calc.cs:3-5", files, exists), { path: "src/Calc.cs", line: 3 });
+    assert.deepEqual(resolveLink("src\\Calc.cs", files, exists), { path: "src/Calc.cs", line: 1 });
+    assert.equal(resolveLink("x.ts", files, exists), undefined);
+    assert.equal(resolveLink("../secret.txt", files, exists), undefined);
+  });
+});
 
 describe("proposal shown in the file", () => {
   it("splits the proposal into added, deleted and modified blocks", () => {

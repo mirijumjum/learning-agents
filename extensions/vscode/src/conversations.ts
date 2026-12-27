@@ -27,11 +27,26 @@ export class Conversations {
     this.host.notify();
   }
 
+  /** Something was answered in a conversation that is not the open one any more: say so, with a way to go there. */
+  announceReply(id: string): void {
+    const history = this.host.history;
+    const thread = history.list.find((th) => th.id === id);
+    if (!thread || id === history.current.id) {
+      return;
+    }
+    const open = t("Open the chat");
+    void vscode.window.showInformationMessage(t("The answer is in the chat “{0}”.", thread.title || t("(empty)")), open).then((choice) => {
+      if (choice === open && history.switchTo(id)) {
+        this.host.notify();
+      }
+    });
+  }
+
   /** Deletes a conversation (the open one by default), with a way back in the notification. */
   async remove(id = this.host.history.current.id): Promise<void> {
     const history = this.host.history;
     if (this.host.isBusy) {
-      void vscode.window.showInformationMessage(t("DevFactory is already working: wait or press Cancel."));
+      void vscode.window.showInformationMessage(t("Patogramer is already working: wait or press Cancel."));
       return;
     }
     await this.dropLive(id);
@@ -50,8 +65,12 @@ export class Conversations {
 
   /** Returns true if everything was deleted. */
   async clear(): Promise<boolean> {
+    if (this.host.isBusy) {
+      void vscode.window.showInformationMessage(t("Patogramer is already working: wait or press Cancel."));
+      return false;
+    }
     const clear = t("Clear");
-    const choice = await vscode.window.showWarningMessage(t("Delete every DevFactory conversation of this workspace?"), { modal: true }, clear);
+    const choice = await vscode.window.showWarningMessage(t("Delete every Patogramer conversation of this workspace?"), { modal: true }, clear);
     if (choice !== clear) {
       return false;
     }
@@ -68,7 +87,7 @@ export class Conversations {
     const rename: vscode.QuickInputButton = { iconPath: new vscode.ThemeIcon("edit"), tooltip: t("Rename") };
     const remove: vscode.QuickInputButton = { iconPath: new vscode.ThemeIcon("trash"), tooltip: t("Delete") };
     const picker = vscode.window.createQuickPick<Item>();
-    picker.title = t("DevFactory conversations");
+    picker.title = t("Patogramer conversations");
     picker.placeholder = t("Open a conversation; the buttons rename or delete it");
     picker.matchOnDescription = true;
     const fill = () => {
@@ -126,7 +145,7 @@ export class Conversations {
     const history = this.host.history;
     type Item = vscode.QuickPickItem & { thread: string; entry: string };
     const picker = vscode.window.createQuickPick<Item>();
-    picker.title = t("Search the DevFactory conversations");
+    picker.title = t("Search the Patogramer conversations");
     picker.placeholder = t("Words to look for");
     picker.matchOnDescription = true;
     picker.matchOnDetail = true;
@@ -156,7 +175,7 @@ export class Conversations {
 
   /** Opens the current conversation as a Markdown document. */
   async export(): Promise<void> {
-    const markdown = toMarkdown(this.host.history.current, { you: t("You"), assistant: "DevFactory", untitled: t("DevFactory conversation") });
+    const markdown = toMarkdown(this.host.history.current, { you: t("You"), assistant: "Patogramer", untitled: t("Patogramer conversation") });
     const document = await vscode.workspace.openTextDocument({ language: "markdown", content: markdown });
     await vscode.window.showTextDocument(document, { preview: false });
   }

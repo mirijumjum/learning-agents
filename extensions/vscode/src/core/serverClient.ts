@@ -1,13 +1,13 @@
 import { t } from "./i18n";
 import type {
-  AskRequest, AskResponse, Job, JobRequest, JobSummary, Proposal, ProposeRequest, Review, ReviewRequest, ServerInfo, WhoAmI,
+  AgentRequest, AskRequest, AskResponse, GuidePart, GuideRequest, Job, JobRequest, JobSummary, Proposal, ProposeRequest, Review, ReviewRequest, ServerInfo, ToolCall, WhoAmI,
 } from "./models";
 
 export class ApiError extends Error {
   constructor(
     readonly status: number,
     message: string,
-    /** The server asked for a (new) Foundry sign-in. */
+    /** The server asked for a (new) company sign-in. */
     readonly needsSignIn = false,
   ) {
     super(message);
@@ -22,7 +22,7 @@ export class CancelledError extends Error {
   }
 }
 
-/** What the panel needs from DevFactory: the real server (ServerClient) or the demo (DemoClient). */
+/** What the panel needs from Patogramer: the real server (ServerClient) or the demo (DemoClient). */
 export interface DevFactoryApi {
   readonly baseUrl: string;
   info(signal?: AbortSignal): Promise<ServerInfo>;
@@ -30,8 +30,12 @@ export interface DevFactoryApi {
   ask(request: AskRequest, signal?: AbortSignal): Promise<AskResponse>;
   /** Like ask, calling `onText` with each piece of the answer as it arrives (servers with "ask_stream"). */
   askStream(request: AskRequest, onText: (piece: string) => void, signal?: AbortSignal): Promise<AskResponse>;
+  /** One turn of the agent mode: what it says, or what it wants to do (servers with "agent"). */
+  agentStream(request: AgentRequest, onText: (piece: string) => void, signal?: AbortSignal): Promise<AskResponse>;
   propose(request: ProposeRequest, signal?: AbortSignal): Promise<Proposal>;
   review(request: ReviewRequest, signal?: AbortSignal): Promise<Review>;
+  /** Writes a part of the project guide (servers with "project_guide"). */
+  writeGuide(request: GuideRequest, signal?: AbortSignal): Promise<GuidePart>;
   createJob(request: JobRequest, signal?: AbortSignal): Promise<JobSummary>;
   listJobs(signal?: AbortSignal): Promise<{ jobs: JobSummary[] }>;
   getJob(id: string, signal?: AbortSignal): Promise<Job>;
@@ -40,8 +44,8 @@ export interface DevFactoryApi {
 }
 
 /**
- * Gives the bearer token for the server: the developer's Foundry token (user mode), the API token
- * (service mode) or nothing. `forceRefresh` is true after the server rejected the last one.
+ * Gives the bearer token for the server: the developer's company sign-in, the API token
+ * or nothing. `forceRefresh` is true after the server rejected the last one.
  */
 export type TokenProvider = (forceRefresh: boolean) => Promise<string | undefined>;
 
@@ -62,7 +66,7 @@ export function checkServerUrl(address: string): URL {
   if (url.protocol === "https:" || (url.protocol === "http:" && isLoopback(url))) {
     return url;
   }
-  throw new Error(t("Use https:// for a server on another machine (http:// only for localhost): your token travels in every request."));
+  throw new Error(t("Use https:// for a server on another machine (http:// only for localhost): your sign-in travels in every request."));
 }
 
 /** Talks to the DevFactory server. Never logs or stores the token it sends. */
@@ -94,8 +98,16 @@ export class ServerClient implements DevFactoryApi {
     return this.json("POST", "v1/assist/propose", request, signal);
   }
 
-  async askStream(request: AskRequest, onText: (piece: string) => void, signal?: AbortSignal): Promise<AskResponse> {
-    const response = await this.send("POST", "v1/assist/ask/stream", request, signal, true);
+  askStream(request: AskRequest, onText: (piece: string) => void, signal?: AbortSignal): Promise<AskResponse> {
+    return this.stream("v1/assist/ask/stream", request, onText, signal);
+  }
+
+  agentStream(request: AgentRequest, onText: (piece: string) => void, signal?: AbortSignal): Promise<AskResponse> {
+    return this.stream("v1/assist/agent/stream", request, onText, signal);
+  }
+
+  private async stream(path: string, request: unknown, onText: (piece: string) => void, signal?: AbortSignal): Promise<AskResponse> {
+    const response = await this.send("POST", path, request, signal, true);
     if (!response.body) {
       throw new ApiError(502, t("The server sent an empty answer."));
     }
@@ -107,16 +119,16 @@ export class ServerClient implements DevFactoryApi {
       if (!line.trim()) {
         return undefined;
       }
-      const item = JSON.parse(line) as { delta?: string; done?: boolean; tokens?: number; error?: string; status?: number; auth?: string };
+      const item = JSON.parse(line) as { delta?: string; done?: boolean; tokens?: number; error?: string; status?: number; auth?: string; calls?: ToolCall[] };
       if (item.error) {
         const status = item.status ?? 502;
-        throw new ApiError(status, `${status}: ${item.error}`, item.auth === "foundry" || status === 401);
+        throw new ApiError(status, `${status}: ${item.error}`, item.auth === "sign_in" || status === 401);
       }
       if (item.delta) {
         answer += item.delta;
         onText(item.delta);
       }
-      return item.done ? { answer, tokens: item.tokens ?? 0 } : undefined;
+      return item.done || item.calls ? { answer, tokens: item.tokens ?? 0, ...(item.calls && { calls: item.calls }) } : undefined;
     };
     try {
       for (;;) {
@@ -150,6 +162,10 @@ export class ServerClient implements DevFactoryApi {
 
   review(request: ReviewRequest, signal?: AbortSignal): Promise<Review> {
     return this.json("POST", "v1/assist/review", request, signal);
+  }
+
+  writeGuide(request: GuideRequest, signal?: AbortSignal): Promise<GuidePart> {
+    return this.json("POST", "v1/assist/guide", request, signal);
   }
 
   createJob(request: JobRequest, signal?: AbortSignal): Promise<JobSummary> {
@@ -229,7 +245,7 @@ async function readError(response: Response): Promise<{ message: string; signIn:
   const text = await response.text().catch(() => "");
   try {
     const body = JSON.parse(text) as { error?: string; auth?: string };
-    return { message: `${response.status}: ${body.error ?? text}`, signIn: body.auth === "foundry" };
+    return { message: `${response.status}: ${body.error ?? text}`, signIn: body.auth === "sign_in" };
   } catch {
     return { message: `${response.status}: ${text.slice(0, 300)}`, signIn: false };
   }

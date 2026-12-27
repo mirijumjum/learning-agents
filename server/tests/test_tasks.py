@@ -6,9 +6,11 @@ import zipfile
 import pytest
 from aiohttp.test_utils import TestClient, TestServer
 
+from devfactory.agents import BudgetExceeded
+from devfactory.backends import create_client_factory
 from devfactory.config import ConfigError, Settings, parse_languages
 from devfactory.files import FileProtocolError, parse_files, public_api
-from devfactory.llm import BudgetExceeded, make_client_factory
+from devfactory.jobs import JobStore
 from devfactory.server import create_app
 from devfactory.workflow import run_job, uncovered_criteria
 
@@ -16,13 +18,13 @@ TOKEN = "t" * 32
 
 
 def settings(tmp_path, **changes) -> Settings:
-    base = Settings(provider="mock", data_dir=tmp_path, translate_to=("en", "fr"))
+    base = Settings(mode="demo", data_dir=tmp_path, translate_to=("en", "fr"))
     return dataclasses.replace(base, **changes)
 
 
 def run(tmp_path, **changes):
     config = settings(tmp_path, **changes)
-    return asyncio.run(run_job("add numbers", config, make_client_factory(config), tmp_path / "job", lambda _: None))
+    return asyncio.run(run_job("add numbers", config, create_client_factory(config), tmp_path / "job", lambda _: None))
 
 
 def test_full_chain_fixes_the_bug_and_writes_everything(tmp_path):
@@ -128,3 +130,22 @@ def test_kill_switch(tmp_path):
             assert (await client.post("/v1/jobs", json={"prompt": "x"})).status == 503
 
     asyncio.run(scenario())
+
+
+def test_jobs_survive_a_restart(tmp_path):
+    """Queued jobs run after it; the one that was running is reported as lost."""
+    store = JobStore(tmp_path)
+    for letter, status in (("a", "queued"), ("b", "running")):
+        store.save({"id": letter * 32, "status": status, "created": letter, "user": "ana@company.com",
+                    "prompt": "add", "languages": [], "progress": []})
+
+    async def scenario():
+        async with TestClient(TestServer(create_app(settings(tmp_path)))):
+            for _ in range(200):
+                if store.load("a" * 32)["status"] in ("done", "error"):
+                    break
+                await asyncio.sleep(0.05)
+
+    asyncio.run(scenario())
+    assert store.load("a" * 32)["status"] == "done"
+    assert "restarted" in store.load("b" * 32)["error"]

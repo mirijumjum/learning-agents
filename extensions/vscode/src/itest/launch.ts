@@ -40,7 +40,7 @@ const result = spawnSync(findCode(), [
   `--extensionDevelopmentPath=${extension}`,
   `--extensionTestsPath=${path.join(__dirname, "index.js")}`,
   workspace,
-], { env: { ...process.env, DEVFACTORY_ITEST_OUT: report }, encoding: "utf8", timeout: 180_000 });
+], { env: { ...process.env, DEVFACTORY_ITEST_OUT: report }, encoding: "utf8", timeout: 300_000 });
 
 const text = fs.existsSync(report) ? fs.readFileSync(report, "utf8") : "";
 console.log(text || (result.stdout + result.stderr).slice(-3000));

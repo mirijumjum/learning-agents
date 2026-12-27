@@ -102,7 +102,7 @@ describe("chat history", () => {
     history.add({ role: "user", mode: "edit", text: "Add logging", files: ["src/app.ts"] });
     history.add({ role: "assistant", kind: "proposal", summary: "Adds a logger.", conversation: 1, round: 1, files: [{ path: "src/app.ts", action: "modify", added: 3, removed: 1 }] });
     history.add({ role: "assistant", kind: "check", command: "npm test", exitCode: 0, output: "ok" });
-    const markdown = toMarkdown(history.current, { you: "You", assistant: "DevFactory", untitled: "Untitled" });
+    const markdown = toMarkdown(history.current, { you: "You", assistant: "Patogramer", untitled: "Untitled" });
     assert.match(markdown, /^# Add logging\n/);
     assert.match(markdown, /## You · \d{4}-\d\d-\d\d \d\d:\d\d\n\nAdd logging/);
     assert.match(markdown, /- `src\/app.ts` \(modify, \+3 −1\)/);

@@ -1,14 +1,14 @@
 import { withoutContext } from "./context";
 import { t } from "./i18n";
 import {
-  AskRequest, AskResponse, Job, JobRequest, JobSummary, KINDS, Proposal, ProposeRequest, Review, ReviewRequest, ServerInfo, WhoAmI,
+  AgentRequest, AskRequest, AskResponse, GuidePart, GuideRequest, Job, JobRequest, JobSummary, KINDS, Proposal, ProposeRequest, Review, ReviewRequest, ServerInfo, WhoAmI,
 } from "./models";
 import { CancelledError, DevFactoryApi } from "./serverClient";
 import { COMMITS_FILE, COMMIT_PROMPT, DIFF_FILE, PR_PROMPT, demoCommitMessage, demoPrDescription } from "./gitText";
 import { zip } from "./zip";
 
 /** Marks the comment the demo adds, so a refinement replaces it instead of adding another. */
-export const DEMO_MARKER = "DevFactory demo";
+export const DEMO_MARKER = "Patogramer demo";
 
 type Comment = { start: string; end?: string };
 
@@ -176,11 +176,11 @@ export class DemoClient implements DevFactoryApi {
   ) {}
 
   async info(): Promise<ServerInfo> {
-    return { name: "DevFactory", version: "demo", auth: "demo", enabled: true, kinds: [...KINDS], languages: ["en"], features: ["ask_stream"] };
+    return { name: "DevFactory", version: "demo", mode: "demo", auth: "demo", enabled: true, kinds: [...KINDS], languages: ["en"], features: ["ask_stream", "project_guide", "tools", "agent"], mcp_allowed: ["*"] };
   }
 
   async whoami(): Promise<WhoAmI> {
-    return { user: t("demo"), auth: "demo", provider: "demo", models: { strong: "demo", fast: "demo" } };
+    return { user: t("demo"), auth: "demo", mode: "demo", models: { strong: "demo", fast: "demo" } };
   }
 
   async ask(request: AskRequest, signal?: AbortSignal): Promise<AskResponse> {
@@ -194,7 +194,7 @@ export class DemoClient implements DevFactoryApi {
     }
     return {
       answer: t(
-        "**Demo mode.** This answer is always the same: DevFactory is not connected to a server, so no model has read your code.\n\nWhat you can try:\n\n- **Edit**, **Tests**, **Fix**, **Refactor** and **Document** propose a comment in the open file (above the selection, if there is one). It appears in the file as a green line, with Keep and Discard above it; or write another message to refine it.\n- **Review changes** gives an example finding on your first uncommitted change.\n- **Full task** shows simulated progress and gives you a small zip.\n\nTo use the real agents, turn off demo mode and connect to your DevFactory server.",
+        "**Demo mode.** This answer is always the same: Patogramer is not connected to a server, so no model has read your code.\n\nWhat you can try:\n\n- **Edit**, **Tests**, **Fix**, **Refactor** and **Document** propose a comment in the open file (above the selection, if there is one). It appears in the file as a green line, with Keep and Discard above it; or write another message to refine it.\n- **Review changes** gives an example finding on your first uncommitted change.\n- **Full task** shows simulated progress and gives you a small zip.\n\nTo use the real agents, turn off demo mode and connect to your DevFactory server.",
       ),
       tokens: 0,
     };
@@ -202,11 +202,44 @@ export class DemoClient implements DevFactoryApi {
 
   /** The same answer as ask, a few words at a time, as a model would write it. */
   async askStream(request: AskRequest, onText: (piece: string) => void, signal?: AbortSignal): Promise<AskResponse> {
+    if (request.tools?.includes("search_code") && !request.steps?.length) {
+      // A real search, of the longest word, to show what the model can do by itself.
+      await pause(this.delayMs / 2, signal);
+      const words = withoutContext(request.question).match(/[\p{L}\p{N}_]+/gu) ?? ["TODO"];
+      const query = words.reduce((a, b) => (b.length > a.length ? b : a));
+      return { answer: "", tokens: 0, calls: [{ id: "demo-1", name: "search_code", arguments: { query } }] };
+    }
     const { answer } = await this.ask(request, signal);
     for (const piece of answer.match(/\S+\s*|\s+/g) ?? []) {
       await pause(this.stepMs > 100 ? 12 : 0, signal);
       onText(piece);
     }
+    return { answer, tokens: 0 };
+  }
+
+  /** A small task: a plan, a change and a command, all of them real, to see how the agent works and asks. */
+  async agentStream(request: AgentRequest, onText: (piece: string) => void, signal?: AbortSignal): Promise<AskResponse> {
+    await pause(this.delayMs, signal);
+    const done = request.steps?.length ?? 0;
+    const steps = [t("Look at the project"), t("Change a file"), t("Try it")];
+    const plan = (doing: number) => ({ steps: steps.map((text, i) => ({ text, status: i < doing ? "done" : i === doing ? "doing" : "pending" })) });
+    const file = request.files.find((f) => commentSyntax(f.path));
+    const content = file && addDemoComment(file.path, file.content, withoutContext(request.question), "edit");
+    const change = file && content !== undefined
+      ? { path: file.path, content }
+      : { path: "patogramer-demo.md", content: `# ${DEMO_MARKER}\n\n${t("example proposal, no model was used")}\n` };
+    const script: Array<Array<[string, Record<string, unknown>]>> = [
+      [["update_plan", plan(0)], ["list_files", {}]],
+      [["update_plan", plan(1)], ["write_file", change]],
+      [["update_plan", plan(2)], ["run_command", { command: "git status --short", reason: t("To see what changed") }]],
+      [["update_plan", plan(3)]],
+    ];
+    const calls = request.last ? undefined : script[done]?.map(([name, args], i) => ({ id: `demo-${done}-${i}`, name, arguments: args }));
+    if (calls) {
+      return { answer: "", tokens: 0, calls };
+    }
+    const answer = t("**Demo mode**: no model was used. I made a plan, wrote an example comment in `{0}` and ran a command, all in a separate copy of your project. With a real model, this is where it works until your task is done.", change.path);
+    onText(answer);
     return { answer, tokens: 0 };
   }
 
@@ -236,6 +269,13 @@ export class DemoClient implements DevFactoryApi {
       findings: where ? [{ ...where, severity: "info", message: t("Example finding: click it to go to this line.") }] : [],
       tokens: 0,
     };
+  }
+
+  /** What the notes look like, with the names of the files and nothing else. */
+  async writeGuide(request: GuideRequest, signal?: AbortSignal): Promise<GuidePart> {
+    await pause(this.delayMs / 2, signal);
+    const files = request.files.map((f) => `- \`${f.path}\``).join("\n");
+    return { text: `${t("**Demo mode**: no model read these files. The real notes explain what each one does and how they work together.")}\n\n## Files\n\n${files}`, tokens: 0 };
   }
 
   async createJob(request: JobRequest): Promise<JobSummary> {
@@ -284,7 +324,7 @@ export class DemoClient implements DevFactoryApi {
     const job = this.jobs.get(id);
     return zip([{
       name: "README.txt",
-      content: t("DevFactory demo mode\n\nThis is an example result: no code was generated.\nTask: {0}\n", job?.prompt ?? id),
+      content: t("Patogramer demo mode\n\nThis is an example result: no code was generated.\nTask: {0}\n", job?.prompt ?? id),
     }]);
   }
 }

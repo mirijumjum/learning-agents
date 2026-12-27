@@ -1,111 +1,92 @@
 #!/usr/bin/env bash
-# Prepara la configuracion y arranca DevFactory en este servidor (Ubuntu o Debian con Docker).
+# Prepares the settings and starts DevFactory on this server (Ubuntu or Debian with Docker).
 #
-#   sudo ./scripts/install.sh                     la API y HTTPS, con modelos de Palantir Foundry
-#   sudo ./scripts/install.sh --vllm              lo mismo, con modelos propios en vLLM (solo la primera vez)
-#   sudo ./scripts/install.sh --with-runner       ademas, el runner de GitHub Actions
-#   sudo ./scripts/install.sh --with-sandbox      ademas, ejecutar las pruebas de las tareas completas
+#   sudo ./scripts/install.sh                     the API and HTTPS
+#   sudo ./scripts/install.sh --with-runner       also the GitHub Actions runner
+#   sudo ./scripts/install.sh --with-sandbox      also run the tests of full tasks
 #
-# Se puede ejecutar otra vez sin perder nada: solo crea lo que falta.
+# Run it again after changing the settings: it only creates what is missing and loses nothing.
 source "$(dirname "$0")/common.sh"
 
-template=devfactory
 with_runner=false
 with_sandbox=false
 for arg in "$@"; do
     case $arg in
-        --vllm) template=devfactory-vllm ;;
         --with-runner) with_runner=true ;;
         --with-sandbox) with_sandbox=true ;;
-        -h | --help) sed -n '2,10p' "$0"; exit 0 ;;
-        *) die "Opcion desconocida: $arg" ;;
+        -h | --help) sed -n '2,8p' "$0"; exit 0 ;;
+        *) die "Unknown option: $arg" ;;
     esac
 done
 
-[[ $EUID -eq 0 ]] || die "Ejecutalo con sudo: crea la carpeta de datos y lee la configuracion con secretos."
-command -v docker > /dev/null || die "Falta Docker Engine: https://docs.docker.com/engine/install/"
-docker compose version > /dev/null 2>&1 || die "Falta el plugin docker compose (paquete docker-compose-plugin)."
-command -v openssl > /dev/null || die "Falta openssl."
+[[ $EUID -eq 0 ]] || die "Run it with sudo: it creates the data folder and reads the settings with secrets."
+command -v docker > /dev/null || die "Docker Engine is missing: https://docs.docker.com/engine/install/"
+docker compose version > /dev/null 2>&1 || die "The docker compose plugin is missing (package docker-compose-plugin)."
+command -v openssl > /dev/null || die "openssl is missing."
 
-step "Configuracion"
-[[ -f .env ]] || { cp .env.example .env; echo "Creado .env"; }
+step "Settings"
+[[ -f .env ]] || { cp .env.example .env; echo "Created .env"; }
 for name in devfactory runner; do
     if [[ ! -f config/$name.env ]]; then
-        example=$name
-        [[ $name != devfactory ]] || example=$template
-        install -m 600 "config/$example.env.example" "config/$name.env"
-        echo "Creado config/$name.env"
+        install -m 600 "config/$name.env.example" "config/$name.env"
+        echo "Created config/$name.env"
     fi
     chmod 600 "config/$name.env"
 done
 
 if [[ $(get_var config/devfactory.env DEVFACTORY_API_TOKEN | tr -d '[:space:]' | wc -c) -lt 24 ]]; then
     set_var config/devfactory.env DEVFACTORY_API_TOKEN "$(openssl rand -hex 32)"
-    echo "Generado DEVFACTORY_API_TOKEN"
+    echo "Generated DEVFACTORY_API_TOKEN"
 fi
-# El runner recibe solo el token de la API, nunca el resto de config/devfactory.env.
+# The runner gets only the API token, never the rest of config/devfactory.env.
 set_var config/runner.env DEVFACTORY_API_TOKEN "$(get_var config/devfactory.env DEVFACTORY_API_TOKEN)"
 
-provider=$(get_var config/devfactory.env DEVFACTORY_PROVIDER)
-if [[ $template == devfactory-vllm && $provider != vllm ]]; then
-    die "config/devfactory.env ya existe y no es para vLLM: borralo (guarda antes lo que necesites) o pon DEVFACTORY_PROVIDER=vllm."
-fi
-if grep -qE '^[^#]*(<empresa>|<modelo|<servidor-vllm>)' config/devfactory.env; then
-    die "Rellena config/devfactory.env (direccion de Foundry o de vLLM y los modelos) y vuelve a ejecutar."
-fi
-if [[ $provider == vllm && $(get_var config/devfactory.env DEVFACTORY_VLLM_URL) =~ //(localhost|127\.) ]]; then
-    die "Dentro de Docker, localhost no es esta maquina: pon DEVFACTORY_VLLM_URL=http://host.docker.internal:8000/v1."
-fi
-auth=$(get_var config/devfactory.env DEVFACTORY_FOUNDRY_AUTH)
-if [[ $provider == foundry && ${auth:-service} != user && -z $(get_var config/devfactory.env FOUNDRY_CLIENT_ID) && -z $(get_var config/devfactory.env FOUNDRY_TOKEN) ]]; then
-    die "Con DEVFACTORY_FOUNDRY_AUTH=${auth:-service} el servidor necesita FOUNDRY_CLIENT_ID y FOUNDRY_CLIENT_SECRET en config/devfactory.env (o usa user)."
-fi
-if [[ ${auth:-service} != service && -z $(get_var config/devfactory.env DEVFACTORY_FOUNDRY_OAUTH_CLIENT_ID) ]]; then
-    echo "AVISO: falta DEVFACTORY_FOUNDRY_OAUTH_CLIENT_ID: los desarrolladores no podran iniciar sesion en Foundry desde el IDE."
-fi
-
-step "Carpeta de datos"
+step "Data folder"
 data=$(data_dir)
 mkdir -p "$data"
 chown 10001:10001 "$data"
 chmod 750 "$data"
-echo "$data (propietario uid 10001, el usuario de la API y del sandbox)"
+echo "$data (owner uid 10001, the user of the API and the sandbox)"
 
-profiles=$(get_var .env COMPOSE_PROFILES)
 if $with_runner; then
-    step "Runner de GitHub Actions"
-    [[ ${auth:-service} != user ]] || die "El runner no puede iniciar sesion en Foundry: pon DEVFACTORY_FOUNDRY_AUTH=mixed, FOUNDRY_CLIENT_ID y FOUNDRY_CLIENT_SECRET en config/devfactory.env."
+    step "GitHub Actions runner"
     url=$(get_var config/runner.env RUNNER_URL)
-    [[ $url == https://github.com/* && $url != *"<"* ]] || die "Pon RUNNER_URL en config/runner.env (https://github.com/<org>/<repo>)."
+    [[ $url == https://github.com/* && $url != *"<"* ]] || die "Set RUNNER_URL in config/runner.env (https://github.com/<org>/<repo>)."
     if [[ -z $(get_var config/runner.env RUNNER_TOKEN) ]] && ! docker volume inspect devfactory_runner-state > /dev/null 2>&1; then
-        die "Pon RUNNER_TOKEN en config/runner.env (GitHub -> Settings -> Actions -> Runners -> New self-hosted runner)."
+        die "Set RUNNER_TOKEN in config/runner.env (GitHub -> Settings -> Actions -> Runners -> New self-hosted runner)."
     fi
+    profiles=$(get_var .env COMPOSE_PROFILES)
     [[ ,$profiles, == *,runner,* ]] || set_var .env COMPOSE_PROFILES "${profiles:+$profiles,}runner"
 fi
 
 if $with_sandbox; then
-    step "Sandbox de Docker"
-    echo "AVISO: la API tendra acceso al socket de Docker (equivale a root). Ver compose.sandbox.yaml."
+    step "Docker sandbox"
+    echo "WARNING: the API will have access to the Docker socket (the same as root). See compose.sandbox.yaml."
     set_var .env DOCKER_GID "$(getent group docker | cut -d: -f3)"
     set_var .env COMPOSE_FILE compose.yaml:compose.sandbox.yaml
     docker compose --profile build build sandbox-image
 fi
 
-step "Construir y arrancar"
+step "Build"
 docker compose build
+
+step "Check the settings"
+docker compose run --rm --no-deps devfactory check || die "Fix config/devfactory.env and run this script again."
+
+step "Start"
 docker compose up -d --wait
 
 "$(dirname "$0")/status.sh"
 
+mode=$(get_var config/devfactory.env DEVFACTORY_MODE)
 domain=$(get_var .env DEVFACTORY_DOMAIN)
 cat <<MSG
 
-Listo. Siguientes pasos:
-  1. DNS interno: ${domain} -> la IP de este servidor.
-  2. Certificado de la CA de Caddy para los PC (si usas "tls internal"):
+Done, in ${mode:-demo} mode. Next steps:
+  1. To use real models: fill in config/devfactory.env, set DEVFACTORY_MODE=palantir or local, and run this again.
+  2. Internal DNS: ${domain} -> the IP address of this server.
+  3. Certificate of Caddy's authority for the PCs (with "tls internal"):
        docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt ./devfactory-ca.crt
-  3. En VS Code o Visual Studio: panel de DevFactory -> https://${domain} -> Conectar.
-  4. Sin Foundry (DEVFACTORY_FOUNDRY_AUTH=service), cada desarrollador guarda en la extension el
-     DEVFACTORY_API_TOKEN de config/devfactory.env.
-  5. Copia de seguridad diaria: sudo ./scripts/backup.sh (por ejemplo, en cron).
+  4. In VS Code: Patogramer panel -> https://${domain} -> Connect -> sign in with the company account.
+  5. Daily backup: sudo ./scripts/backup.sh (in cron, for example).
 MSG

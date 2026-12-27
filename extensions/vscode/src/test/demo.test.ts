@@ -46,10 +46,10 @@ describe("demo mode", () => {
   });
 
   it("uses each language's comment syntax and the kind's default text", () => {
-    assert.match(addDemoComment("app.py", "#!/usr/bin/env python\nprint(1)\n", "", "tests")!, /^#!\/usr\/bin\/env python\n# DevFactory demo: .*\(the tests for this code would go here\)\nprint/);
-    assert.match(addDemoComment("Main.xaml", "<?xml version=\"1.0\"?>\n<Window/>\n", "x", "edit")!, /^<\?xml.*\n<!-- DevFactory demo: .* -->\n<Window/);
-    assert.match(addDemoComment("q.sql", "select 1;\n", "x", "edit")!, /^-- DevFactory demo/);
-    assert.match(addDemoComment("site.css", "a{}\n", "*/ evil", "edit")!, /^\/\* DevFactory demo: .*\(\* \/ evil\) \*\/\n/);
+    assert.match(addDemoComment("app.py", "#!/usr/bin/env python\nprint(1)\n", "", "tests")!, /^#!\/usr\/bin\/env python\n# Patogramer demo: .*\(the tests for this code would go here\)\nprint/);
+    assert.match(addDemoComment("Main.xaml", "<?xml version=\"1.0\"?>\n<Window/>\n", "x", "edit")!, /^<\?xml.*\n<!-- Patogramer demo: .* -->\n<Window/);
+    assert.match(addDemoComment("q.sql", "select 1;\n", "x", "edit")!, /^-- Patogramer demo/);
+    assert.match(addDemoComment("site.css", "a{}\n", "*/ evil", "edit")!, /^\/\* Patogramer demo: .*\(\* \/ evil\) \*\/\n/);
     assert.equal(addDemoComment("data.json", "{}", "x", "edit"), undefined);
     assert.deepEqual(commentSyntax("Makefile"), { start: "#" });
     assert.deepEqual(commentSyntax("Thing.unknown"), { start: "//" });

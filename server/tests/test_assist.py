@@ -1,0 +1,170 @@
+"""The IDE assistant, in demo mode."""
+
+import asyncio
+import dataclasses
+import json
+
+import pytest
+from aiohttp.test_utils import TestClient, TestServer
+
+from devfactory import assist
+from devfactory.assist import AssistError, SourceFile, check_repo_path, parse_proposal, parse_review
+from devfactory.config import Settings
+from devfactory.files import FileProtocolError
+from devfactory.server import create_app
+
+CS = "namespace Demo;\n\npublic static class Calc\n{\n    public static int Add(int a, int b) => a - b;\n}\n"
+
+
+# --- Paths and answers ------------------------------------------------------------
+@pytest.mark.parametrize("path", ["src/Calc.cs", "My Project/Foo Bar.cs", "src/Ñandú/Árbol.cs", "a\\b\\c.cs", ".github/x.yml"])
+def test_project_paths_are_accepted(path):
+    assert check_repo_path(path) == path.replace("\\", "/")
+
+
+@pytest.mark.parametrize(
+    "path", ["../x.cs", "/etc/passwd", "C:/x.cs", "a/.git/config", ".GIT/HEAD", "a//b.cs", "a/./b.cs", "a/b.", "x\x00.cs",
+             " a/b.cs/ ", "a/ b /c.cs", "", 3],
+)
+def test_dangerous_paths_are_rejected(path):
+    with pytest.raises(AssistError):
+        check_repo_path(path)
+
+
+def test_proposal_modifies_creates_deletes_and_skips_unchanged():
+    files = [SourceFile("Src/Calc.cs", CS), SourceFile("README.md", "hi\n"), SourceFile("old.txt", "x\n")]
+    answer = (
+        "SUMMARY:\nFixed Add.\n\n"
+        "=== FILE: src/calc.cs ===\n```csharp\n" + CS.replace("a - b", "a + b") + "```\n=== END FILE ===\n"
+        "=== FILE: README.md ===\nhi\n=== END FILE ===\n"
+        "=== FILE: tests/CalcTests.cs ===\n[Fact] public void Adds() {}\n=== END FILE ===\n"
+        "=== DELETE: old.txt ===\n"
+    )
+    proposal = parse_proposal(answer, files)
+
+    assert proposal.summary == "Fixed Add."
+    actions = {c.path: c.action for c in proposal.changes}
+    assert actions == {"Src/Calc.cs": "modify", "tests/CalcTests.cs": "create", "old.txt": "delete"}
+    modified = next(c for c in proposal.changes if c.action == "modify")
+    assert "a + b" in modified.content and "```" not in modified.content
+    assert "-    public static int Add(int a, int b) => a - b;" in modified.diff
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "SUMMARY:\nx\n=== FILE: a.cs ===\nnot closed",
+        "=== FILE: ../evil.cs ===\nx\n=== END FILE ===",
+        "=== DELETE: not-sent.cs ===",
+        "=== FILE: a.cs ===\nx\n=== END FILE ===\n=== FILE: A.cs ===\ny\n=== END FILE ===",
+        "",
+    ],
+)
+def test_unusable_proposals_are_rejected(answer):
+    with pytest.raises(FileProtocolError):
+        parse_proposal(answer, [SourceFile("b.cs", "y\n")])
+
+
+def test_review_findings_are_parsed():
+    review = parse_review(
+        "FINDING: src/Calc.cs:5 | error | Subtracts instead of adding.\n"
+        "FINDING: ../x.cs:1 | info | ignored path\n"
+        "FINDING: src/Calc.cs:2 | WARNING | No test.\n\nSUMMARY:\nOne bug."
+    )
+    assert [(f.path, f.line, f.severity) for f in review.findings] == [("src/Calc.cs", 5, "error"), ("src/Calc.cs", 2, "warning")]
+    assert review.summary.startswith("One bug")
+
+
+# --- The assistant through the HTTP API  ------------------
+def settings(tmp_path, **changes) -> Settings:
+    return dataclasses.replace(Settings(mode="demo", data_dir=tmp_path, translate_to=("en",)), **changes)
+
+
+async def call(app, method, path, body=None):
+    async with TestClient(TestServer(app)) as client:
+        response = await client.request(method, path, json=body)
+        return response.status, await response.json()
+
+
+def test_assistant_endpoints(tmp_path):
+    files = [{"path": "src/Calc.cs", "content": CS}]
+    request = {"instruction": "Fix Add", "kind": "fix", "files": files,
+               "selection": {"path": "src/Calc.cs", "text": "a - b", "start_line": 5, "end_line": 5},
+               "history": [{"instruction": "Explain", "summary": "Done"}]}
+    diff = assist.unified_diff("src/Calc.cs", CS, CS.replace("a - b", "a * b"))
+
+    async def scenario():
+        async with TestClient(TestServer(create_app(settings(tmp_path)))) as client:
+            async def post(path, body):
+                response = await client.post(path, json=body)
+                return response.status, await response.json()
+            return (
+                await post("/v1/assist/ask", {"question": "What does Add do?", "files": files}),
+                await post("/v1/assist/propose", request),
+                await post("/v1/assist/propose", {**request, "instruction": "DEMO-BROKEN"}),
+                await post("/v1/assist/review", {"diff": diff}),
+            )
+
+    ask, propose, retried, review = asyncio.run(scenario())
+    assert ask == (200, {"answer": "Demo answer to: What does Add do?", "tokens": ask[1]["tokens"]})
+    status, body = propose
+    assert status == 200 and body["summary"] == "Demo change."
+    assert [(c["path"], c["action"]) for c in body["changes"]] == [("src/Calc.cs", "modify")]
+    assert body["changes"][0]["content"].endswith("// changed by the demo\n") and body["changes"][0]["diff"]
+    assert retried[0] == 200 and retried[1]["changes"], "the unreadable first answer is retried once"
+    assert review[0] == 200 and review[1]["findings"][0]["path"] == "src/Calc.cs"
+
+
+def test_ask_streams_the_answer_as_it_is_written(tmp_path):
+    files = [{"path": "src/Calc.cs", "content": CS}]
+
+    async def scenario():
+        async with TestClient(TestServer(create_app(settings(tmp_path)))) as client:
+            info = await (await client.get("/v1/info")).json()
+            response = await client.post("/v1/assist/ask/stream", json={"question": "What does Add do?", "files": files})
+            lines = [json.loads(line) for line in (await response.text()).splitlines() if line.strip()]
+            bad = await client.post("/v1/assist/ask/stream", json={"question": ""})
+            return info, response.status, response.headers["Content-Type"], lines, bad.status, await bad.json()
+
+    info, status, content_type, lines, bad_status, bad_body = asyncio.run(scenario())
+    assert "ask_stream" in info["features"]
+    assert status == 200 and content_type.startswith("application/x-ndjson")
+    pieces = [line["delta"] for line in lines if "delta" in line]
+    assert len(pieces) > 1, "the answer arrives in several pieces"
+    assert "".join(pieces) == "Demo answer to: What does Add do?"
+    assert lines[-1]["done"] is True and lines[-1]["tokens"] > 0
+    assert bad_status == 400 and "question" in bad_body["error"], "bad input is refused before streaming"
+
+
+@pytest.mark.parametrize(
+    "pieces, visible",
+    [
+        (["Hello"], "Hello"),
+        (["<think>plan</think>Hi"], "Hi"),
+        (["<thi", "nk>pl", "an</th", "ink>", "Hi ", "there"], "Hi there"),
+        (["a <", "b"], "a <b"),
+        (["x<think>never closed"], "x"),
+        (["before<think>a</think>mid<think>b</think>after"], "beforemidafter"),
+    ],
+)
+def test_think_blocks_are_hidden_even_when_split(pieces, visible):
+    hidden = assist.ThinkFilter()
+    assert "".join(hidden.feed(p) for p in pieces) + hidden.flush() == visible
+
+
+@pytest.mark.parametrize(
+    "path, body",
+    [
+        ("/v1/assist/propose", {"instruction": "x", "files": [{"path": "../a.cs", "content": ""}]}),
+        ("/v1/assist/propose", {"instruction": "x", "files": []}),
+        ("/v1/assist/propose", {"instruction": "x", "kind": "delete-everything", "files": [{"path": "a", "content": ""}]}),
+        ("/v1/assist/propose", {"instruction": "x", "files": [{"path": "a", "content": ""}, {"path": "A", "content": ""}]}),
+        ("/v1/assist/ask", {"question": ""}),
+        ("/v1/assist/ask", {"question": "x", "files": [{"path": "a", "content": "y" * 500}]}),
+        ("/v1/assist/review", {"diff": 3}),
+    ],
+)
+def test_assistant_rejects_bad_requests(tmp_path, path, body):
+    app = create_app(settings(tmp_path, max_context_chars=100))
+    status, answer = asyncio.run(call(app, "POST", path, body))
+    assert status == 400 and answer["error"]

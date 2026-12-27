@@ -1,4 +1,4 @@
-// DevFactory panel: a chat. The history is on top, the message box at the bottom. It draws the state the
+// Patogramer panel: a chat. The history is on top, the message box at the bottom. It draws the state the
 // extension sends; every action is a message back to it. Text from the server is always inserted as text
 // (never as HTML). Texts are in English; the extension sends the translations ("i18n" message).
 (function () {
@@ -12,6 +12,13 @@
   /** The @mention being typed: where it starts in the text, what follows the @, and the suggestions. */
   let mention = null;
   let mentionSeq = 0;
+  /** The messages whose attached files are being shown. */
+  const openClips = new Set();
+  /** The check outputs the developer opened or closed by hand. */
+  const outputs = new Map();
+  /** What is on screen, by name: a piece is built again only when what it shows changes. */
+  const pieces = new Map();
+  let shown = new Set();
 
   const post = (type, extra) => vscode.postMessage(Object.assign({ type }, extra || {}));
   const CHANGE_MODES = ["edit", "tests", "fix", "refactor", "document"];
@@ -39,6 +46,28 @@
     return node;
   }
 
+  /** The piece on screen with this name, or a new one if its inputs changed. */
+  function keep(name, inputs, build) {
+    const key = JSON.stringify([state.language, inputs]);
+    shown.add(name);
+    const old = pieces.get(name);
+    if (old && old.key === key) return old.node;
+    const node = build();
+    pieces.set(name, { key, node });
+    return node;
+  }
+
+  /** Makes `nodes` the children of `parent` without touching those already in place (selection, focus and open lists stay). */
+  function place(parent, nodes) {
+    const wanted = nodes.filter(Boolean);
+    for (const child of [...parent.childNodes]) {
+      if (!wanted.includes(child)) child.remove();
+    }
+    wanted.forEach((node, i) => {
+      if (parent.childNodes[i] !== node) parent.insertBefore(node, parent.childNodes[i] || null);
+    });
+  }
+
   const button = (label, onclick, attrs) => el("button", Object.assign({ type: "button", onclick }, attrs || {}), label);
   const link = (label, onclick, attrs) => el("a", Object.assign({ href: "#", onclick: (e) => { e.preventDefault(); onclick(); } }, attrs || {}), label);
 
@@ -59,15 +88,50 @@
     return template.content;
   }
 
-  /** A small, safe Markdown subset for the answers: fences, `code`, **bold**, headings and lists. */
-  function markdown(text) {
+  /** A paper clip (a constant drawing, as the duck). */
+  function clip() {
+    const template = document.createElement("template");
+    template.innerHTML = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 7.3 7.9 12.4a3 3 0 0 1-4.3-4.3l5.5-5.5a2 2 0 0 1 2.9 2.9l-5.5 5.4a1 1 0 0 1-1.4-1.4l4.9-4.9"/></svg>';
+    return template.content;
+  }
+
+  /** A pencil (a constant drawing, as the duck). */
+  function pencil() {
+    const template = document.createElement("template");
+    template.innerHTML = '<svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.8 2.7l2.5 2.5L5.5 13l-3.2.7.7-3.2z"/></svg>';
+    return template.content;
+  }
+
+  /** A file named in a message: a click opens it. */
+  const fileLink = (e, name, ...content) => link(content.length ? content : name, () => post("openLink", { id: e.id, text: name }), { class: "file-link", title: t("Open {0}", name) });
+
+  /** The text with the names of files as links. */
+  function withLinks(text, e) {
+    const names = (e && e.links) || [];
+    if (!names.length) return [text];
+    const parts = [];
+    // The longest first, so "a.cs:12" wins over "a.cs"; and whole names only.
+    const any = [...names].sort((a, b) => b.length - a.length).map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
+    const pattern = new RegExp(`(?<![\\p{L}\\p{N}_/\\\\.:@-])(?:${any})(?![\\p{L}\\p{N}_])`, "gu");
+    let last = 0;
+    for (const match of text.matchAll(pattern)) {
+      if (match.index > last) parts.push(text.slice(last, match.index));
+      parts.push(fileLink(e, match[0]));
+      last = match.index + match[0].length;
+    }
+    if (last < text.length) parts.push(text.slice(last));
+    return parts;
+  }
+
+  /** A small, safe Markdown subset for the answers: fences, `code`, **bold**, headings, lists and names of files. */
+  function markdown(text, e) {
     const root = el("div", { class: "md" });
     const lines = String(text || "").replace(/\r\n/g, "\n").split("\n");
     let list = null;
     let paragraph = [];
     const flush = () => {
       if (paragraph.length) {
-        root.append(el("p", {}, inline(paragraph.join(" "))));
+        root.append(el("p", {}, inline(paragraph.join(" "), e)));
         paragraph = [];
       }
     };
@@ -89,14 +153,14 @@
       if (heading) {
         flush();
         list = null;
-        root.append(el("h4", {}, inline(heading[2])));
+        root.append(el("h4", {}, inline(heading[2], e)));
       } else if (item) {
         flush();
         if (!list) {
           list = el(/^\s*\d/.test(line) ? "ol" : "ul");
           root.append(list);
         }
-        list.append(el("li", {}, inline(item[1])));
+        list.append(el("li", {}, inline(item[1], e)));
       } else if (!line.trim()) {
         flush();
         list = null;
@@ -109,18 +173,20 @@
     return root;
   }
 
-  function inline(text) {
+  function inline(text, e) {
     const parts = [];
     const pattern = /(`[^`]+`|\*\*[^*]+\*\*)/g;
     let last = 0;
     let match;
     while ((match = pattern.exec(text))) {
-      if (match.index > last) parts.push(text.slice(last, match.index));
+      if (match.index > last) parts.push(...withLinks(text.slice(last, match.index), e));
       const token = match[0];
-      parts.push(token.startsWith("`") ? el("code", {}, token.slice(1, -1)) : el("strong", {}, token.slice(2, -2)));
+      const code = token.slice(1, -1);
+      if (!token.startsWith("`")) parts.push(el("strong", {}, withLinks(token.slice(2, -2), e)));
+      else parts.push(e && e.links && e.links.includes(code) ? fileLink(e, code, el("code", {}, code)) : el("code", {}, code));
       last = match.index + token.length;
     }
-    if (last < text.length) parts.push(text.slice(last));
+    if (last < text.length) parts.push(...withLinks(text.slice(last), e));
     return parts;
   }
 
@@ -128,6 +194,9 @@
     const date = new Date(iso);
     return isNaN(date) ? "" : date.toLocaleTimeString(document.documentElement.lang || undefined, { hour: "2-digit", minute: "2-digit" });
   };
+
+  /** The server's mode, in words. */
+  const modelsOf = (mode) => ({ palantir: "Palantir", local: t("Local model"), demo: t("Server in demo mode") })[mode] || "";
 
   // --- Top bar -----------------------------------------------------------------------------------
   function connection(s) {
@@ -143,21 +212,21 @@
         el("span", { class: "row" },
           button(t("Connect"), () => post("connect"), { class: "small" }),
           button(t("Server…"), () => post("settings"), { class: "secondary small" }),
-          button(t("Try demo mode"), () => post("demo", { value: true }), { class: "secondary small", title: t("Without a server or model: example answers and changes") })));
+          button(t("Try demo mode"), () => post("demo", { value: true }), { class: "secondary small", title: t("Without a server or a model: example answers and changes") })));
     }
     if (c.user) {
-      // With a shared API token everyone is "service": the model says more.
       return el("header", { class: "top" },
-        el("span", { class: "dot on", title: c.model ? c.server + " · " + c.model : c.server }, c.foundry ? c.user : c.model || c.user),
-        c.foundry ? link(t("Sign out"), () => post("signOut")) : null,
+        el("span", { class: "dot on", title: c.server }, c.user),
+        el("span", { class: "muted mode", title: t("The models that answer") }, [modelsOf(c.mode), c.model].filter(Boolean).join(" · ")),
+        c.signIn ? link(t("Sign out"), () => post("signOut")) : null,
         !c.enabled ? el("span", { class: "warning" }, t("The agents are switched off on the server.")) : null);
     }
-    if (c.foundry) {
-      return el("header", { class: "top" },
+    if (c.signIn) {
+      return el("header", { class: "top sign-in" },
         el("span", { class: "dot warn" }, t("Connected to {0}", c.server)),
-        button(t("Sign in to Foundry"), () => post("signIn"), { class: "small" }));
+        button(t("Sign in with your company account"), () => post("signIn"), { class: "small" }));
     }
-    return el("header", { class: "top" },
+    return el("header", { class: "top sign-in" },
       el("span", { class: "dot warn", title: c.server }, t("The API token is missing or wrong")),
       button(t("Save the API token…"), () => post("setApiToken"), { class: "small" }));
   }
@@ -183,38 +252,136 @@
 
   // --- Chat --------------------------------------------------------------------------------------
   function welcome(s) {
+    const file = s.context.active && s.context.active.path;
+    const start = (action, label, hint, needsFile) => el("button", {
+      type: "button",
+      class: `starter mode-${{ explain: "ask" }[action] || action}`,
+      disabled: needsFile && !file,
+      onclick: () => post("starter", { action }),
+    }, el("strong", {}, label), el("span", {}, needsFile && !file ? t("Open a file first") : hint));
     return el("div", { class: "welcome" },
       duck("big"),
       el("h2", {}, t("Hi! What are we doing?")),
-      el("p", {}, t("Ask about your code or ask for a change. Proposed changes appear in the file: green lines are added, red ones removed and yellow ones changed. On every change, Keep or Discard.")),
-      el("p", { class: "hint" }, t("The open file goes with your message. Add more with the + button, or right click a tab or a file → DevFactory.")),
-      el("p", { class: "hint" }, t("Tip: the lightbulb on an error has “DevFactory: fix”. In the file, Alt+Y accepts a block, Alt+N rejects it and Alt+] / Alt+[ move between blocks.")),
+      el("div", { class: "starters" },
+        start("explain", t("Explain this file"), file ? file.split("/").pop() : "", true),
+        start("tests", t("Generate tests"), file ? file.split("/").pop() : "", true),
+        start("review", t("Review my changes"), t("What you have not committed yet"), false),
+        learnStarter(s)),
+      el("p", { class: "hint" }, t("Or write below what you want. Changes appear in the file, in colors, and you decide.")),
       s.connection.connected ? null : el("p", { class: "hint" }, t("Without a server, try demo mode.")));
+  }
+
+  /** Reading the whole repository: it says how long it takes before starting. */
+  function learnStarter(s) {
+    const g = s.guide;
+    const hint = g.reading ? t("Reading it now…") : g.exists ? t("Written on {0}. Only what changed is read", g.updated) : t("It says first how long it takes and the tokens it uses");
+    return el("button", { type: "button", class: "starter mode-learn", disabled: g.reading, onclick: () => post("learnProject") },
+      el("strong", {}, g.exists ? t("Update the project guide") : t("Read the whole repository")), el("span", {}, hint));
   }
 
   function userEntry(s, e) {
     const mode = s.modes.find((m) => m.id === e.mode);
     const special = { check: t("Check"), commit: t("Commit"), pr: t("Pull request") }[e.mode];
     const label = mode ? mode.label : special;
-    return el("div", { class: "msg user", "data-id": e.id },
+    const files = e.files || [];
+    const open = openClips.has(e.id);
+    // Only the text: the color says what was asked for (the tooltip and screen readers, in words).
+    return el("div", { class: `msg user mode-${e.mode}`, "data-id": e.id },
       byline(t("You"), e.time),
-      el("div", { class: "bubble" },
-        label && e.mode !== "ask" ? el("span", { class: "chip mode" }, label) : null,
-        el("div", { class: "text" }, e.text),
-        e.files && e.files.length ? el("div", { class: "attached" }, e.files.map((f) => el("span", { class: "chip file", title: f }, f.split("/").pop()))) : null));
+      el("div", { class: "bubble", title: label },
+        label ? el("span", { class: "sr-only" }, `${label}: `) : null,
+        el("div", { class: "text" }, e.text)),
+      el("div", { class: "under" },
+        mode ? el("button", {
+          type: "button",
+          class: "clip",
+          disabled: Boolean(s.busy),
+          title: t("Edit and send again"),
+          "aria-label": t("Edit and send again"),
+          onclick: () => editAgain(e, label),
+        }, pencil()) : null,
+        files.length ? el("button", {
+          type: "button",
+          class: "clip",
+          "data-clip": e.id,
+          "aria-expanded": open ? "true" : "false",
+          "aria-label": t("Attached files: {0}", files.length),
+          title: files.join("\n"),
+          onclick: () => {
+            if (!openClips.delete(e.id)) openClips.add(e.id);
+            render();
+            const again = document.querySelector(`[data-clip="${CSS.escape(e.id)}"]`);
+            if (again) again.focus();
+          },
+        }, clip(), String(files.length)) : null),
+      files.length && open ? el("ul", { class: "attached" }, files.map((f) => el("li", {}, (e.links || []).includes(f) ? fileLink(e, f) : f))) : null);
+  }
+
+  /** Puts a sent message back in the box, with its mode. What was being written there is kept, above it. */
+  function editAgain(e, label) {
+    const text = e.text === label ? "" : e.text; // sent with no text: the chat shows the mode's name
+    setDraft([draft.trim(), text].filter(Boolean).join("\n"));
+    post("mode", { mode: e.mode });
+    textarea.focus();
+    textarea.setSelectionRange(draft.length, draft.length);
   }
 
   function assistant(e, ...body) {
     return el("div", { class: `msg assistant ${e.kind}`, "data-id": e.id }, duck(),
-      el("div", { class: "body" }, byline("DevFactory", e.time), el("div", { class: "bubble" }, ...body)));
+      el("div", { class: "body" }, byline("Patogramer", e.time), el("div", { class: "bubble" }, ...body)));
   }
 
-  function answerEntry(e) {
+  /** What the model looked at in the project by itself: the last thing while it works, then a list to open. */
+  function lookedAt(e) {
+    if (!e.looked || !e.looked.length) return null;
+    if (e.streaming) return el("p", { class: "looked muted", role: "status" }, e.looked[e.looked.length - 1]);
+    return el("details", { class: "looked" },
+      el("summary", {}, t("What it looked at in the project ({0})", e.looked.length)),
+      el("ul", {}, e.looked.map((what) => el("li", {}, what))));
+  }
+
+  function answerEntry(s, e) {
     if (e.streaming) {
-      return assistant(e, e.text ? markdown(e.text) : null, el("span", { class: "typing", role: "status", "aria-label": t("Writing…") }, el("i"), el("i"), el("i")),
+      return assistant(e, lookedAt(e), e.text ? markdown(e.text, e) : null, el("span", { class: "typing", role: "status", "aria-label": t("Writing…") }, el("i"), el("i"), el("i")),
         el("div", { class: "row end" }, link(t("Stop"), () => post("cancel"))));
     }
-    return assistant(e, markdown(e.text), el("div", { class: "row end" }, link(t("Copy"), () => post("copy", { id: e.id }))));
+    return assistant(e, lookedAt(e), markdown(e.text, e), el("div", { class: "row end" },
+      e.doable ? button(t("Do it in the file"), () => post("doIt", { id: e.id }), { class: "secondary small", disabled: Boolean(s.busy), title: t("Propose in the file the change this answer describes") }) : null,
+      e.doable ? el("span", { class: "grow" }) : null,
+      link(t("Copy"), () => post("copy", { id: e.id }))));
+  }
+
+  /** The agent at work: its plan, what it is doing and what it says. Its changes come in the proposal after it. */
+  function agentEntry(e) {
+    const marks = { done: "✓", doing: "▸", pending: "○" };
+    const names = { done: t("done"), doing: t("in progress"), pending: t("to do") };
+    const plan = e.plan.length ? el("ol", { class: "plan", "aria-label": t("Plan") }, e.plan.map((step) => el("li", { class: step.status },
+      el("span", { class: "mark", title: names[step.status], role: "img", "aria-label": names[step.status] }, marks[step.status]), step.text))) : null;
+    const log = e.looked.length ? el("details", { class: "looked", open: outputs.get(e.id) || false, ontoggle: (event) => outputs.set(e.id, event.target.open) },
+      el("summary", {}, e.streaming ? e.looked[e.looked.length - 1] : t("What it did ({0})", e.looked.length)),
+      el("ul", {}, e.looked.map((what) => el("li", {}, what)))) : null;
+    return assistant(e, plan, log, e.text ? markdown(e.text, e) : null, e.streaming
+      ? el("div", { class: "row" }, el("span", { class: "typing", role: "status", "aria-label": t("Working…") }, el("i"), el("i"), el("i")), el("span", { class: "grow" }),
+        button(t("Stop"), () => post("cancel"), { class: "secondary small", title: t("Stop the agent. What it has done so far is shown for you to decide.") }))
+      : e.text ? el("div", { class: "row end" }, link(t("Copy"), () => post("copy", { id: e.id }))) : null);
+  }
+
+  /** The agent asks something and waits: permission for one thing, or a question. */
+  function promptCard(p) {
+    const comment = p.input ? el("textarea", { class: "comment", rows: "1", "aria-label": p.kind === "question" ? t("Your answer") : t("Why not, or what to do instead"), placeholder: p.kind === "question" ? t("Or write your answer…") : t("If not, say why or what to do instead (optional)") }) : null;
+    const answer = (value) => post("answer", { id: p.id, value, text: comment ? comment.value : "" });
+    const detail = p.detail ? el("pre", { class: "detail", tabindex: "0" }, p.diff
+      ? p.detail.split("\n").map((line) => el("span", { class: /^(\+\+\+|---) /.test(line) ? "" : line.startsWith("+") ? "add" : line.startsWith("-") ? "del" : "" }, `${line}\n`))
+      : p.detail) : null;
+    return el("div", { class: `msg assistant prompt ${p.kind}`, role: "group", "aria-label": p.title }, duck(), el("div", { class: "body" }, byline("Patogramer"), el("div", { class: "bubble" },
+      el("div", { class: "title" }, p.title),
+      p.reason ? el("p", { class: "muted" }, p.reason) : null,
+      detail,
+      p.warning ? el("p", { class: "warning", role: "alert" }, p.warning) : null,
+      comment,
+      el("div", { class: "row" },
+        p.options.map((o, i) => button(o.label, () => answer(o.value), { class: i && p.kind === "permission" ? "secondary" : "" })),
+        p.kind === "question" ? button(t("Send"), () => (comment.value.trim() ? answer("") : comment.focus()), { class: "secondary" }) : null))));
   }
 
   /** Puts back the files of a round, as they were before it. */
@@ -228,7 +395,7 @@
     return assistant(e,
       el("div", { class: "title" }, t("Check"), " ", el("span", { class: `badge ${passed ? "pass" : "fail"}` }, passed ? t("passes") : t("fails ({0})", e.exitCode))),
       el("p", {}, el("code", {}, e.command)),
-      e.output ? el("details", passed ? {} : { open: true }, el("summary", {}, t("Output ({0} lines)", lines)), el("pre", { class: "output" }, e.output)) : el("p", { class: "muted" }, t("No output.")),
+      e.output ? el("details", { open: outputs.has(e.id) ? outputs.get(e.id) : !passed, ontoggle: (event) => outputs.set(e.id, event.target.open) }, el("summary", {}, t("Output ({0} lines)", lines)), el("pre", { class: "output" }, e.output)) : el("p", { class: "muted" }, t("No output.")),
       el("div", { class: "row" },
         passed ? null : button(t("Fix it"), () => post("fixCheck", { id: e.id }), { disabled: Boolean(s.busy), title: t("Ask for a fix with this output") }),
         button(t("Run again"), () => post("runCheck"), { class: "secondary small", disabled: Boolean(s.busy) })));
@@ -238,7 +405,7 @@
     const action = { create: t("new"), modify: t("change"), delete: t("delete") };
     const head = el("div", { class: "title" }, t("Proposal"));
     if (!e.live || !s.proposal) {
-      return assistant(e, head, e.summary ? markdown(e.summary) : null,
+      return assistant(e, head, lookedAt(e), e.summary ? markdown(e.summary, e) : null,
         e.files.length
           ? el("ul", { class: "changes static" }, e.files.map((f) => el("li", {},
             el("span", { class: `badge ${f.action}` }, action[f.action] || f.action),
@@ -272,11 +439,14 @@
         el("div", { class: "change-head" },
           el("span", { class: `badge ${c.action}` }, action[c.action]),
           link(c.path, () => post(inFile ? "showInFile" : "diff", { id: c.id }), { title: c.path }),
-          c.sensitive ? el("span", { class: "badge warn", title: t("CI, settings, dependencies or secrets: you will be asked to confirm") }, t("sensitive")) : null,
+          c.sensitive ? el("span", { class: "badge warn", title: t("CI, settings, dependencies or secrets: never accepted without you") }, t("sensitive")) : null,
           el("span", { class: "counts" }, el("span", { class: "add" }, `+${c.added}`), " ", el("span", { class: "del" }, `−${c.removed}`))),
+        c.status === "pending" && !inFile && c.note ? el("p", { class: "hint why" }, c.note) : null,
         el("div", { class: "change-foot" }, actions));
     });
-    return assistant(e, head, e.summary ? markdown(e.summary) : null,
+    const decided = changes.length - pending;
+    return assistant(e, head, lookedAt(e), e.summary ? markdown(e.summary, e) : null,
+      pending && changes.length > 1 ? el("p", { class: "muted" }, t("{0} of {1} files decided", decided, changes.length)) : null,
       changes.length ? el("ul", { class: "changes" }, rows) : el("p", { class: "muted" }, t("No changes.")),
       pending ? el("div", { class: "row" },
         button(t("Keep all ({0})", pending), () => post("applyAll"), { disabled: Boolean(s.busy) }),
@@ -296,7 +466,7 @@
     return assistant(e,
       el("div", { class: "title" }, t("Review")),
       el("p", { class: "muted" }, e.source),
-      markdown(e.summary),
+      markdown(e.summary, e),
       findings.length
         ? el("ul", { class: "findings" }, findings.map((f) => el("li", {},
           el("span", { class: `badge ${f.severity}` }, f.severity),
@@ -318,166 +488,233 @@
         j.finished ? button(t("Download the result"), () => post("downloadJob")) : button(t("Cancel the task"), () => post("cancelJob"), { class: "secondary" })));
   }
 
+  /** The end of what went wrong or was cancelled: a button to send the message again. */
+  const retry = (s, e) => (e.retry ? button(t("Try again"), () => post("retry"), { class: "secondary small", disabled: Boolean(s.busy) }) : null);
+
   function entry(s, e) {
     if (e.role === "user") return userEntry(s, e);
     switch (e.kind) {
-      case "answer": return answerEntry(e);
+      case "answer": return answerEntry(s, e);
+      case "agent": return agentEntry(e);
       case "proposal": return proposalEntry(s, e);
       case "review": return reviewEntry(e);
       case "job": return jobEntry(s, e);
       case "check": return checkEntry(s, e);
-      case "error": return assistant(e, el("p", { class: "error", role: "alert" }, e.text));
-      default: return el("div", { class: "note" }, el("span", {}, e.text));
+      case "error": return assistant(e, el("p", { class: "error", role: "alert" }, e.text), retry(s, e));
+      default: return el("div", { class: "note", "data-id": e.id }, el("span", {}, e.text), retry(s, e));
     }
   }
 
+  /** What a message shows besides itself, to know when to draw it again. */
+  function around(s, e) {
+    if (e.role === "user") return [openClips.has(e.id), Boolean(s.busy)];
+    if (e.kind === "proposal") return e.live ? [s.proposal, Boolean(s.busy), s.check] : [];
+    if (e.kind === "job") return e.live ? [s.job] : [];
+    return [Boolean(s.busy)];
+  }
+
+  const chatBox = el("main", { id: "chat", class: "chat", "aria-live": "polite" });
   function chat(s) {
-    const box = el("main", { id: "chat", class: "chat" });
-    if (!s.history.length && !s.busy) box.append(welcome(s));
-    for (const e of s.history) box.append(entry(s, e));
+    const list = [];
+    if (!s.history.length && !s.busy) {
+      list.push(keep("welcome", [s.context.active && s.context.active.path, s.connection.connected, s.guide], () => welcome(s)));
+    }
+    for (const e of s.history) list.push(keep(`entry ${e.id}`, [e, around(s, e)], () => entry(s, e)));
     if (s.jobs) {
-      box.append(el("div", { class: "msg assistant" }, duck(), el("div", { class: "body" }, byline("DevFactory"), el("div", { class: "bubble" },
+      list.push(keep("jobs", s.jobs, () => el("div", { class: "msg assistant" }, duck(), el("div", { class: "body" }, byline("Patogramer"), el("div", { class: "bubble" },
         el("div", { class: "title" }, t("My tasks")),
         s.jobs.length ? el("ul", { class: "jobs" }, s.jobs.map((j) => el("li", {},
           link((j.prompt || j.id).slice(0, 80), () => post("followJob", { id: j.id, prompt: j.prompt || "" })),
-          el("span", { class: `badge ${j.status}` }, j.status)))) : el("p", { class: "muted" }, t("None."))))));
+          el("span", { class: `badge ${j.status}` }, j.status)))) : el("p", { class: "muted" }, t("None.")))))));
     }
     const last = s.history[s.history.length - 1];
     if (s.busy && !(last && last.streaming)) {
-      box.append(el("div", { class: "msg assistant busy", role: "status" }, duck(),
-        el("div", { class: "body" }, byline("DevFactory"), el("div", { class: "bubble" },
+      list.push(keep("busy", s.busy, () => el("div", { class: "msg assistant busy", role: "status" }, duck(),
+        el("div", { class: "body" }, byline("Patogramer"), el("div", { class: "bubble" },
           el("span", { class: "typing" }, el("i"), el("i"), el("i")), el("span", { class: "muted" }, s.busy),
-          button(t("Cancel"), () => post("cancel"), { class: "secondary small" })))));
+          button(t("Cancel"), () => post("cancel"), { class: "secondary small" }))))));
     }
-    return box;
+    if (s.prompt) list.push(keep("prompt", s.prompt, () => promptCard(s.prompt)));
+    place(chatBox, list);
+    return chatBox;
   }
 
   // --- Composer ----------------------------------------------------------------------------------
+  // The box and its text area are made once: redrawing around them keeps the cursor, the undo history and any drag.
+  const textarea = el("textarea", {
+    id: "input",
+    rows: 1,
+    "aria-autocomplete": "list",
+    "aria-controls": "mentions",
+    oninput: (e) => {
+      setDraft(e.target.value);
+      findMention(e.target);
+    },
+    onkeydown: (e) => {
+      if (mention && mention.items.length) {
+        if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+          e.preventDefault();
+          const n = mention.items.length;
+          mention.index = (mention.index + (e.key === "ArrowDown" ? 1 : n - 1)) % n;
+          render();
+          return;
+        }
+        if ((e.key === "Enter" || e.key === "Tab") && !e.isComposing) {
+          e.preventDefault();
+          chooseMention(mention.items[mention.index]);
+          return;
+        }
+        if (e.key === "Escape") {
+          e.preventDefault();
+          mention = null;
+          render();
+          return;
+        }
+      }
+      if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+        e.preventDefault();
+        send();
+      }
+    },
+    onblur: () => {
+      // Let a click on a suggestion arrive first.
+      setTimeout(() => {
+        if (mention && document.activeElement && document.activeElement.id !== "input") {
+          mention = null;
+          render();
+        }
+      }, 150);
+    },
+  });
+  textarea.value = draft;
+  window.addEventListener("resize", () => grow(textarea));
+
+  /** Changes the text being written, also on screen. */
+  function setDraft(text) {
+    draft = text;
+    vscode.setState({ draft });
+    if (textarea.value !== text) textarea.value = text;
+    grow(textarea);
+  }
+
+  const box = el("div", {
+    class: "box",
+    ondragover: (e) => {
+      e.preventDefault();
+      box.classList.add("drop");
+    },
+    ondragleave: () => box.classList.remove("drop"),
+    ondrop: (e) => {
+      e.preventDefault();
+      box.classList.remove("drop");
+      const uris = droppedUris(e.dataTransfer);
+      if (uris.length) post("dropFiles", { uris });
+    },
+  });
+  const footer = el("footer", { class: "composer" });
+
   function composer(s) {
     const mode = s.modes.find((m) => m.id === s.mode) || s.modes[0];
-    const refining = s.proposal && s.proposal.changes.some((c) => c.status === "pending") && CHANGE_MODES.includes(s.mode);
-    const textarea = el("textarea", {
-      id: "input",
-      rows: 1,
-      placeholder: refining ? t("Write another instruction to refine the proposal…") : mode.placeholder,
-      "aria-label": t("Message (@ adds a file)"),
-      "aria-autocomplete": "list",
-      "aria-controls": "mentions",
-      "aria-expanded": mention && mention.items.length ? "true" : "false",
-      "aria-activedescendant": mention && mention.items.length ? `mention-${mention.index}` : undefined,
-      oninput: (e) => {
-        draft = e.target.value;
-        vscode.setState({ draft });
-        grow(e.target);
-        findMention(e.target);
-      },
-      onkeydown: (e) => {
-        if (mention && mention.items.length) {
-          if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-            e.preventDefault();
-            const n = mention.items.length;
-            mention.index = (mention.index + (e.key === "ArrowDown" ? 1 : n - 1)) % n;
-            render();
-            return;
-          }
-          if ((e.key === "Enter" || e.key === "Tab") && !e.isComposing) {
-            e.preventDefault();
-            chooseMention(mention.items[mention.index]);
-            return;
-          }
-          if (e.key === "Escape") {
-            e.preventDefault();
-            mention = null;
-            render();
-            return;
-          }
-        }
-        if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
-          e.preventDefault();
-          send();
-        }
-      },
-      onblur: () => {
-        // Let a click on a suggestion arrive first.
-        setTimeout(() => {
-          if (mention && document.activeElement && document.activeElement.id !== "input") {
-            mention = null;
-            render();
-          }
-        }, 150);
-      },
-    });
-    textarea.value = draft;
+    const refining = Boolean(s.proposal && s.proposal.changes.some((c) => c.status === "pending") && CHANGE_MODES.includes(s.mode));
+    const suggesting = Boolean(mention && mention.items.length);
+    textarea.placeholder = refining ? t("Write another instruction to refine the proposal…") : mode.placeholder;
+    textarea.setAttribute("aria-label", t("Message (@ adds a file)"));
+    textarea.setAttribute("aria-expanded", String(suggesting));
+    if (suggesting) textarea.setAttribute("aria-activedescendant", `mention-${mention.index}`);
+    else textarea.removeAttribute("aria-activedescendant");
 
+    const sends = !["review", "job"].includes(s.mode);
+    place(box, [
+      sends ? keep("chips", [s.context.active, s.context.includeActive, s.context.files, s.related, s.failure, s.guide, s.explore, s.mode], () => contextChips(s)) : null,
+      suggesting ? keep("mentions", [mention.items, mention.index], mentionList) : null,
+      textarea,
+      sends ? keep("meter", [s.context.size, s.related], () => sizeMeter(s) || el("span", { hidden: true })) : null,
+      keep("bar", [s.modes, s.mode, s.proposalMode, s.agentPermissions, Boolean(s.busy), refining], () => bar(s, refining)),
+    ]);
+    place(footer, [
+      s.error ? keep("error", s.error, () => el("p", { class: "error", role: "alert" }, s.error)) : null,
+      keep("status", s.status, () => el("p", { class: "status", role: "status", "aria-live": "polite" }, s.status || "")),
+      box,
+    ]);
+    return footer;
+  }
+
+  /** What goes with the message: the open file, the ones added, the related ones and the last failed command. */
+  function contextChips(s) {
     const ctx = s.context;
     const chips = el("div", { class: "context" });
-    if (!["review", "job"].includes(s.mode)) {
-      if (ctx.active) {
-        chips.append(el("button", {
-          type: "button",
-          class: `chip file active ${ctx.includeActive ? "on" : "off"}`,
-          "aria-pressed": ctx.includeActive ? "true" : "false",
-          "aria-label": t("Send the open file: {0}", ctx.active.path),
-          title: ctx.includeActive ? t("The open file goes with your message (click to leave it out)") : t("The open file is left out (click to send it)"),
-          onclick: () => post("includeActive", { value: !ctx.includeActive }),
-        }, el("span", { "aria-hidden": "true" }, ctx.includeActive ? "◉ " : "○ "), ctx.active.path.split("/").pop(), ctx.active.selection ? ` :${ctx.active.selection}` : ""));
-      }
-      for (const f of ctx.files) {
-        if (ctx.active && ctx.includeActive && f.path === ctx.active.path) continue;
-        const about = f.other ? t("In another repository than the open file: it is not sent") : f.secret ? t("May hold secrets: you will be asked before it is sent") : "";
-        chips.append(el("span", { class: `chip file${f.secret ? " secret" : ""}${f.other ? " other" : ""}`, role: "group", "aria-label": about ? `${f.path}, ${about}` : f.path, title: about ? `${f.path} — ${about}` : f.path },
-          f.path.split("/").pop(),
-          button("✕", () => post("removeFile", { path: f.path }), { class: "x", title: t("Remove {0}", f.path), "aria-label": t("Remove {0}", f.path) })));
-      }
-      chips.append(button("+", () => post("pickFiles"), { class: "chip add", title: t("Add files (several at once)"), "aria-label": t("Add files (several at once)") }));
-      if (ctx.active && s.mode !== "job") {
-        chips.append(el("button", {
-          type: "button",
-          class: `chip extra ${s.related ? "on" : "off"}`,
-          "aria-pressed": s.related ? "true" : "false",
-          title: s.related ? t("Also sends the files the code near the cursor uses (click to stop)") : t("Only the files above are sent (click to add the related ones)"),
-          onclick: () => post("includeRelated", { value: !s.related }),
-        }, el("span", { "aria-hidden": "true" }, s.related ? "◉ " : "○ "), t("related files")));
-      }
-      if (s.failure) {
-        chips.append(el("button", {
-          type: "button",
-          class: `chip extra failure ${s.failure.include ? "on" : "off"}`,
-          "aria-pressed": s.failure.include ? "true" : "false",
-          title: s.failure.include ? t("The output of “{0}” goes with your message (click to leave it out)", s.failure.command) : t("Click to send the output of “{0}”", s.failure.command),
-          onclick: () => post("includeTerminal", { value: !s.failure.include }),
-        }, el("span", { "aria-hidden": "true" }, s.failure.include ? "◉ " : "○ "), t("failed: {0}", s.failure.command.length > 28 ? s.failure.command.slice(0, 27) + "…" : s.failure.command)));
-      }
+    if (ctx.active) {
+      chips.append(el("button", {
+        type: "button",
+        class: `chip file active ${ctx.includeActive ? "on" : "off"}`,
+        "aria-pressed": ctx.includeActive ? "true" : "false",
+        "aria-label": t("Send the open file: {0}", ctx.active.path),
+        title: ctx.includeActive ? t("The open file goes with your message (click to leave it out)") : t("The open file is left out (click to send it)"),
+        onclick: () => post("includeActive", { value: !ctx.includeActive }),
+      }, el("span", { "aria-hidden": "true" }, ctx.includeActive ? "◉ " : "○ "), ctx.active.path.split("/").pop(), ctx.active.selection ? ` :${ctx.active.selection}` : ""));
     }
+    for (const f of ctx.files) {
+      if (ctx.active && ctx.includeActive && f.path === ctx.active.path) continue;
+      const about = f.other ? t("In another repository than the open file: it is not sent") : f.secret ? t("May hold secrets: you will be asked before it is sent") : "";
+      chips.append(el("span", { class: `chip file${f.secret ? " secret" : ""}${f.other ? " other" : ""}`, role: "group", "aria-label": about ? `${f.path}, ${about}` : f.path, title: about ? `${f.path} — ${about}` : f.path },
+        f.path.split("/").pop(),
+        button("✕", () => post("removeFile", { path: f.path }), { class: "x", title: t("Remove {0}", f.path), "aria-label": t("Remove {0}", f.path) })));
+    }
+    chips.append(button("+", () => post("pickFiles"), { class: "chip add", title: t("Add files (several at once)"), "aria-label": t("Add files (several at once)") }));
+    if (ctx.active) {
+      chips.append(el("button", {
+        type: "button",
+        class: `chip extra ${s.related ? "on" : "off"}`,
+        "aria-pressed": s.related ? "true" : "false",
+        title: s.related ? t("Also sends the files the code near the cursor uses (click to stop)") : t("Only the files above are sent (click to add the related ones)"),
+        onclick: () => post("includeRelated", { value: !s.related }),
+      }, el("span", { "aria-hidden": "true" }, s.related ? "◉ " : "○ "), t("related files")));
+    }
+    if (s.explore.available && s.mode !== "agent") { // the agent always does
+      const on = s.explore.on;
+      chips.append(el("button", {
+        type: "button",
+        class: `chip extra ${on ? "on" : "off"}`,
+        "aria-pressed": on ? "true" : "false",
+        title: on
+          ? t("Patogramer can search and read the project by itself, never files that may hold secrets (click to allow only what you send)")
+          : t("Patogramer only sees what you send (click to let it search and read the project)"),
+        onclick: () => post("explore", { value: !on }),
+      }, el("span", { "aria-hidden": "true" }, on ? "◉ " : "○ "), t("explore the project")));
+    }
+    if (s.guide.exists) {
+      const on = s.guide.include;
+      chips.append(el("button", {
+        type: "button",
+        class: `chip extra ${on ? "on" : "off"}`,
+        "aria-pressed": on ? "true" : "false",
+        title: on ? t("What Patogramer knows about the whole project goes with your message (guide of {0}; click to leave it out)", s.guide.updated) : t("The project guide is left out (click to send it)"),
+        onclick: () => post("includeGuide", { value: !on }),
+      }, el("span", { "aria-hidden": "true" }, on ? "◉ " : "○ "), t("project guide")));
+    }
+    if (s.failure) {
+      chips.append(el("button", {
+        type: "button",
+        class: `chip extra failure ${s.failure.include ? "on" : "off"}`,
+        "aria-pressed": s.failure.include ? "true" : "false",
+        title: s.failure.include ? t("The output of “{0}” goes with your message (click to leave it out)", s.failure.command) : t("Click to send the output of “{0}”", s.failure.command),
+        onclick: () => post("includeTerminal", { value: !s.failure.include }),
+      }, el("span", { "aria-hidden": "true" }, s.failure.include ? "◉ " : "○ "), t("failed: {0}", s.failure.command.length > 28 ? s.failure.command.slice(0, 27) + "…" : s.failure.command)));
+    }
+    return chips;
+  }
 
-    const select = el("select", { "aria-label": t("Mode"), onchange: (e) => post("mode", { mode: e.target.value }), disabled: Boolean(s.busy) },
+  /** The mode, who decides on its changes and the send button. */
+  function bar(s, refining) {
+    const select = el("select", { class: `mode-select mode-${s.mode}`, "aria-label": t("Mode"), title: t("Mode"), onchange: (e) => post("mode", { mode: e.target.value }), disabled: Boolean(s.busy) },
       s.modes.map((m) => el("option", { value: m.id, selected: m.id === s.mode }, m.label)));
-    const actions = el("div", { class: "bar" }, select, el("span", { class: "grow" }));
+    const actions = el("div", { class: "bar" }, select, CHANGE_MODES.includes(s.mode) ? acceptChoice(s) : s.mode === "agent" ? permissionChoice(s) : null, el("span", { class: "grow" }));
     if (s.mode === "job") actions.append(button(t("My tasks"), () => post("listJobs"), { class: "secondary small" }));
     actions.append(s.busy
       ? button("■", () => post("cancel"), { class: "send", title: t("Cancel"), "aria-label": t("Cancel") })
       : button("➤", send, { class: "send", title: `${refining ? t("Refine") : t("Send")} (Enter)`, "aria-label": refining ? t("Refine") : t("Send") }));
 
-    const box = el("div", {
-      class: "box",
-      ondragover: (e) => {
-        e.preventDefault();
-        e.currentTarget.classList.add("drop");
-      },
-      ondragleave: (e) => e.currentTarget.classList.remove("drop"),
-      ondrop: (e) => {
-        e.preventDefault();
-        e.currentTarget.classList.remove("drop");
-        const uris = droppedUris(e.dataTransfer);
-        if (uris.length) post("dropFiles", { uris });
-      },
-    }, chips, mentionList(), textarea, !["review", "job"].includes(s.mode) ? sizeMeter(s) : null, actions);
-
-    return el("footer", { class: "composer" },
-      s.error ? el("p", { class: "error", role: "alert" }, s.error) : null,
-      el("p", { class: "status", role: "status", "aria-live": "polite" }, s.status || ""),
-      CHANGE_MODES.includes(s.mode) ? acceptChoice(s) : null,
-      box);
+    return actions;
   }
 
   /** How much the message would send: characters, about how many tokens, and the limit. */
@@ -522,21 +759,16 @@
 
   function chooseMention(item) {
     if (!mention || !item) return;
-    const box = document.getElementById("input");
-    const text = box ? box.value : draft;
+    const text = textarea.value;
     const end = mention.start + 1 + mention.query.length;
     const insert = `@${item.label} `;
-    draft = text.slice(0, mention.start) + insert + text.slice(end);
-    vscode.setState({ draft });
+    setDraft(text.slice(0, mention.start) + insert + text.slice(end));
     const caret = mention.start + insert.length;
     mention = null;
     post("addMention", { full: item.full });
     render();
-    const input = document.getElementById("input");
-    if (input) {
-      input.focus();
-      input.setSelectionRange(caret, caret);
-    }
+    textarea.focus();
+    textarea.setSelectionRange(caret, caret);
   }
 
   function mentionList() {
@@ -570,21 +802,45 @@
     return list.split(/\r?\n/).map((line) => line.trim()).filter((line) => line && !line.startsWith("#"));
   }
 
-  /** Review every block in the file, or accept everything at once. */
+  /** Who decides on the changes: you, block by block, or nobody (they are written at once). */
   function acceptChoice(s) {
-    const option = (value, label, title) => el("button", {
-      type: "button",
-      class: s.proposalMode === value ? "on" : "",
-      "aria-pressed": s.proposalMode === value ? "true" : "false",
-      title,
-      onclick: () => post("proposalMode", { value }),
-    }, label);
-    return el("div", { class: "accept-choice", role: "group", "aria-label": t("What to do with the changes") },
-      el("span", { class: "muted" }, t("Changes:")),
-      el("span", { class: "segmented" },
-        option("review", t("Review each one"), t("They appear in the file in green, red and yellow; accept or reject every block")),
-        option("auto", t("Accept everything"), t("They are written into the files at once (Ctrl+Z undoes them)"))),
-      s.proposalMode === "diff" ? el("span", { class: "muted", title: t("Setting DevFactory: Proposal Mode") }, t("(now: only the diff)")) : null);
+    const titles = {
+      review: t("The changes appear in the file in green, red and yellow, and you keep or discard each one"),
+      auto: t("The changes are written into the files at once (Ctrl+Z undoes them). Sensitive files wait for you"),
+      diff: t("The changes are only listed, to check their diff (setting devfactory.proposalMode)"),
+    };
+    const option = (value, label) => el("option", { value, selected: s.proposalMode === value, title: titles[value] }, label);
+    return el("select", {
+      class: "accept-choice",
+      "aria-label": t("What to do with the changes"),
+      title: titles[s.proposalMode],
+      disabled: Boolean(s.busy),
+      onchange: (e) => post("proposalMode", { value: e.target.value }),
+    },
+    option("review", t("HITL · Human in the loop")),
+    option("auto", t("Auto")),
+    s.proposalMode === "diff" ? option("diff", t("Only the diff")) : null);
+  }
+
+  /** Whether the agent asks before each thing, or works on its own. */
+  function permissionChoice(s) {
+    const titles = {
+      ask: t("It asks you before each change, command and external tool, and you decide on the result"),
+      auto: t("It never asks. It works in a separate copy, refuses risky commands and writes the result if the check passes"),
+    };
+    return el("select", {
+      class: `accept-choice ${s.agentPermissions === "auto" ? "unattended" : ""}`,
+      "aria-label": t("Permissions of the agent"),
+      title: titles[s.agentPermissions],
+      disabled: Boolean(s.busy),
+      onchange: (e) => {
+        const value = e.target.value;
+        e.target.value = s.agentPermissions; // until the extension says it has changed: it may ask first
+        post("agentPermissions", { value });
+      },
+    },
+    el("option", { value: "ask", selected: s.agentPermissions === "ask", title: titles.ask }, t("Ask permission")),
+    el("option", { value: "auto", selected: s.agentPermissions === "auto", title: titles.auto }, t("Without asking")));
   }
 
   function grow(box) {
@@ -593,16 +849,9 @@
   }
 
   function send() {
-    const box = document.getElementById("input");
-    const text = box ? box.value : draft;
-    if (state && state.busy) return;
-    post("send", { text });
-    draft = "";
-    vscode.setState({ draft });
-    if (box) {
-      box.value = "";
-      grow(box);
-    }
+    if (!state || state.busy) return;
+    post("send", { text: textarea.value });
+    setDraft("");
   }
 
   function render() {
@@ -610,29 +859,30 @@
       app.replaceChildren(el("p", { class: "status" }, t("Loading…")));
       return;
     }
-    const oldChat = document.getElementById("chat");
-    const atBottom = !oldChat || oldChat.scrollHeight - oldChat.scrollTop - oldChat.clientHeight < 40;
-    const oldTop = oldChat ? oldChat.scrollTop : 0;
-    const focused = document.activeElement && document.activeElement.id === "input";
-    const selection = focused ? [document.activeElement.selectionStart, document.activeElement.selectionEnd] : null;
-
-    app.replaceChildren(connection(state), threadBar(state), chat(state), composer(state));
-
-    const box = document.getElementById("input");
-    grow(box);
-    if (focused) {
-      box.focus();
-      box.setSelectionRange(selection[0], selection[1]);
+    const first = !chatBox.isConnected;
+    const atBottom = first || chatBox.scrollHeight - chatBox.scrollTop - chatBox.clientHeight < 40;
+    shown = new Set();
+    place(app, [
+      keep("connection", state.connection, () => connection(state)),
+      keep("thread", [state.thread, Boolean(state.history.length), Boolean(state.busy)], () => threadBar(state)),
+      chat(state),
+      composer(state),
+    ]);
+    for (const name of [...pieces.keys()]) {
+      if (!shown.has(name)) pieces.delete(name);
     }
-    const newChat = document.getElementById("chat");
-    const count = state.history.length + (state.busy ? 1 : 0);
-    newChat.scrollTop = atBottom || count !== lastCount ? newChat.scrollHeight : oldTop;
+    if (first) grow(textarea);
+
+    const count = state.history.length + (state.busy ? 1 : 0) + (state.prompt ? 1 : 0);
+    if (atBottom || count !== lastCount) chatBox.scrollTop = chatBox.scrollHeight;
     lastCount = count;
     if (state.focus) {
-      const target = newChat.querySelector(`[data-id="${CSS.escape(state.focus)}"]`);
+      const target = chatBox.querySelector(`[data-id="${CSS.escape(state.focus)}"]`);
+      state.focus = undefined; // once: not again when only the panel redraws
       if (target) {
         target.scrollIntoView({ block: "center" });
         target.classList.add("flash");
+        target.addEventListener("animationend", () => target.classList.remove("flash"), { once: true });
       }
     }
   }
@@ -653,12 +903,13 @@
       state = message.state;
       render();
     } else if (message.type === "input") {
-      draft = message.text || "";
-      vscode.setState({ draft });
-      render();
-      const box = document.getElementById("input");
-      if (box) box.focus();
-      if (message.send) send();
+      // From a menu: what was being written stays in the box, unless the menu brings its own text to edit.
+      if (message.send) {
+        if (!state || !state.busy) post("send", { text: message.text || "" });
+      } else if (message.text) {
+        setDraft(message.text);
+      }
+      textarea.focus();
     }
   });
 

@@ -2,8 +2,9 @@ import * as fs from "node:fs";
 import * as vscode from "vscode";
 import { DiagnosticActions, DiagnosticRequest } from "./codeActions";
 import { Controller, ModeId } from "./controller";
-import { Language, pickLanguage, setLanguage, t } from "./core/i18n";
+import { Language, pickLanguage, setLanguage } from "./core/i18n";
 import { ProposalContentProvider } from "./editorOps";
+import { explainText } from "./host";
 import { InlineChat } from "./inlineChat";
 import { PanelView } from "./panelView";
 
@@ -34,6 +35,7 @@ export function activate(context: vscode.ExtensionContext): DevFactoryExtension 
   let messages = loadLanguage(context.extensionUri);
   const controller = new Controller(context);
   const panel = new PanelView(context.extensionUri, controller, () => messages);
+  controller.isPanelVisible = () => panel.visible;
   const inlineChat = new InlineChat(controller, context.extensionUri);
 
   /** Opens the panel in a mode; `send` runs it at once with `text`. */
@@ -57,7 +59,10 @@ export function activate(context: vscode.ExtensionContext): DevFactoryExtension 
     }),
     vscode.commands.registerCommand("devfactory.openPanel", () => panel.reveal()),
     vscode.commands.registerCommand("devfactory.ask", open("ask")),
-    vscode.commands.registerCommand("devfactory.explain", open("ask", () => t("Explain what this code does, step by step, and point out possible problems."), true)),
+    vscode.commands.registerCommand("devfactory.explain", open("ask", explainText, true)),
+    vscode.commands.registerCommand("devfactory.agent", open("agent")),
+    vscode.commands.registerCommand("devfactory.forgetPermissions", () => controller.forgetPermissions()),
+    vscode.commands.registerCommand("devfactory.projectNotes", () => controller.openNotes()),
     vscode.commands.registerCommand("devfactory.propose", open("edit")),
     vscode.commands.registerCommand("devfactory.tests", open("tests", undefined, true)),
     vscode.commands.registerCommand("devfactory.fix", open("fix")),
@@ -92,6 +97,7 @@ export function activate(context: vscode.ExtensionContext): DevFactoryExtension 
       await panel.reveal();
       await controller.runCheck();
     }),
+    vscode.commands.registerCommand("devfactory.learnProject", () => controller.learnProject()),
     vscode.commands.registerCommand("devfactory.conversations", () => controller.pickConversation()),
     vscode.commands.registerCommand("devfactory.searchHistory", () => controller.searchHistory()),
     vscode.commands.registerCommand("devfactory.exportConversation", () => controller.exportConversation()),

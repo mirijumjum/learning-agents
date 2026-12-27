@@ -4,7 +4,7 @@ import type { Controller } from "./controller";
 
 type Messages = () => { language: string; bundle: Record<string, string> };
 
-/** The DevFactory panel in the side bar: a webview that draws the controller's state. */
+/** The Patogramer panel in the side bar: a webview that draws the controller's state. */
 export class PanelView implements vscode.WebviewViewProvider, vscode.Disposable {
   static readonly id = "devfactory.panel";
   private view: vscode.WebviewView | undefined;
@@ -20,6 +20,10 @@ export class PanelView implements vscode.WebviewViewProvider, vscode.Disposable 
       controller.onDidChange(() => this.postState()),
       controller.onDidPost((message) => void this.view?.webview.postMessage(message)),
     ];
+  }
+
+  get visible(): boolean {
+    return Boolean(this.view?.visible);
   }
 
   dispose(): void {
@@ -86,10 +90,10 @@ export class PanelView implements vscode.WebviewViewProvider, vscode.Disposable 
 <meta http-equiv="Content-Security-Policy" content="${csp}">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <link href="${style}" rel="stylesheet">
-<title>DevFactory</title>
+<title>Patogramer</title>
 </head>
 <body>
-<div id="app" aria-live="polite"></div>
+<div id="app"></div>
 <script nonce="${nonce}" src="${script}"></script>
 </body>
 </html>`;

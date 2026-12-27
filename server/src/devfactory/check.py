@@ -1,0 +1,126 @@
+"""`devfactory check`: tries every setting for real, before anybody depends on it."""
+
+from __future__ import annotations
+
+import time
+from collections.abc import Callable
+
+from devfactory.agents import Meter, ask_agent, make_agent
+from devfactory.assist import clean_text
+from devfactory.backends import create_client_factory
+from devfactory.config import Settings
+from devfactory.errors import describe_failure
+from devfactory.signin import CompanySignIn, SignInUnavailable
+from devfactory.tools import READING, Call, Step, ToolAgent, ToolUse
+
+# One role per tier, so both models are tried.
+SAMPLE_ROLES = {"strong": "assist_ask", "fast": "translator"}
+
+# A question that can only be answered with a tool, and what the tool finds.
+TOOL = "read_file"
+TOOL_QUESTION = "QUESTION:\nWhat is the code written in notes/code.txt? Answer only with the code.\n\nFILES:\n(none)"
+TOOL_CODE = "DUCK-4711"
+
+
+async def check(settings: Settings, say: Callable[[str], None] = print) -> bool:
+    """Prints what works and what does not. Raises ConfigError if a setting is missing or wrong."""
+    settings.check_server()
+    client_factory = create_client_factory(settings)
+    say(f"ok    settings: {settings.mode} mode, listening on {settings.host}:{settings.port}")
+    results = [await _check_sign_in(settings, say)]
+    models = settings.models
+    answers = await _check_model(settings, client_factory, "strong", models.strong, say)
+    results.append(answers)
+    if answers:
+        results.append(await _check_tools(settings, client_factory, say))
+    if models.fast != models.strong:
+        results.append(await _check_model(settings, client_factory, "fast", models.fast, say))
+    return all(results)
+
+
+async def _check_sign_in(settings: Settings, say: Callable[[str], None]) -> bool:
+    if not settings.sign_in.enabled:
+        say("--    sign-in: off (only for this machine, or the demo mode with a token)")
+        return True
+    try:
+        info = await CompanySignIn(settings.sign_in).client_info()
+    except SignInUnavailable as exc:
+        say(f"FAIL  sign-in: {exc}")
+        return False
+    say(f"ok    sign-in: {info['issuer']}, for {', '.join(settings.sign_in.email_domains)}")
+    return True
+
+
+async def _check_model(settings: Settings, client_factory, tier: str, model: str, say: Callable[[str], None]) -> bool:
+    started = time.monotonic()
+    agent = make_agent(settings, client_factory, SAMPLE_ROLES[tier])
+    try:
+        await ask_agent(agent, "QUESTION:\nAnswer with the word: ready\n\nFILES:\n(none)", Meter(settings.max_tokens_per_job))
+    except Exception as exc:
+        say(f"FAIL  {tier} model {model}: {describe_failure(exc)[1]}")
+        return False
+    say(f"ok    {tier} model {model}: answered in {time.monotonic() - started:.1f} s")
+    return True
+
+
+async def _check_tools(settings: Settings, client_factory, say: Callable[[str], None]) -> bool:
+    """Whether the strong model can look at the developer's project. If it cannot, the rest still works: a warning."""
+    if settings.mode == "demo" or not settings.tools:
+        say(f"--    tools: {'the demo only imitates them' if settings.tools else 'switched off (DEVFACTORY_TOOLS)'}")
+        return True
+    started = time.monotonic()
+    try:
+        problem = await _tools_problem(settings, client_factory)
+    except Exception as exc:
+        say(f"FAIL  tools: {describe_failure(exc)[1]} It only fails with tools: DEVFACTORY_TOOLS=false does without them.")
+        return False
+    if problem:
+        say(f"WARN  tools: {problem}")
+    else:
+        say(f"ok    tools: the model can look at the project, tried in {time.monotonic() - started:.1f} s")
+    return True
+
+
+async def _tools_problem(settings: Settings, client_factory) -> str | None:
+    """Tries them as Patogramer does: streamed for questions, in one piece for changes."""
+    meter = Meter(settings.max_tokens_per_job)
+
+    async def ask(streamed: bool, *steps: Step) -> tuple[ToolAgent, str]:
+        agent = ToolAgent(settings, client_factory, "assist_ask", ToolUse((READING[TOOL],), list(steps)), meter)
+        if streamed:
+            answer = "".join([piece async for piece in agent.stream(TOOL_QUESTION)])
+        else:
+            answer = await agent.ask(TOOL_QUESTION)
+        return agent, clean_text(answer)
+
+    for streamed in (False, True):
+        agent, answer = await ask(streamed)
+        if problem := _call_problem(agent, answer):
+            return problem
+    results = {call.id: f"=== FILE: notes/code.txt ===\n{TOOL_CODE}\n=== END FILE ===" for call in agent.calls}
+    _, answer = await ask(True, Step(answer, agent.calls, results))
+    if TOOL_CODE not in answer:
+        return "the model asks for them but ignores what they find. Another model would work better."
+    return None
+
+
+def _call_problem(agent: ToolAgent, answer: str) -> str | None:
+    if not agent.takes_tools:
+        return (
+            "the model or its server does not take them, so answers only use the files each message brings and there is no agent mode. Choose a model "
+            "with tools; vLLM also needs --enable-auto-tool-choice and --tool-call-parser, and llama.cpp needs --jinja."
+        )
+    if any(_is_right(call) for call in agent.calls):
+        return None
+    if agent.calls:
+        return "the model asks for them wrongly. Try another model, or set DEVFACTORY_TOOLS=false."
+    if TOOL in answer:
+        return (
+            "the model asks for them as plain text, which would show up in the chat. Set the model server's tool call parser "
+            "to the one of this model (--tool-call-parser in vLLM), choose another model, or set DEVFACTORY_TOOLS=false."
+        )
+    return "the model takes them but did not use them when it needed to. Another model would work better."
+
+
+def _is_right(call: Call) -> bool:
+    return call.name == TOOL and "code.txt" in str(call.arguments.get("path", ""))

@@ -1,4 +1,4 @@
-# Funciones comunes de los scripts (se cargan con "source").
+# Functions shared by the scripts (loaded with "source").
 set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
@@ -13,12 +13,12 @@ step() {
     echo "==> $*"
 }
 
-# get_var FICHERO CLAVE: el valor de CLAVE=... (vacio si no esta).
+# get_var FILE KEY: the value of KEY=... (empty if it is not there).
 get_var() {
     { grep -E "^$2=" "$1" 2>/dev/null || true; } | tail -n 1 | cut -d= -f2-
 }
 
-# set_var FICHERO CLAVE VALOR: cambia la linea CLAVE=... o la anade. Conserva los permisos del fichero.
+# set_var FILE KEY VALUE: changes the line KEY=... or adds it. Keeps the file's permissions.
 set_var() {
     local file=$1 key=$2 value=$3 tmp
     tmp=$(mktemp)

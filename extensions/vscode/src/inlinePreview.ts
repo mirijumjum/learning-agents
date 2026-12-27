@@ -2,8 +2,9 @@ import * as vscode from "vscode";
 import { t } from "./core/i18n";
 import { Hunk, LineEdit, PreviewModel, hunkLength } from "./core/previewModel";
 import type { PendingChange } from "./core/proposal";
-import { normalize, toFull } from "./core/workspace";
-import { confirmSensitive, defaultEol, readCurrent } from "./editorOps";
+import { LineChange, around, changedWords } from "./core/wordDiff";
+import { normalize, samePath, toFull } from "./core/workspace";
+import { autoSaves, confirm, defaultEol, readCurrent } from "./editorOps";
 
 interface Preview {
   uri: vscode.Uri;
@@ -80,9 +81,9 @@ function spoken(hunk: Hunk): string {
  * when VS Code is set up for a screen reader.
  */
 function announce(text: string): void {
-  vscode.window.setStatusBarMessage(`DevFactory: ${text}`, 5000);
+  vscode.window.setStatusBarMessage(`Patogramer: ${text}`, 5000);
   if (vscode.workspace.getConfiguration("editor").get<string>("accessibilitySupport") === "on") {
-    void vscode.window.showInformationMessage(`DevFactory: ${text}`);
+    void vscode.window.showInformationMessage(`Patogramer: ${text}`);
   }
 }
 
@@ -98,21 +99,48 @@ function summary(hunks: readonly Hunk[]): string {
 export class InlinePreviews implements vscode.CodeLensProvider, vscode.Disposable {
   private readonly previews = new Map<string, Preview>();
   private readonly styles = { add: decoration("added"), delete: decoration("deleted"), modify: decoration("modified") };
+  /** The words that change inside a modified line, over the yellow of the line. */
+  private readonly words = vscode.window.createTextEditorDecorationType({
+    backgroundColor: new vscode.ThemeColor("devfactory.modifiedTextBackground"),
+    borderColor: new vscode.ThemeColor("devfactory.modifiedLineMarker"),
+    borderStyle: "solid",
+    borderWidth: "0 0 2px 0",
+  });
+  /** "was: ..." after a modified line. */
+  private readonly was = vscode.window.createTextEditorDecorationType({});
+  private readonly changes = new WeakMap<Hunk, LineChange[]>();
   private readonly lensesChanged = new vscode.EventEmitter<void>();
   readonly onDidChangeCodeLenses = this.lensesChanged.event;
   private readonly disposables: vscode.Disposable[] = [];
   private selfEdits = 0;
+  /** Files VS Code is saving because the developer asked, and those already being asked about. */
+  private readonly savedByHand = new Set<string>();
+  private readonly asking = new Set<string>();
 
   constructor(
     private readonly onSettled: (settled: Settled) => void,
     private readonly onChanged: () => void,
     private readonly saveAfter: () => boolean,
+    /** Files of the round and how many are decided. */
+    private readonly progress: () => { decided: number; total: number },
   ) {
     this.disposables.push(
       this.lensesChanged,
       ...Object.values(this.styles),
+      this.words,
+      this.was,
       vscode.languages.registerCodeLensProvider({ scheme: "file" }, this),
       vscode.workspace.onDidChangeTextDocument((event) => this.documentChanged(event)),
+      vscode.workspace.onWillSaveTextDocument((event) => {
+        if (event.reason === vscode.TextDocumentSaveReason.Manual && this.previews.has(event.document.uri.toString())) {
+          this.savedByHand.add(event.document.uri.toString());
+        }
+      }),
+      vscode.workspace.onDidSaveTextDocument((document) => {
+        if (this.savedByHand.delete(document.uri.toString())) {
+          void this.savedUndecided(document.uri.toString());
+        }
+      }),
       vscode.workspace.onDidCloseTextDocument((document) => this.documentClosed(document)),
       vscode.window.onDidChangeVisibleTextEditors(() => this.decorateAll()),
       vscode.window.onDidChangeActiveTextEditor(() => this.updateContextKey()),
@@ -120,10 +148,12 @@ export class InlinePreviews implements vscode.CodeLensProvider, vscode.Disposabl
       vscode.commands.registerCommand("devfactory.rejectBlockAtCursor", () => this.decideAtCursor(false)),
       vscode.commands.registerCommand("devfactory.nextBlock", () => this.move(1)),
       vscode.commands.registerCommand("devfactory.previousBlock", () => this.move(-1)),
-      vscode.commands.registerCommand("devfactory.acceptBlock", (key: string, id: string) => this.decide(key, id, true)),
-      vscode.commands.registerCommand("devfactory.rejectBlock", (key: string, id: string) => this.decide(key, id, false)),
-      vscode.commands.registerCommand("devfactory.acceptFile", (key?: unknown) => this.decideAll(this.keyOf(key), true)),
-      vscode.commands.registerCommand("devfactory.rejectFile", (key?: unknown) => this.decideAll(this.keyOf(key), false)),
+      vscode.commands.registerCommand("devfactory.acceptBlock", (key: string, id: string) => this.andNext(key, () => this.decide(key, id, true))),
+      vscode.commands.registerCommand("devfactory.rejectBlock", (key: string, id: string) => this.andNext(key, () => this.decide(key, id, false))),
+      vscode.commands.registerCommand("devfactory.acceptFile", (key?: unknown) => this.andNext(this.keyOf(key), () => this.decideAll(this.keyOf(key), true))),
+      vscode.commands.registerCommand("devfactory.rejectFile", (key?: unknown) => this.andNext(this.keyOf(key), () => this.decideAll(this.keyOf(key), false))),
+      vscode.commands.registerCommand("devfactory.nextFile", (key?: unknown) => this.nextFile(this.keyOf(key))),
+      vscode.commands.registerCommand("devfactory.saveReviewed", () => this.saveReviewed(this.keyOf(undefined))),
     );
   }
 
@@ -153,15 +183,17 @@ export class InlinePreviews implements vscode.CodeLensProvider, vscode.Disposabl
   }
 
   /**
-   * Writes the proposal into the file, marked block by block. `ask` confirms sensitive files first; without
-   * it a sensitive file is not shown (the panel offers it). Returns false if it was not shown.
+   * Writes the proposal into the file, marked block by block, sensitive files too: nothing reaches the disk
+   * until the developer saves. The exception is a sensitive file with auto save on, which would be written
+   * before deciding: `ask` confirms it first, and without it the file is not shown. Returns false if it was
+   * not shown (pending.note says why).
    */
   async show(root: string, pending: PendingChange, options: { ask: boolean; focus: boolean; reveal: boolean }): Promise<boolean> {
     if (pending.action === "delete" || pending.after === undefined) {
       return false;
     }
-    const uri = vscode.Uri.file(toFull(root, pending.path));
-    const existing = this.previews.get(uri.toString());
+    const target = vscode.Uri.file(toFull(root, pending.path));
+    const existing = [...this.previews.values()].find((p) => samePath(p.uri.fsPath, target.fsPath));
     if (existing && existing.pending === pending) {
       await this.reveal(existing, true);
       return true;
@@ -169,16 +201,26 @@ export class InlinePreviews implements vscode.CodeLensProvider, vscode.Disposabl
     if (existing) {
       await this.withdraw(existing);
     }
-    if (pending.sensitive && (!options.ask || !(await confirmSensitive(pending)))) {
-      return false;
+    if (pending.sensitive && autoSaves(target)) {
+      const agreed = options.ask && (await confirm(
+        t("Auto save is on: {0} would be written to disk before you decide.", pending.path),
+        t("Show in file"),
+        t("It is a sensitive file (CI, settings, dependencies or secrets). The diff shows the same change without touching the file."),
+      ));
+      if (!agreed) {
+        pending.note = t("Sensitive file and auto save is on: check it in the diff, so it is not written before you decide.");
+        return false;
+      }
     }
-    const created = (await readCurrent(uri)) === undefined;
+    pending.note = undefined;
+    const created = (await readCurrent(target)) === undefined;
     if (created) {
       const make = new vscode.WorkspaceEdit();
-      make.createFile(uri, { ignoreIfExists: true });
+      make.createFile(target, { ignoreIfExists: true });
       await this.edit(make);
     }
-    const document = await vscode.workspace.openTextDocument(uri);
+    const document = await vscode.workspace.openTextDocument(target);
+    const uri = document.uri; // as VS Code knows it: the proposal may write the path in another case
     const original = document.getText();
     const model = new PreviewModel(original, pending.after);
     const preview: Preview = { uri, pending, model, created, original };
@@ -245,6 +287,82 @@ export class InlinePreviews implements vscode.CodeLensProvider, vscode.Disposabl
     announce(accept ? t("Kept every change in the file.") : t("Discarded every change in the file."));
   }
 
+  /** Decides, and if that was the last change of the file, goes on to the next file with changes. */
+  private async andNext(key: string, decide: () => Promise<void>): Promise<void> {
+    const had = this.previews.has(key);
+    await decide();
+    if (had && !this.previews.has(key)) {
+      await this.nextFile(key);
+    }
+  }
+
+  /** Opens the next file with changes to decide, after the given one. */
+  private async nextFile(key: string): Promise<void> {
+    const keys = [...this.previews.keys()];
+    const next = this.previews.get(keys[(keys.indexOf(key) + 1) % keys.length]);
+    if (next && next.uri.toString() !== key) {
+      await this.reveal(next, true);
+      announce(t("Next file: {0}", next.pending.path));
+    }
+  }
+
+  /** Ctrl+S in a file with undecided changes: decides first, so a mix of old and new lines is not saved. */
+  private async saveReviewed(key: string): Promise<void> {
+    const preview = this.previews.get(key);
+    if (!preview) {
+      await vscode.commands.executeCommand("workbench.action.files.save");
+      return;
+    }
+    const keepAll = t("Keep all and save");
+    const discardAll = t("Discard all and save");
+    const choice = await vscode.window.showWarningMessage(
+      t("{0} still has {1} change(s) to decide.", preview.pending.path, preview.model.hunks.length),
+      { modal: true, detail: t("Saving now would write a mix of the old and the new lines. Cancel goes back to the review without saving.") },
+      keepAll,
+      discardAll,
+    );
+    if (choice) {
+      await this.decideAndSave(key, preview, choice === keepAll);
+    }
+  }
+
+  /** It was saved some other way (the File menu, Save All): says so and offers to put it right. */
+  private async savedUndecided(key: string): Promise<void> {
+    const preview = this.previews.get(key);
+    if (!preview || this.asking.has(key)) {
+      return;
+    }
+    this.asking.add(key);
+    try {
+      const keepAll = t("Keep all and save");
+      const discardAll = t("Discard all and save");
+      const choice = await vscode.window.showWarningMessage(
+        t("{0} was saved with {1} change(s) to decide: on disk it mixes the old and the new lines.", preview.pending.path, preview.model.hunks.length),
+        keepAll,
+        discardAll,
+        t("Keep reviewing"),
+      );
+      if (choice === keepAll || choice === discardAll) {
+        await this.decideAndSave(key, preview, choice === keepAll);
+      }
+    } finally {
+      this.asking.delete(key);
+    }
+  }
+
+  private async decideAndSave(key: string, preview: Preview, accept: boolean): Promise<void> {
+    if (this.previews.get(key) !== preview) {
+      return; // decided meanwhile
+    }
+    await this.andNext(key, async () => {
+      await this.decideAll(key, accept);
+      const document = vscode.workspace.textDocuments.find((d) => d.uri.toString() === key);
+      if (document?.isDirty && (accept || !preview.created)) {
+        await document.save();
+      }
+    });
+  }
+
   provideCodeLenses(document: vscode.TextDocument): vscode.CodeLens[] {
     const key = document.uri.toString();
     const preview = this.previews.get(key);
@@ -254,10 +372,17 @@ export class InlinePreviews implements vscode.CodeLensProvider, vscode.Disposabl
     const top = new vscode.Range(0, 0, 0, 0);
     const left = preview.model.hunks.length;
     const lenses = [
-      new vscode.CodeLens(top, { title: `${t("DevFactory: {0} change(s) to review", left)} (${summary(preview.model.hunks)})`, command: "" }),
+      new vscode.CodeLens(top, { title: `${t("Patogramer: {0} change(s) to review", left)} (${summary(preview.model.hunks)})`, command: "" }),
       new vscode.CodeLens(top, { title: `$(check-all) ${t("Keep all")}`, command: "devfactory.acceptFile", arguments: [key], tooltip: t("Keep every proposed change in this file") }),
       new vscode.CodeLens(top, { title: `$(discard) ${t("Discard all")}`, command: "devfactory.rejectFile", arguments: [key], tooltip: t("Leave this file as it was") }),
     ];
+    const { decided, total } = this.progress();
+    if (this.previews.size > 1) {
+      lenses.push(new vscode.CodeLens(top, { title: `$(arrow-right) ${t("Next file")} (${t("{0} of {1} files decided", decided, total)})`, command: "devfactory.nextFile", arguments: [key], tooltip: t("Go to the next file with changes to decide") }));
+    }
+    if (preview.pending.sensitive) {
+      lenses.push(new vscode.CodeLens(top, { title: `$(warning) ${t("Sensitive file (CI, settings, dependencies or secrets): check it before keeping it")}`, command: "" }));
+    }
     for (const hunk of preview.model.hunks) {
       const at = new vscode.Range(hunk.start, 0, hunk.start, 0);
       const what = describeHunk(hunk);
@@ -350,7 +475,7 @@ export class InlinePreviews implements vscode.CodeLensProvider, vscode.Disposabl
     if (!target) {
       return;
     }
-    await this.decide(target.key, target.hunk.id, accept);
+    await this.andNext(target.key, () => this.decide(target.key, target.hunk.id, accept));
     if (this.previews.has(target.key)) {
       await this.move(0);
     }
@@ -443,7 +568,7 @@ export class InlinePreviews implements vscode.CodeLensProvider, vscode.Disposabl
     const args = encodeURIComponent(JSON.stringify([key, hunk.id]));
     const hover = new vscode.MarkdownString(undefined, true);
     hover.isTrusted = { enabledCommands: ["devfactory.acceptBlock", "devfactory.rejectBlock"] };
-    hover.appendMarkdown(`**DevFactory** · ${describeHunk(hunk)}\n\n`);
+    hover.appendMarkdown(`**Patogramer** · ${describeHunk(hunk)}\n\n`);
     hover.appendMarkdown(`[$(check) ${t("Keep")}](command:devfactory.acceptBlock?${args} "${KEY.accept}") &nbsp;&nbsp; `);
     hover.appendMarkdown(`[$(discard) ${t("Discard")}](command:devfactory.rejectBlock?${args} "${KEY.reject}")\n\n`);
     if (hunk.kind === "modify") {
@@ -454,27 +579,54 @@ export class InlinePreviews implements vscode.CodeLensProvider, vscode.Disposabl
     return hover;
   }
 
+  private changesOf(hunk: Hunk): LineChange[] {
+    let changes = this.changes.get(hunk);
+    if (!changes) {
+      changes = changedWords(hunk.oldLines, hunk.newLines);
+      this.changes.set(hunk, changes);
+    }
+    return changes;
+  }
+
+  /** The words that change in a modified block, and what each of its lines was. */
+  private insideOf(hunk: Hunk): { words: vscode.Range[]; was: vscode.DecorationOptions[] } {
+    const words: vscode.Range[] = [];
+    const notes = new Map<number, string>();
+    const changes = this.changesOf(hunk);
+    changes.forEach(({ old, pieces, oldAt }, i) => {
+      if (old === undefined) {
+        return;
+      }
+      words.push(...pieces.map((p) => new vscode.Range(hunk.start + i, p.start, hunk.start + i, p.end)));
+      notes.set(i, t("was: {0}", around(old, oldAt)));
+    });
+    const gone = hunk.oldLines.length - notes.size;
+    if (gone > 0) {
+      const more = notes.size ? t("{0} more line(s) before", gone) : `${t("was: {0}", around(hunk.oldLines[0], 0))}${gone > 1 ? ` (+${gone - 1})` : ""}`;
+      notes.set(0, [notes.get(0), more].filter(Boolean).join(" · "));
+    }
+    const was = [...notes].map(([i, text]) => ({
+      range: new vscode.Range(hunk.start + i, Number.MAX_SAFE_INTEGER, hunk.start + i, Number.MAX_SAFE_INTEGER),
+      renderOptions: { after: { contentText: `   ${text}`, color: new vscode.ThemeColor("editorCodeLens.foreground"), fontStyle: "italic" } },
+    }));
+    return { words, was };
+  }
+
   private decorateAll(): void {
     for (const editor of vscode.window.visibleTextEditors) {
       const preview = this.previews.get(editor.document.uri.toString());
       const ranges: Record<Hunk["kind"], vscode.DecorationOptions[]> = { add: [], delete: [], modify: [] };
+      const words: vscode.Range[] = [];
+      const was: vscode.DecorationOptions[] = [];
       for (const hunk of preview?.model.hunks ?? []) {
         const length = hunkLength(hunk);
         const range = new vscode.Range(hunk.start, 0, hunk.start + length - 1, 0);
         const hover = this.hover(editor.document, hunk);
         if (hunk.kind === "modify") {
           ranges.modify.push({ range, hoverMessage: hover });
-          const first = hunk.oldLines[0]?.trim() ?? "";
-          ranges.modify.push({
-            range: new vscode.Range(hunk.start, Number.MAX_SAFE_INTEGER, hunk.start, Number.MAX_SAFE_INTEGER),
-            renderOptions: {
-              after: {
-                contentText: `   ${t("was: {0}", first.length > 60 ? `${first.slice(0, 60)}…` : first)}${hunk.oldLines.length > 1 ? ` (+${hunk.oldLines.length - 1})` : ""}`,
-                color: new vscode.ThemeColor("editorCodeLens.foreground"),
-                fontStyle: "italic",
-              },
-            },
-          });
+          const inside = this.insideOf(hunk);
+          words.push(...inside.words);
+          was.push(...inside.was);
         } else {
           ranges[hunk.kind].push({ range, hoverMessage: hover });
         }
@@ -482,6 +634,8 @@ export class InlinePreviews implements vscode.CodeLensProvider, vscode.Disposabl
       for (const kind of ["add", "delete", "modify"] as const) {
         editor.setDecorations(this.styles[kind], ranges[kind]);
       }
+      editor.setDecorations(this.words, words);
+      editor.setDecorations(this.was, was);
     }
   }
 }

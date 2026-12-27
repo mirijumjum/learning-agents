@@ -1,12 +1,17 @@
-# DevFactory for VS Code
+# Patogramer for VS Code
 
-A coding assistant inside VS Code that uses your own models on **vLLM**, or **Palantir Foundry**'s, through your
-team's DevFactory server. No key of the models is stored on your PC. In English and Spanish.
+A coding assistant inside VS Code that works with your company's DevFactory server, on **Palantir**'s models or a
+**local** one. You sign in with your work e-mail; the models' credentials stay on the server. In English and Spanish.
 
 - **Ask** about your code in a chat, or without leaving the editor (Ctrl+I).
 - **Ask for changes** and see them inside the file, in colors: keep or discard each one.
 - **Generate tests, fix errors, refactor and document**, from the panel, the right-click menu or the lightbulb.
 - **Review** your uncommitted changes, and write commit messages and pull request descriptions.
+- **Let it search and read your project by itself** before it answers or changes something, never files that may
+  hold secrets; the chat shows what it looked at.
+- **Hand a task to the Agent**: it works in a copy of the project, runs the tests and fixes until they pass. You choose
+  whether it asks for permission for each thing or works without asking.
+- **Read the whole repository** and remember how it works; it says first how long it takes and how many tokens.
 - **Try it with no server** in demo mode: click **Try demo mode** in the panel.
 
 **User manual / Manual de usuario:** `docs/manual.en.md` (English) and `docs/manual.es.md` (español).
@@ -14,8 +19,8 @@ team's DevFactory server. No key of the models is stored on your PC. In English 
 ## Get started
 
 1. Click the **duck** in the activity bar.
-2. Set **DevFactory: Server Url** to your team's address, for example `https://devfactory.lan`.
-3. Click **Connect** and then **Sign in to Foundry** or, with your own models, **Save the API token…**.
+2. Set `devfactory.serverUrl` to your team's address, for example `https://devfactory.lan`.
+3. Click **Connect** and then **Sign in with your company account**.
 4. Open a file, type what you want and press Enter.
 
 ## Develop
@@ -45,7 +50,8 @@ To debug, open `extensions/vscode` in VS Code and press F5. Two more test suites
 | `src/core/` | Everything that does not depend on VS Code: server client, sign-in, demo, diff, proposals, history |
 | `src/controller.ts` | The panel and its actions |
 | `src/inlinePreview.ts`, `src/inlineChat.ts` | Changes inside the file, and Ctrl+I |
-| `src/connection.ts`, `contextFiles.ts`, `conversations.ts`, `rounds.ts`, `projectCheck.ts`, `gitWriter.ts`, `jobs.ts` | One responsibility each |
+| `src/connection.ts`, `contextFiles.ts`, `conversations.ts`, `rounds.ts`, `projectCheck.ts`, `projectGuide.ts`, `projectTools.ts`, `gitWriter.ts`, `jobs.ts` | One responsibility each |
+| `src/agent.ts`, `src/core/agentLoop.ts`, `agentTools.ts`, `workCopy.ts`, `permissions.ts`, `mcp.ts` | Agent mode: the loop, its tools, the separate copy, the permissions and the MCP servers |
 | `media/` | The panel's page, styles and icons |
 | `l10n/`, `package.nls*.json` | Spanish texts. A test checks that none is missing |
 | `src/test/`, `src/itest/` | Tests of the core, and inside VS Code |

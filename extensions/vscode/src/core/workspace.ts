@@ -9,6 +9,9 @@ export const MAX_FILES = 60;
 export const MAX_FILE_BYTES = 400_000;
 export const MAX_CONTEXT_CHARS = 380_000;
 
+/** Where the project guide is kept, in the repository (see projectGuide.ts). */
+export const GUIDE_FOLDER = ".patogramer";
+
 /** The Git root above `start`, or `fallback` (the VS Code workspace folder) if there is none. */
 export function findRoot(start: string, fallback?: string): string {
   let dir = fs.existsSync(start) && fs.statSync(start).isDirectory() ? start : path.dirname(path.resolve(start));
@@ -146,10 +149,11 @@ export function newFileDiff(relative: string, content: string): string {
     lines.map((l) => `+${l}\n`).join("");
 }
 
-export function git(root: string, args: string[], signal?: AbortSignal): Promise<string> {
+/** Runs git and gives what it prints. `fine` are the exit codes, besides 0, that are not a failure. */
+export function git(root: string, args: string[], signal?: AbortSignal, fine: number[] = []): Promise<string> {
   return new Promise((resolve, reject) => {
     execFile("git", ["-c", "core.quotepath=off", ...args], { cwd: root, maxBuffer: 64 * 1024 * 1024, signal, windowsHide: true, encoding: "utf8" }, (error, stdout, stderr) => {
-      if (error) {
+      if (error && !fine.includes(Number(error.code))) {
         const missing = (error as NodeJS.ErrnoException).code === "ENOENT";
         reject(new Error(missing ? t("Git is not installed or not on the PATH.") : `git ${args[0]}: ${(stderr || error.message).trim()}`));
       } else {
@@ -159,13 +163,13 @@ export function git(root: string, args: string[], signal?: AbortSignal): Promise
   });
 }
 
-/** The uncommitted changes (staged and not), plus new files not ignored by Git, as one unified diff. */
+/** The uncommitted changes (staged and not), plus new files not ignored by Git, as one unified diff. Without the project guide: it is not code to review. */
 export async function gitDiff(root: string, maxChars = MAX_CONTEXT_CHARS, signal?: AbortSignal): Promise<string> {
-  let diff = await git(root, ["diff", "HEAD", "--no-color", "--no-ext-diff", "--find-renames"], signal);
+  let diff = await git(root, ["diff", "HEAD", "--no-color", "--no-ext-diff", "--find-renames", "--", ".", `:(exclude)${GUIDE_FOLDER}`], signal);
   const untracked = await git(root, ["ls-files", "--others", "--exclude-standard", "-z"], signal);
   for (const relative of untracked.split("\0").filter(Boolean)) {
     const full = path.join(root, relative);
-    if (diff.length < maxChars && !mayHoldSecrets(relative) && isTextFile(full)) {
+    if (diff.length < maxChars && !relative.startsWith(`${GUIDE_FOLDER}/`) && !mayHoldSecrets(relative) && isTextFile(full)) {
       diff += newFileDiff(relative, fs.readFileSync(full, "utf8"));
     }
   }

@@ -26,6 +26,10 @@ class FileProtocolError(ValueError):
     """The agent's answer cannot be turned into files. The message is sent back to the agent."""
 
 
+class AssistError(ValueError):
+    """The request is not valid. The message goes back to the IDE."""
+
+
 def clean_answer(text: str) -> str:
     """Remove reasoning traces and a code fence that wraps the whole answer."""
     text = _THINK.sub("", text).replace("\r\n", "\n").strip()

@@ -1,23 +1,23 @@
-# Pedir un cambio a DevFactory desde GitHub (Actions -> DevFactory - proponer -> Run workflow).
-# El resultado es una pull request en borrador. Copiar a .github/workflows/ del repositorio (PRIVADO).
+# Ask DevFactory for a change from GitHub (Actions -> DevFactory - propose -> Run workflow).
+# The result is a draft pull request. Copy it to .github/workflows/ of the (PRIVATE) repository.
 #
-# Ajustes del repositorio: Settings -> Actions -> General -> Workflow permissions ->
+# Repository settings: Settings -> Actions -> General -> Workflow permissions ->
 # "Allow GitHub Actions to create and approve pull requests".
-# Las PR creadas con GITHUB_TOKEN no lanzan otros workflows (tampoco la revisión): para eso, usar el
-# token de una GitHub App (actions/create-github-app-token) en GITHUB_TOKEN y en el checkout.
-name: DevFactory - proponer
+# Pull requests created with GITHUB_TOKEN do not start other workflows (nor the review): for that, use the
+# token of a GitHub App (actions/create-github-app-token) in GITHUB_TOKEN and in the checkout.
+name: DevFactory - propose
 
 on:
   workflow_dispatch:
     inputs:
       instruction:
-        description: "Qué cambio quieres"
+        description: "What change you want"
         required: true
       files:
-        description: "Archivos que verá el agente (patrones separados por espacios: src/Billing/*.cs tests/*.cs)"
+        description: "Files the agent will see (patterns separated by spaces: src/Billing/*.cs tests/*.cs)"
         required: true
       kind:
-        description: "Tipo de cambio"
+        description: "Kind of change"
         type: choice
         options: [edit, tests, fix, refactor, document]
         default: edit
@@ -37,8 +37,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Proponer y abrir la pull request
-        # Los textos del formulario entran como variables de entorno, nunca dentro del script.
+      - name: Propose and open the pull request
+        # The texts of the form come in as environment variables, never inside the script.
         env:
           GITHUB_TOKEN: ${{ github.token }}
           INSTRUCTION: ${{ inputs.instruction }}

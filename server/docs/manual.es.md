@@ -3,16 +3,16 @@
 *Versión 0.7.0 · [English version](manual.en.md)*
 
 El servidor DevFactory ejecuta los agentes que usan las extensiones de VS Code y Visual Studio. Recibe una
-pregunta o una instrucción junto con unos archivos, llama a un modelo y devuelve una
-respuesta, una propuesta de cambios o una revisión. El modelo puede ser vuestro, servido con **vLLM** en una
-máquina con GPU, o de **Palantir Foundry**. Este manual es para quien lo instala y lo mantiene.
+pregunta o una instrucción junto con unos archivos, llama a un modelo de lenguaje y devuelve una respuesta, una
+propuesta de cambios o una revisión. El modelo puede ser uno de **Palantir Foundry** o **uno que corra en
+vuestras propias máquinas**. Este manual es para quien lo instala y lo mantiene.
 
 ## Índice
 
 1. [Cómo funciona](#1-cómo-funciona)
 2. [Probarlo en tu PC](#2-probarlo-en-tu-pc)
 3. [Instalarlo en un servidor](#3-instalarlo-en-un-servidor)
-4. [Quién puede usarlo: modos de autenticación](#4-quién-puede-usarlo-modos-de-autenticación)
+4. [Quién puede usarlo: el inicio de sesión de empresa](#4-quién-puede-usarlo-el-inicio-de-sesión-de-empresa)
 5. [GitHub Actions: revisiones y pull requests](#5-github-actions-revisiones-y-pull-requests)
 6. [Referencia de configuración](#6-referencia-de-configuración)
 7. [Las tareas completas y el sandbox](#7-las-tareas-completas-y-el-sandbox)
@@ -31,9 +31,17 @@ máquina con GPU, o de **Palantir Foundry**. Este manual es para quien lo instal
 
 | Pieza | Qué hace | Red |
 |---|---|---|
-| `devfactory` | La API con los agentes | Sin puertos abiertos; solo sale hacia el modelo (vLLM o Foundry) |
+| `devfactory` | La API con los agentes | Sin puertos abiertos; solo sale hacia el modelo y el inicio de sesión de la empresa |
 | `caddy` | HTTPS para los PC de los desarrolladores | El único con puertos abiertos: el 443 y el 80, que redirige al 443 |
 | `runner` | Runner autoalojado de GitHub Actions. Opcional | Sale hacia GitHub; llega a la API por la red interna |
+
+`DEVFACTORY_MODE` decide qué modelos responden:
+
+| Modo | Qué modelos | Qué hay que rellenar |
+|---|---|---|
+| `demo` | Ninguno: respuestas de ejemplo | Nada. Para comprobar la instalación |
+| `palantir` | Los de Palantir Foundry, siempre con las mismas credenciales, las del servidor | Dirección, modelos y credenciales |
+| `local` | Los vuestros: vLLM, LM Studio, llama.cpp, Ollama o cualquier servidor con la API de OpenAI | Su dirección y el nombre del modelo |
 
 Hay dos tipos de trabajo:
 
@@ -54,29 +62,21 @@ Necesitas Python 3.10 o posterior. Desde la carpeta raíz del repositorio, en Po
 .\dev.ps1 serve
 ```
 
-Sin configurar nada, el servidor usa un **modelo simulado**: nada sale de tu PC y no cuesta dinero. Las
-respuestas son siempre las mismas, así que sirve para comprobar la instalación, no la calidad. En la
-extensión, pon el servidor `http://localhost:8080` y pulsa **Conectar**.
+Sin configurar nada, el servidor arranca en **modo demo**: nada sale de tu PC y no cuesta dinero. Las respuestas
+son siempre las mismas, así que sirve para comprobar la instalación, no la calidad. En la extensión, pon el
+servidor `http://localhost:8080` y pulsa **Conectar**.
 
-### Con un modelo propio en vLLM
-
-1. Ten vLLM en marcha ([sección 3.5](#35-el-modelo-con-vllm)). vLLM necesita Linux; en Windows, WSL.
-2. Copia `server/deploy/config/devfactory-vllm.env.example` a `server/.env`.
-3. Pon la dirección de vLLM, el nombre del modelo y, si tiene, su clave.
-4. En `DEVFACTORY_API_TOKEN`, pon un valor largo inventado. En tu PC también puedes dejarlo vacío: el servidor
-   solo escucha en `localhost`.
-5. Vuelve a ejecutar `.\dev.ps1 serve`: usa `server/.env` cuando existe.
-
-### Con Foundry, también en tu PC
+### Con modelos reales, también en tu PC
 
 1. Copia `server/deploy/config/devfactory.env.example` a `server/.env`.
-2. Rellena la dirección de Foundry, los dos modelos y el client id de la aplicación pública. El manual de
-   Palantir Foundry (`docs/palantir-foundry/manual.es.md`) dice de dónde sale cada valor.
-3. Si tus modelos son Claude, pon `DEVFACTORY_FOUNDRY_API=anthropic`.
+2. Pon `DEVFACTORY_MODE` en `palantir` o `local` y rellena su sección. Para un modelo local en este mismo PC,
+   cambia la dirección a `http://127.0.0.1:11434/v1` (`host.docker.internal` solo existe dentro de Docker).
+3. Prueba los ajustes desde la carpeta `server`: `.\.venv\Scripts\devfactory --env-file .env check`.
 4. Vuelve a ejecutar `.\dev.ps1 serve`: usa `server/.env` cuando existe.
 
-> `server/.env` no se sube nunca: `.gitignore` lo excluye. Aun así, mejor el modo `user`, que no necesita
-> ningún secreto.
+El inicio de sesión de empresa es opcional mientras el servidor solo escuche en tu PC.
+
+> `server/.env` guarda secretos y no se sube nunca: `.gitignore` lo excluye.
 
 ### Sin el script de ayuda
 
@@ -93,36 +93,99 @@ python -m venv .venv
 
 | Requisito | Detalle |
 |---|---|
-| Máquina | Sobra con 4 núcleos, 16 GB de memoria y 100 GB de disco. Sin GPU: los modelos corren en Foundry o en la máquina de vLLM |
+| Máquina | Sobra con 4 núcleos, 16 GB de memoria y 100 GB de disco si usas Palantir. Con un modelo local, la memoria y la GPU que pida ese modelo |
 | Sistema | Ubuntu 22.04 o 24.04, o Debian 12 |
 | Programas | Git, `openssl`, Docker Engine y el plugin `docker compose` |
 | Red de entrada | Puerto 443 desde la red de los desarrolladores |
-| Red de salida | HTTPS hacia `<empresa>.palantirfoundry.com`, o el puerto de vLLM (8000). Para construir las imágenes: Docker Hub, PyPI y, con el runner, `ghcr.io` y los repositorios de Ubuntu |
+| Red de salida | HTTPS hacia el inicio de sesión de la empresa y, en modo `palantir`, hacia `<empresa>.palantirfoundry.com`. Para construir las imágenes: Docker Hub, PyPI y, con el runner, `ghcr.io` y los repositorios de Ubuntu |
 | Red de salida, solo con runner | `github.com`, `api.github.com`, `*.actions.githubusercontent.com` |
 | Nombre | Una entrada en el DNS interno, por ejemplo `devfactory.lan` |
-| Modelo propio | Una máquina Linux con GPU y vLLM ([sección 3.5](#35-el-modelo-con-vllm)). No hace falta Foundry |
-| O Foundry | Los RID de dos modelos y una aplicación pública (ver el manual de Palantir Foundry) |
+| Inicio de sesión | Una aplicación registrada en vuestro servicio de identidad ([sección 4](#4-quién-puede-usarlo-el-inicio-de-sesión-de-empresa)) |
+| Modelos | Las credenciales de Palantir y los RID de los modelos, o un servidor de modelos en marcha |
 
 ### 3.2 Primera instalación
 
 ```bash
 sudo git clone --branch feature/vscode-extension https://github.com/mirijumjum/learning-agents.git /opt/devfactory
 cd /opt/devfactory/server/deploy
-sudo ./scripts/install.sh           # con modelos propios en vLLM: sudo ./scripts/install.sh --vllm
-```
-
-La primera ejecución crea los ficheros de configuración y se para, porque aún están vacíos. Rellénalos:
-
-```bash
-sudo nano .env                      # DEVFACTORY_DOMAIN: el nombre del servidor
-sudo nano config/devfactory.env     # con Foundry: su dirección, modelos y client id público
-                                    # con vLLM: su dirección, su clave y el modelo
 sudo ./scripts/install.sh
 ```
 
-La segunda genera el token de la API, prepara la carpeta de datos (`/var/lib/devfactory`), construye las
-imágenes, arranca los servicios y los comprueba. Se puede repetir las veces que haga falta: solo crea lo
-que falta.
+La primera ejecución crea los ficheros de configuración, genera el token de la API, prepara la carpeta de datos
+(`/var/lib/devfactory`), construye las imágenes y lo arranca todo **en modo demo**. Así compruebas la red y los
+certificados antes de tocar ninguna credencial.
+
+Después, elige los modelos y activa el inicio de sesión:
+
+```bash
+sudo nano .env                      # DEVFACTORY_DOMAIN: el nombre del servidor
+sudo nano config/devfactory.env     # el modo, su sección y el inicio de sesión de empresa
+sudo ./scripts/install.sh
+```
+
+Antes de arrancar, el script ejecuta `devfactory check`, que **prueba los ajustes de verdad**: contacta con el
+servicio de inicio de sesión y pregunta algo a cada modelo. Si algo falla, dice qué es y no toca la versión que
+esté en marcha. Se puede repetir las veces que haga falta: solo crea lo que falta.
+
+También comprueba si el modelo principal sabe **usar las herramientas** con las que mira en el proyecto. La línea
+`WARN  tools` dice qué falla y cómo arreglarlo. No impide arrancar: lo demás funciona igual.
+
+#### Con Palantir
+
+```ini
+DEVFACTORY_MODE=palantir
+DEVFACTORY_PALANTIR_URL=https://<empresa>.palantirfoundry.com
+DEVFACTORY_PALANTIR_API=openai
+DEVFACTORY_PALANTIR_MODEL_STRONG=<RID del modelo>
+DEVFACTORY_PALANTIR_CLIENT_ID=<client id>
+DEVFACTORY_PALANTIR_CLIENT_SECRET=<secreto>
+```
+
+El manual de Palantir Foundry (`docs/palantir-foundry/manual.es.md`) dice de dónde sale cada valor. Para una
+primera prueba, un token fijo en `DEVFACTORY_PALANTIR_TOKEN` puede sustituir al client id y al secreto, pero
+caduca.
+
+#### Con un modelo local
+
+Lo recomendado es **vLLM**, en una máquina Linux con GPU (en Windows, dentro de WSL), con Docker y el *NVIDIA
+Container Toolkit*:
+
+```bash
+docker run -d --name vllm --restart unless-stopped --gpus all --ipc=host -p 8000:8000 \
+  -v ~/.cache/huggingface:/root/.cache/huggingface \
+  vllm/vllm-openai:latest \
+  --model Qwen/Qwen3-8B --served-model-name coder --max-model-len 32768 \
+  --reasoning-parser qwen3 --enable-auto-tool-choice --tool-call-parser hermes \
+  --api-key <clave-larga>
+```
+
+El modelo es un ejemplo: elige uno que quepa en la memoria de la GPU. En DevFactory:
+
+```ini
+DEVFACTORY_MODE=local
+DEVFACTORY_LOCAL_URL=http://host.docker.internal:8000/v1
+DEVFACTORY_LOCAL_MODEL_STRONG=coder
+DEVFACTORY_LOCAL_API_KEY=<clave-larga>
+DEVFACTORY_MAX_OUTPUT_TOKENS=8000
+```
+
+`host.docker.internal` es el propio servidor, visto desde el contenedor. Si el modelo está en otra máquina, pon
+la dirección de esa máquina.
+
+- **Contexto.** `--max-model-len` es lo que cabe entre lo que se envía y la respuesta. Con 32768 tokens valen
+  `DEVFACTORY_MAX_OUTPUT_TOKENS=8000` y `DEVFACTORY_GUIDE_CHARS=60000`. El modo Agente agradece más contexto.
+- **Herramientas.** Para buscar y leer en el proyecto, y para el modo Agente, el modelo tiene que admitir *tool
+  calling*. vLLM necesita `--enable-auto-tool-choice` y el `--tool-call-parser` de ese modelo: `hermes` es el de
+  Qwen3; su documentación dice el de los demás. `devfactory check` comprueba que funciona.
+- **Modelos que razonan** (Qwen3, DeepSeek-R1). Pon su `--reasoning-parser`: separa el razonamiento de la respuesta.
+  Para que Qwen3 conteste antes, sin razonar, añade
+  `--default-chat-template-kwargs '{"enable_thinking": false}'`.
+- **Red.** Con `http://`, el código viaja sin cifrar entre DevFactory y vLLM: ponlos en la misma máquina o en una red
+  privada. No abras el puerto 8000 al resto: la clave solo protege las rutas `/v1`.
+
+También sirven LM Studio, llama.cpp (con `--jinja` para las herramientas) y Ollama. Con Ollama, la dirección acaba en
+`:11434/v1`, hay que hacer que escuche fuera de `127.0.0.1` (`OLLAMA_HOST=0.0.0.0`), subir su contexto
+(`OLLAMA_CONTEXT_LENGTH`) y cerrar su puerto en el cortafuegos, porque no tiene contraseña.
 
 ### 3.3 El certificado en los PC
 
@@ -145,64 +208,68 @@ Si la empresa tiene su propia autoridad de certificación, usa mejor un certific
 
 1. Desde un PC, abre `https://devfactory.lan/healthz`. Tiene que responder `{"ok": true, ...}` sin aviso de
    certificado.
-2. En la extensión, pon `https://devfactory.lan`, pulsa **Conectar** e inicia sesión en Foundry. Con vLLM, en
-   su lugar, pulsa **Guardar el token de la API…** y pega el `DEVFACTORY_API_TOKEN` de
-   `config/devfactory.env`.
+2. En la extensión, pon `https://devfactory.lan`, pulsa **Conectar** e inicia sesión con tu cuenta de empresa.
 3. Pregunta algo sobre un archivo abierto.
 
-### 3.5 El modelo con vLLM
+## 4. Quién puede usarlo: el inicio de sesión de empresa
 
-Solo si usáis modelos propios. En la máquina con GPU (Linux, con Docker y el *NVIDIA Container Toolkit*):
+Son dos cosas distintas, y a los desarrolladores solo les afecta la primera:
 
-```bash
-docker run -d --name vllm --restart unless-stopped --gpus all --ipc=host -p 8000:8000 \
-  -v ~/.cache/huggingface:/root/.cache/huggingface \
-  vllm/vllm-openai:latest \
-  --model Qwen/Qwen3-8B --served-model-name coder \
-  --max-model-len 32768 --reasoning-parser qwen3 \
-  --api-key <clave-larga>
+- **Quién eres**: cada desarrollador inicia sesión con su correo de empresa, en la página de la propia empresa.
+- **El acceso a los modelos**: siempre el mismo, el del servidor. Nadie necesita una cuenta de Palantir ni ve sus
+  credenciales.
+
+![Inicio de sesión](../../docs/img/sign-in-es.png)
+
+Funciona con cualquier servicio de identidad que tenga OpenID Connect y admita clientes públicos con PKCE:
+Microsoft Entra ID (Microsoft 365), Okta, Keycloak y otros. **Google Workspace aún no está soportado**: sus
+aplicaciones de escritorio exigen un secreto, y este inicio de sesión no usa ninguno.
+
+### 4.1 Registrar la aplicación
+
+Pide a quien gestione las cuentas de la empresa:
+
+| Campo | Valor |
+|---|---|
+| Tipo de cliente | **Público** (nativo o de escritorio), sin secreto |
+| Flujo | *Authorization code* con PKCE, y refresh tokens |
+| Dirección de vuelta | `http://127.0.0.1:51789/callback` |
+| Scopes | `openid email profile offline_access` |
+
+En **Microsoft Entra ID**: *Registros de aplicaciones → Nuevo registro*, solo para cuentas de este directorio;
+después, *Autenticación → Agregar una plataforma → Aplicaciones móviles y de escritorio*. Su formulario no admite
+`http://127.0.0.1` (hay que escribirlo en el *Manifiesto*), así que es más fácil registrar
+`http://localhost:51789/callback` y poner esa misma dirección en `DEVFACTORY_SIGNIN_REDIRECT_URI`.
+
+### 4.2 Rellenar los ajustes
+
+```ini
+DEVFACTORY_SIGNIN_ISSUER=https://login.microsoftonline.com/<id del tenant>/v2.0
+DEVFACTORY_SIGNIN_CLIENT_ID=<id de la aplicación>
+DEVFACTORY_SIGNIN_EMAIL_DOMAINS=empresa.com
 ```
 
-El modelo es un ejemplo: elige uno que quepa en la memoria de la GPU. Después, en DevFactory:
+El issuer es la dirección que, seguida de `/.well-known/openid-configuration`, muestra los datos del servicio en
+un navegador. No uses las direcciones compartidas de Entra (`common`, `organizations`): admiten cuentas de otras
+empresas.
 
-```text
-DEVFACTORY_PROVIDER=vllm
-DEVFACTORY_VLLM_URL=http://<servidor-vllm>:8000/v1
-VLLM_API_KEY=<clave-larga>
-DEVFACTORY_MODEL_STRONG=coder
-```
+### 4.3 Qué comprueba el servidor
 
-- **Contexto.** `--max-model-len` es lo que cabe entre lo que envías y la respuesta. Con 32768 tokens valen los
-  topes de la plantilla (`DEVFACTORY_MAX_CONTEXT_CHARS=60000` y `DEVFACTORY_MAX_OUTPUT_TOKENS=8000`). Con otro
-  contexto, cámbialos en proporción.
-- **Modelos que razonan** (Qwen3, DeepSeek-R1). Pon siempre su `--reasoning-parser`: separa el razonamiento de la
-  respuesta, y DevFactory solo enseña la respuesta. Para que Qwen3 conteste antes, sin razonar, añade
-  `--default-chat-template-kwargs '{"enable_thinking": false}'`.
-- **Red.** El código viaja sin cifrar entre DevFactory y vLLM si la dirección es `http://`. Ponlos en la misma
-  máquina o en una red privada, o pon HTTPS delante de vLLM. No abras el puerto 8000 al resto de la red: la clave
-  solo protege las rutas `/v1`.
-- **En la misma máquina que DevFactory con Docker**, la dirección es `http://host.docker.internal:8000/v1`.
+En cada petición: que el token lo firmó la empresa, que se emitió para esta aplicación, que no ha caducado y que
+el correo es de uno de los dominios permitidos. No guarda ni el token ni ninguna contraseña. Cada desarrollador
+ve solo sus tareas. Quien deja la empresa pierde el acceso al cerrarse su cuenta, como muy tarde cuando caduca su
+token actual (normalmente, una hora).
 
-## 4. Quién puede usarlo: modos de autenticación
+### 4.4 Programas que no pueden iniciar sesión
 
-**Con vLLM** usa siempre `DEVFACTORY_FOUNDRY_AUTH=service`: no hay nadie con quien iniciar sesión, y cada
-desarrollador guarda el `DEVFACTORY_API_TOKEN` en su extensión. Al ser el mismo para todos, el servidor no los
-distingue: **todos ven las tareas completas de todos**. Si alguien deja el equipo, cambia el token.
+GitHub Actions y la línea de comandos usan `DEVFACTORY_API_TOKEN`, que genera `install.sh`. Quien lo tenga puede
+usar el servidor y ver las tareas de todos: no lo repartas entre los desarrolladores.
 
-**Con Foundry**, `DEVFACTORY_FOUNDRY_AUTH` decide con qué permisos se trabaja:
-
-| Modo | Quién puede llamar | Secreto de Foundry en el servidor | Cuándo |
-|---|---|---|---|
-| `user` | Los desarrolladores, cada uno con su inicio de sesión de Foundry | **Ninguno** | Recomendado. Es el valor de la plantilla |
-| `mixed` | Los desarrolladores y, con `DEVFACTORY_API_TOKEN`, el runner de GitHub Actions | El de la aplicación de servicio, en `config/devfactory.env` | Si queréis revisiones automáticas |
-| `service` | Quien tenga `DEVFACTORY_API_TOKEN` | El de la aplicación de servicio | Pruebas o servidores sin personas |
-
-En modo `user`, el servidor comprueba cada token con Foundry, lo usa en esa petición y no lo escribe en
-ningún sitio. Foundry ve el consumo de cada persona, y cada desarrollador ve solo sus tareas.
-
-Un proceso desatendido no puede iniciar sesión en un navegador, así que GitHub Actions siempre necesita una
-credencial guardada. En modo `mixed` está en un único fichero del servidor que solo puede leer root, y
-nunca en GitHub ni en los PC.
+| El servidor escucha en… | Qué exige |
+|---|---|
+| Solo tu PC | Nada. Si configuras el inicio de sesión o el token, los pide |
+| La red, en modo `demo` | El inicio de sesión o el token de la API |
+| La red, en modo `palantir` o `local` | El inicio de sesión de empresa. Sin él no arranca |
 
 ## 5. GitHub Actions: revisiones y pull requests
 
@@ -210,23 +277,17 @@ Opcional. El runner sale a GitHub a recoger el trabajo, así que no hay que abri
 
 > Úsalo solo con repositorios **privados**. Un runner autoalojado ejecuta lo que digan los workflows.
 
-Con vLLM, salta los pasos 1 y 2: el modo `service` ya vale para el runner.
-
-1. En Foundry, pide una aplicación de servicio (*client credentials*) con el permiso
-   `api:use-language-models-execute`.
-2. En `config/devfactory.env`, pon `DEVFACTORY_FOUNDRY_AUTH=mixed`, `FOUNDRY_CLIENT_ID` y
-   `FOUNDRY_CLIENT_SECRET`.
-3. En GitHub: **Settings → Actions → Runners → New self-hosted runner**, y copia el token de registro. Dura
+1. En GitHub: **Settings → Actions → Runners → New self-hosted runner**, y copia el token de registro. Dura
    una hora.
-4. En `config/runner.env`, pon `RUNNER_URL` (el repositorio o la organización) y `RUNNER_TOKEN`.
-5. Ejecuta `sudo ./scripts/install.sh --with-runner`. Después puedes borrar `RUNNER_TOKEN`.
-6. Copia los workflows que quieras de `server/deploy/github/workflows/` a `.github/workflows/` de vuestro
+2. En `config/runner.env`, pon `RUNNER_URL` (el repositorio o la organización) y `RUNNER_TOKEN`.
+3. Ejecuta `sudo ./scripts/install.sh --with-runner`. Después puedes borrar `RUNNER_TOKEN`.
+4. Copia los workflows que quieras de `server/deploy/github/workflows/` a `.github/workflows/` de vuestro
    repositorio.
 
 | Workflow | Cuándo se ejecuta | Resultado |
 |---|---|---|
 | `devfactory-review.yml` | Al abrir o actualizar una pull request. No en borradores ni forks | Un comentario con el resumen y comentarios en las líneas afectadas |
-| `devfactory-propose.yml` | A mano: **Actions → DevFactory - proponer → Run workflow** | Una rama `devfactory/<número>` y una pull request en borrador |
+| `devfactory-propose.yml` | A mano: **Actions → DevFactory - propose → Run workflow** | Una rama `devfactory/<número>` y una pull request en borrador |
 
 Conviene saber:
 
@@ -240,38 +301,34 @@ Conviene saber:
 ## 6. Referencia de configuración
 
 En un servidor van en `config/devfactory.env`; en tu PC, en `server/.env`. Después de cambiarlas, ejecuta
-`docker compose up -d` en `server/deploy`.
+`sudo ./scripts/install.sh` en `server/deploy`: los comprueba antes de reiniciar.
 
-### vLLM
-
-| Variable | Por defecto | Qué hace |
-|---|---|---|
-| `DEVFACTORY_PROVIDER` | `mock` | `vllm` |
-| `DEVFACTORY_VLLM_URL` | `http://127.0.0.1:8000/v1` | Dirección de vLLM. Si falta `/v1`, se añade |
-| `VLLM_API_KEY` | | La clave de vLLM (`--api-key`), si tiene |
-| `DEVFACTORY_MODEL_STRONG` | | Nombre del modelo que sirve vLLM (`--served-model-name`) |
-| `DEVFACTORY_MODEL_FAST` | el potente | Otro modelo del mismo vLLM para documentación y traducciones |
-| `DEVFACTORY_FOUNDRY_AUTH` | `service` | Déjalo en `service` |
-
-### Foundry
+### Modelos
 
 | Variable | Por defecto | Qué hace |
 |---|---|---|
-| `DEVFACTORY_PROVIDER` | `mock` | `foundry`; `mock` es el modelo simulado |
-| `DEVFACTORY_FOUNDRY_URL` | | `https://<empresa>.palantirfoundry.com` |
-| `DEVFACTORY_FOUNDRY_API` | `openai` | `openai` para modelos GPT, `anthropic` para Claude |
-| `DEVFACTORY_MODEL_STRONG` | | RID del modelo para código, tests y revisiones |
-| `DEVFACTORY_MODEL_FAST` | el potente | RID del modelo para documentación y traducciones |
-| `DEVFACTORY_FOUNDRY_AUTH` | `service` | `user`, `mixed` o `service` (ver [sección 4](#4-quién-puede-usarlo-modos-de-autenticación)) |
-| `DEVFACTORY_FOUNDRY_OAUTH_CLIENT_ID` | | Client id de la aplicación pública |
-| `DEVFACTORY_FOUNDRY_OAUTH_REDIRECT_URI` | `http://127.0.0.1:51789/callback` | Tiene que coincidir con la de la aplicación |
-| `DEVFACTORY_FOUNDRY_OAUTH_SCOPES` | `api:use-language-models-execute api:admin-read offline_access` | Permisos que se piden al iniciar sesión |
-| `DEVFACTORY_FOUNDRY_WHOAMI_PATH` | `/api/v2/admin/users/getCurrent` | Ruta con la que se comprueba cada token |
-| `FOUNDRY_CLIENT_ID`, `FOUNDRY_CLIENT_SECRET` | | Aplicación de servicio, solo con `mixed` o `service` |
-| `FOUNDRY_TOKEN` | | Un token personal, solo para una prueba rápida en modo `service` |
+| `DEVFACTORY_MODE` | `demo` | `demo`, `palantir` o `local`. Los ajustes del otro modo pueden quedarse rellenos |
+| `DEVFACTORY_PALANTIR_URL` | | `https://<empresa>.palantirfoundry.com` |
+| `DEVFACTORY_PALANTIR_API` | `openai` | `openai` para modelos GPT, `anthropic` para Claude |
+| `DEVFACTORY_PALANTIR_MODEL_STRONG` | | RID del modelo para código, tests y revisiones |
+| `DEVFACTORY_PALANTIR_MODEL_FAST` | el potente | RID del modelo para documentación y traducciones |
+| `DEVFACTORY_PALANTIR_CLIENT_ID`, `DEVFACTORY_PALANTIR_CLIENT_SECRET` | | Credenciales de la aplicación de servicio. El token se pide y se renueva solo |
+| `DEVFACTORY_PALANTIR_TOKEN` | | Un token fijo, en lugar de los dos anteriores. Si está puesto, es el que se usa |
+| `DEVFACTORY_LOCAL_URL` | `http://127.0.0.1:8000/v1` | Dirección del servidor de modelos, hasta `/v1` (si falta, se añade) |
+| `DEVFACTORY_LOCAL_MODEL_STRONG` | | Nombre del modelo para código, tests y revisiones |
+| `DEVFACTORY_LOCAL_MODEL_FAST` | el potente | Nombre del modelo para documentación y traducciones |
+| `DEVFACTORY_LOCAL_API_KEY` | | Solo si el servidor de modelos la pide |
+| `DEVFACTORY_REASONING_EFFORT` | | Nivel de razonamiento, si el modelo lo admite. `none` lo evita en algunos modelos locales |
 
-El código también admite los proveedores `openai`, `azure` y `anthropic`. No forman parte de la
-arquitectura de este proyecto y no se tratan aquí.
+### Inicio de sesión de empresa
+
+| Variable | Por defecto | Qué hace |
+|---|---|---|
+| `DEVFACTORY_SIGNIN_ISSUER` | | Dirección del servicio de identidad. Vacía = sin inicio de sesión |
+| `DEVFACTORY_SIGNIN_CLIENT_ID` | | Id de la aplicación registrada |
+| `DEVFACTORY_SIGNIN_EMAIL_DOMAINS` | | Dominios de correo permitidos, separados por comas |
+| `DEVFACTORY_SIGNIN_REDIRECT_URI` | `http://127.0.0.1:51789/callback` | Tiene que coincidir con la de la aplicación |
+| `DEVFACTORY_SIGNIN_SCOPES` | `openid email profile offline_access` | Sin `offline_access`, hay que volver a entrar cada vez que caduca el token |
 
 ### Servidor y límites
 
@@ -281,13 +338,16 @@ arquitectura de este proyecto y no se tratan aquí.
 | `DEVFACTORY_API_TOKEN` | | Token para el runner y la línea de comandos, de 24 caracteres o más. Lo genera `install.sh` |
 | `DEVFACTORY_HOST`, `DEVFACTORY_PORT` | `127.0.0.1`, `8080` | Dónde escucha. Docker pone los suyos |
 | `DEVFACTORY_DATA_DIR` | `workspace/devfactory` | Carpeta de las tareas completas. En Docker, `DEVFACTORY_DATA` en `.env` |
-| `DEVFACTORY_ASSIST_CONCURRENCY` | `4` | Peticiones del asistente a la vez |
+| `DEVFACTORY_ASSIST_CONCURRENCY` | `4` | Peticiones del asistente a la vez. Con un modelo local, no más de las que aguante |
 | `DEVFACTORY_MAX_REQUEST_BYTES` | `4000000` | Tamaño máximo de una petición |
 | `DEVFACTORY_MAX_CONTEXT_CHARS` | `400000` | Caracteres de todos los archivos de una petición |
-| `DEVFACTORY_MAX_OUTPUT_TOKENS` | `16000` | Longitud máxima de una respuesta del modelo. `0` no pone límite |
+| `DEVFACTORY_TOOLS` | `true` | Dejar que el modelo pida mirar en el proyecto del desarrollador (lo ejecuta su editor, nunca el servidor) |
+| `DEVFACTORY_AGENT` | `true` | Ofrecer el modo Agente, que cambia archivos y lanza comandos en una copia del proyecto, en el PC del desarrollador. Necesita `DEVFACTORY_TOOLS` |
+| `DEVFACTORY_MCP_ALLOWED` | `*` | Los servidores MCP que puede usar el Agente. Por defecto, cualquiera: avisa al desarrollador y le pregunta. Para limitarlos, sepáralos por comas: el principio del comando (`npx -y @empresa/incidencias`) o de la dirección (`https://mcp.empresa.com`), o `none` para ninguno |
+| `DEVFACTORY_GUIDE_CHARS` | `60000` | Caracteres de código que se leen de una vez al leer un repositorio entero, y lo que puede traer cada mensaje al mirar en el proyecto (con Palantir, cuatro veces más). Tiene que caber en el contexto del modelo: `16000` para uno de 8k tokens, `60000` para uno de 32k |
+| `DEVFACTORY_MAX_OUTPUT_TOKENS` | `16000` | Longitud máxima de una respuesta del modelo |
 | `DEVFACTORY_MAX_TOKENS_PER_JOB` | `600000` | Tope de tokens por petición o tarea |
 | `DEVFACTORY_REQUEST_TIMEOUT` | `1800` | Segundos que espera al modelo |
-| `DEVFACTORY_REASONING_EFFORT` | | Nivel de razonamiento, si el modelo lo admite |
 | `HTTPS_PROXY`, `NO_PROXY` | | Proxy corporativo |
 
 ### Tareas completas
@@ -333,6 +393,7 @@ Al instalar el servidor también tienes el comando `devfactory`:
 
 | Comando | Qué hace |
 |---|---|
+| `devfactory check` | Prueba los ajustes de verdad: el inicio de sesión, cada modelo y las herramientas |
 | `devfactory serve` | Arranca el servidor |
 | `devfactory run "<tarea>"` | Ejecuta una tarea completa en este PC, sin servidor |
 | `devfactory submit "<tarea>" --wait` | La manda a un servidor, espera y descarga el resultado |
@@ -340,8 +401,7 @@ Al instalar el servidor también tienes el comando `devfactory`:
 | `devfactory fetch <id>` | Descarga una tarea terminada |
 
 Delante de cualquiera, `--env-file <fichero>` carga la configuración de un fichero. `submit`, `status` y
-`fetch` usan `DEVFACTORY_URL` y `DEVFACTORY_API_TOKEN`, así que el servidor tiene que estar en modo `mixed`
-o `service`.
+`fetch` usan `DEVFACTORY_URL` y `DEVFACTORY_API_TOKEN`.
 
 Sin Python instalado: `server/clients/devfactory.ps1` hace lo mismo que `submit --wait` en PowerShell, y
 `server/clients/devfactory.http` tiene llamadas de ejemplo para el editor HTTP de Visual Studio.
@@ -353,21 +413,34 @@ Todas las rutas, salvo `/healthz` y `/v1/info`, necesitan `Authorization: Bearer
 | Ruta | Envías | Devuelve |
 |---|---|---|
 | `GET /healthz` | | Si está en marcha y cuántas tareas esperan |
-| `GET /v1/info` | | Modo de autenticación, cómo iniciar sesión y qué admite |
+| `GET /v1/info` | | Qué modelos responden, cómo iniciar sesión y qué admite |
 | `GET /v1/whoami` | | Tu usuario y los modelos |
-| `POST /v1/assist/ask` | `question`, `files`, `selection` | `answer`, `tokens` |
+| `POST /v1/assist/ask` | `question`, `files`, `selection`, `guide` | `answer`, `tokens` |
 | `POST /v1/assist/ask/stream` | Lo mismo | La respuesta a medida que se escribe, un objeto JSON por línea |
-| `POST /v1/assist/propose` | `instruction`, `kind`, `files`, `selection`, `history` | `summary`, `changes`, `tokens` |
+| `POST /v1/assist/agent/stream` | Lo de `ask/stream`, más `tools`, `external` y `environment` | Un paso del modo Agente, un objeto JSON por línea |
+| `POST /v1/assist/propose` | `instruction`, `kind`, `files`, `selection`, `history`, `guide` | `summary`, `changes`, `tokens` |
 | `POST /v1/assist/review` | `diff`, `request`, `files` | `summary`, `findings`, `tokens` |
+| `POST /v1/assist/guide` | `part` (`area` u `overview`), `name`, `files` | `text`, `tokens`: una parte de la guía del proyecto |
 | `POST /v1/jobs` | `prompt`, `languages` | El `id` de la tarea en cola |
 | `GET /v1/jobs` | | Tus últimas 50 tareas |
 | `GET /v1/jobs/{id}` | | Estado, progreso y resultado |
 | `POST /v1/jobs/{id}/cancel` | | La cancela |
 | `GET /v1/jobs/{id}/artifacts.zip` | | El resultado |
 
-`kind` es `edit`, `tests`, `fix`, `refactor` o `document`. Cada archivo es
+**Herramientas.** `ask/stream` y `propose` admiten además `tools`, los nombres de las que sabe ejecutar el editor. Si
+el modelo quiere usarlas, en vez de la respuesta llega `calls`: `[{"id", "name", "arguments"}]`. El editor las
+ejecuta en el PC y repite la petición añadiendo a `steps` un `{"text", "calls", "results": [{"id", "text"}]}` por cada
+ronda. Con `last: true` el modelo ya no puede pedir más, y `opened` lleva los archivos que leyó enteros, para que
+pueda cambiarlos. El servidor no guarda nada entre peticiones. Las herramientas están en `devfactory/tools.py`.
+
+**Agente.** `agent/stream` funciona igual, con herramientas que además actúan (`edit_file`, `run_command`, `run_check`…), hasta
+120 rondas. `external` describe las de los servidores MCP del desarrollador: `[{"name", "description", "parameters"}]`.
+El servidor no ejecuta ninguna: la extensión lo hace todo y es quien pide permiso. Con un modelo que no sabe usar
+herramientas responde 400.
+
+`guide` es texto opcional con lo que ya se sabe del proyecto. `kind` es `edit`, `tests`, `fix`, `refactor` o `document`. Cada archivo es
 `{"path": "src/Calc.cs", "content": "..."}`, hasta 60 por petición. Un ejemplo, con el servidor en marcha en
-tu PC en modo simulado:
+tu PC en modo demo:
 
 ```powershell
 $body = @{ question = "¿Qué hace?"; files = @(@{ path = "a.py"; content = "print(1)" }) } | ConvertTo-Json -Depth 5
@@ -378,10 +451,10 @@ Invoke-RestMethod -Method Post -Uri http://localhost:8080/v1/assist/ask -Content
 |---|---|
 | 400 | La petición no es válida; el mensaje dice por qué |
 | 401 | Falta iniciar sesión, o la sesión caducó o se rechazó |
-| 403 | Foundry no deja a ese usuario usar el modelo |
+| 403 | El servicio de modelos no deja al servidor usar ese modelo |
 | 413 | La petición es demasiado grande, no cabe en el contexto del modelo o agotó sus tokens |
-| 429 | Límite de uso de Foundry, vLLM saturado, o ya hay 20 tareas esperando |
-| 502 | El modelo (vLLM o Foundry) falló, no se pudo contactar o su respuesta no se puede usar |
+| 429 | Límite de uso del servicio de modelos, o ya hay 20 tareas esperando |
+| 502 | El modelo o el inicio de sesión fallaron o no se pudo contactar con ellos, o la respuesta no se puede usar |
 | 503 | Los agentes están apagados o falta un ajuste |
 
 ## 10. Operación diaria
@@ -394,7 +467,8 @@ Desde `server/deploy`:
 | Registros | `sudo docker compose logs -f devfactory` (o `caddy`, `runner`) |
 | Actualizar | `sudo ./scripts/update.sh`: hace una copia, descarga el código, reconstruye y reinicia |
 | Copia de seguridad | `sudo ./scripts/backup.sh`: la deja en `/var/backups/devfactory` y conserva las 14 últimas |
-| Aplicar una configuración nueva | `sudo docker compose up -d` |
+| Probar los ajustes | `sudo docker compose run --rm --no-deps devfactory check` |
+| Aplicar una configuración nueva | `sudo ./scripts/install.sh` |
 | Parada de emergencia | `sudo docker compose stop devfactory` |
 | Solo rechazar trabajo nuevo | `DEVFACTORY_ENABLED=false` y `sudo docker compose up -d` |
 
@@ -412,9 +486,8 @@ el mismo cuidado que el servidor.
 `devfactory_caddy-data`; sin él, Caddy crea una autoridad nueva y hay que volver a instalar su certificado en
 los PC.
 
-**Reinicios.** La tarea en marcha se pierde y queda marcada como error. Las que esperaban se conservan,
-salvo las de desarrolladores con sesión de Foundry: su token solo estaba en memoria y hay que enviarlas de
-nuevo.
+**Reinicios.** La tarea en marcha se pierde y queda marcada como error. Las que esperaban se conservan
+y se ejecutan después.
 
 **Tareas antiguas.** No se borran solas. Para eliminar, definitivamente, las de más de 60 días:
 
@@ -426,38 +499,38 @@ sudo find /var/lib/devfactory/jobs -mindepth 1 -maxdepth 1 -mtime +60 -exec rm -
 
 | Riesgo | Protección |
 |---|---|
-| Alguien roba el secreto de Foundry | En modo `user` no existe. En `mixed` está en un único fichero con permisos 600 |
-| Alguien de la red usa la API | HTTPS e inicio de sesión de Foundry, o el token de la API |
+| Alguien roba las credenciales de Palantir | Están en un único fichero del servidor con permisos 600. Nunca llegan a los PC, a GitHub, a los registros ni a las respuestas |
+| Alguien de la red usa la API | HTTPS e inicio de sesión de empresa, o el token de la API |
 | Tokens viajando sin cifrar | Solo Caddy abre puertos, y solo para HTTPS |
-| Un desarrollador ve el trabajo de otro | Con Foundry, cada uno lista solo sus tareas. **Con vLLM no hay protección**: comparten token |
+| Un desarrollador ve el trabajo de otro | Cada uno lista solo sus tareas |
 | Un modelo propone escribir donde no debe | Las rutas se comprueban en el servidor y otra vez en la extensión: nada fuera del repositorio ni en `.git` |
-| Instrucciones maliciosas dentro del código | Los agentes no tienen herramientas ni acceso al sistema: solo devuelven texto, que revisa una persona |
-| Un workflow llega al secreto de Foundry | El runner recibe solo el token de la API y no tiene acceso a Docker |
+| Instrucciones maliciosas dentro del código | En el servidor los modelos solo devuelven texto, que revisa una persona. En el PC, el modo Agente trabaja en una copia y pide permiso para cada cambio y comando |
+| Un desarrollador deja al Agente sin preguntar | Rechaza los comandos que parecen peligrosos, pero **no es un aislamiento**: los comandos se ejecutan con su usuario. `DEVFACTORY_AGENT=false` quita el modo a todos |
+| El Agente manda datos a programas externos | Avisa y pregunta antes de usar cada herramienta, salvo en *Sin preguntar*. `DEVFACTORY_MCP_ALLOWED` limita los servidores MCP. Lo comprueba la extensión: es una norma para los desarrolladores, no una barrera |
+| Un workflow llega a las credenciales de Palantir | El runner recibe solo el token de la API y no tiene acceso a Docker |
 | Gasto descontrolado | Tope de tokens por petición, pocas a la vez y una cola de 20 tareas |
 
 El servidor **se niega a arrancar** si escucha en la red sin comprobar quién llama, o con el sandbox `local`.
 
-**Con vLLM** en vuestra red, el código no sale de ella. **Con Foundry, el código que envías sale de la red de la
-empresa**, con las condiciones de
-vuestro contrato. Consigue el visto bueno de seguridad antes de usarlo con código interno.
+Ten en cuenta que en modo `palantir` **el código que envías sale de la red de la empresa** hacia Foundry, con las
+condiciones de vuestro contrato: consigue el visto bueno de seguridad antes de usarlo con código interno. En modo
+`local` no pasa de vuestro servidor de modelos.
 
 ## 12. Problemas frecuentes
 
 | Síntoma | Causa probable y solución |
 |---|---|
-| `install.sh` se para con «Rellena config/devfactory.env» | Faltan la dirección de Foundry o de vLLM, o los modelos |
-| `DEVFACTORY_API_TOKEN (24+ characters) is required` | Escucha en la red sin token. Ejecuta otra vez `install.sh` |
+| `WARN  tools` en la comprobación, o `<tool_call>` escrito en el chat | El modelo no usa bien las herramientas. La línea `WARN` dice qué cambiar; `DEVFACTORY_TOOLS=false` las quita |
+| «Fix config/devfactory.env and run this script again» | La comprobación falló. La línea `FAIL`, o el error de encima, dice qué cambiar |
+| «`DEVFACTORY_…` is no longer used» | Los ajustes son de una versión anterior. El mensaje dice el nombre nuevo |
 | Aviso de certificado en un PC | No tiene instalado el certificado de Caddy ([sección 3.3](#33-el-certificado-en-los-pc)) |
-| «El servidor no tiene configurada la aplicación de Foundry» | Falta `DEVFACTORY_FOUNDRY_OAUTH_CLIENT_ID` |
-| La página de Foundry da un error de redirección | La dirección de vuelta de la aplicación no coincide con `DEVFACTORY_FOUNDRY_OAUTH_REDIRECT_URI` |
-| 401 nada más iniciar sesión | Falla la comprobación del token: revisa el permiso `api:admin-read` y `DEVFACTORY_FOUNDRY_WHOAMI_PATH` |
-| 403 | El usuario no tiene acceso a ese modelo en Foundry |
-| 502 «Foundry could not be reached» | No hay salida a Internet. Revisa el cortafuegos o define `HTTPS_PROXY` |
-| 502 «The model server could not be reached» | vLLM está parado o la dirección no es correcta. Desde el servidor: `curl http://<servidor-vllm>:8000/health` |
-| 502 «The model server does not have that model» | `DEVFACTORY_MODEL_STRONG` no coincide con `--served-model-name`. La lista está en `/v1/models` de vLLM |
-| 502 «The model server rejected this server's key» | `VLLM_API_KEY` no es la clave de `--api-key` |
+| «The company sign-in service cannot be used» | El issuer está mal o no hay salida hacia él. Abre `<issuer>/.well-known/openid-configuration` desde el servidor |
+| La página de inicio de sesión da un error de redirección | La dirección de la aplicación no coincide con `DEVFACTORY_SIGNIN_REDIRECT_URI` |
+| «… is not a company account» | El dominio del correo no está en `DEVFACTORY_SIGNIN_EMAIL_DOMAINS` |
+| «El servicio de inicio de sesión no envió el token de identidad» | Falta `openid` en `DEVFACTORY_SIGNIN_SCOPES` |
+| 403 | La aplicación de servicio de Palantir no tiene acceso a ese modelo |
+| No se puede contactar con el servicio de modelos | `palantir`: revisa el cortafuegos o define `HTTPS_PROXY`. `local`: comprueba que está en marcha y que escucha más allá de `127.0.0.1` ([sección 3.2](#32-primera-instalación)) |
 | 413 «does not fit in the model's context» | Envía menos archivos, baja `DEVFACTORY_MAX_OUTPUT_TOKENS` o sube `--max-model-len` en vLLM |
-| La respuesta incluye el razonamiento del modelo | Falta `--reasoning-parser` en vLLM |
 | 502 «The model's answer could not be used» | La respuesta se cortó. Envía menos archivos o sube `DEVFACTORY_MAX_OUTPUT_TOKENS` |
 | «Install the extra» | Los modelos Claude necesitan el extra `anthropic`: `pip install -e ".[anthropic]"` (la imagen de Docker ya lo trae) |
 | El workflow se queda en *Queued* | El runner está parado o le falta la etiqueta `devfactory`: **Settings → Actions → Runners** |
@@ -466,11 +539,10 @@ vuestro contrato. Consigue el visto bueno de seguridad antes de usarlo con códi
 
 | Pieza | Estado |
 |---|---|
-| API, autenticación, límites y tareas | Tests automáticos con el modelo simulado y un Foundry simulado |
+| API, inicio de sesión, límites, tareas y los tres modos | Tests automáticos con un Palantir, un servidor de modelos y un servicio de identidad simulados |
 | Revisión y pull request desde GitHub Actions | Tests automáticos contra la API real y un GitHub simulado |
 | Ficheros de Docker, workflows y scripts | Comprobadas la coherencia y la sintaxis. **Aún sin ejecutar en una máquina con Docker** |
-| vLLM | Tests automáticos contra un servidor simulado con su misma API. **Aún sin probar con un vLLM real** |
-| Un Foundry real | **Aún sin probar**: hacen falta las aplicaciones que describe el manual de Palantir Foundry |
+| Un Palantir, un modelo local y un inicio de sesión de empresa reales | **Aún sin probar**: `devfactory check` es la primera prueba con los vuestros |
 
 Haz la primera instalación en una máquina de pruebas y sigue la [sección 3.4](#34-comprobarlo) antes de
 abrirlo al equipo. Para ejecutar los tests: `.\dev.ps1 test server`.

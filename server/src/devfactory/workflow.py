@@ -20,7 +20,7 @@ from agent_framework import Executor, Workflow, WorkflowBuilder, WorkflowContext
 
 from devfactory import files as fp
 from devfactory.config import LANGUAGES, Settings
-from devfactory.llm import ClientFactory, Meter, Team
+from devfactory.agents import ClientFactory, Meter, Team
 from devfactory.sandbox import PYTEST_INI, TestRun, run_tests
 
 LAYERS = ("unit", "integration", "e2e")

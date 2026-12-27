@@ -24,7 +24,7 @@ const short = (text: string) => {
   return line.length > 60 ? `${line.slice(0, 59)}…` : line;
 };
 
-/** "DevFactory: fix …" and "explain …" in the lightbulb of every error and warning. */
+/** "Patogramer: fix …" and "explain …" in the lightbulb of every error and warning. */
 export class DiagnosticActions implements vscode.CodeActionProvider {
   static readonly kinds = [vscode.CodeActionKind.QuickFix];
 
@@ -40,10 +40,10 @@ export class DiagnosticActions implements vscode.CodeActionProvider {
       const request: DiagnosticRequest = {
         uri: document.uri, range: diagnostic.range, message: diagnostic.message, source: diagnostic.source, code: codeOf(diagnostic),
       };
-      const fix = new vscode.CodeAction(t("DevFactory: fix “{0}”", short(diagnostic.message)), vscode.CodeActionKind.QuickFix);
+      const fix = new vscode.CodeAction(t("Patogramer: fix “{0}”", short(diagnostic.message)), vscode.CodeActionKind.QuickFix);
       fix.diagnostics = [diagnostic];
       fix.command = { command: "devfactory.fixDiagnostic", title: fix.title, arguments: [request] };
-      const explain = new vscode.CodeAction(t("DevFactory: explain “{0}”", short(diagnostic.message)), vscode.CodeActionKind.QuickFix);
+      const explain = new vscode.CodeAction(t("Patogramer: explain “{0}”", short(diagnostic.message)), vscode.CodeActionKind.QuickFix);
       explain.diagnostics = [diagnostic];
       explain.command = { command: "devfactory.fixDiagnostic", title: explain.title, arguments: [{ ...request, explain: true }] };
       actions.push(fix, explain);

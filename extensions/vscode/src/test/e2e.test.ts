@@ -1,23 +1,46 @@
-// Against a running DevFactory server (the mock model is enough):
+// Against a running DevFactory server (the demo mode is enough):
 //   DEVFACTORY_TEST_SERVER=http://127.0.0.1:8766 DEVFACTORY_TEST_TOKEN=<api token> npm test
+// If the server has a company sign-in whose page asks nothing (a stand-in), it signs in instead of using the token.
 import assert from "node:assert/strict";
-import { describe, it } from "node:test";
+import { before, describe, it } from "node:test";
+import { CompanySignIn } from "../core/companySignIn";
 import { ProposalConversation } from "../core/proposal";
-import { ServerClient } from "../core/serverClient";
+import { ApiError, ServerClient } from "../core/serverClient";
+import { runAgent } from "../core/agentLoop";
+import { Tools, askWithTools } from "../core/toolLoop";
 
 const server = process.env.DEVFACTORY_TEST_SERVER;
 const token = process.env.DEVFACTORY_TEST_TOKEN;
 const CS = "namespace Demo;\n\npublic static class Calc\n{\n    public static int Add(int a, int b) => a - b;\n}\n";
 
 describe("against a DevFactory server", { skip: server ? false : "DEVFACTORY_TEST_SERVER is not set" }, () => {
-  const client = new ServerClient(server ?? "http://127.0.0.1:1", async () => token);
+  let signedIn: string | undefined;
+  const client = new ServerClient(server ?? "http://127.0.0.1:1", async () => signedIn ?? token);
+
+  before(async () => {
+    const info = await client.info();
+    if (info.sign_in) {
+      const signIn = new CompanySignIn(info.sign_in);
+      signedIn = (await signIn.signIn((url) => void fetch(url))).token;
+    }
+  });
 
   it("connects and knows who we are", async () => {
     const info = await client.info();
     assert.equal(info.name, "DevFactory");
     assert.ok(info.kinds.includes("tests"));
     const who = await client.whoami();
-    assert.ok(who.user);
+    assert.ok(["demo", "local", "palantir"].includes(who.mode));
+    assert.match(who.user, info.sign_in ? /@/ : /^service$/);
+  });
+
+  it("says why an account is refused", async (test) => {
+    const info = await client.info();
+    if (!info.sign_in) {
+      return test.skip("the server has no company sign-in");
+    }
+    const forged = new ServerClient(server!, async () => "not-a-token");
+    await assert.rejects(forged.whoami(), (e: ApiError) => e.needsSignIn && /sign in again/.test(e.message));
   });
 
   it("answers a question about the selection", async () => {
@@ -27,6 +50,35 @@ describe("against a DevFactory server", { skip: server ? false : "DEVFACTORY_TES
       selection: { path: "src/Calc.cs", text: "a - b", start_line: 5, end_line: 5 },
     });
     assert.ok(response.answer.length > 0);
+  });
+
+  it("lets the model look at the project before it answers", async () => {
+    const seen: string[] = [];
+    const tools: Tools = {
+      names: ["search_code"], limit: 10_000, onCall: (call) => seen.push(call.name),
+      run: async () => ({ text: "src/Calc.cs:5: Add" }),
+    };
+    const signal = new AbortController().signal;
+    const { reply } = await askWithTools((use) => client.askStream({ question: "Where is Add?", files: [], ...use }, () => undefined, signal), tools, signal);
+    assert.ok(reply.answer.length > 0);
+    assert.deepEqual(seen, ["search_code"]);
+  });
+
+  it("lets the agent work with the tools of the editor", async () => {
+    assert.ok((await client.info()).features?.includes("agent"));
+    const seen: string[] = [];
+    const signal = new AbortController().signal;
+    const done = await runAgent({
+      send: (use) => client.agentStream({ question: "Add a note", files: [], environment: "Windows", external: [], ...use }, () => undefined, signal),
+      run: async (call) => {
+        seen.push(call.name);
+        return { text: "ok" };
+      },
+      verify: async () => undefined,
+      names: ["list_files", "write_file", "update_plan"], limit: 60_000, maxRounds: 10, maxTokens: 1_000_000, signal, onTokens: () => undefined,
+    });
+    assert.ok(done.text.length > 0 && !done.stopped);
+    assert.ok(seen.includes("write_file"), seen.join());
   });
 
   it("proposes, refines and reviews the proposal", async () => {
@@ -43,6 +95,16 @@ describe("against a DevFactory server", { skip: server ? false : "DEVFACTORY_TES
     const diff = conversation.changes.map((c) => c.unifiedDiff()).join("");
     const review = await client.review({ diff, request: "Review this proposed change before it is applied.", files: [] });
     assert.ok(review.summary.length > 0);
+  });
+
+  it("writes the parts of the project guide and takes it with a question", async () => {
+    const info = await client.info();
+    assert.ok(info.features?.includes("project_guide") && info.guide_chars! > 0);
+    const files = [{ path: "src/Calc.cs", content: CS }];
+    const area = await client.writeGuide({ part: "area", name: "src", files });
+    const overview = await client.writeGuide({ part: "overview", name: "demo", files: [{ path: "NOTES.md", content: area.text }] });
+    assert.ok(overview.text.length > 0 && overview.tokens > 0);
+    assert.ok((await client.ask({ question: "What is it?", files: [], guide: overview.text })).answer.length > 0);
   });
 
   it("runs a full task and downloads its result", async () => {

@@ -1,14 +1,20 @@
-# DevFactory para VS Code
+# Patogramer para VS Code
 
 *[English version](README.md)*
 
-Un asistente de programación dentro de VS Code que usa modelos propios en **vLLM** o los de **Palantir Foundry** a
-través del servidor DevFactory de tu equipo. En tu PC no se guarda ninguna clave de los modelos. En español y en inglés.
+Un asistente de programación dentro de VS Code que trabaja con el servidor DevFactory de tu empresa, sobre los
+modelos de **Palantir** o uno **local**. Inicias sesión con tu correo de empresa; las credenciales de los modelos se
+quedan en el servidor. En español y en inglés.
 
 - **Pregunta** por tu código en un chat, o sin salir del editor (Ctrl+I).
 - **Pide cambios** y míralos dentro del archivo, en colores: quédate con cada uno o descártalo.
 - **Genera tests, corrige errores, refactoriza y documenta**, desde el panel, el clic derecho o la bombilla.
 - **Revisa** tus cambios sin confirmar, y escribe mensajes de commit y descripciones de pull request.
+- **Busca y lee en tu proyecto por su cuenta** antes de responder o cambiar algo, sin tocar los archivos que pueden tener
+  secretos; el chat enseña lo que ha consultado.
+- **Encarga una tarea al Agente**: trabaja en una copia del proyecto, lanza los tests y corrige hasta que pasan. Tú
+  eliges si te pide permiso para cada cosa o trabaja sin preguntar.
+- **Lee el repositorio entero** y recuerda cómo funciona; antes te dice cuánto tarda y cuántos tokens usa.
 - **Pruébala sin servidor** en modo demo: pulsa **Probar el modo demo** en el panel.
 
 **Manual de usuario:** `docs/manual.es.md`.
@@ -16,8 +22,8 @@ través del servidor DevFactory de tu equipo. En tu PC no se guarda ninguna clav
 ## Empezar
 
 1. Pulsa el **pato** de la barra de actividad.
-2. Pon en **DevFactory: Server Url** la dirección de tu equipo, por ejemplo `https://devfactory.lan`.
-3. Pulsa **Conectar** y después **Iniciar sesión en Foundry** o, con modelos propios, **Guardar el token de la API…**.
+2. Pon en `devfactory.serverUrl` la dirección de tu equipo, por ejemplo `https://devfactory.lan`.
+3. Pulsa **Conectar** y después **Iniciar sesión con tu cuenta de empresa**.
 4. Abre un archivo, escribe qué quieres y pulsa Enter.
 
 ## Desarrollar
@@ -49,7 +55,8 @@ carpeta:
 | `src/core/` | Lo que no depende de VS Code: cliente del servidor, inicio de sesión, demo, diff, propuestas, historial |
 | `src/controller.ts` | El panel y sus acciones |
 | `src/inlinePreview.ts`, `src/inlineChat.ts` | Los cambios dentro del archivo y Ctrl+I |
-| `src/connection.ts`, `contextFiles.ts`, `conversations.ts`, `rounds.ts`, `projectCheck.ts`, `gitWriter.ts`, `jobs.ts` | Una responsabilidad cada uno |
+| `src/connection.ts`, `contextFiles.ts`, `conversations.ts`, `rounds.ts`, `projectCheck.ts`, `projectGuide.ts`, `projectTools.ts`, `gitWriter.ts`, `jobs.ts` | Una responsabilidad cada uno |
+| `src/agent.ts`, `src/core/agentLoop.ts`, `agentTools.ts`, `workCopy.ts`, `permissions.ts`, `mcp.ts` | El modo Agente: el bucle, sus herramientas, la copia aparte, los permisos y los servidores MCP |
 | `media/` | La página del panel, sus estilos e iconos |
 | `l10n/`, `package.nls*.json` | Los textos en español. Un test comprueba que no falte ninguno |
 | `src/test/`, `src/itest/` | Tests del núcleo y dentro de VS Code |

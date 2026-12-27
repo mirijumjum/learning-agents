@@ -1,4 +1,4 @@
-# Imagen donde se ejecutan los tests generados. Sin red, sin secretos.
+# Image where the generated tests run. No network, no secrets.
 #   docker build -t devfactory-sandbox:latest -f sandbox.Dockerfile .
 FROM python:3.11-slim
 RUN pip install --no-cache-dir "pytest>=8,<10"

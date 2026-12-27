@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Copia de seguridad: tareas, configuracion y la CA de Caddy (sin ella, los PC necesitarian un
-# certificado nuevo). Contiene secretos: se guarda con permisos 600.
-#   sudo ./scripts/backup.sh [carpeta]     (por defecto /var/backups/devfactory; guarda las 14 ultimas)
+# Backup: tasks, settings and Caddy's certificate authority (without it, the PCs would need a new
+# certificate). It contains secrets: it is saved with permissions 600.
+#   sudo ./scripts/backup.sh [folder]     (by default /var/backups/devfactory; keeps the last 14)
 source "$(dirname "$0")/common.sh"
 
 target=${1:-/var/backups/devfactory}
@@ -12,23 +12,23 @@ trap 'rm -rf "$work"' EXIT
 umask 077
 mkdir -p "$target"
 
-step "Datos de las tareas"
+step "Tasks"
 tar -czf "$work/data.tgz" -C "$(data_dir)" .
 
-step "Configuracion"
+step "Settings"
 tar -czf "$work/config.tgz" .env config/devfactory.env config/runner.env
 
-step "Certificados de Caddy"
+step "Caddy certificates"
 if docker compose ps --status running --services | grep -qx caddy; then
     docker compose exec -T caddy tar -czf - -C /data . > "$work/caddy-data.tgz"
 else
-    echo "Caddy no esta en marcha: se omite."
+    echo "Caddy is not running: skipped."
 fi
 
 archive="$target/devfactory-$stamp.tar"
 tar -cf "$archive" -C "$work" .
 chmod 600 "$archive"
-echo "Copia: $archive ($(du -h "$archive" | cut -f1))"
+echo "Backup: $archive ($(du -h "$archive" | cut -f1))"
 
-# shellcheck disable=SC2012 # nombres con fecha y sin espacios
+# shellcheck disable=SC2012 # names with a date and no spaces
 ls -1t "$target"/devfactory-*.tar | tail -n +$((keep + 1)) | xargs -r rm -f

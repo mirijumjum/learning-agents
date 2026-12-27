@@ -1,9 +1,9 @@
 # Palantir Foundry — Guide for software development
 
-*Version 2.0 · Sources checked in December 2026 · [Versión en español](manual.es.md)*
+*Version 3.0 · Sources checked in December 2026 · [Versión en español](manual.es.md)*
 
 What Palantir Foundry is, how its language models are used from outside, and how to prepare it for the
-DevFactory server and its extensions. Written for developers and for whoever administers Foundry in the
+DevFactory server. If your server uses a local model, you do not need this guide. Written for developers and for whoever administers Foundry in the
 company.
 
 > Menu names change between Foundry versions, and each company enables different features. Where this guide
@@ -65,7 +65,7 @@ applications on Azure. They share a word and nothing else.
 | **Model Catalog** | The models available on your instance and their identifiers | **High**: the model RIDs come from here |
 | **LLM proxy** | An API like OpenAI's and Anthropic's to use those models from outside | **High**: the server calls it |
 | AIP Logic, Agent Studio | Functions and agents built inside Foundry | An alternative to your own server, but it lives inside Foundry |
-| **Developer Console** | Registering external applications and their permissions | **High**: the sign-in application is created here |
+| **Developer Console** | Registering external applications and their permissions | **High**: the server's application is created here |
 | **Resource Management** | Usage, including the models' | **High**: to watch the spending |
 
 ## 3. AIP: the language models
@@ -89,7 +89,7 @@ Foundry offers, under its own address, routes with the same shape as the provide
 
 A program that already talks to OpenAI or Anthropic only has to change the address, the token and the model's
 name. The token always travels as `Authorization: Bearer <token>`. DevFactory uses the first route or the last,
-depending on `DEVFACTORY_FOUNDRY_API`.
+depending on `DEVFACTORY_PALANTIR_API`.
 
 Palantir's public documentation does not say whether answers can be streamed. DevFactory asks for them that
 way when answering questions, so check it in the pilot.
@@ -109,16 +109,17 @@ way when answering questions, so check it in the pilot.
 
 | Method | Acts on behalf of | What for |
 |---|---|---|
-| **Authorization code with PKCE** | The person who signs in in the browser | **The extensions.** It needs no secret |
-| Client credentials | A service user of the application | Unattended processes such as GitHub Actions. It has a secret |
+| **Client credentials** | A service user of the application | **The DevFactory server.** It has a secret, and the token renews itself |
+| Authorization code with PKCE | The person who signs in in the browser | Applications where each person uses their own Foundry account |
 | Personal token | Whoever created it, with all their permissions | Only manual tests. It expires and depends on one person |
 
-This is how the extensions sign in:
+DevFactory uses **one access for everybody, the server's**. The developers sign in to DevFactory with their company
+e-mail (section 4 of the server manual) and need no Foundry account.
 
-![Sign-in](../img/sign-in-en.png)
-
-It has three advantages: there is no secret to steal, each person uses their own permissions, and removing
-someone's access in Foundry is enough to remove it in DevFactory.
+| In exchange for | Keep in mind |
+|---|---|
+| One application to approve, and no Foundry users to manage | Foundry sees all the usage under one service user, not per person |
+| The credentials live in one file on the server | Whoever reads that file can use the models: give the application access to them and nothing else |
 
 ## 5. Prepare Foundry for DevFactory
 
@@ -126,48 +127,25 @@ Pass this list to your Foundry administrator.
 
 ### 5.1 Models
 
-1. AIP enabled, and the developers with access to use models.
+1. AIP enabled.
 2. The RIDs of **two models of the same family** (both GPT or both Claude): a capable one for code, and a fast
    one for documentation. You can use the same one for both.
 3. Your contract's rates and the usage limits.
 
-### 5.2 Public application, for the extensions
+### 5.2 Service application, for the server
 
 In **Developer Console**, a new application:
 
 | Field | Value |
 |---|---|
-| Client type | **Public**, with no secret |
-| Flow | *Authorization code* with PKCE |
-| Redirect address | `http://127.0.0.1:51789/callback` |
-| Permissions (*scopes*) | `api:use-language-models-execute`, `api:admin-read` and, if it exists, `offline_access` |
-| Allowed operations | The LLM proxy's, and reading the current user |
-| Users | The pilot's developers |
-
-Write down its **client id**: it is not a secret.
-
-### 5.3 Service application, only for GitHub Actions
-
-Only if you want automatic reviews. Another application, separate from the previous one:
-
-| Field | Value |
-|---|---|
 | Client type | Confidential, with a secret |
 | Flow | *Client credentials* |
-| Permissions | `api:use-language-models-execute` |
+| Permissions (*scopes*) | `api:use-language-models-execute` |
+| Allowed operations | The LLM proxy's |
 | Service user | With access to the two models, and nothing else |
 
-The secret is stored only on the DevFactory server.
-
-### 5.4 Three things to confirm
-
-The public documentation does not settle them, so check them in the pilot:
-
-| Question | If the answer is no |
-|---|---|
-| Does it accept a redirect to `127.0.0.1`? | Ask which local address it accepts and set it in `DEVFACTORY_FOUNDRY_OAUTH_REDIRECT_URI` |
-| Does `offline_access` exist? | Remove it from `DEVFACTORY_FOUNDRY_OAUTH_SCOPES`. Everything works, but each person signs in again when the token expires |
-| Does `/api/v2/admin/users/getCurrent` answer with `api:admin-read`? | Set your version's route in `DEVFACTORY_FOUNDRY_WHOAMI_PATH` |
+Write down its **client id** and its **secret**. The secret goes only into the DevFactory server's settings: not into
+an e-mail, a chat or the repository.
 
 ## 6. First call from your PC
 
@@ -201,12 +179,13 @@ With what the administrator gave you, fill in the server's settings:
 
 | What you were given | Variable |
 |---|---|
-| The instance's address | `DEVFACTORY_FOUNDRY_URL` |
-| GPT or Claude | `DEVFACTORY_FOUNDRY_API`: `openai` or `anthropic` |
-| RID of the capable model | `DEVFACTORY_MODEL_STRONG` |
-| RID of the fast model | `DEVFACTORY_MODEL_FAST` |
-| Client id of the public application | `DEVFACTORY_FOUNDRY_OAUTH_CLIENT_ID` |
-| Client id and secret of the service application, if there is one | `FOUNDRY_CLIENT_ID`, `FOUNDRY_CLIENT_SECRET` |
+| The instance's address | `DEVFACTORY_PALANTIR_URL` |
+| GPT or Claude | `DEVFACTORY_PALANTIR_API`: `openai` or `anthropic` |
+| RID of the capable model | `DEVFACTORY_PALANTIR_MODEL_STRONG` |
+| RID of the fast model | `DEVFACTORY_PALANTIR_MODEL_FAST` |
+| Client id and secret of the application | `DEVFACTORY_PALANTIR_CLIENT_ID`, `DEVFACTORY_PALANTIR_CLIENT_SECRET` |
+
+Set also `DEVFACTORY_MODE=palantir`, and run `devfactory check`: it asks each model something and says what fails.
 
 Where they go, and how to install the server, is in the server manual (`server/docs/manual.en.md`). Try it
 first on your own PC, with a single developer.
@@ -219,8 +198,8 @@ first week, look at Resource Management daily, and lower `DEVFACTORY_ASSIST_CONC
 A developer has to add a discount for large orders to `src/Billing/Invoice.cs`.
 
 1. **Understand.** In VS Code, they select `Total()` and ask *"What happens with an invoice with no lines?"*.
-   The question and the file go to the server, and from there to the Foundry model with the developer's own
-   token.
+   The question and the file go to the server, and from there to the Foundry model with the server's
+   credentials.
 2. **Change.** They ask *"Apply a 5% discount from 1,000 euros"*. The proposal appears in the file, in colors;
    they keep two changes and discard one.
 3. **Test.** With **Tests** mode, they ask for the cases right at the limit: 999.99, 1,000 and 1,000.01.
@@ -231,7 +210,7 @@ A developer has to add a discount for large orders to `src/Billing/Invoice.cs`.
    comment on the pull request.
 7. **Human review.** A colleague approves it. The agents never approve or merge anything.
 
-Foundry has recorded who used which model and how much, and at no point did anyone handle a secret.
+Foundry has recorded which model was used and how much, and no developer has handled a secret.
 
 **What to measure in the pilot:** how many proposals are kept, useful comments against noise in the automatic
 reviews, weekly cost, and errors from usage limits.
@@ -241,10 +220,11 @@ reviews, weekly cost, and errors from usage limits.
 | Aspect | Assessment |
 |---|---|
 | Using Foundry's models from your own server | **Feasible.** The API is documented and compatible with the usual SDKs |
-| No Foundry secret outside Foundry | **Feasible** with sign-in from the IDE. **Not** for unattended processes: they need a stored credential |
+| No Foundry secret on the PCs | **Feasible**: the only credentials are on the server |
+| Foundry's usage per person | **Not with this design**: Foundry sees one service user |
 | GitHub Actions connecting to the local server | **Not directly**: GitHub's machines cannot see your network. **Feasible** with a self-hosted runner, which goes out to GitHub to collect the work |
 | Publishing comments and creating pull requests | **Feasible.** Pull requests created with the default token do not trigger other workflows; a GitHub App solves it |
-| The code not leaving the company | **Not met**: it goes out to Foundry and the model provider. If it is a strict requirement, the alternative is an open model on your own server with a GPU |
+| The code not leaving the company | **Not met**: it goes out to Foundry and the model provider. If it is a strict requirement, use the `local` mode, with an open model on your own machines |
 | Predicting the cost | **Partly.** There are no public prices: ask for your rates and measure |
 | Completing code as you type | **Not suitable.** Each request takes seconds or minutes |
 
@@ -252,12 +232,11 @@ reviews, weekly cost, and errors from usage limits.
 
 | Answer | Meaning | What to do |
 |---|---|---|
-| 400 | The model does not accept a parameter, or the family is wrong | Check `DEVFACTORY_FOUNDRY_API` |
-| 401 | Token expired or badly copied | Sign in again or create another token |
+| 400 | The model does not accept a parameter, or the family is wrong | Check `DEVFACTORY_PALANTIR_API` |
+| 401 | Wrong credentials, or an expired token | Copy the client id and the secret again, or create another token |
 | 403 | No permission for AIP, for that model or for that operation | Review the scopes, the allowed operations and access to the model |
 | 404 | Wrong route or RID | Copy the RID again from the Model Catalog |
 | 429 | Usage limit | Wait, or ask for a higher limit |
-| Redirect error when signing in | The address does not match the application's | Review [section 5.2](#52-public-application-for-the-extensions) |
 | No answer | No outgoing connection | Ask IT to allow HTTPS to your instance, or set the corporate proxy |
 
 ## 11. Glossary

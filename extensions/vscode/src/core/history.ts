@@ -1,14 +1,20 @@
+import type { PlanStep } from "./agentTools";
 import type { Finding } from "./models";
 
 /** One message of the chat. Kept in the workspace, so it is still there after a reload. */
 export type Entry =
-  | { id: string; time: string; role: "user"; mode: string; text: string; files: string[] }
-  | { id: string; time: string; role: "assistant"; kind: "answer"; text: string; streaming?: boolean }
+  | { id: string; time: string; role: "user"; mode: string; text: string; files: string[]; /** The repository of the files. */ root?: string }
+  | { id: string; time: string; role: "assistant"; kind: "answer"; text: string; streaming?: boolean; /** What the model looked at in the project. */ looked?: string[] }
   | {
     id: string; time: string; role: "assistant"; kind: "proposal"; summary: string;
     /** Which conversation and round: only the latest round of the current conversation has live buttons. */
     conversation: number; round: number;
     files: Array<{ path: string; action: string; added: number; removed: number }>;
+    looked?: string[];
+  }
+  | {
+    /** The agent at work: what it says, what it does and its plan. Its changes come in a proposal after it. */
+    id: string; time: string; role: "assistant"; kind: "agent"; text: string; streaming?: boolean; looked: string[]; plan: PlanStep[];
   }
   | { id: string; time: string; role: "assistant"; kind: "review"; source: string; summary: string; findings: Finding[]; root: string }
   | { id: string; time: string; role: "assistant"; kind: "job"; job: string; prompt: string }
@@ -51,6 +57,7 @@ export function entryText(entry: Entry): string {
   }
   switch (entry.kind) {
     case "answer":
+    case "agent":
     case "error":
     case "note":
       return entry.text;
@@ -82,7 +89,7 @@ export class ChatHistory {
     } else if (saved && typeof saved === "object" && Array.isArray((saved as Saved).threads)) {
       for (const thread of (saved as Saved).threads) {
         if (thread && typeof thread.id === "string" && Array.isArray(thread.entries)) {
-          this.threads.push({ ...thread, entries: thread.entries.filter(isEntry).slice(-maxEntries) });
+          this.threads.push({ ...thread, entries: thread.entries.filter(isEntry).map(notWriting).slice(-maxEntries) });
         }
       }
     }
@@ -107,8 +114,9 @@ export class ChatHistory {
     return [...this.threads].sort((a, b) => b.updated.localeCompare(a.updated));
   }
 
-  add(entry: NewEntry, now = new Date()): Entry {
-    const thread = this.current;
+  /** Adds a message to a conversation: the current one, unless `threadId` names another that still exists. */
+  add(entry: NewEntry, now = new Date(), threadId = this.currentId): Entry {
+    const thread = this.threads.find((t) => t.id === threadId) ?? this.current;
     const full = { ...entry, id: this.newId(now), time: now.toISOString() } as Entry;
     thread.entries.push(full);
     if (thread.entries.length > this.maxEntries) {
@@ -140,6 +148,16 @@ export class ChatHistory {
       thread.entries = thread.entries.filter((e) => e.id !== id);
     }
     this.persist();
+  }
+
+  /** Drops a message of the open conversation and all that follows (it is going to be sent again). */
+  removeFrom(id: string): void {
+    const thread = this.current;
+    const at = thread.entries.findIndex((e) => e.id === id);
+    if (at >= 0) {
+      thread.entries.splice(at);
+      this.persist();
+    }
   }
 
   find(id: string): Entry | undefined {
@@ -300,6 +318,11 @@ function titleFrom(text: string): string {
 
 function fold(text: string): string {
   return text.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+}
+
+/** VS Code was closed while a message was being written: it will not go on. */
+function notWriting(entry: Entry): Entry {
+  return entry.role === "assistant" && "streaming" in entry && entry.streaming ? { ...entry, streaming: false } : entry;
 }
 
 function isEntry(value: unknown): value is Entry {
