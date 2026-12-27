@@ -15,38 +15,42 @@ public class ServerEndToEndTests
         {
             return;
         }
-        using var service = new DevFactoryService(new ClientSettings { ServerUrl = Url });
-        var info = await service.ConnectAsync(default);
+        using var client = new ServerClient(Url, (_, _) => Task.FromResult<string?>(Environment.GetEnvironmentVariable("DEVFACTORY_API_TOKEN")));
+        var info = await client.InfoAsync(default);
         Assert.Equal("DevFactory", info.Name);
-        Assert.Contains("tests", info.Kinds);
+        Assert.Contains("tests", info.Kinds!);
 
         var file = new SourceFile("src/Calc.cs", "class Calc\r\n{\r\n}\r\n");
-        var answer = await service.Client.AskAsync(new AskRequest("What is Calc?", [file], null), default);
+        var answer = await client.AskAsync(new AskRequest("What is Calc?", [file], null), default);
         Assert.StartsWith("Mock answer", answer.Answer);
 
-        var conversation = new ProposalConversation(Kinds.Edit, [file], new Selection("src/Calc.cs", "class Calc", 1, 1));
-        conversation.Accept("Add a method", await service.Client.ProposeAsync(conversation.Request("Add a method"), default));
+        var pieces = new List<string>();
+        var streamed = await client.AskStreamAsync(new AskRequest("What is Calc?", [file]), pieces.Add, default);
+        Assert.Equal(streamed.Answer, string.Concat(pieces));
+
+        var conversation = new ProposalConversation("edit", [file], new Selection("src/Calc.cs", "class Calc", 1, 1));
+        conversation.Accept("Add a method", await client.ProposeAsync(conversation.Request("Add a method"), default));
         var change = Assert.Single(conversation.Changes);
         Assert.Equal("modify", change.Action);
         Assert.EndsWith("// changed by mock\n", change.Change.Content);
 
-        conversation.Accept("Again", await service.Client.ProposeAsync(conversation.Request("Again"), default));
-        Assert.Equal(2, conversation.Changes.Single().Change.Content.Split("// changed by mock").Length - 1);
+        conversation.Accept("Again", await client.ProposeAsync(conversation.Request("Again"), default));
+        Assert.Equal(2, conversation.Changes.Single().Change.Content.Split(["// changed by mock"], StringSplitOptions.None).Length - 1);
 
-        var review = await service.Client.ReviewAsync(new ReviewRequest(DiffText.NewFile("src/Calc.cs", "x"), "", []), default);
+        var review = await client.ReviewAsync(new ReviewRequest(Git.NewFileDiff("src/Calc.cs", "x"), "", []), default);
         Assert.Equal("src/Calc.cs", review.Findings.Single().Path);
 
-        var job = await service.Client.CreateJobAsync(new JobRequest("An adder", ["en"]), default);
+        var job = await client.CreateJobAsync(new JobRequest("An adder", ["en"]), default);
         Assert.Equal("queued", job.Status);
-        Assert.Contains((await service.Client.ListJobsAsync(default)).Jobs, j => j.Id == job.Id);
+        Assert.Contains((await client.ListJobsAsync(default)).Jobs, j => j.Id == job.Id);
         for (var i = 0; i < 120; i++)
         {
-            var state = await service.Client.GetJobAsync(job.Id, default);
+            var state = await client.GetJobAsync(job.Id, default);
             if (state.Status is "done" or "error")
             {
                 Assert.Equal("done", state.Status);
-                Assert.NotEmpty(state.Progress);
-                var zip = await service.Client.DownloadArtifactsAsync(job.Id, default);
+                Assert.NotEmpty(state.Progress!);
+                var zip = await client.DownloadArtifactsAsync(job.Id, default);
                 Assert.True(zip.Length > 100);
                 return;
             }

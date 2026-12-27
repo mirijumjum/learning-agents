@@ -10,7 +10,7 @@ public sealed class FakeHttp(Func<HttpRequestMessage, string, HttpResponseMessag
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
-        var body = request.Content is null ? "" : await request.Content.ReadAsStringAsync(cancellationToken);
+        var body = request.Content is null ? "" : await request.Content.ReadAsStringAsync();
         lock (Requests)
         {
             Requests.Add((request, body));

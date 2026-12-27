@@ -1,22 +1,60 @@
-<Project Sdk="Microsoft.NET.Sdk">
+<Project>
+  <Import Project="Sdk.props" Sdk="Microsoft.NET.Sdk" />
+  <!-- A classic, in-process extension: only these can draw inside the editor and host the panel. Build it with
+       Visual Studio's MSBuild (dev.ps1 does): "dotnet build" has no VSIX tasks. -->
   <PropertyGroup>
-    <TargetFramework>net8.0-windows8.0</TargetFramework>
+    <TargetFramework>net472</TargetFramework>
     <LangVersion>12</LangVersion>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
     <RootNamespace>DevFactory.VisualStudio</RootNamespace>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!-- The whole extension runs on the main thread (the classes say so): these rules ask to repeat it in every method. -->
+    <NoWarn>$(NoWarn);VSTHRD001;VSTHRD010;VSTHRD109;VSTHRD200;VSSDK007</NoWarn>
+    <Version>2.0.0</Version>
+    <GeneratePkgDefFile>true</GeneratePkgDefFile>
+    <UseCodebase>true</UseCodebase>
+    <IncludeAssemblyInVSIXContainer>true</IncludeAssemblyInVSIXContainer>
+    <IncludeDebugSymbolsInVSIXContainer>false</IncludeDebugSymbolsInVSIXContainer>
+    <CopyBuildOutputToOutputDirectory>true</CopyBuildOutputToOutputDirectory>
+    <CreateVsixContainer>true</CreateVsixContainer>
+    <DeployExtension>false</DeployExtension>
+    <Media>..\..\..\vscode\media</Media>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Microsoft.VisualStudio.Extensibility.Sdk" Version="17.13.40008" />
-    <PackageReference Include="Microsoft.VisualStudio.Extensibility.Build" Version="17.13.40008" />
+    <!-- 17.9: the oldest Visual Studio supported. Visual Studio has all of these: none goes in the installer. -->
+    <PackageReference Include="Microsoft.VisualStudio.SDK" Version="17.9.37000" ExcludeAssets="runtime" />
+    <PackageReference Include="Microsoft.VisualStudio.LanguageServices" Version="4.9.2" ExcludeAssets="runtime" />
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.2045.28" ExcludeAssets="runtime" />
+    <PackageReference Include="Microsoft.VSSDK.BuildTools" Version="17.13.2126" PrivateAssets="all" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\DevFactory.Core\DevFactory.Core.csproj" />
+    <Reference Include="Microsoft.VisualBasic" />
+    <Reference Include="System.ComponentModel.Composition" />
+    <Reference Include="System.Design" />
+    <Using Include="DevFactory.Core.I18n" Static="true" />
+    <Using Include="System.IO" />
+    <Using Include="Microsoft.VisualStudio.Threading" />
   </ItemGroup>
   <ItemGroup>
-    <EmbeddedResource Include="ToolWindow\DevFactoryControl.xaml" LogicalName="DevFactory.VisualStudio.DevFactoryControl.xaml" />
-    <Page Remove="ToolWindow\DevFactoryControl.xaml" />
-    <Content Include=".vsextension\string-resources.json" CopyToOutputDirectory="PreserveNewest" />
+    <VSCTCompile Include="Commands.vsct" ResourceName="Menus.ctmenu" />
+    <EmbeddedResource Update="VSPackage.resx" MergeWithCTO="true" ManifestResourceName="VSPackage" />
+    <None Include="source.extension.vsixmanifest" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- The panel is the one of the VS Code extension, the same files. -->
+    <Content Include="$(Media)\panel.js;$(Media)\panel.css;$(Media)\icon.png" Link="media\%(Filename)%(Extension)" IncludeInVSIX="true" VSIXSubPath="media" />
+    <Content Include="media\**" IncludeInVSIX="true" VSIXSubPath="media" />
+    <Content Include="..\..\..\vscode\ThirdPartyNotices.md" Link="ThirdPartyNotices.md" IncludeInVSIX="true" />
+  </ItemGroup>
+  <Import Project="Sdk.targets" Sdk="Microsoft.NET.Sdk" />
+  <!-- The VSIX tasks; they go after the SDK's targets because they extend them. -->
+  <Import Project="$(VSToolsPath)\VSSDK\Microsoft.VsSDK.targets" Condition="Exists('$(VSToolsPath)\VSSDK\Microsoft.VsSDK.targets')" />
+  <Target Name="LeaveOutOfVsix" AfterTargets="GetVsixSourceItems">
+    <ItemGroup>
+      <VSIXSourceItem Remove="@(VSIXSourceItem)" Condition="'%(Filename)' == 'WebView2Loader' or '%(Extension)' == '.pdb'" />
+    </ItemGroup>
+  </Target>
 </Project>

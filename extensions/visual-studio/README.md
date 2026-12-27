@@ -2,11 +2,17 @@
 
 *[Versión en español](README.es.md)*
 
-Visual Studio 2022 (17.9+) extension: ask about your code, propose changes as a diff, apply and refine them,
-generate tests, review uncommitted changes and run full tasks, with a DevFactory server and Palantir Foundry's
-models.
+A coding assistant inside Visual Studio 2022 (17.9+) that uses **Palantir Foundry**'s models through your team's
+DevFactory server. It is the same extension as the VS Code one: the same panel, the same modes, and the changes
+inside the file, in colors. In English and Spanish.
 
-**Manual:** `docs/manual.en.md`.
+- **Ask** about your code in a chat, or without leaving the editor (Alt+I).
+- **Ask for changes** and see them inside the file: keep or discard each one.
+- **Generate tests, fix bugs, refactor and document**, from the panel, the right click or the lightbulb.
+- **Review** your uncommitted changes, and write commit messages and pull request descriptions.
+- **Try it without a server** in demo mode: click **Try demo mode** in the panel.
+
+**User manual:** `docs/manual.en.md`.
 
 ## Develop
 
@@ -20,14 +26,20 @@ From the repository's root folder:
 .\dev.ps1 build visual-studio
 ```
 
-To debug it with F5, install the **Visual Studio extension development** workload in the Visual Studio
-Installer and open `DevFactory.VisualStudio.sln`.
+`dotnet build` cannot make the installer: `dev.ps1` uses Visual Studio's MSBuild, and needs no workload. To debug
+with F5, install the **Visual Studio extension development** workload and open `DevFactory.VisualStudio.sln`.
 
-| Folder | Contents |
+| Path | Contents |
 |---|---|
-| `src/DevFactory.Core` | API client, Foundry sign-in, encrypted session, path rules, diff and proposals. Does not depend on Visual Studio |
-| `src/DevFactory.VisualStudio` | The extension: commands, panel and applying changes in the editor |
-| `tests/DevFactory.Core.Tests` | Tests of the core |
+| `src/DevFactory.Core` | What does not depend on Visual Studio: server client, sign-in, demo, diff, history |
+| `src/DevFactory.Core/Panel` | The panel and its actions; it talks to Visual Studio only through `IIde` |
+| `src/DevFactory.Core/l10n` | Its own Spanish texts; the others are those of `extensions/vscode/l10n`. A test checks none is missing |
+| `src/DevFactory.VisualStudio/Shell` | Window, menus, options, dialogs and the implementation of `IIde` |
+| `src/DevFactory.VisualStudio/Editor` | The changes inside the file, the lightbulb and Alt+I |
+| `tests/DevFactory.Core.Tests` | Tests of the core and the panel, with a simulated Visual Studio |
+
+The panel's page (`panel.js` and `panel.css`) is the one in `extensions/vscode/media`: a change there reaches both
+extensions.
 
 One test runs against a real server. Start it with `.\dev.ps1 serve` and, in another window:
 

@@ -11,7 +11,7 @@
   serve     Starts the server on this PC: with server\.env if it exists, or with the simulated model.
   pdf       Regenerates the PDF of every manual from its Markdown.
 
-  A piece whose tool is missing (Python, Node.js or .NET) is skipped with a warning.
+  A piece whose tool is missing (Python, Node.js, .NET or Visual Studio) is skipped with a warning.
 
 .EXAMPLE
   .\dev.ps1 check
@@ -33,7 +33,8 @@ $ErrorActionPreference = "Stop"
 $server = Join-Path $PSScriptRoot "server"
 $vscode = Join-Path $PSScriptRoot "extensions\vscode"
 $visualStudio = Join-Path $PSScriptRoot "extensions\visual-studio"
-$solution = Join-Path $visualStudio "DevFactory.VisualStudio.sln"
+$extension = Join-Path $visualStudio "src\DevFactory.VisualStudio\DevFactory.VisualStudio.csproj"
+$coreTests = Join-Path $visualStudio "tests\DevFactory.Core.Tests\DevFactory.Core.Tests.csproj"
 $dist = Join-Path $PSScriptRoot "dist"
 $venvPython = Join-Path $server ".venv\Scripts\python.exe"
 $script:skipped = @()
@@ -50,6 +51,30 @@ function Get-PythonVersion {
 function Test-Python { $version = Get-PythonVersion; $version -and $version -ge [version]"3.10" }
 function Test-Node { (Test-Tool "node") -and [int](((& node --version) -replace "^v", "") -split "\.")[0] -ge 20 }
 function Test-DotNet { (Test-Tool "dotnet") -and [bool](& dotnet --list-sdks | Where-Object { [int]($_ -split "\.")[0] -ge 8 }) }
+
+# Visual Studio's MSBuild (or the one of its Build Tools): "dotnet build" cannot make this installer.
+function Get-MSBuild {
+    $vswhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\Installer\vswhere.exe"
+    if (-not (Test-Path $vswhere)) { return $null }
+    & $vswhere -latest -products * -version "[17.9,19.0)" -find "MSBuild\Current\Bin\MSBuild.exe" | Select-Object -First 1
+}
+
+# Builds the Visual Studio extension. Without the .NET workload, Visual Studio does not find the .NET SDK by
+# itself: it is told where the installed one is, only while it builds.
+function Invoke-VsixBuild {
+    $msbuild = Get-MSBuild
+    $before = $env:MSBuildSDKsPath, $env:MSBuildEnableWorkloadResolver
+    try {
+        if (-not (Test-Path (Join-Path (Split-Path $msbuild) "SdkResolvers\Microsoft.DotNet.MSBuildSdkResolver"))) {
+            $sdk = & dotnet --list-sdks | Where-Object { $_ -match "^8\." } | Select-Object -Last 1
+            if (-not $sdk) { throw "Install the .NET 8 SDK, or the '.NET desktop development' workload of Visual Studio." }
+            $env:MSBuildSDKsPath = Join-Path ($sdk -replace "^.*\[(.+)\]$", '$1') "$(($sdk -split ' ')[0])\Sdks"
+            $env:MSBuildEnableWorkloadResolver = "false"
+        }
+        Invoke-In $visualStudio $msbuild @($extension, "-restore", "-p:Configuration=Release", "-v:minimal", "-nologo")
+    }
+    finally { $env:MSBuildSDKsPath, $env:MSBuildEnableWorkloadResolver = $before }
+}
 
 # Runs a program in a folder and stops the script if it fails.
 function Invoke-In([string]$Folder, [string]$Program, [string[]]$Arguments) {
@@ -91,6 +116,7 @@ switch ($Command) {
         Show-Tool "Node.js 20+" (Test-Node) "extensions/vscode"
         Show-Tool "VS Code (code)" (Test-Tool "code") "extensions/vscode: install and test"
         Show-Tool ".NET SDK 8+" (Test-DotNet) "extensions/visual-studio"
+        Show-Tool "Visual Studio 17.9+" ([bool](Get-MSBuild)) "extensions/visual-studio: build and use"
         Show-Tool "Docker" (Test-Tool "docker") "only on the machine that hosts the server"
     }
     "setup" {
@@ -99,12 +125,12 @@ switch ($Command) {
             Invoke-In $server $venvPython @("-m", "pip", "install", "-e", ".[anthropic,dev]")
         }
         Step "vscode" (Test-Node) $node { Invoke-In $vscode "npm" @("ci") }
-        Step "visual-studio" (Test-DotNet) $dotnet { Invoke-In $visualStudio "dotnet" @("restore", $solution) }
+        Step "visual-studio" (Test-DotNet) $dotnet { Invoke-In $visualStudio "dotnet" @("restore", $coreTests) }
     }
     "test" {
         Step "server" (Test-Path $venvPython) "'.\dev.ps1 setup server' first" { Invoke-In $server $venvPython @("-m", "pytest", "-q") }
         Step "vscode" (Test-Path (Join-Path $vscode "node_modules")) "'.\dev.ps1 setup vscode' first" { Invoke-In $vscode "npm" @("test") }
-        Step "visual-studio" (Test-DotNet) $dotnet { Invoke-In $visualStudio "dotnet" @("test", $solution, "-c", "Release") }
+        Step "visual-studio" (Test-DotNet) $dotnet { Invoke-In $visualStudio "dotnet" @("test", $coreTests, "-c", "Release") }
     }
     "build" {
         New-Item -ItemType Directory -Force $dist | Out-Null
@@ -112,9 +138,9 @@ switch ($Command) {
             Invoke-In $vscode "npm" @("run", "package")
             Copy-Item (Join-Path $vscode "devfactory.vsix") (Join-Path $dist "devfactory-vscode.vsix") -Force
         }
-        Step "visual-studio" (Test-DotNet) $dotnet {
-            Invoke-In $visualStudio "dotnet" @("build", $solution, "-c", "Release")
-            $built = Join-Path $visualStudio "src\DevFactory.VisualStudio\bin\Release\net8.0-windows8.0\DevFactory.VisualStudio.vsix"
+        Step "visual-studio" ((Test-DotNet) -and (Get-MSBuild)) "$dotnet and Visual Studio 2022 17.9 or later" {
+            Invoke-VsixBuild
+            $built = Join-Path $visualStudio "src\DevFactory.VisualStudio\bin\Release\net472\DevFactory.VisualStudio.vsix"
             Copy-Item $built (Join-Path $dist "devfactory-visual-studio.vsix") -Force
         }
         Write-Host "`nInstallers in ${dist}:"

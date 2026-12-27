@@ -22,6 +22,7 @@ public class WorkspaceTests
     [InlineData(".git/config")]
     [InlineData("a/.GIT/hooks/pre-commit")]
     [InlineData("")]
+    [InlineData(".git./config")]
     public void Paths_outside_the_project_or_in_git_are_refused(string path)
     {
         Assert.Throws<InvalidOperationException>(() => Workspace.ToFull(Root, path));
@@ -51,47 +52,33 @@ public class WorkspaceTests
     [Fact]
     public void Root_is_the_git_folder()
     {
-        var root = Directory.CreateTempSubdirectory("devfactory-git").FullName;
-        try
-        {
-            Directory.CreateDirectory(Path.Combine(root, ".git"));
-            var nested = Directory.CreateDirectory(Path.Combine(root, "src", "App")).FullName;
-            File.WriteAllText(Path.Combine(nested, "App.sln"), "");
-            Assert.Equal(root, Workspace.FindRoot(Path.Combine(nested, "Program.cs")));
-        }
-        finally
-        {
-            Directory.Delete(root, true);
-        }
+        using var temp = new TempFolder();
+        Directory.CreateDirectory(Path.Combine(temp.Path, ".git"));
+        temp.Write("src/App/App.sln", "");
+        Assert.Equal(temp.Path, Workspace.FindRoot(Path.Combine(temp.Path, "src", "App", "Program.cs")));
     }
 
     [Fact]
     public async Task Git_diff_includes_new_files()
     {
-        var root = Directory.CreateTempSubdirectory("devfactory-diff").FullName;
-        try
-        {
-            await Workspace.GitAsync(root, ["init", "-q"], default);
-            File.WriteAllText(Path.Combine(root, "a.txt"), "one\n");
-            await Workspace.GitAsync(root, ["add", "."], default);
-            await Workspace.GitAsync(root, ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x"], default);
-            File.WriteAllText(Path.Combine(root, "a.txt"), "two\n");
-            File.WriteAllText(Path.Combine(root, "b.txt"), "new\n");
+        using var temp = new TempFolder();
+        await temp.CommitAsync(("a.txt", "one\n"));
+        temp.Write("a.txt", "two\n");
+        temp.Write("b.txt", "new\n");
+        var diff = await Git.DiffAsync(temp.Path, default);
+        Assert.Contains("-one", diff);
+        Assert.Contains("+two", diff);
+        Assert.Contains("+++ b/b.txt", diff);
+    }
 
-            var diff = await Workspace.GitDiffAsync(root, 100_000, default);
-
-            Assert.Contains("-one", diff);
-            Assert.Contains("+two", diff);
-            Assert.Contains("+++ b/b.txt", diff);
-        }
-        finally
-        {
-            foreach (var file in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories))
-            {
-                File.SetAttributes(file, FileAttributes.Normal);
-            }
-            Directory.Delete(root, true);
-        }
+    [Fact]
+    public void Files_are_listed_without_build_output()
+    {
+        using var temp = new TempFolder();
+        temp.Write("src/a.cs", "");
+        temp.Write("bin/b.dll", "");
+        temp.Write("node_modules/x/c.js", "");
+        Assert.Equal(["a.cs"], Workspace.ListFiles(temp.Path).Select(Path.GetFileName));
     }
 
     [Fact]
@@ -99,12 +86,10 @@ public class WorkspaceTests
     {
         var before = string.Join("\n", Enumerable.Range(1, 20).Select(i => $"line {i}")) + "\n";
         var after = before.Replace("line 10\n", "line ten\n");
-        var lines = DiffText.Compute("a.txt", before, after);
-        Assert.Equal((1, 1), DiffText.Count(lines));
-        Assert.Contains(lines, l => l is { Kind: DiffLineKind.Removed, Text: "-line 10" });
-        Assert.Contains(lines, l => l is { Kind: DiffLineKind.Added, Text: "+line ten" });
-        Assert.DoesNotContain(lines, l => l.Text == " line 1");
-        Assert.Equal(2, lines.Count(l => l.Kind == DiffLineKind.Context && l.Text.StartsWith(" line ", StringComparison.Ordinal)) / 3);
+        Assert.Equal((1, 1), LineDiff.Count(LineDiff.Compute(before, after)));
+        Assert.Equal(
+            "diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -7,7 +7,7 @@\n line 7\n line 8\n line 9\n-line 10\n+line ten\n line 11\n line 12\n line 13\n",
+            LineDiff.Unified("a.txt", before, after));
     }
 }
 
@@ -115,7 +100,7 @@ public class ProposalTests
     [Fact]
     public void Refining_builds_on_the_proposal_but_measures_against_the_disk()
     {
-        var conversation = new ProposalConversation(Kinds.Edit, [new SourceFile("A.cs", "v1\n"), new SourceFile("B.cs", "b\n")], null);
+        var conversation = new ProposalConversation("edit", [new SourceFile("A.cs", "v1\n"), new SourceFile("B.cs", "b\n")], null);
         conversation.Accept("first", Proposal(new Change("A.cs", "modify", "v2\n", "")));
         Assert.Equal("v2\n", conversation.Files.Single(f => f.Path == "A.cs").Content);
 
@@ -131,7 +116,7 @@ public class ProposalTests
     [Fact]
     public void Discarding_and_applying_move_the_baseline()
     {
-        var conversation = new ProposalConversation(Kinds.Fix, [new SourceFile("A.cs", "a\n"), new SourceFile("B.cs", "b\n")], null);
+        var conversation = new ProposalConversation("fix", [new SourceFile("A.cs", "a\n"), new SourceFile("B.cs", "b\n")], null);
         conversation.Accept("fix", Proposal(new Change("A.cs", "modify", "a2\n", ""), new Change("B.cs", "delete", "", "")));
         var a = conversation.Changes.Single(c => c.Path == "A.cs");
         var b = conversation.Changes.Single(c => c.Path == "B.cs");
@@ -141,7 +126,7 @@ public class ProposalTests
         conversation.Accept("more", Proposal());
 
         Assert.Empty(conversation.Changes); // A is applied, B was put back
-        Assert.Equal(["A.cs", "B.cs"], conversation.Files.Select(f => f.Path).Order());
+        Assert.Equal(["A.cs", "B.cs"], conversation.Files.Select(f => f.Path).OrderBy(p => p));
     }
 
     [Fact]

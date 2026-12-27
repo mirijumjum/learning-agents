@@ -2,11 +2,17 @@
 
 *[English version](README.md)*
 
-Extensión de Visual Studio 2022 (17.9+): preguntar por el código, proponer cambios en un diff, aplicarlos y
-refinarlos, generar pruebas, revisar los cambios sin confirmar y lanzar tareas completas, con un servidor
-DevFactory y los modelos de Palantir Foundry.
+Un asistente de programación dentro de Visual Studio 2022 (17.9+) que usa los modelos de **Palantir Foundry** a
+través del servidor DevFactory de tu equipo. Es la misma extensión que la de VS Code: el mismo panel, los
+mismos modos y los cambios dentro del archivo, en colores. En español y en inglés.
 
-**Manual:** `docs/manual.es.md`.
+- **Pregunta** por tu código en un chat, o sin salir del editor (Alt+I).
+- **Pide cambios** y míralos dentro del archivo: quédate con cada uno o descártalo.
+- **Genera tests, corrige errores, refactoriza y documenta**, desde el panel, el clic derecho o la bombilla.
+- **Revisa** tus cambios sin confirmar, y escribe mensajes de commit y descripciones de pull request.
+- **Pruébala sin servidor** en modo demo: pulsa **Probar el modo demo** en el panel.
+
+**Manual de usuario:** `docs/manual.es.md`.
 
 ## Desarrollar
 
@@ -20,14 +26,21 @@ Desde la carpeta raíz del repositorio:
 .\dev.ps1 build visual-studio
 ```
 
-Para depurarla con F5, instala la carga de trabajo **Desarrollo de extensiones de Visual Studio** en el
-instalador de Visual Studio y abre `DevFactory.VisualStudio.sln`.
+`dotnet build` no puede generar el instalador: `dev.ps1` usa el MSBuild de Visual Studio, sin necesitar ninguna
+carga de trabajo. Para depurar con F5, instala la carga **Desarrollo de extensiones de Visual Studio** y abre
+`DevFactory.VisualStudio.sln`.
 
-| Carpeta | Contenido |
+| Ruta | Contenido |
 |---|---|
-| `src/DevFactory.Core` | Cliente de la API, inicio de sesión de Foundry, sesión cifrada, reglas de rutas, diff y propuestas. No depende de Visual Studio |
-| `src/DevFactory.VisualStudio` | La extensión: órdenes, panel y aplicación de cambios en el editor |
-| `tests/DevFactory.Core.Tests` | Tests del núcleo |
+| `src/DevFactory.Core` | Lo que no depende de Visual Studio: cliente del servidor, inicio de sesión, demo, diff, historial |
+| `src/DevFactory.Core/Panel` | El panel y sus acciones; habla con Visual Studio solo a través de `IIde` |
+| `src/DevFactory.Core/l10n` | Los textos propios en español; el resto son los de `extensions/vscode/l10n`. Un test comprueba que no falte ninguno |
+| `src/DevFactory.VisualStudio/Shell` | Ventana, menús, opciones, diálogos y la implementación de `IIde` |
+| `src/DevFactory.VisualStudio/Editor` | Los cambios dentro del archivo, la bombilla y Alt+I |
+| `tests/DevFactory.Core.Tests` | Tests del núcleo y del panel, con un Visual Studio simulado |
+
+La página del panel (`panel.js` y `panel.css`) es la de `extensions/vscode/media`: un cambio allí llega a las dos
+extensiones.
 
 Un test se ejecuta contra un servidor real. Arráncalo con `.\dev.ps1 serve` y, en otra ventana:
 

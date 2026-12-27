@@ -1,0 +1,116 @@
+using System.Text.RegularExpressions;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
+
+namespace DevFactory.Core;
+
+public sealed record CheckResult(string Command, int ExitCode, string Output);
+
+/// <summary>Finds and runs the command that checks a project: its tests if it has them, else its build.</summary>
+public static class Check
+{
+    /// <summary>Keeps the end of a command's output (where the errors usually are).</summary>
+    public const int MaxOutput = 12_000;
+
+    private static readonly Regex DotNetProject = new(@"\.(sln|slnx|csproj|fsproj|vbproj)$", RegexOptions.IgnoreCase);
+    private static readonly Regex Ansi = new("\u001b\\][^\u0007\u001b]*(\u0007|\u001b\\\\)|\u001b\\[[0-?]*[ -/]*[@-~]|\u001b[@-Z\\\\-_]");
+
+    /// <param name="solution">The open solution: used when the root itself has nothing to check.</param>
+    public static string? Detect(string root, string? solution = null)
+    {
+        bool Has(string name) => File.Exists(Path.Combine(root, name)) || Directory.Exists(Path.Combine(root, name));
+        string[] entries;
+        try
+        {
+            entries = Directory.GetFileSystemEntries(root).Select(Path.GetFileName).ToArray();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+        if (Has("package.json"))
+        {
+            try
+            {
+                var scripts = JObject.Parse(File.ReadAllText(Path.Combine(root, "package.json")))["scripts"] as JObject;
+                if (scripts?.Value<string>("test") is { Length: > 0 } test && !test.Contains("no test specified"))
+                {
+                    return "npm test";
+                }
+                if (scripts?["build"] is not null)
+                {
+                    return "npm run build";
+                }
+            }
+            catch (Exception ex) when (ex is JsonException or IOException)
+            {
+                // a broken package.json: look further
+            }
+        }
+        if (entries.Any(e => DotNetProject.IsMatch(e)))
+        {
+            return entries.Any(e => e.IndexOf("test", StringComparison.OrdinalIgnoreCase) >= 0 && (Directory.Exists(Path.Combine(root, e)) || DotNetProject.IsMatch(e)))
+                ? "dotnet test"
+                : "dotnet build";
+        }
+        if (new[] { "pyproject.toml", "pytest.ini", "setup.cfg", "tox.ini" }.Any(Has) || (Has("tests") && entries.Any(e => e.EndsWith(".py", StringComparison.Ordinal))))
+        {
+            return "python -m pytest -q";
+        }
+        if (Has("go.mod"))
+        {
+            return "go test ./...";
+        }
+        if (Has("Cargo.toml"))
+        {
+            return "cargo test";
+        }
+        if (Has("pom.xml"))
+        {
+            return "mvn -q test";
+        }
+        if (Has("build.gradle") || Has("build.gradle.kts"))
+        {
+            return Has("gradlew.bat") ? "gradlew.bat test" : "gradle test";
+        }
+        return solution is not null && DotNetProject.IsMatch(solution) && Workspace.IsInside(root, solution)
+            ? $"dotnet test \"{Workspace.ToRelative(root, solution)}\""
+            : null;
+    }
+
+    /// <summary>Removes terminal colors and cursor codes.</summary>
+    public static string StripAnsi(string text) => Regex.Replace(Ansi.Replace(text, ""), "\r(?!\n)", "\n");
+
+    /// <summary>Keeps the last <paramref name="max"/> characters, cut at a line.</summary>
+    public static string Tail(string text, int max = MaxOutput)
+    {
+        if (text.Length <= max)
+        {
+            return text;
+        }
+        var cut = text.Substring(text.Length - max);
+        var newline = cut.IndexOf('\n');
+        return "…\n" + (newline is >= 0 and < 200 ? cut.Substring(newline + 1) : cut);
+    }
+
+    /// <summary>Runs the check in the project's folder, through the shell. Cancelling stops it.</summary>
+    public static async Task<CheckResult> RunAsync(string command, string folder, CancellationToken ct, TimeSpan? limit = null)
+    {
+        var time = limit ?? TimeSpan.FromMinutes(15);
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        stop.CancelAfter(time);
+        var environment = new Dictionary<string, string>
+        {
+            ["CI"] = "1", ["FORCE_COLOR"] = "0", ["NO_COLOR"] = "1", ["DOTNET_CLI_FORCE_UTF8_ENCODING"] = "true", ["PYTHONIOENCODING"] = "utf-8",
+        };
+        try
+        {
+            var result = await Processes.RunAsync("cmd.exe", $"/d /s /c \"{command}\"", folder, stop.Token, merge: true, keep: MaxOutput * 4, environment: environment);
+            return new CheckResult(command, result.ExitCode, Workspace.Normalize(Tail(StripAnsi(result.Output)).Trim()));
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            return new CheckResult(command, 1, $"[stopped after {time.TotalMinutes:0} minutes]");
+        }
+    }
+}

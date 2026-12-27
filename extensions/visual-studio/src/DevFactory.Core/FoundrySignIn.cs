@@ -2,8 +2,8 @@ using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.Json;
 using System.Web;
+using Newtonsoft.Json.Linq;
 
 namespace DevFactory.Core;
 
@@ -21,11 +21,23 @@ public sealed class FoundrySignIn(FoundryInfo foundry, HttpMessageHandler? handl
 {
     public static (string Verifier, string Challenge) CreatePkce()
     {
-        var verifier = Base64Url(RandomNumberGenerator.GetBytes(32));
+        var verifier = Base64Url(RandomBytes(32));
         return (verifier, Challenge(verifier));
     }
 
-    public static string Challenge(string verifier) => Base64Url(SHA256.HashData(Encoding.ASCII.GetBytes(verifier)));
+    public static string Challenge(string verifier)
+    {
+        using var sha = SHA256.Create();
+        return Base64Url(sha.ComputeHash(Encoding.ASCII.GetBytes(verifier)));
+    }
+
+    private static byte[] RandomBytes(int count)
+    {
+        var bytes = new byte[count];
+        using var random = RandomNumberGenerator.Create();
+        random.GetBytes(bytes);
+        return bytes;
+    }
 
     public string AuthorizeUrl(string state, string challenge)
     {
@@ -48,15 +60,15 @@ public sealed class FoundrySignIn(FoundryInfo foundry, HttpMessageHandler? handl
     {
         if (string.IsNullOrWhiteSpace(foundry.ClientId))
         {
-            throw new SignInException("The server has no Foundry application (DEVFACTORY_FOUNDRY_OAUTH_CLIENT_ID) configured.");
+            throw new SignInException(T("The server has no Foundry application configured (DEVFACTORY_FOUNDRY_OAUTH_CLIENT_ID)."));
         }
         var redirect = new Uri(foundry.RedirectUri);
         if (redirect.Scheme != Uri.UriSchemeHttp || !redirect.IsLoopback)
         {
-            throw new SignInException($"The redirect address must be http://127.0.0.1:<port>/... or http://localhost:<port>/..., not {redirect}.");
+            throw new SignInException(T("The redirect address must be http://127.0.0.1:<port>/... or http://localhost:<port>/..., not {0}.", redirect));
         }
         var (verifier, challenge) = CreatePkce();
-        var state = Base64Url(RandomNumberGenerator.GetBytes(16));
+        var state = Base64Url(RandomBytes(16));
 
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromMinutes(5));
@@ -85,18 +97,27 @@ public sealed class FoundrySignIn(FoundryInfo foundry, HttpMessageHandler? handl
     private async Task<FoundryTokens> PostAsync(Dictionary<string, string> form, CancellationToken ct)
     {
         using var http = handler is null ? new HttpClient() : new HttpClient(handler, disposeHandler: false);
-        using var response = await http.PostAsync(foundry.TokenUrl, new FormUrlEncodedContent(form), ct);
-        if (!response.IsSuccessStatusCode)
+        HttpResponseMessage response;
+        try
         {
-            // Never show the body: it may echo what was sent.
-            throw new SignInException($"Foundry refused the sign-in (HTTP {(int)response.StatusCode}).");
+            response = await http.PostAsync(foundry.TokenUrl, new FormUrlEncodedContent(form), ct);
         }
-        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
-        var root = body.RootElement;
-        var access = root.GetProperty("access_token").GetString() ?? throw new SignInException("Foundry sent no access token.");
-        var seconds = root.TryGetProperty("expires_in", out var expires) && expires.TryGetInt32(out var value) ? value : 3600;
-        var refresh = root.TryGetProperty("refresh_token", out var r) ? r.GetString() : null;
-        return new FoundryTokens(access, DateTimeOffset.UtcNow.AddSeconds(seconds), refresh);
+        catch (HttpRequestException ex)
+        {
+            // Not a SignInException: without a network the session is still good.
+            throw new ApiException(0, T("Cannot reach Foundry: {0}", (ex.InnerException ?? ex).Message));
+        }
+        using (response)
+        {
+            if (!response.IsSuccessStatusCode)
+            {
+                // Never show the body: it may echo what was sent.
+                throw new SignInException(T("Foundry refused the sign-in (HTTP {0}).", (int)response.StatusCode));
+            }
+            var body = JObject.Parse(await response.Content.ReadAsStringAsync());
+            var access = body.Value<string>("access_token") ?? throw new SignInException(T("Foundry sent no access token."));
+            return new FoundryTokens(access, DateTimeOffset.UtcNow.AddSeconds(body.Value<int?>("expires_in") ?? 3600), body.Value<string>("refresh_token"));
+        }
     }
 
     private static string Base64Url(byte[] bytes) => Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
@@ -125,7 +146,7 @@ public sealed class FoundrySignIn(FoundryInfo foundry, HttpMessageHandler? handl
                 }
                 catch (SocketException ex)
                 {
-                    throw new SignInException($"Port {redirect.Port} is busy ({ex.SocketErrorCode}): close the other program or change the redirect address.");
+                    throw new SignInException(T("Port {0} is busy ({1}): close the other program or change the redirect address.", redirect.Port, ex.SocketErrorCode));
                 }
             }
         }
@@ -133,7 +154,7 @@ public sealed class FoundrySignIn(FoundryInfo foundry, HttpMessageHandler? handl
         public async Task<string> WaitForCodeAsync(string state, CancellationToken ct)
         {
             using var stop = ct.Register(() => listeners.ForEach(l => l.Stop()));
-            var pending = listeners.Select(l => l.AcceptTcpClientAsync(ct).AsTask()).ToList();
+            var pending = listeners.Select(l => l.AcceptTcpClientAsync()).ToList();
             while (true)
             {
                 Task<TcpClient> done;
@@ -144,11 +165,11 @@ public sealed class FoundrySignIn(FoundryInfo foundry, HttpMessageHandler? handl
                 }
                 catch (Exception) when (ct.IsCancellationRequested)
                 {
-                    throw new SignInException("The sign-in was cancelled or took longer than 5 minutes.");
+                    throw new SignInException(T("The sign-in was cancelled or took longer than 5 minutes."));
                 }
                 var index = pending.IndexOf(done);
                 using var client = done.Result;
-                pending[index] = listeners[index].AcceptTcpClientAsync(ct).AsTask();
+                pending[index] = listeners[index].AcceptTcpClientAsync();
                 var result = await HandleAsync(client, state, ct);
                 if (result is not null)
                 {
@@ -160,53 +181,72 @@ public sealed class FoundrySignIn(FoundryInfo foundry, HttpMessageHandler? handl
         /// <summary>Returns the code, or null for any other request (a favicon, a stale tab...).</summary>
         private async Task<string?> HandleAsync(TcpClient client, string state, CancellationToken ct)
         {
-            client.ReceiveTimeout = 10_000;
             var stream = client.GetStream();
             var buffer = new byte[8192];
             var read = 0;
-            while (read < buffer.Length)
+            // Browsers open connections they may never use: do not wait long for one (closing it ends the read).
+            using (var limit = CancellationTokenSource.CreateLinkedTokenSource(ct))
+            using (limit.Token.Register(client.Close))
             {
-                var n = await stream.ReadAsync(buffer.AsMemory(read), ct);
-                if (n == 0)
+                limit.CancelAfter(TimeSpan.FromSeconds(3));
+                try
                 {
-                    break;
+                    int n;
+                    while (read < buffer.Length && (n = await stream.ReadAsync(buffer, read, buffer.Length - read)) > 0)
+                    {
+                        read += n;
+                        if (Encoding.ASCII.GetString(buffer, 0, read).Contains("\r\n\r\n"))
+                        {
+                            break;
+                        }
+                    }
                 }
-                read += n;
-                if (Encoding.ASCII.GetString(buffer, 0, read).Contains("\r\n\r\n", StringComparison.Ordinal))
+                catch (Exception ex) when (ex is IOException or ObjectDisposedException)
                 {
-                    break;
+                    return null;
                 }
             }
-            var requestLine = Encoding.ASCII.GetString(buffer, 0, read).Split("\r\n")[0].Split(' ');
+            var requestLine = Encoding.ASCII.GetString(buffer, 0, read).Split('\r')[0].Split(' ');
             if (requestLine.Length < 2 || requestLine[0] != "GET")
             {
-                await RespondAsync(stream, 405, "Method not allowed.", ct);
+                await RespondAsync(stream, 405, T("Method not allowed."), ct);
                 return null;
             }
             var target = new Uri(redirect, requestLine[1]);
             if (!string.Equals(target.AbsolutePath, redirect.AbsolutePath, StringComparison.Ordinal))
             {
-                await RespondAsync(stream, 404, "Not found.", ct);
+                await RespondAsync(stream, 404, T("Not found."), ct);
                 return null;
             }
             var query = HttpUtility.ParseQueryString(target.Query);
-            if (!CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(query["state"] ?? ""), Encoding.UTF8.GetBytes(state)))
+            if (!SameText(query["state"] ?? "", state))
             {
-                await RespondAsync(stream, 400, "This sign-in link is not the one DevFactory opened. Start the sign-in again from Visual Studio.", ct);
+                await RespondAsync(stream, 400, T("This sign-in link is not the one DevFactory opened. Start the sign-in again from Visual Studio."), ct);
                 return null;
             }
             if (query["error"] is { } error)
             {
-                await RespondAsync(stream, 400, "Foundry did not sign you in. You can close this tab.", ct);
-                throw new SignInException($"Foundry did not sign you in: {error}.");
+                await RespondAsync(stream, 400, T("Foundry did not sign you in. You can close this tab."), ct);
+                throw new SignInException(T("Foundry did not sign you in: {0}.", error));
             }
             if (query["code"] is not { Length: > 0 } code)
             {
-                await RespondAsync(stream, 400, "Foundry sent no code.", ct);
+                await RespondAsync(stream, 400, T("Foundry sent no code."), ct);
                 return null;
             }
-            await RespondAsync(stream, 200, "You are signed in to Foundry. You can close this tab and go back to Visual Studio.", ct);
+            await RespondAsync(stream, 200, T("You are signed in to Foundry. You can close this tab and go back to Visual Studio."), ct);
             return code;
+        }
+
+        /// <summary>Compares in the same time whatever the difference.</summary>
+        private static bool SameText(string a, string b)
+        {
+            var difference = a.Length ^ b.Length;
+            for (var i = 0; i < a.Length && i < b.Length; i++)
+            {
+                difference |= a[i] ^ b[i];
+            }
+            return difference == 0;
         }
 
         private static async Task RespondAsync(NetworkStream stream, int status, string message, CancellationToken ct)
@@ -216,8 +256,9 @@ public sealed class FoundrySignIn(FoundryInfo foundry, HttpMessageHandler? handl
             var body = Encoding.UTF8.GetBytes(html);
             var header = $"HTTP/1.1 {status} {(status == 200 ? "OK" : "Error")}\r\nContent-Type: text/html; charset=utf-8\r\n" +
                          $"Content-Length: {body.Length}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n";
-            await stream.WriteAsync(Encoding.ASCII.GetBytes(header), ct);
-            await stream.WriteAsync(body, ct);
+            var head = Encoding.ASCII.GetBytes(header);
+            await stream.WriteAsync(head, 0, head.Length, ct);
+            await stream.WriteAsync(body, 0, body.Length, ct);
         }
 
         public void Dispose() => listeners.ForEach(l => l.Stop());

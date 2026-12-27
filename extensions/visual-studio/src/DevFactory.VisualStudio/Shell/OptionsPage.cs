@@ -1,0 +1,102 @@
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+using DevFactory.Core;
+using Microsoft.VisualStudio.Shell;
+
+namespace DevFactory.VisualStudio;
+
+/// <summary>Tools > Options > DevFactory: the same settings as in VS Code, kept in one file per Windows user.</summary>
+[Guid("e1f6d6c2-7b7c-4c36-8f7e-9a40b1d53f18")]
+public sealed class OptionsPage : DialogPage
+{
+    private static ClientSettings Settings => DevFactoryPackage.Current?.Settings ?? fallback;
+
+    private static readonly ClientSettings fallback = ClientSettings.Load();
+
+    [TSection("Server"), TName("Server address"), TText("DevFactory server address, for example https://devfactory.lan. http:// is only accepted for this same machine.")]
+    public string ServerUrl { get; set; } = "";
+
+    [TSection("Server"), TName("Demo mode"), TText("Works without a server or Palantir Foundry. The chat always gives the same answer and proposals add a comment to the open file. To try the extension.")]
+    public bool DemoMode { get; set; }
+
+    [TSection("Server"), TName("Remember the sign-in"), TText("Remember the Foundry sign-in across restarts (kept encrypted for your Windows user).")]
+    public bool RememberSignIn { get; set; }
+
+    [TSection("Server"), TName("Documentation languages"), TText("Languages the documentation of full tasks is translated into, separated by commas.")]
+    public string Languages { get; set; } = "";
+
+    [TSection("Changes"), TName("Proposed changes"), TText("review: show them inside the file and keep or discard each one. auto: accept everything at once (Ctrl+Z undoes it). diff: only list them.")]
+    [TypeConverter(typeof(ModeConverter))]
+    public string ProposalMode { get; set; } = "";
+
+    [TSection("Changes"), TName("Save after applying"), TText("Save files when a proposal is applied. Otherwise they stay modified and unsaved, and Ctrl+Z undoes the change.")]
+    public bool SaveAfterApply { get; set; }
+
+    [TSection("Context"), TName("Send the Error List"), TText("Send the errors and warnings of the Error List in the files of the context with every message.")]
+    public bool SendProblems { get; set; }
+
+    [TSection("Context"), TName("Include related files"), TText("Also send the files the code around the cursor uses, up to 4.")]
+    public bool IncludeRelatedFiles { get; set; }
+
+    [TSection("Check"), TName("Check command"), TText("Command that checks the project after a change (for example dotnet test or npm test). Empty: found from the repository.")]
+    public string CheckCommand { get; set; } = "";
+
+    [TSection("Check"), TName("Check after applying"), TText("Run the check by itself once every change of a round is decided and something was accepted.")]
+    public bool CheckAfterApply { get; set; }
+
+    [TSection("Panel"), TName("Language"), TText("Language of the DevFactory panel, menus and messages: en, es, or auto (Visual Studio's language).")]
+    [TypeConverter(typeof(LanguageConverter))]
+    public string Language { get; set; } = "";
+
+    public override void LoadSettingsFromStorage()
+    {
+        var from = Settings;
+        (ServerUrl, DemoMode, RememberSignIn, Languages) = (from.ServerUrl, from.DemoMode, from.RememberSignIn, from.Languages);
+        (ProposalMode, SaveAfterApply, SendProblems, IncludeRelatedFiles) = (from.ProposalMode, from.SaveAfterApply, from.SendProblems, from.IncludeRelatedFiles);
+        (CheckCommand, CheckAfterApply, Language) = (from.CheckCommand, from.CheckAfterApply, from.Language);
+    }
+
+    public override void SaveSettingsToStorage()
+    {
+        var to = Settings;
+        (to.ServerUrl, to.DemoMode, to.RememberSignIn, to.Languages) = (ServerUrl, DemoMode, RememberSignIn, Languages);
+        (to.ProposalMode, to.SaveAfterApply, to.SendProblems, to.IncludeRelatedFiles) = (ProposalMode, SaveAfterApply, SendProblems, IncludeRelatedFiles);
+        (to.CheckCommand, to.CheckAfterApply, to.Language) = (CheckCommand, CheckAfterApply, Language);
+        to.Save();
+    }
+
+    protected override void OnActivate(CancelEventArgs e)
+    {
+        LoadSettingsFromStorage(); // the panel may have changed them
+        base.OnActivate(e);
+    }
+
+    // Texts in the panel's language.
+    private sealed class TNameAttribute(string text) : DisplayNameAttribute(text)
+    {
+        public override string DisplayName => T(DisplayNameValue);
+    }
+
+    private sealed class TTextAttribute(string text) : DescriptionAttribute(text)
+    {
+        public override string Description => T(DescriptionValue);
+    }
+
+    private sealed class TSectionAttribute(string text) : CategoryAttribute(text)
+    {
+        protected override string GetLocalizedString(string value) => T(value);
+    }
+
+    private class Choices(params string[] values) : StringConverter
+    {
+        public override bool GetStandardValuesSupported(ITypeDescriptorContext context) => true;
+
+        public override bool GetStandardValuesExclusive(ITypeDescriptorContext context) => true;
+
+        public override StandardValuesCollection GetStandardValues(ITypeDescriptorContext context) => new(values);
+    }
+
+    private sealed class ModeConverter() : Choices("review", "auto", "diff");
+
+    private sealed class LanguageConverter() : Choices("auto", "en", "es");
+}

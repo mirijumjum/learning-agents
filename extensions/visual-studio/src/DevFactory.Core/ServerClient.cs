@@ -1,7 +1,8 @@
 using System.Net;
 using System.Net.Http.Headers;
-using System.Net.Http.Json;
-using System.Text.Json;
+using System.Text;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 
 namespace DevFactory.Core;
 
@@ -13,6 +14,35 @@ public sealed class ApiException(HttpStatusCode status, string message, bool nee
     public bool NeedsSignIn { get; } = needsSignIn;
 }
 
+/// <summary>What the panel needs from DevFactory: the real server (ServerClient) or the demo (DemoClient).</summary>
+public interface IDevFactoryApi : IDisposable
+{
+    string BaseUrl { get; }
+
+    Task<ServerInfo> InfoAsync(CancellationToken ct);
+
+    Task<WhoAmI> WhoAmIAsync(CancellationToken ct);
+
+    Task<AskResponse> AskAsync(AskRequest request, CancellationToken ct);
+
+    /// <summary>Like AskAsync, calling <paramref name="onText"/> with each piece as it arrives (servers with "ask_stream").</summary>
+    Task<AskResponse> AskStreamAsync(AskRequest request, Action<string> onText, CancellationToken ct);
+
+    Task<Proposal> ProposeAsync(ProposeRequest request, CancellationToken ct);
+
+    Task<Review> ReviewAsync(ReviewRequest request, CancellationToken ct);
+
+    Task<JobSummary> CreateJobAsync(JobRequest request, CancellationToken ct);
+
+    Task<JobList> ListJobsAsync(CancellationToken ct);
+
+    Task<Job> GetJobAsync(string id, CancellationToken ct);
+
+    Task CancelJobAsync(string id, CancellationToken ct);
+
+    Task<byte[]> DownloadArtifactsAsync(string id, CancellationToken ct);
+}
+
 /// <summary>
 /// Gives the bearer token for the server: the developer's Foundry token (user mode), the API token
 /// (service mode) or nothing. <c>forceRefresh</c> is true after the server rejected the last one.
@@ -20,26 +50,33 @@ public sealed class ApiException(HttpStatusCode status, string message, bool nee
 public delegate Task<string?> TokenProvider(bool forceRefresh, CancellationToken cancellationToken);
 
 /// <summary>Talks to the DevFactory server. Never logs or stores the token it sends.</summary>
-public sealed class ServerClient : IDisposable
+public sealed class ServerClient : IDevFactoryApi
 {
     private readonly HttpClient http;
     private readonly TokenProvider tokens;
 
-    public ServerClient(Uri baseAddress, TokenProvider tokens, HttpMessageHandler? handler = null)
+    public ServerClient(string address, TokenProvider tokens, HttpMessageHandler? handler = null)
     {
-        if (baseAddress.Scheme != Uri.UriSchemeHttps && !(baseAddress.Scheme == Uri.UriSchemeHttp && baseAddress.IsLoopback))
-        {
-            // The Foundry token travels in every request: never over plain http beyond this machine.
-            throw new ArgumentException("Use https:// for a server on another machine (http:// only for localhost).");
-        }
+        BaseUrl = CheckAddress(address).AbsoluteUri.TrimEnd('/') + "/";
         http = handler is null ? new HttpClient() : new HttpClient(handler);
-        http.BaseAddress = new Uri(baseAddress.ToString().TrimEnd('/') + "/");
+        http.BaseAddress = new Uri(BaseUrl);
         http.Timeout = TimeSpan.FromMinutes(10); // a large proposal can take minutes
         this.tokens = tokens;
-        BaseAddress = baseAddress;
     }
 
-    public Uri BaseAddress { get; }
+    public string BaseUrl { get; }
+
+    /// <summary>The server address, refused if the token would travel in clear text beyond this machine.</summary>
+    public static Uri CheckAddress(string address)
+    {
+        if (!Uri.TryCreate(address.Trim(), UriKind.Absolute, out var url))
+        {
+            throw new ArgumentException(T("\"{0}\" is not a valid address (for example https://devfactory.lan).", address));
+        }
+        return url.Scheme == Uri.UriSchemeHttps || (url.Scheme == Uri.UriSchemeHttp && url.IsLoopback)
+            ? url
+            : throw new ArgumentException(T("Use https:// for a server on another machine (http:// only for localhost): the Foundry token travels in every request."));
+    }
 
     public Task<ServerInfo> InfoAsync(CancellationToken ct) => SendAsync<ServerInfo>(HttpMethod.Get, "v1/info", null, ct, authenticate: false);
 
@@ -57,30 +94,82 @@ public sealed class ServerClient : IDisposable
 
     public Task<Job> GetJobAsync(string id, CancellationToken ct) => SendAsync<Job>(HttpMethod.Get, $"v1/jobs/{Uri.EscapeDataString(id)}", null, ct);
 
-    public Task<JsonElement> CancelJobAsync(string id, CancellationToken ct) =>
-        SendAsync<JsonElement>(HttpMethod.Post, $"v1/jobs/{Uri.EscapeDataString(id)}/cancel", new { }, ct);
+    public Task CancelJobAsync(string id, CancellationToken ct) =>
+        SendAsync<JObject>(HttpMethod.Post, $"v1/jobs/{Uri.EscapeDataString(id)}/cancel", new { }, ct);
 
     public async Task<byte[]> DownloadArtifactsAsync(string id, CancellationToken ct)
     {
         using var response = await SendRawAsync(HttpMethod.Get, $"v1/jobs/{Uri.EscapeDataString(id)}/artifacts.zip", null, ct, true);
-        return await response.Content.ReadAsByteArrayAsync(ct);
+        return await response.Content.ReadAsByteArrayAsync();
     }
 
-    private async Task<T> SendAsync<T>(HttpMethod method, string path, object? body, CancellationToken ct, bool authenticate = true)
+    public async Task<AskResponse> AskStreamAsync(AskRequest request, Action<string> onText, CancellationToken ct)
+    {
+        using var response = await SendRawAsync(HttpMethod.Post, "v1/assist/ask/stream", request, ct, true, stream: true);
+        var answer = new StringBuilder();
+        // .NET Framework cannot cancel a read that is waiting: closing the response does it.
+        using var stop = ct.Register(response.Dispose);
+        try
+        {
+            using var reader = new StreamReader(await response.Content.ReadAsStreamAsync(), Encoding.UTF8);
+            while (await reader.ReadLineAsync() is { } line)
+            {
+                if (line.Trim().Length == 0)
+                {
+                    continue;
+                }
+                var item = JObject.Parse(line);
+                if (item.Value<string>("error") is { Length: > 0 } error)
+                {
+                    var status = item.Value<int?>("status") ?? 502;
+                    throw new ApiException((HttpStatusCode)status, $"{status}: {error}", item.Value<string>("auth") == "foundry" || status == 401);
+                }
+                if (item.Value<string>("delta") is { Length: > 0 } delta)
+                {
+                    answer.Append(delta);
+                    onText(delta);
+                }
+                if (item.Value<bool?>("done") == true)
+                {
+                    return new AskResponse(answer.ToString(), item.Value<int?>("tokens") ?? 0);
+                }
+            }
+        }
+        catch (Exception ex) when (ex is not ApiException && ct.IsCancellationRequested)
+        {
+            throw new OperationCanceledException(ct);
+        }
+        catch (Exception ex) when (ex is IOException or WebException or JsonException)
+        {
+            throw new ApiException(HttpStatusCode.BadGateway, T("The answer was cut off before the end."));
+        }
+        throw new ApiException(HttpStatusCode.BadGateway, T("The answer was cut off before the end."));
+    }
+
+    private async Task<TResult> SendAsync<TResult>(HttpMethod method, string path, object? body, CancellationToken ct, bool authenticate = true)
     {
         using var response = await SendRawAsync(method, path, body, ct, authenticate);
-        var result = await response.Content.ReadFromJsonAsync<T>(Json.Options, ct);
-        return result ?? throw new ApiException(response.StatusCode, "The server sent an empty answer.");
+        var text = await response.Content.ReadAsStringAsync();
+        try
+        {
+            return JsonConvert.DeserializeObject<TResult>(text, Json.Wire) ?? throw new ApiException(response.StatusCode, T("The server sent an empty answer."));
+        }
+        catch (JsonException)
+        {
+            // Another program on that port, or a proxy's page.
+            throw new ApiException(response.StatusCode, T("What answers at {0} is not a DevFactory server.", BaseUrl));
+        }
     }
 
-    private async Task<HttpResponseMessage> SendRawAsync(HttpMethod method, string path, object? body, CancellationToken ct, bool authenticate)
+    private async Task<HttpResponseMessage> SendRawAsync(HttpMethod method, string path, object? body, CancellationToken ct, bool authenticate, bool stream = false)
     {
         for (var attempt = 0; ; attempt++)
         {
             using var request = new HttpRequestMessage(method, path);
+            request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
             if (body is not null)
             {
-                request.Content = JsonContent.Create(body, body.GetType(), options: Json.Options);
+                request.Content = new StringContent(JsonConvert.SerializeObject(body, Json.Wire), Encoding.UTF8, "application/json");
             }
             if (authenticate && await tokens(attempt > 0, ct) is { Length: > 0 } token)
             {
@@ -89,44 +178,43 @@ public sealed class ServerClient : IDisposable
             HttpResponseMessage response;
             try
             {
-                response = await http.SendAsync(request, ct);
+                response = await http.SendAsync(request, stream ? HttpCompletionOption.ResponseHeadersRead : HttpCompletionOption.ResponseContentRead, ct);
             }
             catch (HttpRequestException ex)
             {
-                throw new ApiException(0, $"Cannot reach the DevFactory server at {BaseAddress}: {ex.Message}");
+                throw new ApiException(0, T("Cannot reach the DevFactory server at {0}: {1}", BaseUrl, (ex.InnerException ?? ex).Message));
             }
             catch (TaskCanceledException) when (!ct.IsCancellationRequested)
             {
-                throw new ApiException(HttpStatusCode.RequestTimeout, "The server took too long to answer.");
+                throw new ApiException(HttpStatusCode.RequestTimeout, T("The server took too long to answer."));
             }
             if (response.IsSuccessStatusCode)
             {
                 return response;
             }
-            var (message, signIn) = await ReadErrorAsync(response, ct);
+            var (message, signIn) = await ReadErrorAsync(response);
+            var status = response.StatusCode;
             response.Dispose();
-            if (response.StatusCode == HttpStatusCode.Unauthorized && authenticate && attempt == 0)
+            if (status == HttpStatusCode.Unauthorized && authenticate && attempt == 0)
             {
                 continue; // once more with a refreshed token: it may have just expired
             }
-            throw new ApiException(response.StatusCode, message, signIn || response.StatusCode == HttpStatusCode.Unauthorized);
+            throw new ApiException(status, message, signIn || status == HttpStatusCode.Unauthorized);
         }
     }
 
-    private static async Task<(string Message, bool SignIn)> ReadErrorAsync(HttpResponseMessage response, CancellationToken ct)
+    private static async Task<(string Message, bool SignIn)> ReadErrorAsync(HttpResponseMessage response)
     {
-        var text = await response.Content.ReadAsStringAsync(ct);
+        var text = await response.Content.ReadAsStringAsync();
+        var status = (int)response.StatusCode;
         try
         {
-            using var document = JsonDocument.Parse(text);
-            var root = document.RootElement;
-            var message = root.TryGetProperty("error", out var error) ? error.GetString() : null;
-            var signIn = root.TryGetProperty("auth", out var auth) && auth.GetString() == "foundry";
-            return ($"{(int)response.StatusCode}: {message ?? text}", signIn);
+            var body = JObject.Parse(text);
+            return ($"{status}: {body.Value<string>("error") ?? text}", body.Value<string>("auth") == "foundry");
         }
         catch (JsonException)
         {
-            return ($"{(int)response.StatusCode}: {(text.Length > 300 ? text[..300] : text)}", false);
+            return ($"{status}: {(text.Length > 300 ? text.Substring(0, 300) : text)}", false);
         }
     }
 

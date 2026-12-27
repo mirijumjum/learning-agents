@@ -1,43 +1,68 @@
-using System.Diagnostics;
-using DiffPlex;
-using DiffPlex.DiffBuilder;
-using DiffPlex.DiffBuilder.Model;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace DevFactory.Core;
 
-/// <summary>Project folder rules: which folder is the root and which paths may be touched.</summary>
+/// <summary>Project folder rules: which folder is the root and which paths may be read, sent or changed.</summary>
 public static class Workspace
 {
-    /// <summary>The Git root above <paramref name="path"/>, else the folder with a .sln, else the file's folder.</summary>
-    public static string FindRoot(string path)
+    /// <summary>Same limits as the VS Code extension and the server.</summary>
+    public const int MaxFiles = 60;
+    public const int MaxFileBytes = 400_000;
+    public const int MaxContextChars = 380_000;
+
+    private static readonly string[] SkippedFolders =
+        ["node_modules", ".git", "bin", "obj", "out", "dist", "build", "target", ".vs", ".vscode-test", ".venv", "venv", "__pycache__", ".idea"];
+
+    private static readonly string[] BuildFiles =
+        ["nuget.config", "directory.build.props", "directory.build.targets", "global.json", ".npmrc", "package.json"];
+
+    private static readonly Regex KeyFile = new(@"\.(pfx|snk|pem|key|p12)$");
+    private static readonly Regex EnvironmentSettings = new(@"^appsettings\..*\.json$");
+
+    public static bool SamePath(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The Git root above <paramref name="start"/>, or <paramref name="fallback"/> (the solution's folder) if there is none.</summary>
+    public static string FindRoot(string start, string? fallback = null)
     {
-        var start = Directory.Exists(path) ? path : Path.GetDirectoryName(Path.GetFullPath(path))!;
-        string? solution = null;
-        for (var dir = new DirectoryInfo(start); dir is not null; dir = dir.Parent)
+        var folder = Directory.Exists(start) ? Path.GetFullPath(start) : Path.GetDirectoryName(Path.GetFullPath(start))!;
+        for (var dir = new DirectoryInfo(folder); dir is not null; dir = dir.Parent)
         {
-            if (Directory.Exists(Path.Combine(dir.FullName, ".git")) || File.Exists(Path.Combine(dir.FullName, ".git")))
+            if (IsRepository(dir.FullName))
             {
                 return dir.FullName;
             }
-            if (solution is null && dir.EnumerateFiles("*.sln").Any())
-            {
-                solution = dir.FullName;
-            }
         }
-        return solution ?? start;
+        return fallback is not null && IsInside(fallback, folder) ? Trim(fallback) : folder;
+    }
+
+    /// <summary>A worktree or a submodule has a ".git" file instead of a folder.</summary>
+    public static bool IsRepository(string folder) => Directory.Exists(Path.Combine(folder, ".git")) || File.Exists(Path.Combine(folder, ".git"));
+
+    public static bool IsInside(string root, string full)
+    {
+        var prefix = Trim(root) + Path.DirectorySeparatorChar;
+        return SamePath(Trim(root), Trim(full)) || Path.GetFullPath(full).StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string Trim(string folder)
+    {
+        var full = Path.GetFullPath(folder);
+        return full.Length > 3 ? full.TrimEnd('\\', '/') : full.TrimEnd('/');
     }
 
     /// <summary>The path as the server sees it: relative to the root, with '/'.</summary>
     public static string ToRelative(string root, string fullPath)
     {
-        var relative = Path.GetRelativePath(root, Path.GetFullPath(fullPath));
-        if (relative.StartsWith("..", StringComparison.Ordinal) || Path.IsPathRooted(relative))
+        var full = Path.GetFullPath(fullPath);
+        var prefix = Trim(root).TrimEnd('\\') + "\\";
+        if (!full.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) || full.Length == prefix.Length)
         {
-            throw new InvalidOperationException($"{fullPath} is outside the project folder {root}.");
+            throw new InvalidOperationException(T("{0} is outside the project folder {1}.", fullPath, root));
         }
-        return relative.Replace('\\', '/');
+        return full.Substring(prefix.Length).Replace('\\', '/');
     }
 
     /// <summary>
@@ -46,223 +71,164 @@ public static class Workspace
     /// </summary>
     public static string ToFull(string root, string relative)
     {
-        if (string.IsNullOrWhiteSpace(relative) || Path.IsPathRooted(relative) || relative.Contains(':'))
+        if (string.IsNullOrWhiteSpace(relative) || relative.Contains(":") || relative[0] is '/' or '\\' || relative.IndexOfAny(Path.GetInvalidPathChars()) >= 0)
         {
-            throw new InvalidOperationException($"'{relative}' is not a relative path.");
+            throw new InvalidOperationException(T("\"{0}\" is not a relative path.", relative ?? ""));
         }
         var parts = relative.Replace('\\', '/').Split('/');
-        if (parts.Any(p => p is "" or "." or ".." || p.Equals(".git", StringComparison.OrdinalIgnoreCase)))
+        // Windows drops dots and spaces at the end of a name: ".git." would be ".git".
+        if (parts.Any(p => p.TrimEnd('.', ' ') is "" || p.TrimEnd('.', ' ').Equals(".git", StringComparison.OrdinalIgnoreCase)))
         {
-            throw new InvalidOperationException($"'{relative}' is not allowed.");
+            throw new InvalidOperationException(T("\"{0}\" is not allowed.", relative));
         }
-        var fullRoot = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        var fullRoot = Trim(root);
         var full = Path.GetFullPath(Path.Combine(fullRoot, Path.Combine(parts)));
-        if (!full.StartsWith(fullRoot, StringComparison.OrdinalIgnoreCase))
+        if (!IsInside(fullRoot, full) || SamePath(full, fullRoot))
         {
-            throw new InvalidOperationException($"'{relative}' is outside the project folder.");
+            throw new InvalidOperationException(T("\"{0}\" is outside the project folder.", relative));
         }
-        for (var dir = new DirectoryInfo(Path.GetDirectoryName(full)!); dir is not null && dir.FullName.Length >= fullRoot.Length - 1; dir = dir.Parent)
+        for (var dir = Path.GetDirectoryName(full)!; !SamePath(dir, fullRoot) && IsInside(fullRoot, dir); dir = Path.GetDirectoryName(dir)!)
         {
-            if (dir.Exists && dir.LinkTarget is not null)
+            if (IsLink(dir))
             {
-                throw new InvalidOperationException($"'{relative}' goes through a link; change it by hand.");
+                throw new InvalidOperationException(T("\"{0}\" goes through a link; change it by hand.", relative));
             }
+        }
+        if (IsLink(full))
+        {
+            throw new InvalidOperationException(T("\"{0}\" is a link; change it by hand.", relative));
         }
         return full;
     }
 
-    /// <summary>Paths that deserve a second look before applying (CI, secrets, build scripts).</summary>
+    /// <summary>Paths that deserve a second look before changing them: secrets, CI and build files.</summary>
     public static bool IsSensitive(string relative)
     {
-        var lower = relative.ToLowerInvariant();
-        var name = Path.GetFileName(lower);
-        return lower.StartsWith(".github/", StringComparison.Ordinal) || name.StartsWith(".env", StringComparison.Ordinal)
-            || name is "nuget.config" or "directory.build.props" or "directory.build.targets" or "global.json"
-            || name.EndsWith(".pfx", StringComparison.Ordinal) || name.EndsWith(".snk", StringComparison.Ordinal)
-            || name.Contains("secret", StringComparison.Ordinal) || name.StartsWith("appsettings", StringComparison.Ordinal);
+        var lower = relative.ToLowerInvariant().Replace('\\', '/');
+        var name = lower.Substring(lower.LastIndexOf('/') + 1);
+        return lower.StartsWith(".github/", StringComparison.Ordinal)
+            || lower.StartsWith(".vscode/", StringComparison.Ordinal)
+            || name.StartsWith("appsettings", StringComparison.Ordinal)
+            || BuildFiles.Contains(name)
+            || MayHoldSecrets(relative);
     }
 
-    public static string Hash(string text) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Normalize(text))));
+    /// <summary>Files that probably hold secrets: never sent without asking.</summary>
+    public static bool MayHoldSecrets(string relative)
+    {
+        var name = relative.ToLowerInvariant().Replace('\\', '/').Split('/').Last();
+        return name.StartsWith(".env", StringComparison.Ordinal)
+            || name.Contains("secret")
+            || name == ".npmrc"
+            || KeyFile.IsMatch(name)
+            || name.StartsWith("id_rsa", StringComparison.Ordinal)
+            || name.StartsWith("id_ed25519", StringComparison.Ordinal)
+            || EnvironmentSettings.IsMatch(name);
+    }
 
     public static string Normalize(string text) => text.Replace("\r\n", "\n");
+
+    public static string Hash(string text) => HexHash(Normalize(text));
+
+    public static string HexHash(string text)
+    {
+        using var sha = SHA256.Create();
+        return BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(text))).Replace("-", "");
+    }
 
     /// <summary>Gives <paramref name="text"/> (always '\n' from the server) the line endings of <paramref name="like"/>.</summary>
     public static string MatchLineEndings(string text, string? like)
     {
         var normalized = Normalize(text);
-        var crlf = like is null ? Environment.NewLine == "\r\n" : like.Contains("\r\n", StringComparison.Ordinal);
-        return crlf ? normalized.Replace("\n", "\r\n") : normalized;
+        return like is null || like.Contains("\r\n") ? normalized.Replace("\n", "\r\n") : normalized;
     }
 
     /// <summary>Looks like a text file worth sending (not a binary or a huge generated file).</summary>
-    public static bool IsText(string fullPath, long maxBytes = 400_000)
+    public static bool IsText(string fullPath, long maxBytes = MaxFileBytes)
     {
-        var info = new FileInfo(fullPath);
-        if (!info.Exists || info.Length > maxBytes)
+        try
+        {
+            var info = new FileInfo(fullPath);
+            if (!info.Exists || info.Length > maxBytes)
+            {
+                return false;
+            }
+            using var stream = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            var buffer = new byte[Math.Min(8000, info.Length)];
+            var read = stream.Read(buffer, 0, buffer.Length);
+            return Array.IndexOf(buffer, (byte)0, 0, read) < 0;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             return false;
         }
-        using var stream = info.OpenRead();
-        var buffer = new byte[Math.Min(8000, info.Length)];
-        var read = stream.Read(buffer, 0, buffer.Length);
-        return !buffer.AsSpan(0, read).Contains((byte)0);
     }
 
-    /// <summary>
-    /// The uncommitted changes (staged and not), plus new files not ignored by Git, as one unified diff.
-    /// </summary>
-    public static async Task<string> GitDiffAsync(string root, int maxChars, CancellationToken ct)
+    public static bool InSkippedFolder(string fullPath) => fullPath.Split('\\', '/').Any(p => SkippedFolders.Contains(p, StringComparer.OrdinalIgnoreCase));
+
+    /// <summary>The files under a folder, without build output, dependencies and links.</summary>
+    public static List<string> ListFiles(string folder, int max = 5000)
     {
-        var diff = new StringBuilder(await GitAsync(root, ["diff", "HEAD", "--no-color", "--no-ext-diff", "--find-renames"], ct));
-        var untracked = await GitAsync(root, ["ls-files", "--others", "--exclude-standard", "-z"], ct);
-        foreach (var relative in untracked.Split('\0', StringSplitOptions.RemoveEmptyEntries))
+        var files = new List<string>();
+        var pending = new Queue<string>();
+        pending.Enqueue(folder);
+        while (pending.Count > 0 && files.Count < max)
         {
-            var full = Path.Combine(root, relative);
-            if (diff.Length < maxChars && IsText(full))
+            var dir = pending.Dequeue();
+            try
             {
-                diff.Append(DiffText.NewFile(relative, await File.ReadAllTextAsync(full, ct)));
-            }
-        }
-        if (diff.Length > maxChars)
-        {
-            throw new InvalidOperationException($"The changes are too large to review at once ({diff.Length} characters); commit part of them first.");
-        }
-        return diff.ToString();
-    }
-
-    public static async Task<string> GitAsync(string root, IEnumerable<string> arguments, CancellationToken ct)
-    {
-        var start = new ProcessStartInfo("git")
-        {
-            WorkingDirectory = root,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            StandardOutputEncoding = Encoding.UTF8,
-        };
-        start.ArgumentList.Add("-c");
-        start.ArgumentList.Add("core.quotepath=off");
-        foreach (var argument in arguments)
-        {
-            start.ArgumentList.Add(argument);
-        }
-        using var process = Process.Start(start) ?? throw new InvalidOperationException("Git could not be started.");
-        var output = process.StandardOutput.ReadToEndAsync(ct);
-        var error = process.StandardError.ReadToEndAsync(ct);
-        await process.WaitForExitAsync(ct);
-        if (process.ExitCode != 0)
-        {
-            throw new InvalidOperationException($"git {string.Join(' ', arguments)} failed: {(await error).Trim()}");
-        }
-        return await output;
-    }
-}
-
-public enum DiffLineKind { Context, Added, Removed, Hunk, Header }
-
-public sealed record DiffLine(DiffLineKind Kind, string Text);
-
-public static class DiffText
-{
-    public static IReadOnlyList<DiffLine> Parse(string diff, int maxLines = 3000)
-    {
-        var lines = new List<DiffLine>();
-        foreach (var raw in Workspace.Normalize(diff).Split('\n'))
-        {
-            if (lines.Count == maxLines)
-            {
-                lines.Add(new DiffLine(DiffLineKind.Header, "... (the rest is not shown)"));
-                break;
-            }
-            var kind = raw switch
-            {
-                _ when raw.StartsWith("+++", StringComparison.Ordinal) || raw.StartsWith("---", StringComparison.Ordinal) => DiffLineKind.Header,
-                _ when raw.StartsWith("@@", StringComparison.Ordinal) => DiffLineKind.Hunk,
-                _ when raw.StartsWith('+') => DiffLineKind.Added,
-                _ when raw.StartsWith('-') => DiffLineKind.Removed,
-                _ when raw.StartsWith("diff ", StringComparison.Ordinal) || raw.StartsWith("index ", StringComparison.Ordinal) => DiffLineKind.Header,
-                _ => DiffLineKind.Context,
-            };
-            lines.Add(new DiffLine(kind, raw));
-        }
-        while (lines.Count > 0 && lines[^1] is { Kind: DiffLineKind.Context, Text: "" })
-        {
-            lines.RemoveAt(lines.Count - 1);
-        }
-        return lines;
-    }
-
-    /// <summary>A unified-style diff of two versions, with <paramref name="context"/> unchanged lines around each change.</summary>
-    public static IReadOnlyList<DiffLine> Compute(string path, string? before, string? after, int context = 3, int maxLines = 3000)
-    {
-        var model = InlineDiffBuilder.Diff(Workspace.Normalize(before ?? ""), Workspace.Normalize(after ?? ""), ignoreWhiteSpace: false);
-        var rows = model.Lines;
-        var keep = new bool[rows.Count];
-        for (var i = 0; i < rows.Count; i++)
-        {
-            if (rows[i].Type is ChangeType.Inserted or ChangeType.Deleted)
-            {
-                for (var j = Math.Max(0, i - context); j <= Math.Min(rows.Count - 1, i + context); j++)
+                files.AddRange(Directory.EnumerateFiles(dir));
+                foreach (var child in Directory.EnumerateDirectories(dir))
                 {
-                    keep[j] = true;
+                    if (!SkippedFolders.Contains(Path.GetFileName(child), StringComparer.OrdinalIgnoreCase) && !IsLink(child))
+                    {
+                        pending.Enqueue(child);
+                    }
                 }
             }
-        }
-        var lines = new List<DiffLine>
-        {
-            new(DiffLineKind.Header, before is null ? $"new file {path}" : after is null ? $"deleted file {path}" : path),
-        };
-        int oldLine = 0, newLine = 0;
-        var gap = true;
-        for (var i = 0; i < rows.Count && lines.Count < maxLines; i++)
-        {
-            var row = rows[i];
-            var isOld = row.Type != ChangeType.Inserted;
-            var isNew = row.Type != ChangeType.Deleted;
-            if (isOld) oldLine++;
-            if (isNew) newLine++;
-            if (!keep[i])
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                gap = true;
-                continue;
+                // a folder that cannot be read
             }
-            if (gap)
-            {
-                lines.Add(new DiffLine(DiffLineKind.Hunk, $"@@ line {(isNew ? newLine : Math.Max(1, newLine))} @@"));
-                gap = false;
-            }
-            lines.Add(row.Type switch
-            {
-                ChangeType.Inserted => new DiffLine(DiffLineKind.Added, "+" + row.Text),
-                ChangeType.Deleted => new DiffLine(DiffLineKind.Removed, "-" + row.Text),
-                _ => new DiffLine(DiffLineKind.Context, " " + row.Text),
-            });
         }
-        if (lines.Count >= maxLines)
-        {
-            lines.Add(new DiffLine(DiffLineKind.Header, "... (the rest is not shown)"));
-        }
-        return lines;
+        files.Sort(StringComparer.OrdinalIgnoreCase);
+        return files.Count > max ? files.GetRange(0, max) : files;
     }
 
-    public static (int Added, int Removed) Count(IReadOnlyList<DiffLine> lines) =>
-        (lines.Count(l => l.Kind == DiffLineKind.Added), lines.Count(l => l.Kind == DiffLineKind.Removed));
-
-    public static (int Added, int Removed) Count(string diff)
+    /// <summary>A symbolic link or a junction. Other reparse points (OneDrive files) are normal files.</summary>
+    public static bool IsLink(string path)
     {
-        var lines = Parse(diff, int.MaxValue);
-        return (lines.Count(l => l.Kind == DiffLineKind.Added), lines.Count(l => l.Kind == DiffLineKind.Removed));
+        const uint Symlink = 0xA000000C, MountPoint = 0xA0000003;
+        var handle = FindFirstFile(path, out var data);
+        if (handle == new IntPtr(-1))
+        {
+            return false;
+        }
+        FindClose(handle);
+        return ((FileAttributes)data.Attributes & FileAttributes.ReparsePoint) != 0 && data.Reserved0 is (Symlink or MountPoint);
     }
 
-    public static string NewFile(string relative, string content)
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct FindData
     {
-        var lines = Workspace.Normalize(content).TrimEnd('\n').Split('\n');
-        var builder = new StringBuilder($"diff --git a/{relative} b/{relative}\nnew file\n--- /dev/null\n+++ b/{relative}\n@@ -0,0 +1,{lines.Length} @@\n");
-        foreach (var line in lines)
-        {
-            builder.Append('+').Append(line).Append('\n');
-        }
-        return builder.ToString();
+        public uint Attributes;
+        public uint CreatedLow, CreatedHigh;
+        public uint AccessedLow, AccessedHigh;
+        public uint WrittenLow, WrittenHigh;
+        public uint SizeHigh;
+        public uint SizeLow;
+        public uint Reserved0;
+        public uint Reserved1;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)]
+        public string Name;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 14)]
+        public string ShortName;
     }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern IntPtr FindFirstFile(string path, out FindData data);
+
+    [DllImport("kernel32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool FindClose(IntPtr handle);
 }

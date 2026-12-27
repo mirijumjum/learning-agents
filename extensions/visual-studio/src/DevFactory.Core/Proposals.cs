@@ -1,0 +1,217 @@
+namespace DevFactory.Core;
+
+public enum ChangeStatus { Pending, Applied, Discarded, Failed }
+
+/// <summary>One proposed change, measured against the file as it was when proposed (the baseline).</summary>
+public sealed class PendingChange(Change change, string? baseline)
+{
+    private static int nextId = 1;
+    private (int Added, int Removed)? counts;
+
+    public string Id { get; } = $"c{nextId++}";
+
+    public Change Change { get; } = change;
+
+    /// <summary>The file when the change was proposed, or null if it did not exist.</summary>
+    public string? Baseline { get; } = baseline;
+
+    public ChangeStatus Status { get; set; } = ChangeStatus.Pending;
+
+    public string? Error { get; set; }
+
+    public string Path => Change.Path;
+
+    public string Action => Change.Action;
+
+    public string? After => Change.Action == "delete" ? null : Change.Content;
+
+    public bool Sensitive => Workspace.IsSensitive(Change.Path);
+
+    public (int Added, int Removed) Counts => counts ??= LineDiff.Count(LineDiff.Compute(Baseline, After));
+
+    public string UnifiedDiff() => LineDiff.Unified(Path, Baseline, After);
+
+    /// <summary>Whether the file changed since the proposal (null: it does not exist).</summary>
+    public bool Conflicts(string? current) =>
+        current is null || Baseline is null ? (current is null) != (Baseline is null) : Workspace.Hash(current) != Workspace.Hash(Baseline);
+}
+
+/// <summary>
+/// A conversation of proposals over some files. The baseline is what the editor had; each round is sent the
+/// baseline plus the earlier, not discarded, proposals, so refinements build on them; the changes shown are
+/// always measured against the baseline.
+/// </summary>
+public sealed class ProposalConversation
+{
+    private const int MaxRounds = 10; // the server accepts at most 10 earlier rounds
+    private readonly List<Round> rounds = [];
+    private readonly OrderedFiles baseline = new();
+    private readonly OrderedFiles working = new();
+    private Selection? selection;
+    private string? focus;
+
+    /// <param name="focus">The open file: what the message is about unless it says otherwise. It is sent first.</param>
+    public ProposalConversation(string kind, IReadOnlyList<SourceFile> files, Selection? selection, string? focus = null)
+    {
+        Kind = kind;
+        this.selection = selection;
+        this.focus = focus ?? files.FirstOrDefault()?.Path;
+        foreach (var file in files)
+        {
+            baseline.Set(file);
+            working.Set(file);
+        }
+    }
+
+    public string Kind { get; set; }
+
+    public IReadOnlyList<Round> History => rounds;
+
+    public IReadOnlyList<PendingChange> Changes { get; private set; } = [];
+
+    /// <summary>What is sent: the open file first.</summary>
+    public IReadOnlyList<SourceFile> Files
+    {
+        get
+        {
+            var first = focus is null ? null : working.Get(focus);
+            return [.. first is null ? Array.Empty<SourceFile>() : [first], .. working.All.Where(f => f != first)];
+        }
+    }
+
+    public ProposeRequest Request(string instruction) => new(instruction, Kind, Files, selection, rounds.ToList());
+
+    /// <summary>Takes a proposal. Files it does not mention keep their earlier proposed content.</summary>
+    public void Accept(string instruction, Proposal proposal)
+    {
+        foreach (var change in proposal.Changes)
+        {
+            if (change.Action == "delete")
+            {
+                working.Remove(change.Path);
+            }
+            else
+            {
+                working.Set(new SourceFile(change.Path, change.Content));
+            }
+        }
+        rounds.Add(new Round(instruction, proposal.Summary.Length > 1000 ? proposal.Summary.Substring(0, 1000) : proposal.Summary));
+        if (rounds.Count > MaxRounds)
+        {
+            rounds.RemoveAt(0);
+        }
+        Changes = Recompute();
+    }
+
+    /// <summary>The change was written: the editor now has it.</summary>
+    public void MarkApplied(PendingChange pending)
+    {
+        pending.Status = ChangeStatus.Applied;
+        if (pending.Action == "delete")
+        {
+            baseline.Remove(pending.Path);
+        }
+        else
+        {
+            baseline.Set(new SourceFile(pending.Path, pending.Change.Content));
+        }
+    }
+
+    /// <summary>
+    /// The developer went through the change block by block in the file: what the file has now is the new
+    /// starting point for that file, in later rounds too.
+    /// </summary>
+    public void Settle(PendingChange pending, string content, bool accepted)
+    {
+        pending.Status = accepted ? ChangeStatus.Applied : ChangeStatus.Discarded;
+        baseline.Set(new SourceFile(pending.Path, content));
+        working.Set(new SourceFile(pending.Path, content));
+    }
+
+    /// <summary>
+    /// A new message: its files as the editor has them now, its selection and its open file replace those of
+    /// the earlier message. Of the earlier files only those with undecided changes stay.
+    /// </summary>
+    public void Follow(IReadOnlyList<SourceFile> files, Selection? newSelection, string? newFocus)
+    {
+        var known = Known().ToList();
+        var undecided = new HashSet<string>(known.Where(Differs), StringComparer.OrdinalIgnoreCase);
+        foreach (var path in known)
+        {
+            if (!undecided.Contains(path) && !files.Any(f => Same(f.Path, path)))
+            {
+                baseline.Remove(path);
+                working.Remove(path);
+            }
+        }
+        foreach (var file in files)
+        {
+            baseline.Set(file);
+            if (!undecided.Contains(file.Path))
+            {
+                working.Set(file);
+            }
+        }
+        // Refining what is proposed for the same file, with nothing selected now, is still about those lines.
+        var refining = newFocus is not null && selection is not null && Same(selection.Path, newFocus) && undecided.Contains(newFocus);
+        selection = newSelection ?? (refining ? selection : null);
+        focus = newFocus;
+    }
+
+    /// <summary>The developer does not want it: later rounds start from the baseline for that file.</summary>
+    public void Discard(PendingChange pending)
+    {
+        pending.Status = ChangeStatus.Discarded;
+        if (baseline.Get(pending.Path) is { } original)
+        {
+            working.Set(original);
+        }
+        else
+        {
+            working.Remove(pending.Path);
+        }
+    }
+
+    private static bool Same(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+
+    private IEnumerable<string> Known() => baseline.All.Concat(working.All).Select(f => f.Path).Distinct(StringComparer.OrdinalIgnoreCase);
+
+    private bool Differs(string path) =>
+        baseline.Get(path) is not { } before || working.Get(path) is not { } after || Workspace.Hash(before.Content) != Workspace.Hash(after.Content);
+
+    private List<PendingChange> Recompute() =>
+        Known().Where(Differs).OrderBy(p => p.ToLowerInvariant(), StringComparer.Ordinal).Select(path =>
+        {
+            var before = baseline.Get(path);
+            var after = working.Get(path);
+            var change = after is null
+                ? new Change(before!.Path, "delete", "", "")
+                : new Change(after.Path, before is null ? "create" : "modify", after.Content, "");
+            return new PendingChange(change, before?.Content);
+        }).ToList();
+
+    /// <summary>Files by path (case ignored), in the order they were added.</summary>
+    private sealed class OrderedFiles
+    {
+        private readonly List<SourceFile> files = [];
+
+        public IReadOnlyList<SourceFile> All => files;
+
+        public SourceFile? Get(string path) => files.Find(f => Same(f.Path, path));
+
+        public void Remove(string path) => files.RemoveAll(f => Same(f.Path, path));
+
+        public void Set(SourceFile file)
+        {
+            var index = files.FindIndex(f => Same(f.Path, file.Path));
+            if (index < 0)
+            {
+                files.Add(file);
+            }
+            else
+            {
+                files[index] = file;
+            }
+        }
+    }
+}

@@ -70,8 +70,8 @@ cd devfactory
 This installs the VS Code one. For Visual Studio, close it and double-click
 `dist\devfactory-visual-studio.vsix`.
 
-**5. Try it, without Foundry or a server.** In VS Code, click the duck in the left bar and then **Try demo
-mode**. To try the server too, run `.\dev.ps1 serve` and connect to `http://localhost:8080`: it uses a
+**5. Try it, without Foundry or a server.** In VS Code, click the duck in the left bar; in Visual
+Studio, **Extensions → DevFactory → Open the panel**. Then, **Try demo mode**. To try the server too, run `.\dev.ps1 serve` and connect to `http://localhost:8080`: it uses a
 simulated model and nothing leaves your PC.
 
 To use the real models, follow the [Palantir Foundry guide](docs/palantir-foundry/manual.en.md) and then the
@@ -104,5 +104,5 @@ To use the real models, follow the [Palantir Foundry guide](docs/palantir-foundr
 ## Status
 
 The three pieces have automated tests and work together with the simulated model. **Not yet tested:** a real
-Foundry, the Docker deployment on a real server, and the extension inside Visual Studio. Each manual says
+Foundry and the Docker deployment on a real server. Each manual says
 what is confirmed.

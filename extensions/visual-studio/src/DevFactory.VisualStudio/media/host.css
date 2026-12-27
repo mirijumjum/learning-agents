@@ -1,0 +1,17 @@
+/* What a VS Code webview gives the page and WebView2 does not. */
+body {
+  background: var(--vscode-sideBar-background);
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--vscode-scrollbarSlider-background);
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--vscode-scrollbarSlider-hoverBackground);
+}

@@ -1,47 +1,54 @@
 # DevFactory for Visual Studio — User manual
 
-*Version 1.0 · [Versión en español](manual.es.md)*
+*Version 2.0 · [Versión en español](manual.es.md)*
 
-DevFactory is a coding assistant inside Visual Studio. You ask about your code or ask for a change; it
-answers or proposes the edits as a diff, and you decide what to apply. Behind it is your team's **DevFactory
-server**, which uses **Palantir Foundry**'s models with your own user. No Foundry secret is stored on your PC.
-
-> The extension's panel and menus are in Spanish. This manual gives each name as it appears on screen,
-> followed by its meaning.
+DevFactory is a coding assistant inside Visual Studio. You ask about your code or ask for a change, and it
+proposes the edits **inside the file itself**, in colors, so you keep what you want and discard the rest.
+Behind it is your team's **local DevFactory server**, which uses **Palantir Foundry**'s models with your
+own user. No Foundry secret is stored on your PC.
 
 ## Contents
 
 1. [Install](#1-install)
 2. [Getting started](#2-getting-started)
 3. [The panel](#3-the-panel)
-4. [What it can do](#4-what-it-can-do)
-5. [Context: what the agents see](#5-context-what-the-agents-see)
-6. [Reviewing and applying a proposal](#6-reviewing-and-applying-a-proposal)
-7. [Reviewing your own changes](#7-reviewing-your-own-changes)
-8. [Full tasks on the server](#8-full-tasks-on-the-server)
-9. [Trying it without Foundry](#9-trying-it-without-foundry)
-10. [Settings and where they are stored](#10-settings-and-where-they-are-stored)
-11. [Security and privacy](#11-security-and-privacy)
-12. [Troubleshooting](#12-troubleshooting)
-13. [Known limitations](#13-known-limitations)
+4. [Modes](#4-modes)
+5. [What is sent with your message](#5-what-is-sent-with-your-message)
+6. [Reviewing proposed changes](#6-reviewing-proposed-changes)
+7. [Accept everything, or only see the diff](#7-accept-everything-or-only-see-the-diff)
+8. [Refining a proposal and undoing a round](#8-refining-a-proposal-and-undoing-a-round)
+9. [Fixing errors from the lightbulb](#9-fixing-errors-from-the-lightbulb)
+10. [Asking from the editor (Alt+I)](#10-asking-from-the-editor-alti)
+11. [Checking the project (tests or build)](#11-checking-the-project-tests-or-build)
+12. [Conversations: history, search and export](#12-conversations-history-search-and-export)
+13. [Commit messages and pull request descriptions](#13-commit-messages-and-pull-request-descriptions)
+14. [Full tasks on the server](#14-full-tasks-on-the-server)
+15. [Demo mode](#15-demo-mode)
+16. [Keyboard shortcuts](#16-keyboard-shortcuts)
+17. [Settings](#17-settings)
+18. [Accessibility and themes](#18-accessibility-and-themes)
+19. [Security and privacy](#19-security-and-privacy)
+20. [Troubleshooting](#20-troubleshooting)
 
 ---
 
 ## 1. Install
 
-You need Visual Studio 2022 **17.9 or later** on Windows, and Git for reviewing your changes.
+You need Visual Studio 2022 **17.9 or later** on Windows (any edition), and Git for commit messages and
+reviews.
 
-1. Get the installer, `devfactory-visual-studio.vsix`. Your team gives it to you, or build it (see below).
+1. Get the `devfactory-visual-studio.vsix` file. Your team gives it to you, or build it (see below).
 2. Close Visual Studio.
 3. Double-click the file and follow the installer.
-4. Open Visual Studio. The menu **Extensiones → DevFactory** (Extensions → DevFactory) appears.
+4. Open Visual Studio. The **Extensions** menu now has **DevFactory**, with **Open the panel**. It is also in
+   **View → Other Windows**. Dock the panel wherever you like, as any other window.
 
 **Update:** the same steps with the new file. **Uninstall:** **Extensions → Manage Extensions → DevFactory →
 Uninstall**.
 
 ### Build the installer
 
-You need the .NET 8 SDK or later. From the repository's root folder, in PowerShell:
+You need Visual Studio and the .NET 8 SDK. From the repository's root folder, in PowerShell:
 
 ```powershell
 .\dev.ps1 build visual-studio
@@ -51,205 +58,373 @@ The file is left in `dist\devfactory-visual-studio.vsix`.
 
 ## 2. Getting started
 
-### Connect
+### Connect to the server
 
-1. Open the panel: **View → Other Windows → Abrir el panel de DevFactory** (Open the DevFactory panel).
-2. In **Servidor** (Server), type the address your team gave you, for example `https://devfactory.lan`. For a
-   server on your own PC, `http://localhost:8080` works; other machines need `https://`.
-3. Click **Conectar** (Connect).
-4. Click **Iniciar sesión en Foundry** (Sign in to Foundry). Your browser opens; sign in with your account
-   and come back to Visual Studio. The panel shows "Conectado como…" (Connected as…) with your name.
+1. In **Extensions → DevFactory → Settings…**, enter in **Server address** the one your team gave
+   you, for example `https://devfactory.lan`. For a server on your own PC, `http://localhost:8080` works;
+   other machines need `https://`.
+2. In the panel, click **Connect**.
+3. If the server uses the Foundry sign-in, click **Sign in to Foundry**. Your browser opens; sign in with
+   your account and come back to Visual Studio. The session renews by itself and is kept encrypted for
+   your Windows user (you can turn that off in the settings).
+4. If the server is in service mode (testing), use **Extensions → DevFactory → Save the API token**.
 
-Leave **Recordar la sesión en este PC** (Remember the session on this PC) ticked so you do not have to sign
-in every time you open Visual Studio.
+When everything is ready, the top of the panel shows a green dot with your name.
+
+### No server yet: demo mode
+
+Click **Try demo mode**. Everything works the same, but the answers and changes are examples (see
+[Demo mode](#15-demo-mode)).
 
 ### Your first change
 
-1. Open a code file and select a function.
-2. Right click → **DevFactory → Proponer un cambio…** (Propose a change).
-3. In the panel, type what you want, for example *"Check that b is not zero"*, and click **Proponer**
-   (Propose).
-4. Look at the diff and click **Aplicar** (Apply). The change enters the editor **unsaved**.
-5. Save with Ctrl+S if you like it, or undo it with Ctrl+Z.
+1. Open a code file.
+2. Type in the message box at the bottom, for example: *"Check that b is not zero"*.
+3. Choose **Edit** in the mode list and press Enter.
+4. The change shows up in the file, in colors. Click **Keep** or **Discard** next to each change.
 
 ## 3. The panel
 
-From top to bottom:
+The panel is a chat:
 
-| Part | What it is for |
-|---|---|
-| **Servidor** (Server) | Address, connection and sign-in |
-| **Qué hacer** (What to do) | The mode list (see [section 4](#4-what-it-can-do)) |
-| **Contexto** (Context) | The files the agents will see (see [section 5](#5-context-what-the-agents-see)) |
-| Text box | Your question or instruction. The line above says what to write in each mode |
-| Main button | Sends. Its name changes with the mode: **Preguntar**, **Proponer**, **Revisar** or **Enviar la tarea** |
-| **Cancelar** (Cancel) | Stops the request in progress |
-| **Empezar de nuevo** (Start over) | Forgets the current proposal and starts from the files as they are |
-| Results | The answer, the proposal with its diff, the review or the task's progress |
-| **Tareas recientes** (Recent tasks) | Your tasks on the server. **Actualizar la lista** refreshes it and **Ver** opens one |
-| Bottom line | The status of the last action, and the tokens it used |
+- **Top**: the connection status (or "Demo mode") and the conversation bar: its name (click to see the
+  others), ⌕ search, ⇩ export and **+** new conversation.
+- **Middle**: the history. Your messages are on the right, in blue, under "You"; the answers
+  are on the left, in a card with the duck, under "DevFactory". Answers appear
+  **as they are written** (with a server that supports it), and **Stop** stops them.
+- **Bottom**: the message box.
+  - **Enter** sends; **Shift+Enter** adds a line break.
+  - Above the text, the **context chips**: the files that go with your message (see
+    [section 5](#5-what-is-sent-with-your-message)).
+  - Below it, the **mode** list and the send button (■ cancels while it works).
+  - In the modes that change code, the **Changes: Review each one / Accept everything** switch.
 
-## 4. What it can do
+The **Extensions → DevFactory** menu also has: Connect to the server, Run the project check, Write the commit
+message, Write the pull request description, Settings… and Delete every conversation.
 
-| Mode | What it does | Changes files? |
+## 4. Modes
+
+| Mode | What it is for | Changes files? |
 |---|---|---|
-| **Preguntar** (Ask) | Answers questions about your code | No |
-| **Proponer un cambio** (Propose a change) | Any change you describe | Proposes |
-| **Generar pruebas** (Generate tests) | Tests for the selection or the file, with the framework the project uses. The text is optional | Proposes |
-| **Corregir un error** (Fix a bug) | Describe the bug, or paste the compiler's or the test's message | Proposes |
-| **Refactorizar** (Refactor) | Improves the structure without changing the behaviour | Proposes |
-| **Documentar** (Document) | Adds documentation comments. The text is optional | Proposes |
-| **Revisar mis cambios sin confirmar** (Review my uncommitted changes) | Looks for problems in your Git changes | No |
-| **Tarea completa en el servidor** (Full task on the server) | A new program with its tests and documentation | On the server |
+| **Ask** | Questions about your code: what it does, why it fails, how to use something | No |
+| **Edit** | Any change you describe in your own words | Proposes |
+| **Tests** | Tests for the selected code (the description is optional) | Proposes |
+| **Fix** | Describe a bug or paste the error message, and it fixes it | Proposes |
+| **Refactor** | Reorganize the code without changing what it does | Proposes |
+| **Document** | Add comments and documentation | Proposes |
+| **Review changes** | Review your uncommitted Git changes; each finding takes you to its line | No |
+| **Full task** | A long job that runs on the server (see [section 14](#14-full-tasks-on-the-server)) | On the server |
 
-### From the menus
+From the editor too: **right click → DevFactory** has Ask about this code, Explain this code, Propose a
+change, Generate tests, Fix a bug, Refactor, Document, Review my changes, Full task and the context
+options. *Explain*, *Generate tests*, *Document* and *Review my changes* start right away, with nothing to
+type.
 
-**Right click in the editor → DevFactory**, or **Extensions → DevFactory**:
+**Tip:** select the lines you care about before sending. The selection is sent marked, and the assistant
+focuses on it.
 
-| Command | What it does |
-|---|---|
-| **Preguntar sobre este código…** (Ask about this code) | Opens the panel ready for your question |
-| **Explicar la selección** (Explain the selection) | Explains it right away |
-| **Proponer un cambio…** (Propose a change) | Opens the panel ready for your instruction |
-| **Generar pruebas** (Generate tests) | Starts right away |
-| **Corregir un error…** (Fix a bug) | Opens the panel so you can describe it |
-| **Documentar** (Document) | Starts right away |
-| **Añadir este archivo al contexto** (Add this file to the context) | Adds it to the list |
-| **Revisar mis cambios sin confirmar** (Review my uncommitted changes) | Starts right away. Only in **Extensions → DevFactory** |
-| **Nueva tarea completa…** (New full task) | Opens the panel ready for the task. Only in **Extensions → DevFactory** |
+## 5. What is sent with your message
 
-It works with any language you use in Visual Studio: C#, C++, Visual Basic, TypeScript, SQL and others.
+With every message (except in *Review changes* and *Full task*) DevFactory sends:
 
-## 5. Context: what the agents see
+- **The open file**, with the selection if there is one. Click its chip (◉) to leave it out (○). If you
+  change file, the next message is about the new one; what you left undecided in the other stays there.
+  An added file of another repository is shown struck through and is not sent.
+- **The files you add**:
+  - the **+** button opens a picker with the open files and the project's files (Space marks several);
+  - right click a tab or a file in the **Solution Explorer** → **DevFactory: add to context** (several at
+    once);
+  - **Extensions → DevFactory → Add the open files to the context** adds every tab;
+  - the ✕ on a chip removes it.
+- **Related files** ("related files" chip): up to 4 files the code near the cursor uses, found by their
+  definitions (C# and Visual Basic) and the `import`s (Python, JavaScript and TypeScript). Click the chip to
+  not send them, or turn it off for good in the settings.
+- **The errors and warnings** of those files in the **Error List**. You can turn it off in the settings.
+- **The last build that failed**: if you build in Visual Studio and it fails, a red chip "failed: Build"
+  appears. Its output goes with your next message (once). Click the chip to not send it. A build that works
+  removes it.
 
-They see **only the files in the list**, plus the selection. Nothing else in your solution is sent.
+Your message in the chat lists the files that were sent. Limits: 60 files and 380,000 characters.
 
-- The menu commands add the open file and take its selection.
-- **Archivo activo** (Active file) adds the one open in the editor.
-- **Añadir…** (Add) opens a dialog to choose several.
-- **✕** removes a file, and **Vaciar** (Empty) removes them all.
-- **Quitar** (Remove), next to the selection, sends the whole file with nothing highlighted.
+### Adding files by typing @ or dragging them
 
-Files are sent as they are in the editor, including unsaved edits. Binary files and those over 400 KB are
-not accepted. The server allows 60 files and 400,000 characters per request.
+- Type **@** in the message box followed by part of the name (`@Calc`): a list shows the project's files
+  and, from two letters on, classes and functions too. Move with ↑ ↓ and choose with **Enter** or **Tab**
+  (Esc closes it). The file is added to the context and `@Calc.cs` stays in the text.
+- **Drag** files from Windows Explorer and drop them on the panel. Folders and anything that is not a text
+  file are ignored. From the Solution Explorer, use the right click.
 
-All the files must be from the same repository. Adding one from another starts a new list.
+### How much is sent
 
-> If the change affects other files, such as an interface or its tests, add them too. The agents cannot
-> change correctly what they cannot see.
+Under the message box a meter shows the size of what will be sent: characters, about how many **tokens**
+(a token is about 4 characters) and the 380,000-character limit.
 
-## 6. Reviewing and applying a proposal
+- **Grey/blue**: fine.
+- **Yellow** (over 60%): getting close to the limit; answers may take longer.
+- **Red** (over 100%): it does not fit. Remove a file with its ✕ before sending.
 
-Each proposed file shows what happens to it, **CAMBIO** (change), **NUEVO** (new) or **BORRAR** (delete), and
-how many lines are added and removed.
+Related files are looked up when you send and are only added if they fit, so the meter does not count them.
 
-| Button | What it does |
-|---|---|
-| **Ver diff** (View diff) | Shows its lines: added in green, removed in red |
-| **Aplicar** (Apply) | Writes the change into the editor, unsaved |
-| **Descartar** (Discard) | Rejects it |
-| **Aplicar todo / Descartar todo** (Apply all / Discard all) | The same with every pending file |
-| **Revisar la propuesta** (Review the proposal) | Another agent looks for errors before you apply |
+## 6. Reviewing proposed changes
 
-**Refine it.** After a proposal, type another instruction and click **Refinar la propuesta** (Refine the
-proposal): the next one builds on it. There can be up to 10 rounds. To begin again from the files as they
-are, use **Empezar de nuevo** (Start over).
+With the switch on **Review each one** (the default), the proposal is written into the editor, **unsaved**,
+and every change is marked:
 
-**When you apply:**
+| Color | Mark in the margin | Meaning |
+|---|---|---|
+| **Green** background | **+** | Lines that are added |
+| **Red** background, struck through | **−** | Lines that are removed (still there until you decide) |
+| **Yellow** background | **~** | Lines that change. The end of the first one shows "was: …" |
 
-- A changed file stays unsaved: Ctrl+Z undoes it.
-- A new file is created on disk. In projects with the old format (not SDK-style), add it yourself with
-  **Add → Existing Item**.
-- A deletion asks first, and the file goes to the Recycle Bin.
-- If the file changed after the proposal was made, it warns you before overwriting.
-- Sensitive files (`.github/`, `.env*`, `appsettings*`, `nuget.config`, `Directory.Build.*`, keys) show a
-  warning and ask you to confirm.
-- Each file keeps its line endings.
+The scroll bar on the right has color marks too, so you can see at a glance where the changes are in a
+long file.
 
-## 7. Reviewing your own changes
+### Keep a change, or not
 
-**Extensions → DevFactory → Revisar mis cambios sin confirmar** sends the Git differences of the repository,
-new files included, and lists what it finds with its severity. Click a location to open the file at that
-line.
+There are several ways; use whichever is easiest:
 
-You need a file of the repository open or in the context, so it knows which repository to review. In the
-text box you can say what to look at, for example *"security only"*, and send it from the panel.
+- **Above each change**: **✓ Keep** or **✕ Discard**, next to what it is (e.g. "+2 line(s) added"). If the
+  change is on the first line of the file, the buttons are below it.
+- **Keyboard**, with the cursor in the change: **Alt+Y** keeps it and **Alt+N** discards it. **Alt+]** and
+  **Alt+[** jump to the next or previous change.
+- **The whole file at once**: next to the first change, **Keep all**, **Discard all** and the ↑ ↓ arrows to
+  move between changes.
+- **Hover** over changed lines to see what they were before.
+- **From the panel**: for each file of the proposal, **Go**, **✓** (whole file) and **✕**; for the whole
+  proposal, **Keep all (N)** and **Discard all**.
 
-It is a good habit before each commit. It does not replace a review by another person.
+What happens when you decide:
 
-## 8. Full tasks on the server
+- **Keep** leaves the change in the file. On a red change, it removes those lines.
+- **Discard** leaves those lines as they were.
+- A **new file** you discard is deleted (it goes to the Recycle Bin). In projects with the old format (not
+  SDK), add the new files to the project yourself: **Add → Existing Item**.
+- If you type in the file meanwhile, the changes follow their lines; a change you edit by hand counts as
+  decided.
+- When no changes are left, what is in the file is the starting point of the next round.
 
-Choose **Tarea completa en el servidor**, describe a small program and send it. It takes several minutes and
-the panel shows its progress.
+The files stay **unsaved**: save them with Ctrl+S (or turn on **Save after applying**). Ctrl+Z undoes
+like any other edit.
 
-- The task **continues on the server** even if you close Visual Studio. Find it later in **Tareas recientes**.
-- **Cancelar** stops following it; **Cancelar la tarea** (Cancel the task) stops the task itself.
-- **Abrir el resultado** (Open the result) downloads the code, the tests and the documentation, and opens the
-  folder.
+> **Important:** if you save a file with undecided changes, it is saved as it is, red lines included.
+> Decide before you save.
 
-Full tasks create new Python programs: they do not change your solution. For that, use the other modes.
+### Sensitive files
 
-## 9. Trying it without Foundry
+CI files, settings, dependencies and files that may hold secrets do not open by themselves: the
+panel shows **Show in file** and asks you to confirm.
 
-This extension has no demo mode of its own, but the server can run with a simulated model. You need Python
-3.10 or later. From the repository's root folder:
+## 7. Accept everything, or only see the diff
 
-```powershell
-.\dev.ps1 setup server
-```
+The **Changes** switch above the message box (or the **Proposed changes** setting) decides what
+happens to each proposal:
 
-```powershell
-.\dev.ps1 serve
-```
+- **Review each one** (`review`): as described in the previous section.
+- **Accept everything** (`auto`): the changes are written straight into the files as they arrive, with no
+  colors. Ctrl+Z undoes them in each file. Sensitive files still ask, and deleted files are left in the
+  panel for you to decide.
+- **Only the diff** (`diff`, from the settings only): the proposal is listed in the panel; **Diff** opens
+  Visual Studio's compare view and **Apply** writes the whole file.
 
-In the panel, set `http://localhost:8080` and click **Conectar**. The simulated model always proposes the
-line `// changed by mock` in the first file: enough to see the whole flow without spending anything.
+**Extensions → DevFactory → Switch between reviewing every change and accepting everything** toggles between
+the first two.
 
-## 10. Settings and where they are stored
+## 8. Refining a proposal and undoing a round
+
+- **Refine**: while there are undecided changes, type another instruction (*"throw an exception instead
+  of returning -1"*) and the proposal is redone on top of the previous one. Up to 10 rounds.
+- **Review the proposal**: asks the assistant to review the diff before you keep it.
+- **Undo this round**: in the history, under a proposal you kept something from, the **Undo this round**
+  link puts **every** file it touched back as it was before it (files it created are deleted). It asks to
+  confirm. It is available only while Visual Studio stays open.
+
+## 9. Fixing errors from the lightbulb
+
+When Visual Studio underlines an error or a warning, the **lightbulb** (Ctrl+.) offers:
+
+- **DevFactory: fix "…"**: selects the error's lines and asks for the fix in *Fix* mode.
+- **DevFactory: explain "…"**: asks what the error means and how to fix it, without changing anything.
+
+## 10. Asking from the editor (Alt+I)
+
+Without going to the panel: select some lines (or leave the cursor on one) and press **Alt+I**, or right
+click → **DevFactory → Ask here, in the editor**. A box opens under those lines:
+
+- Type and press **Ask** (Ctrl+Enter): the answer appears in the box itself, as it is written.
+- Type and press **Propose a change** (Enter): the change appears in the file in colors, as from the panel.
+  Keep it with **Alt+Y** or discard it with **Alt+N**; type again in the box to refine it.
+- **Esc** or the **✕** closes the box. Opening another one in the same file closes the previous one.
+
+Everything is also kept in the panel's conversation.
+
+## 11. Checking the project (tests or build)
+
+**Extensions → DevFactory → Run the project check**, or the **Run the check
+(…)** button under a decided proposal:
+
+1. Saves the files the conversation changed.
+2. Runs the project's check command. It is found from the repository: `npm test` (or `npm run build`),
+   `dotnet test` / `dotnet build`, `python -m pytest`, `go test ./...`, `cargo test`, Maven or Gradle.
+   Set your own with the **Check command** setting.
+3. Shows the result in the chat: **passes** or **fails**, with the output.
+4. If it fails, **Fix it** sends the output to the assistant, which proposes the fix. **Run again** repeats
+   the check.
+
+With **Check after applying** on, the check runs by itself once you have decided every change of a
+round and kept at least one.
+
+## 12. Conversations: history, search and export
+
+- **Delete this chat**: the **bin** button at the top of the panel. It also withdraws its undecided changes.
+  The notification lets you **Undo** the deletion, but does not put those changes back.
+- Everything you discuss stays in the history, saved **per solution**, and is still there after a
+  restart.
+- You can have **several conversations**. Each is named after its first message.
+  - **+** (or *New conversation*) starts another; undecided changes of the current one go back as they
+    were.
+  - Click the name (or *Conversations…*) to list them: open, **rename** or **delete** with its buttons.
+- **⌕ Search** (or *Search the conversations…*) searches all of them, ignoring case and accents. Picking a
+  result opens that conversation at that message.
+- **⇩ Export** opens the conversation as a Markdown document, to keep it or paste it anywhere.
+- **Delete every conversation** (**Extensions → DevFactory** menu) removes them after you confirm.
+
+Only the latest round of the current conversation has active buttons; earlier ones stay as a record.
+
+## 13. Commit messages and pull request descriptions
+
+- **Commit message**: **Extensions → DevFactory → Write the commit message**. It uses the staged changes; if
+  nothing is staged, every uncommitted change. The message **is copied to the clipboard** and **Git Changes**
+  opens: paste it there, review it and commit yourself.
+- **Pull request description**: *Write the pull request description* compares your branch with its base
+  (`origin`'s default branch, or `main`/`master`) and opens the description in a new document: title,
+  summary, changes and how to test.
+
+Neither adds mentions of tools or `Co-Authored-By` lines. Always review the text before you use it.
+
+## 14. Full tasks on the server
+
+**Full task** mode sends a long job to the server (for example *"add an export endpoint with its tests and
+documentation"*). The chat shows its progress; you can **Cancel the task** and, when it finishes,
+**Download the result** (a zip). **My tasks** lists yours. The **Documentation languages** setting says which
+languages the documentation it writes is translated into.
+
+## 15. Demo mode
+
+Demo mode lets you try the extension with no server and no Foundry. Turn it on with **Try demo mode** in
+the panel, **Extensions → DevFactory → Turn demo mode on or off**, or in the settings.
+
+In demo mode:
+
+- *Ask* always gives the same answer (an explanation of demo mode), written bit by bit.
+- The modes that change code add a comment to the open file, above the selection.
+- *Review changes* gives an example finding; *Full task* simulates progress and gives a small zip.
+- The commit message and the pull request description are written from the diff, with no model.
+
+To leave it: **Leave demo mode** at the top of the panel.
+
+## 16. Keyboard shortcuts
+
+| Shortcut | Action | When |
+|---|---|---|
+| Enter | Send the message | In the message box |
+| Shift+Enter | Line break | In the message box |
+| Alt+Y | Keep the change at the cursor | With proposed changes in the file |
+| Alt+N | Discard the change at the cursor | With proposed changes in the file |
+| Alt+] | Go to the next change | With proposed changes in the file |
+| Alt+[ | Go to the previous change | With proposed changes in the file |
+| Alt+I | Ask or ask for a change here, in the editor | In a file |
+| @ | Add a file or symbol to the context | In the message box |
+| Ctrl+. | Lightbulb: DevFactory fix / explain | On an error or warning |
+
+On keyboards where the brackets need AltGr, give another shortcut to the commands that go to the next or
+previous change. Every command can have one in **Tools → Options → Environment → Keyboard**: search for
+"DevFactory".
+
+## 17. Settings
+
+In **Tools → Options → DevFactory**, or **Extensions → DevFactory → Settings…**
+
+| Setting | Default | What it does |
+|---|---|---|
+| **Server address** | `http://localhost:8080` | The DevFactory server's address |
+| **Demo mode** | No | Demo mode, with no server or Foundry |
+| **Remember the sign-in** | Yes | Remember the Foundry sign-in across restarts (encrypted) |
+| **Documentation languages** | `en` | Languages of the full tasks' documentation |
+| **Proposed changes** | `review` | `review` (in the file), `auto` (accept everything) or `diff` (list only) |
+| **Save after applying** | No | Save the files when you keep a change |
+| **Send the Error List** | Yes | Send the files' errors and warnings |
+| **Include related files** | Yes | Send the related files (up to 4) |
+| **Check command** | *(empty)* | The check command; empty = found from the repository |
+| **Check after applying** | No | Run the check by itself at the end of a round |
+| **Language** | `auto` | Language of the panel and menus: `auto`, `en` or `es` |
+
+Where everything is kept:
 
 | What | Where |
 |---|---|
-| Server address, whether to remember the session, documentation languages | `%APPDATA%\DevFactory\settings.json` |
-| Your Foundry session, encrypted for your Windows user | `%LOCALAPPDATA%\DevFactory\foundry-*.bin` |
-| Downloaded task results | `%LOCALAPPDATA%\DevFactory\jobs` |
+| The settings | `%APPDATA%\DevFactory\settings.json` |
+| The conversations, per solution | `%LOCALAPPDATA%\DevFactory\history` |
+| Your Foundry session, encrypted for your Windows user | `%LOCALAPPDATA%\DevFactory` |
 
-- `Languages` in `settings.json` says which languages the full tasks' documentation is translated into, for
-  example `"en,fr"`. Edit it with Visual Studio closed.
-- The `DEVFACTORY_URL` environment variable sets the server's address the first time.
-- `DEVFACTORY_API_TOKEN` is used with servers in service mode, for testing. The extension never saves it.
+**Colors:** in **Tools → Options → Environment → Fonts and Colors**, the items **DevFactory: added lines**,
+**DevFactory: removed lines** and **DevFactory: changed lines**. The foreground is the color of the bar and the
+marks; the background, that of the lines.
 
-## 11. Security and privacy
+## 18. Accessibility and themes
 
-- There is **no Foundry secret on your PC**. You sign in on Foundry's own page and the extension never sees
-  your password.
-- Your session is stored encrypted, only if you leave **Recordar la sesión** ticked. **Cerrar sesión** (Sign
-  out) deletes it.
-- What you send goes to **your DevFactory server** and from there to the Foundry model, and nowhere else.
-- Check the context list before sending: this extension does **not** ask before sending a file with secrets.
-- Nothing is written outside the repository, in `.git` or through links.
-- A server on another machine must use `https://`.
+The panel, the dialogs and the box in the editor use the colors of Visual Studio's theme and change with it. In
+proposed changes, color is **never the only cue**: each one has its mark in the margin (**+**, **−**, **~**),
+removed lines are **struck through**, and next to each change it says what it is ("~1 line(s) changed"). If the
+colors look too strong or too weak in your theme, change them (see [Settings](#17-settings)).
 
-## 12. Troubleshooting
+**Screen readers.** The colors and the "was: …" text are not read aloud. **Alt+]** and **Alt+[** write in the
+status bar which change you are on and what it is, and **Alt+Y** and **Alt+N** what was done and how many are
+left. In the panel, toggles say whether they are on, the @ list works with the keyboard, and status messages
+are announced.
 
-| Symptom | Solution |
-|---|---|
-| "Cannot reach the DevFactory server" | Check the address, that you are on the company's network or VPN, and that the server is running |
-| "Use https:// for a server on another machine" | `http://` is only for your own PC |
-| Certificate error | The server's certificate is not installed on your PC: ask whoever looks after the server |
-| "Tu sesión de Foundry caducó" (your session expired) | Click **Iniciar sesión en Foundry** again |
-| The browser says it cannot open 127.0.0.1 | Another program uses the port, or the sign-in was cancelled. Try again |
-| "Añade al menos un archivo al contexto" | Add a file to the context: a change needs at least one |
-| "…no parece un archivo de texto o es demasiado grande" | It is binary or over 400 KB |
-| Error 403 | Your Foundry user has no access to the model. Ask your administrator |
-| Error 429 | Foundry's usage limit was reached. Wait a minute |
-| DevFactory is not in the right-click menu | Use **Extensions → DevFactory**: it has the same commands |
-| The menu commands are greyed out | Click inside a code file first |
+**High contrast and less motion.** In high contrast the panel uses borders instead of subtle backgrounds. If
+animations are off in Windows, the panel does not animate anything.
 
-## 13. Known limitations
+**Tested so far** in Visual Studio 2022 17.13 with the dark theme.
 
-- The panel and the menus are only in Spanish.
-- The diff is shown in the panel, not in Visual Studio's compare window.
-- Answers arrive whole, not as they are written.
-- The proposal is applied per file, not change by change. The VS Code extension does have that.
-- **Not yet tested inside Visual Studio against a real Foundry.** The core has automated tests, and the
-  installer builds with no warnings.
+## 19. Security and privacy
+
+- There is **no Foundry secret on your PC**: only your session, encrypted for your Windows user.
+- What you send goes to **your DevFactory server** and from there to the Foundry model. Nothing is sent to
+  any other service.
+- Files that may hold secrets (`.env*`, `*secret*`, keys, certificates, `appsettings.<environment>.json`)
+  **are not sent without your confirmation**.
+- Changes to sensitive files (CI, settings, dependencies) ask before they are written, in
+  *Accept everything* too.
+- Nothing is ever written outside the repository, inside `.git` or through symbolic links.
+- A server that is not on this same PC must use `https://`.
+
+## 20. Troubleshooting
+
+**"Not connected" or "Cannot reach the DevFactory server".** Check the **Server address**, that the server
+is running, and that you use `https://` if it is not on your PC. Click **Connect** again.
+
+**It asks me to sign in again.** The Foundry session expired or was revoked. Click **Sign in to Foundry**.
+
+**I see no colors.** Check that the switch is on **Review each one** and that the file is not a sensitive
+one (if it is, click **Show in file** in the panel). If the colors are faint in your theme, change them
+(see [Accessibility and themes](#18-accessibility-and-themes)).
+
+**Answers do not appear bit by bit.** Your server is older and does not support it; the answer arrives
+whole at the end. Ask for it to be updated.
+
+**The panel says it needs WebView2.** It is the Microsoft Edge component that draws the panel; Windows 11 has
+it. Install it from [Microsoft's WebView2 page](https://developer.microsoft.com/microsoft-edge/webview2) and open the panel again.
+
+**"No tests or build found to run".** Set the command in **Check command**.
+
+**Alt+I or Alt+Y does nothing.** Another extension may use those shortcuts. Use the buttons or the right
+click, or give the commands another combination in **Options → Environment → Keyboard**.
+
+**I saved with undecided changes.** The red lines were saved too. Use Ctrl+Z, or **Undo this round** from
+the history.
+
+---
+
+*The duck icon is "duck" from [Material Design Icons](https://pictogrammers.com/library/mdi/)
+(Apache 2.0). See `ThirdPartyNotices.md`.*

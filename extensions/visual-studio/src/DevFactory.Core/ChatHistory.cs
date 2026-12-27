@@ -1,0 +1,354 @@
+using System.Globalization;
+using System.Text;
+using System.Text.RegularExpressions;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
+
+namespace DevFactory.Core;
+
+public sealed record FileChange(string Path, string Action, int Added, int Removed);
+
+/// <summary>One message of the chat, as the panel draws it and as it is saved. Each kind uses some of the fields.</summary>
+public sealed class Entry
+{
+    public string Id { get; set; } = "";
+
+    /// <summary>ISO 8601, UTC.</summary>
+    public string Time { get; set; } = "";
+
+    /// <summary>user or assistant</summary>
+    public string Role { get; set; } = "";
+
+    /// <summary>Of the assistant's: answer, proposal, review, job, check, error or note.</summary>
+    public string? Kind { get; set; }
+
+    public string? Mode { get; set; }
+
+    public string? Text { get; set; }
+
+    /// <summary>The user's: the names of the files sent. A proposal's: its <see cref="FileChange"/>s.</summary>
+    public JArray? Files { get; set; }
+
+    public bool? Streaming { get; set; }
+
+    public string? Summary { get; set; }
+
+    /// <summary>Which conversation and round: only the latest round of the current conversation has live buttons.</summary>
+    public long? Conversation { get; set; }
+
+    public int? Round { get; set; }
+
+    public string? Source { get; set; }
+
+    public IReadOnlyList<Finding>? Findings { get; set; }
+
+    public string? Root { get; set; }
+
+    public string? Job { get; set; }
+
+    public string? Prompt { get; set; }
+
+    public string? Command { get; set; }
+
+    public int? ExitCode { get; set; }
+
+    public string? Output { get; set; }
+
+    [JsonIgnore]
+    public bool IsUser => Role == "user";
+
+    [JsonIgnore]
+    public IReadOnlyList<string> FileNames => IsUser ? Files?.Select(f => (string)f!).ToList() ?? [] : [];
+
+    [JsonIgnore]
+    public IReadOnlyList<FileChange> FileChanges => IsUser ? [] : Files?.Select(f => f.ToObject<FileChange>()!).ToList() ?? [];
+
+    public static Entry User(string mode, string text, IEnumerable<string>? files = null) =>
+        new() { Role = "user", Mode = mode, Text = text, Files = Names(files ?? []) };
+
+    public static Entry Assistant(string kind, string? text = null) => new() { Role = "assistant", Kind = kind, Text = text };
+
+    public static Entry Note(string text) => Assistant("note", text);
+
+    public static JArray Names(IEnumerable<string> names) => new(names);
+
+    public static JArray Changes(IEnumerable<FileChange> changes) => JArray.FromObject(changes, JsonSerializer.Create(Json.Panel));
+
+    /// <summary>The text of a message, for titles and search.</summary>
+    public string AllText() => Kind switch
+    {
+        "proposal" => string.Join("\n", new[] { Summary ?? "" }.Concat(FileChanges.Select(f => f.Path))),
+        "review" => string.Join("\n", new[] { Summary ?? "" }.Concat((Findings ?? []).Select(f => $"{f.Path}:{f.Line} {f.Message}"))),
+        "job" => Prompt ?? "",
+        "check" => $"{Command}\n{Output}",
+        _ => Text ?? "",
+    };
+}
+
+/// <summary>A conversation: its messages and a name (the first message, until it is renamed).</summary>
+public sealed class ChatThread
+{
+    public string Id { get; set; } = "";
+
+    public string Title { get; set; } = "";
+
+    /// <summary>Renamed by hand: the first message no longer names it.</summary>
+    public bool Named { get; set; }
+
+    public string Updated { get; set; } = "";
+
+    public List<Entry> Entries { get; set; } = [];
+}
+
+public sealed record SearchMatch(ChatThread Thread, Entry Entry, string Snippet);
+
+/// <summary>The conversations of a solution; the newest are kept.</summary>
+public sealed class ChatHistory
+{
+    private static readonly Random Random = new();
+    private readonly Action<string> save;
+    private readonly int maxEntries;
+    private readonly int maxThreads;
+    private List<ChatThread> threads = [];
+    private string currentId;
+    private int counter;
+
+    /// <param name="saved">What <paramref name="save"/> was given the last time, if anything.</param>
+    public ChatHistory(string? saved, Action<string> save, int maxEntries = 200, int maxThreads = 50)
+    {
+        this.save = save;
+        this.maxEntries = maxEntries;
+        this.maxThreads = maxThreads;
+        Saved? data = null;
+        try
+        {
+            data = saved is null ? null : JsonConvert.DeserializeObject<Saved>(saved, Json.Panel);
+        }
+        catch (JsonException)
+        {
+            // damaged: start again
+        }
+        foreach (var thread in data?.Threads ?? [])
+        {
+            if (thread is { Id.Length: > 0, Entries: not null })
+            {
+                thread.Entries.RemoveAll(e => e is not { Id.Length: > 0, Role: "user" or "assistant" });
+                Trim(thread);
+                foreach (var entry in thread.Entries)
+                {
+                    entry.Streaming = null; // Visual Studio closed while it was being written
+                }
+                threads.Add(thread);
+            }
+        }
+        currentId = threads.Any(t => t.Id == data?.Current) ? data!.Current : threads.LastOrDefault()?.Id ?? AddThread().Id;
+    }
+
+    public ChatThread Current => threads.First(t => t.Id == currentId);
+
+    /// <summary>The messages of the current conversation.</summary>
+    public IReadOnlyList<Entry> All => Current.Entries;
+
+    /// <summary>Newest first.</summary>
+    public IReadOnlyList<ChatThread> List => threads.OrderByDescending(t => t.Updated, StringComparer.Ordinal).ToList();
+
+    public Entry Add(Entry entry)
+    {
+        var thread = Current;
+        entry.Id = NewId();
+        entry.Time = Now();
+        thread.Entries.Add(entry);
+        Trim(thread);
+        thread.Updated = entry.Time;
+        if (!thread.Named && entry.IsUser && thread.Entries.Count(e => e.IsUser) == 1)
+        {
+            var line = Regex.Replace(entry.Text ?? "", @"\s+", " ").Trim();
+            thread.Title = line.Length > 60 ? line.Substring(0, 59) + "…" : line;
+        }
+        Persist();
+        return entry;
+    }
+
+    /// <summary>Drops a message (an answer that never arrived).</summary>
+    public void RemoveEntry(string id)
+    {
+        threads.ForEach(t => t.Entries.RemoveAll(e => e.Id == id));
+        Persist();
+    }
+
+    public Entry? Find(string id) => threads.SelectMany(t => t.Entries).FirstOrDefault(e => e.Id == id);
+
+    /// <summary>Starts a conversation, unless the current one is still empty.</summary>
+    public ChatThread NewThread()
+    {
+        if (Current.Entries.Count > 0)
+        {
+            AddThread();
+            Persist();
+        }
+        return Current;
+    }
+
+    public bool SwitchTo(string id)
+    {
+        if (threads.All(t => t.Id != id))
+        {
+            return false;
+        }
+        currentId = id;
+        Persist();
+        return true;
+    }
+
+    public void Rename(string id, string title)
+    {
+        title = title.Trim();
+        if (threads.Find(t => t.Id == id) is { } thread && title.Length > 0)
+        {
+            thread.Title = title.Length > 80 ? title.Substring(0, 80) : title;
+            thread.Named = true;
+            Persist();
+        }
+    }
+
+    /// <summary>Deletes a conversation (the latest of the others becomes the current one). Returns it, to restore it.</summary>
+    public ChatThread? Remove(string id)
+    {
+        var thread = threads.Find(t => t.Id == id);
+        threads.RemoveAll(t => t.Id == id);
+        if (currentId == id || threads.Count == 0)
+        {
+            currentId = List.FirstOrDefault()?.Id ?? AddThread().Id;
+        }
+        Persist();
+        return thread;
+    }
+
+    /// <summary>Puts a deleted conversation back and opens it.</summary>
+    public void Restore(ChatThread thread)
+    {
+        if (threads.All(t => t.Id != thread.Id))
+        {
+            threads.RemoveAll(t => t.Entries.Count == 0 && !t.Named);
+            threads.Add(thread);
+        }
+        currentId = thread.Id;
+        Persist();
+    }
+
+    public void Clear()
+    {
+        threads = [];
+        AddThread();
+        Persist();
+    }
+
+    /// <summary>Messages that contain every word of the query (case and accents ignored), newest first.</summary>
+    public List<SearchMatch> Search(string query, int limit = 50)
+    {
+        var words = Fold(query).Split([' ', '\t'], StringSplitOptions.RemoveEmptyEntries);
+        var matches = new List<SearchMatch>();
+        if (words.Length == 0)
+        {
+            return matches;
+        }
+        foreach (var thread in List)
+        {
+            foreach (var entry in Enumerable.Reverse(thread.Entries))
+            {
+                var text = entry.AllText();
+                var folded = Fold(text);
+                if (words.All(folded.Contains))
+                {
+                    var at = Math.Min(Math.Max(0, folded.IndexOf(words[0], StringComparison.Ordinal) - 30), text.Length);
+                    var piece = text.Substring(at, Math.Min(120, text.Length - at));
+                    matches.Add(new SearchMatch(thread, entry, (at > 0 ? "…" : "") + Regex.Replace(piece, @"\s+", " ")));
+                    if (matches.Count >= limit)
+                    {
+                        return matches;
+                    }
+                }
+            }
+        }
+        return matches;
+    }
+
+    /// <summary>A conversation as Markdown, to keep it or paste it in a pull request.</summary>
+    public static string ToMarkdown(ChatThread thread)
+    {
+        var lines = new List<string> { $"# {(thread.Title.Length > 0 ? thread.Title : T("DevFactory conversation"))}", "" };
+        foreach (var entry in thread.Entries)
+        {
+            lines.AddRange([$"## {(entry.IsUser ? T("You") : "DevFactory")} · {LocalTime(entry.Time)}", ""]);
+            switch (entry.Kind)
+            {
+                case null:
+                    lines.AddRange([entry.Text ?? "", ""]);
+                    if (entry.FileNames.Count > 0)
+                    {
+                        lines.AddRange([string.Join(", ", entry.FileNames.Select(f => $"`{f}`")), ""]);
+                    }
+                    break;
+                case "proposal":
+                    lines.AddRange([entry.Summary ?? "", "", .. entry.FileChanges.Select(f => $"- `{f.Path}` ({f.Action}, +{f.Added} −{f.Removed})"), ""]);
+                    break;
+                case "review":
+                    lines.AddRange([entry.Summary ?? "", "", .. (entry.Findings ?? []).Select(f => $"- **{f.Severity}** `{f.Path}:{f.Line}`: {f.Message}"), ""]);
+                    break;
+                case "check":
+                    lines.AddRange([$"`{entry.Command}` → {entry.ExitCode}", "", "```", (entry.Output ?? "").TrimEnd(), "```", ""]);
+                    break;
+                default:
+                    lines.AddRange([entry.Kind == "job" ? entry.Prompt ?? "" : entry.Text ?? "", ""]);
+                    break;
+            }
+        }
+        return string.Join("\n", lines);
+    }
+
+    public static string LocalTime(string iso) =>
+        DateTime.TryParse(iso, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var time)
+            ? time.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)
+            : iso;
+
+    private ChatThread AddThread()
+    {
+        var thread = new ChatThread { Id = NewId(), Updated = Now() };
+        threads.Add(thread);
+        while (threads.Count > maxThreads)
+        {
+            var oldest = threads.Where(t => t != thread).OrderBy(t => t.Updated, StringComparer.Ordinal).First();
+            threads.Remove(oldest);
+        }
+        currentId = thread.Id;
+        return thread;
+    }
+
+    private void Trim(ChatThread thread)
+    {
+        if (thread.Entries.Count > maxEntries)
+        {
+            thread.Entries.RemoveRange(0, thread.Entries.Count - maxEntries);
+        }
+    }
+
+    private static string Now() => DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture);
+
+    private string NewId() => $"{DateTime.UtcNow.Ticks:x}-{counter++:x}-{Random.Next(0x10000):x4}";
+
+    /// <summary>Saves everything (after changing a message).</summary>
+    public void Persist() => save(JsonConvert.SerializeObject(new Saved(3, currentId, threads), Json.Panel));
+
+    /// <summary>Lower case, without accents, one character for each one of the text.</summary>
+    private static string Fold(string text)
+    {
+        var folded = new StringBuilder(text.Length);
+        foreach (var c in text)
+        {
+            folded.Append(char.ToLowerInvariant(c < 128 || char.IsSurrogate(c) ? c : c.ToString().Normalize(NormalizationForm.FormD)[0]));
+        }
+        return folded.ToString();
+    }
+
+    private sealed record Saved(int Version, string Current, IReadOnlyList<ChatThread>? Threads);
+}

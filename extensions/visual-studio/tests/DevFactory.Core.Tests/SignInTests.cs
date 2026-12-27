@@ -12,13 +12,12 @@ public class SignInTests
         "https://example.palantirfoundry.com/multipass/api/oauth2/token",
         "public-client", "api:use-language-models-execute offline_access", $"http://127.0.0.1:{port}/callback");
 
+    /// <summary>Below the ports Windows gives to outgoing connections: nothing takes it meanwhile.</summary>
     private static int FreePort()
     {
-        var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
-        listener.Stop();
-        return port;
+        var used = System.Net.NetworkInformation.IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners().Select(l => l.Port).ToList();
+        var random = new Random();
+        return Enumerable.Range(0, 100).Select(_ => random.Next(20000, 40000)).First(p => !used.Contains(p));
     }
 
     [Fact]
@@ -44,6 +43,9 @@ public class SignInTests
             authorize = url;
             var query = HttpUtility.ParseQueryString(new Uri(url).Query);
             using var browser = new HttpClient();
+            // Browsers open connections they never use.
+            using var idle = new TcpClient();
+            await idle.ConnectAsync("127.0.0.1", new Uri(foundry.RedirectUri).Port);
             // Another page tries its luck first: wrong state, then an unrelated path.
             pages.Add((await browser.GetAsync($"{foundry.RedirectUri}?code=evil&state=guess")).StatusCode);
             pages.Add((await browser.GetAsync(foundry.RedirectUri.Replace("/callback", "/other"))).StatusCode);
@@ -62,6 +64,18 @@ public class SignInTests
         Assert.Equal("the-code", form["code"]);
         Assert.Equal(query["code_challenge"], FoundrySignIn.Challenge(form["code_verifier"]!));
         Assert.Null(form["client_secret"]);
+    }
+
+    [Fact]
+    public async Task Cancelling_the_sign_in_stops_waiting_and_frees_the_port()
+    {
+        var foundry = Foundry(FreePort());
+        using var stop = new CancellationTokenSource();
+        var waiting = new FoundrySignIn(foundry).SignInAsync(_ => stop.CancelAfter(50), stop.Token);
+        await Assert.ThrowsAsync<SignInException>(() => waiting);
+        var again = new TcpListener(IPAddress.Loopback, new Uri(foundry.RedirectUri).Port);
+        again.Start();
+        again.Stop();
     }
 
     [Fact]
@@ -112,7 +126,7 @@ public class SignInTests
             ? FakeHttp.Json("""{"user":"ana","auth":"foundry","provider":"foundry","models":{}}""")
             : FakeHttp.Json("""{"error":"Foundry rejected your sign-in","auth":"foundry"}""", HttpStatusCode.Unauthorized));
         var asked = new List<bool>();
-        using var client = new ServerClient(new Uri("http://localhost:8080"), (force, _) =>
+        using var client = new ServerClient("http://localhost:8080", (force, _) =>
         {
             asked.Add(force);
             return Task.FromResult<string?>(force ? "new" : "old");
@@ -126,7 +140,7 @@ public class SignInTests
     public async Task Server_client_reports_a_needed_sign_in()
     {
         var server = new FakeHttp((_, _) => FakeHttp.Json("""{"error":"Sign in to Foundry from the IDE.","auth":"foundry"}""", HttpStatusCode.Unauthorized));
-        using var client = new ServerClient(new Uri("http://localhost:8080"), (_, _) => Task.FromResult<string?>(null), server);
+        using var client = new ServerClient("http://localhost:8080", (_, _) => Task.FromResult<string?>(null), server);
         var error = await Assert.ThrowsAsync<ApiException>(() => client.WhoAmIAsync(CancellationToken.None));
         Assert.True(error.NeedsSignIn);
         Assert.Contains("Sign in to Foundry", error.Message);
@@ -135,8 +149,8 @@ public class SignInTests
     [Fact]
     public void Plain_http_is_only_allowed_to_this_machine()
     {
-        Assert.Throws<ArgumentException>(() => new ServerClient(new Uri("http://devfactory.lan:8080"), (_, _) => Task.FromResult<string?>(null)));
-        using var https = new ServerClient(new Uri("https://devfactory.lan"), (_, _) => Task.FromResult<string?>(null));
-        using var local = new ServerClient(new Uri("http://127.0.0.1:8080"), (_, _) => Task.FromResult<string?>(null));
+        Assert.Throws<ArgumentException>(() => new ServerClient("http://devfactory.lan:8080", (_, _) => Task.FromResult<string?>(null)));
+        using var https = new ServerClient("https://devfactory.lan", (_, _) => Task.FromResult<string?>(null));
+        using var local = new ServerClient("http://127.0.0.1:8080", (_, _) => Task.FromResult<string?>(null));
     }
 }

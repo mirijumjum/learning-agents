@@ -1,6 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.Json;
+using Newtonsoft.Json;
 
 namespace DevFactory.Core;
 
@@ -24,7 +24,7 @@ public sealed class FoundrySession
 
     public static string DefaultStorePath(string foundryUrl)
     {
-        var name = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(foundryUrl.TrimEnd('/').ToLowerInvariant())))[..16];
+        var name = Workspace.HexHash(foundryUrl.TrimEnd('/').ToLowerInvariant()).Substring(0, 16);
         return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DevFactory", $"foundry-{name}.bin");
     }
 
@@ -112,10 +112,8 @@ public sealed class FoundrySession
         if (Remember && tokens.RefreshToken is not null)
         {
             Directory.CreateDirectory(Path.GetDirectoryName(storePath)!);
-            var plain = JsonSerializer.SerializeToUtf8Bytes(new Stored(tokens.RefreshToken));
-            var temporary = storePath + ".tmp";
-            File.WriteAllBytes(temporary, Dpapi.Protect(plain, Entropy));
-            File.Move(temporary, storePath, overwrite: true);
+            var plain = Encoding.UTF8.GetBytes(JsonConvert.SerializeObject(new Stored(tokens.RefreshToken)));
+            Files.WriteAtomic(storePath, Dpapi.Protect(plain, Entropy));
         }
         else if (File.Exists(storePath))
         {
@@ -132,7 +130,7 @@ public sealed class FoundrySession
         try
         {
             var plain = Dpapi.Unprotect(File.ReadAllBytes(storePath), Entropy);
-            var stored = JsonSerializer.Deserialize<Stored>(plain);
+            var stored = JsonConvert.DeserializeObject<Stored>(Encoding.UTF8.GetString(plain));
             // An already expired access token: the first call renews it with the refresh token.
             return stored?.RefreshToken is { Length: > 0 } refresh ? new FoundryTokens("", DateTimeOffset.MinValue, refresh) : null;
         }
