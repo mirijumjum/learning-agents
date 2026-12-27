@@ -8,7 +8,7 @@ import type { SourceFile, ToolCall } from "./core/models";
 import type { Tools } from "./core/toolLoop";
 import { Editor, Tool, ToolError, Toolbox, numberArg, required, textArg } from "./core/toolbox";
 import { toFull, toRelative } from "./core/workspace";
-import { readCurrent } from "./editorOps";
+import { readProject, unsavedDocuments } from "./editorOps";
 
 const LANGUAGE_TIMEOUT = 15_000;
 const MAX_PLACES = 100;
@@ -34,17 +34,14 @@ function inside(root: string, uri: vscode.Uri): string | undefined {
 
 function vscodeEditor(root: string, known: SourceFile[]): Editor {
   return {
-    read: async (relative) => known.find((f) => f.path === relative)?.content ?? readCurrent(vscode.Uri.file(toFull(root, relative))),
+    read: async (relative) => known.find((f) => f.path === relative)?.content ?? readProject(vscode.Uri.file(toFull(root, relative))),
     unsaved: () => unsavedFiles(root),
   };
 }
 
 /** The open files of the project with changes that are not saved. */
 export function unsavedFiles(root: string): SourceFile[] {
-  return vscode.workspace.textDocuments
-    .filter((d) => d.isDirty)
-    .map((d) => ({ path: inside(root, d.uri) ?? "", content: d.getText() }))
-    .filter((f) => f.path);
+  return unsavedDocuments().map(({ uri, content }) => ({ path: inside(root, uri) ?? "", content })).filter((f) => f.path);
 }
 
 /** A command of the language extensions, that may be slow to wake up or not exist. */
@@ -71,7 +68,7 @@ async function describePlaces(box: Toolbox, places: vscode.Location[]): Promise<
       continue;
     }
     seen.add(where);
-    const text = (await readCurrent(uri))?.split(/\r?\n/)[range.start.line]?.trim().slice(0, 200) ?? "";
+    const text = (await readProject(uri))?.split(/\r?\n/)[range.start.line]?.trim().slice(0, 200) ?? "";
     described.push(`${where}: ${text}`);
   }
   return described;

@@ -38,6 +38,9 @@ public sealed class ClientSettings
     /// <summary>ask (the agent needs a yes for each change and command) or auto.</summary>
     public string AgentPermissions { get; set; } = "ask";
 
+    /// <summary>The agent shows its plan, and waits for a yes, before changing anything.</summary>
+    public bool AgentPlan { get; set; } = true;
+
     public int AgentMaxRounds { get; set; } = 60;
 
     public int AgentMaxTokens { get; set; } = 2_000_000;

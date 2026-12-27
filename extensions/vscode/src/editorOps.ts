@@ -17,6 +17,24 @@ export async function readCurrent(uri: vscode.Uri): Promise<string | undefined> 
   }
 }
 
+/** The text of a document without the changes that are shown in it to be decided. */
+let withoutProposals = (document: vscode.TextDocument): string => document.getText();
+
+export function onReadingDocuments(read: (document: vscode.TextDocument) => string): void {
+  withoutProposals = read;
+}
+
+/** Like readCurrent, for the models: what is only proposed is not part of the project yet. */
+export async function readProject(uri: vscode.Uri): Promise<string | undefined> {
+  const open = vscode.workspace.textDocuments.find((d) => d.uri.scheme === "file" && samePath(d.uri.fsPath, uri.fsPath));
+  return open ? withoutProposals(open) : readCurrent(uri);
+}
+
+/** The open files with changes that are not saved. */
+export function unsavedDocuments(): Array<{ uri: vscode.Uri; content: string }> {
+  return vscode.workspace.textDocuments.filter((d) => d.isDirty).map((d) => ({ uri: d.uri, content: withoutProposals(d) }));
+}
+
 export function defaultEol(): "\n" | "\r\n" {
   const eol = vscode.workspace.getConfiguration("files").get<string>("eol", "auto");
   if (eol === "\n" || eol === "\r\n") {
@@ -34,11 +52,6 @@ export function autoSaves(uri: vscode.Uri): boolean {
   return vscode.workspace.getConfiguration("files", uri).get<string>("autoSave", "off") !== "off";
 }
 
-/**
- * Writes one proposed change into the editor (an undoable edit; deletions go through VS Code's
- * file operations). Asks first when the file changed since the proposal or is sensitive.
- * Returns false if the developer said no.
- */
 /** Asks before touching a sensitive file (CI, settings, dependencies, secrets). */
 export async function confirmSensitive(pending: PendingChange): Promise<boolean> {
   return !pending.sensitive || confirm(
@@ -48,7 +61,12 @@ export async function confirmSensitive(pending: PendingChange): Promise<boolean>
   );
 }
 
-export async function applyChange(root: string, pending: PendingChange, saveAfter: boolean): Promise<boolean> {
+/**
+ * Writes one proposed change into the editor (an undoable edit; deletions go through VS Code's
+ * file operations). Asks first when the file changed since the proposal or is sensitive.
+ * Returns false if the developer said no.
+ */
+export async function applyChange(root: string, pending: PendingChange, saveAfter: boolean, show = true): Promise<boolean> {
   const uri = vscode.Uri.file(toFull(root, pending.path));
   const current = await readCurrent(uri);
   if (pending.conflicts(current)) {
@@ -85,7 +103,9 @@ export async function applyChange(root: string, pending: PendingChange, saveAfte
     if (saveAfter) {
       await document.save();
     }
-    await vscode.window.showTextDocument(document, { preview: true, preserveFocus: true });
+    if (show) {
+      await vscode.window.showTextDocument(document, { preview: true, preserveFocus: true });
+    }
   }
   return true;
 }

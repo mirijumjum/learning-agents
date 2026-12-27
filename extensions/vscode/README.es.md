@@ -15,6 +15,8 @@ quedan en el servidor. En español y en inglés.
 - **Encarga una tarea al Agente**: trabaja en una copia del proyecto, lanza los tests y corrige hasta que pasan. Tú
   eliges si te pide permiso para cada cosa o trabaja sin preguntar.
 - **Lee el repositorio entero** y recuerda cómo funciona; antes te dice cuánto tarda y cuántos tokens usa.
+- **Sigue en otro chat** mientras el agente trabaja: te enseña antes su plan, y continúa donde se quedó si se para.
+- **Comparte con el equipo** normas y comandos (`/nuevo-endpoint`), y mira cuántos tokens gastas.
 - **Pruébala sin servidor** en modo demo: pulsa **Probar el modo demo** en el panel.
 
 **Manual de usuario:** `docs/manual.es.md`.
@@ -53,7 +55,8 @@ carpeta:
 | Ruta | Contenido |
 |---|---|
 | `src/core/` | Lo que no depende de VS Code: cliente del servidor, inicio de sesión, demo, diff, propuestas, historial |
-| `src/controller.ts` | El panel y sus acciones |
+| `src/controller.ts`, `panelMessages.ts` | Lo que enseña el panel y sus acciones, y qué acción es cada mensaje suyo |
+| `src/tasks.ts`, `assistant.ts`, `proposals.ts`, `pages.ts` | Lo que se está ejecutando en cada chat, lo que se pide a los modelos, los cambios propuestos, y las páginas del equipo y del gasto |
 | `src/inlinePreview.ts`, `src/inlineChat.ts` | Los cambios dentro del archivo y Ctrl+I |
 | `src/connection.ts`, `contextFiles.ts`, `conversations.ts`, `rounds.ts`, `projectCheck.ts`, `projectGuide.ts`, `projectTools.ts`, `gitWriter.ts`, `jobs.ts` | Una responsabilidad cada uno |
 | `src/agent.ts`, `src/core/agentLoop.ts`, `agentTools.ts`, `workCopy.ts`, `permissions.ts`, `mcp.ts` | El modo Agente: el bucle, sus herramientas, la copia aparte, los permisos y los servidores MCP |

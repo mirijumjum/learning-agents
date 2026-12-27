@@ -70,8 +70,13 @@ class Meter:
         total = usage.get("total_token_count") or (
             (usage.get("input_token_count") or 0) + (usage.get("output_token_count") or 0)
         )
-        # Some local servers report no usage: estimate so the ceiling still works.
-        self.used += total or (_length(prompt) + len(answer)) // 4
+        if total:
+            self.used += total
+        else:  # some local servers report no usage: estimate so the ceiling still works
+            self.estimate(prompt, answer)
+
+    def estimate(self, prompt: str | Sequence[Message], answer: str) -> None:
+        self.used += (_length(prompt) + len(answer)) // 4
 
 
 def _length(prompt: str | Sequence[Message]) -> int:
@@ -132,10 +137,15 @@ async def stream_agent(
     meter.check()
     stream = agent.run(prompt, stream=True)
     parts: list[str] = []
-    async for update in stream:
-        if update.text:
-            parts.append(update.text)
-            yield update.text
-    response = await stream.get_final_response()
+    response = None
+    try:
+        async for update in stream:
+            if update.text:
+                parts.append(update.text)
+                yield update.text
+        response = await stream.get_final_response()
+    finally:
+        if response is None and parts:  # cancelled or cut off half way: what it wrote was used all the same
+            meter.estimate(prompt, "".join(parts))
     meter.add(response, prompt, "".join(parts))
     ended(response)

@@ -49,7 +49,7 @@ export function activate(context: vscode.ExtensionContext): DevFactoryExtension 
     panel,
     inlineChat,
     vscode.window.registerWebviewViewProvider(PanelView.id, panel, { webviewOptions: { retainContextWhenHidden: true } }),
-    vscode.workspace.registerTextDocumentContentProvider(ProposalContentProvider.scheme, controller.proposals),
+    vscode.workspace.registerTextDocumentContentProvider(ProposalContentProvider.scheme, controller.proposals.content),
     vscode.workspace.onDidChangeConfiguration((event) => {
       if (event.affectsConfiguration("devfactory.language")) {
         messages = loadLanguage(context.extensionUri);
@@ -62,6 +62,10 @@ export function activate(context: vscode.ExtensionContext): DevFactoryExtension 
     vscode.commands.registerCommand("devfactory.explain", open("ask", explainText, true)),
     vscode.commands.registerCommand("devfactory.agent", open("agent")),
     vscode.commands.registerCommand("devfactory.forgetPermissions", () => controller.forgetPermissions()),
+    ...(["team", "usage"] as const).map((page) => vscode.commands.registerCommand(`devfactory.${page}`, async () => {
+      await panel.reveal();
+      await controller.pages.show(page);
+    })),
     vscode.commands.registerCommand("devfactory.projectNotes", () => controller.openNotes()),
     vscode.commands.registerCommand("devfactory.propose", open("edit")),
     vscode.commands.registerCommand("devfactory.tests", open("tests", undefined, true)),

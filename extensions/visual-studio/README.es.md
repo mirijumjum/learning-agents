@@ -12,6 +12,8 @@ mismo panel, los mismos modos y los cambios dentro del archivo, en colores. En e
 - **Que conozca tu proyecto**: busca en él por su cuenta, o lee el repositorio entero y escribe una guía.
 - **Genera tests, corrige errores, refactoriza y documenta**, desde el panel, el clic derecho o la bombilla.
 - **Revisa** tus cambios sin confirmar, y escribe mensajes de commit y descripciones de pull request.
+- **Sigue en otro chat** mientras el agente trabaja: te enseña antes su plan, y continúa donde se quedó si se para.
+- **Comparte con el equipo** normas y comandos (`/nuevo-endpoint`), y mira cuántos tokens gastas.
 - **Pruébala sin servidor** en modo demo: pulsa **Probar el modo demo** en el panel.
 
 **Manual de usuario:** `docs/manual.es.md`.

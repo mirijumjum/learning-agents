@@ -1,6 +1,6 @@
 # Manual de usuario de Patogramer para VS Code
 
-*Versión 0.13.0 · [English version](manual.en.md)*
+*Versión 0.14.0 · [English version](manual.en.md)*
 
 Patogramer es un asistente de programación dentro de VS Code. Le preguntas por tu código o le pides un
 cambio, y él te propone las modificaciones **dentro del propio archivo**, en colores, para que te quedes con
@@ -111,6 +111,7 @@ El panel es un chat:
   **Parar**.
 - **Abajo**: la caja de mensaje.
   - **Enter** envía; **Mayús+Enter** hace un salto de línea.
+  - **@** añade un archivo; **/** usa un [comando del equipo](#normas-y-comandos-del-equipo).
   - Encima del texto, los **chips de contexto**: los archivos que van con tu mensaje (ver
     [sección 5](#5-qué-se-envía-con-tu-mensaje)).
   - Debajo, el desplegable de **modo** y el botón de enviar (■ para cancelar mientras trabaja).
@@ -118,8 +119,8 @@ El panel es un chat:
     [sección 7](#7-human-in-the-loop-auto-o-solo-el-diff)).
 
 El menú **…** de la cabecera del panel tiene además: Exportar la conversación, Conectar con el servidor,
-Comprobar el proyecto, Escribir el mensaje de commit, Escribir la descripción de la pull request y Borrar
-todas las conversaciones.
+Comprobar el proyecto, Escribir el mensaje de commit, Escribir la descripción de la pull request, Normas y
+comandos del equipo, el gasto de tokens y Borrar todas las conversaciones.
 
 ## 4. Los modos
 
@@ -132,7 +133,7 @@ todas las conversaciones.
 | **Corregir** | Describir un error o pegar el mensaje de error para que lo arregle | Propone |
 | **Refactorizar** | Reorganizar el código sin cambiar lo que hace | Propone |
 | **Documentar** | Añadir comentarios y documentación | Propone |
-| **Revisar cambios** | Revisar lo que llevas sin confirmar en Git; cada hallazgo lleva a su línea | No |
+| **Revisar cambios** | Revisar lo que llevas sin confirmar en Git; cada hallazgo lleva a su línea y tiene un botón **Corregir** (y uno para todos) | No |
 | **Tarea completa** | Un trabajo largo que se ejecuta en el servidor (ver [sección 14](#14-tareas-completas-en-el-servidor)) | En el servidor |
 
 También desde el editor: **clic derecho → Patogramer** tiene Preguntar sobre este código, Explicar este
@@ -172,9 +173,16 @@ esta ronda** lo quita todo. La primera vez que lo eliges, Patogramer te explica 
 tus archivos de los errores, y la lista de comandos peligrosos ayuda, pero no es un muro. Usa *Sin preguntar* solo con
 proyectos y modelos de confianza. Los comandos no reciben las variables de entorno que parecen contraseñas o tokens.
 
+**Antes de empezar te enseña su plan** (con *Pedir permiso*). Cambia, añade o quita pasos y pulsa **Adelante**, o escribe qué
+debería ser distinto y pulsa **Otro plan**. No toca nada hasta que lo digas. El chip **primero el plan** lo apaga, para que
+empiece al momento.
+
 Mientras trabaja:
 
 - El **plan** se va tachando en el chat, y debajo ves lo último que ha hecho. Pulsa para ver la lista.
+- La **salida** de los tests y los comandos aparece en directo.
+- Puedes seguir en **otro chat**: pulsa **+** y pregunta. Una línea arriba dice qué se está haciendo en los demás, y un aviso
+  te dice cuándo termina o si necesita una respuesta.
 - Si dices que **no**, puedes escribir por qué o qué hacer en su lugar: el agente lo lee y sigue.
 - Si duda, **te pregunta** con opciones (solo en *Pedir permiso*). Si el panel no se ve, sale una notificación.
 - **Parar** lo detiene. Lo que haya hecho se enseña para que decidas; nunca se escribe solo.
@@ -183,6 +191,10 @@ Mientras trabaja:
 
 Se para solo a los 60 pasos o a los 2 millones de tokens (`devfactory.agentMaxRounds` y
 `devfactory.agentMaxTokens`). Una tarea gasta bastante más que una pregunta, porque cada paso es otra petición.
+
+**Si se queda a medias** (llegó al límite, falló la conexión, lo paraste o cerraste VS Code), pulsa **Continuar** al final del
+chat: sigue desde donde estaba, con lo que ya sabía y lo que ya había cambiado. Se puede durante 14 días, si no has
+escrito otra cosa después en ese chat.
 
 **Qué más sabe hacer:**
 
@@ -213,6 +225,29 @@ Se ponen en `devfactory.mcpServers`, en tus ajustes de usuario:
 Puedes poner el que quieras. Arranca con cada tarea del agente y, con *Pedir permiso*, antes de usar cada herramienta te
 avisa de que es de otro programa y te pregunta. Con *Sin preguntar* las usa directamente. Si tu empresa ha limitado
 cuáles se pueden usar, el chat dice cuál se queda fuera y el agente sigue sin él. Lo que devuelven va al modelo. No escribas contraseñas en los ajustes: usa `${env:NOMBRE}`.
+
+### Normas y comandos del equipo
+
+El equipo comparte en el servidor dos cosas, que cualquiera puede añadir desde su PC en **Normas y comandos del
+equipo** (botón **⋯** del panel, junto a **+**, o paleta de comandos):
+
+- **Normas**: lo que debe cumplir el código de todos («los errores se registran siempre con nuestro logger»). Van con
+  todos los mensajes de todo el equipo, sin que nadie haga nada.
+- **Comandos**: mensajes que usáis a menudo. Escribe **/** en la caja de mensaje y elige uno: `/nuevo-endpoint facturas`
+  envía el texto del comando en su modo, con «facturas» donde ponga `{input}`.
+
+Cada una puede ser para todos los proyectos o solo para el que tienes abierto (se reconoce por el nombre de su
+repositorio). Las cambia o las borra quien las escribió, o un gestor. No escribas en ellas contraseñas: las ve todo el
+equipo.
+
+### Cuántos tokens gastas
+
+- **Cada respuesta** dice los tokens que ha gastado, y arriba, junto al nombre del chat, sale la suma de la **conversación**.
+- **Mi gasto de tokens** (botón **⋯**) enseña lo tuyo entre dos fechas, este mes al abrirlo, y en qué tipo de tareas.
+
+Si eres **gestor**, esa página se llama **Gasto de tokens del equipo**: cuánto ha gastado cada persona, por el correo con el
+que inicia sesión, y en qué tareas sobre todo. **Guardar como CSV** lo abre en Excel. Quién es gestor lo decide quien
+lleva el servidor. Lo que se guarda son números: nunca tus preguntas ni tu código.
 
 ## 5. Qué se envía con tu mensaje
 
@@ -398,7 +433,9 @@ El comando **Patogramer: Cambiar entre Human in the loop (HITL) y Auto** cambia 
 - **Revisar la propuesta**: pide al asistente que revise el diff antes de quedarte con él.
 - **Deshacer esta ronda**: en el historial, bajo una propuesta de la que te quedaste con algo, el enlace
   **Deshacer esta ronda** devuelve **todos** los archivos que tocó a como estaban antes de ella (los
-  archivos que creó se borran). Pide confirmación. Solo está disponible mientras VS Code siga abierto.
+  archivos que creó se borran). Pide confirmación. Funciona también después de
+  cerrar VS Code, durante 30 días. Si cambiaste algo después, se queda; si fueron las mismas líneas, te avisa antes
+  de que se pierda.
 
 ## 9. Corregir errores con la bombilla
 
@@ -429,7 +466,7 @@ usa el clic derecho o asigna otro atajo a **Patogramer: Preguntar aquí, en el e
 2. Ejecuta el comando de comprobación del proyecto. Se deduce del repositorio: `npm test` (o `npm run
    build`), `dotnet test` / `dotnet build`, `python -m pytest`, `go test ./...`, `cargo test`, Maven o
    Gradle. Puedes fijarlo con el ajuste `devfactory.checkCommand`.
-3. Muestra el resultado en el chat: **pasa** o **falla**, con la salida.
+3. Enseña la salida en directo y, al terminar, el resultado en el chat: **pasa** o **falla**, con la salida.
 4. Si falla, **Corrígelo** manda la salida al asistente y te propone la corrección. **Volver a lanzar**
    repite la comprobación.
 
@@ -440,8 +477,8 @@ cambios de una ronda y te quedaste con alguno.
 
 - Todo lo que hablas queda en el historial, guardado **por espacio de trabajo**, y sigue ahí al reiniciar.
 - Puedes tener **varias conversaciones**. Cada una se llama como su primer mensaje.
-  - **+** (o *Nueva conversación*) empieza otra; los cambios sin decidir de la actual vuelven a como
-    estaban.
+  - **+** (o *Nueva conversación*) empieza otra, aunque la actual siga trabajando (hasta 4 a la vez). Los cambios sin
+    decidir de cada chat salen de los archivos al dejarlo, y vuelven al abrirlo otra vez.
   - Clic en el nombre (o *Conversaciones…*) las lista: ábrelas, **renómbralas** (lápiz) o **bórralas**
     (papelera).
 - **⌕ Buscar** (o *Buscar en las conversaciones…*) busca en todas, sin importar mayúsculas ni acentos.
@@ -486,7 +523,7 @@ En modo demo:
 - El mensaje de commit y la descripción de PR se escriben a partir del diff, sin modelo.
 - *Explorar el proyecto* busca de verdad la palabra más larga de tu pregunta, para que veas cómo se muestra. No
   sale nada de tu PC.
-- *Agente* hace un plan, escribe un comentario de ejemplo en la copia y lanza `git status`, para que veas cómo pide
+- *Agente* te enseña un plan de ejemplo, escribe un comentario de ejemplo en la copia y lanza `git status`, para que veas cómo pide
   permiso.
 - *Leer el repositorio entero* dice lo que costaría con un modelo de verdad y escribe una guía de ejemplo, que
   nunca se envía a un modelo.
@@ -524,6 +561,7 @@ Puedes cambiarlos en **Archivo → Preferencias → Métodos abreviados de tecla
 | `devfactory.includeRelatedFiles` | `true` | Enviar los archivos relacionados (hasta 4) |
 | `devfactory.exploreProject` | `true` | Dejar que el modelo busque y lea en el proyecto por su cuenta |
 | `devfactory.agentPermissions` | `ask` | `ask` (el agente pide permiso) o `auto` (sin preguntar) |
+| `devfactory.agentPlan` | `true` | El agente enseña su plan y espera tu sí. Solo con `ask` |
 | `devfactory.agentMaxRounds` | `60` | Pasos como máximo en una tarea del agente |
 | `devfactory.agentMaxTokens` | `2000000` | Tokens como máximo en una tarea del agente |
 | `devfactory.mcpServers` | `{}` | Servidores MCP que puede usar el agente |
@@ -544,7 +582,7 @@ izquierda y marcas). Por ejemplo:
 }
 ```
 
-Los cuatro ajustes del agente solo se leen de tus ajustes de usuario: un repositorio no puede cambiarlos.
+Los cinco ajustes del agente solo se leen de tus ajustes de usuario: un repositorio no puede cambiarlos.
 
 ## 18. Accesibilidad y temas
 
@@ -588,6 +626,8 @@ animaciones* en desactivado (o *reducir movimiento* en tu sistema), el panel no 
   servicios.
 - Los archivos que pueden tener secretos (`.env*`, `*secret*`, claves, certificados,
   `appsettings.<entorno>.json`) **no se envían sin tu confirmación**.
+- El servidor apunta **cuántos tokens gastas y en qué tipo de tarea**, con tu correo; lo ven los gestores. No guarda lo que
+  preguntas ni tu código.
 - **Leer el repositorio entero** envía todo su código a ese servidor y a su modelo, menos los archivos con posibles
   secretos. Se reconocen por el nombre, y las claves privadas también por el contenido; una contraseña escrita
   dentro del código sí se enviaría.

@@ -35,6 +35,24 @@ public class ServerEndToEndTests
         await panel.RunAsync("Write the demo file");
         Assert.Equal("Demo task: I wrote `demo-agent.md`. No model was used.", panel.History.All.Single(e => e.Kind == "agent").Text);
         Assert.Contains("Written by the agent mode", ide.Open[temp.Full("demo-agent.md")]);
+        Assert.True(panel.History.Current.Tokens > 0);
+
+        // Asking first: the plan is shown before anything is changed.
+        settings.AgentPermissions = "ask";
+        var running = panel.RunAsync("Write it again");
+        List<string> kinds = [];
+        while (!running.IsCompleted)
+        {
+            if (panel.Tasks.Asking is var (id, prompt))
+            {
+                kinds.Add(prompt.Kind);
+                panel.Tasks.Answer(id, prompt.Kind == "plan" ? "ok" : "always", "");
+            }
+            await Task.Delay(20);
+        }
+        await running;
+        Assert.Equal("plan", kinds[0]);
+        Assert.DoesNotContain("plan", kinds.Skip(1));
     }
 
     [Fact]
@@ -68,6 +86,24 @@ public class ServerEndToEndTests
 
         var review = await client.ReviewAsync(new ReviewRequest(Git.NewFileDiff("src/Calc.cs", "x"), "", []), default);
         Assert.Equal("src/Calc.cs", review.Findings.Single().Path);
+
+        var name = $"e2e-{Guid.NewGuid():N}".Substring(0, 20);
+        await client.SaveTeamItemAsync(new TeamItem("command", name, "Add {input}", "shop", "agent"), true, default);
+        await Assert.ThrowsAsync<ApiException>(() => client.SaveTeamItemAsync(new TeamItem("command", name, "Other", "", "ask"), true, default));
+        var saved = (await client.TeamAsync(default)).Items.Single(i => i.Name == name);
+        Assert.Equal(("shop", "agent", true), (saved.Project, saved.Mode, saved.Editable));
+        await client.DeleteTeamItemAsync("command", name, default);
+        Assert.DoesNotContain((await client.TeamAsync(default)).Items, i => i.Name == name);
+
+        await client.AskAsync(new AskRequest("Commit", []) { Activity = "commit" }, default);
+        string Day(int offset) => DateTime.UtcNow.AddDays(offset).ToString("yyyy-MM-dd");
+        var usage = await client.UsageAsync(Day(-1), Day(1), false, default);
+        Assert.Contains(usage.Kinds, k => k.Kind == "commit" && k.Tokens > 0);
+        Assert.Null(usage.Users);
+        if ((await client.WhoAmIAsync(default)).Manager)
+        {
+            Assert.NotEmpty((await client.UsageAsync(Day(-1), Day(1), true, default)).Users!);
+        }
 
         var job = await client.CreateJobAsync(new JobRequest("An adder", ["en"]), default);
         Assert.Equal("queued", job.Status);

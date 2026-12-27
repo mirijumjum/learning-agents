@@ -47,6 +47,16 @@ public sealed class InlinePreviews : IDisposable
     /// <summary>Files with blocks to decide.</summary>
     public int FilesShown => previews.Count;
 
+    /// <summary>A file as it is without the changes shown in it to be decided: they are not part of the project yet.</summary>
+    public async Task<string?> ReadProjectAsync(string path) => await ide.ReadAsync(path) is { } text ? WithoutUndecided(path, text) : null;
+
+    /// <summary>The open files with changes that are not saved, without those to be decided.</summary>
+    public IReadOnlyList<SourceFile> UnsavedProject() => ide.Unsaved().Select(f => f with { Content = WithoutUndecided(f.Path, f.Content) }).ToList();
+
+    private string WithoutUndecided(string path, string text) => previews.TryGetValue(path, out var preview)
+        ? Workspace.MatchLineEndings(string.Join("\n", preview.Model.WithoutUndecided(Workspace.Normalize(text).Split('\n'))), text)
+        : text;
+
     public bool IsSensitive(string path) => previews.TryGetValue(path, out var preview) && preview.Pending.Sensitive;
 
     /// <summary>Blocks left to review for a change, or null if it is not shown in its file.</summary>

@@ -13,8 +13,9 @@ import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 
-from devfactory.agents import ClientFactory
+from devfactory.agents import ClientFactory, Meter
 from devfactory.config import Settings
+from devfactory.usage import UsageLog
 from devfactory.workflow import run_job
 
 log = logging.getLogger("devfactory")
@@ -59,7 +60,8 @@ class JobStore:
 
 
 class JobQueue:
-    def __init__(self, settings: Settings, client_factory: ClientFactory, store: JobStore) -> None:
+    def __init__(self, settings: Settings, client_factory: ClientFactory, store: JobStore, usage: UsageLog | None = None) -> None:
+        self._usage = usage
         self._settings = settings
         self._client_factory = client_factory
         self._store = store
@@ -143,14 +145,18 @@ class JobQueue:
             job["progress"].append(f"{_now()} {line}")
             self._store.save(job)
 
+        meter = Meter(self._settings.max_tokens_per_job)
         settings = dataclasses.replace(self._settings, translate_to=tuple(job["languages"]))
         try:
-            result = await run_job(job["prompt"], settings, self._client_factory, self._store.path(job["id"]), progress)
+            result = await run_job(job["prompt"], settings, self._client_factory, self._store.path(job["id"]), progress, meter)
         except Exception as exc:
             log.exception("job %s failed", job["id"])
             self._finish(job, "error", error=f"{type(exc).__name__}: {exc}"[:MAX_ERROR_CHARS])
         else:
             self._finish(job, "done", result=dataclasses.asdict(result))
+        finally:
+            if self._usage:
+                self._usage.add(job["user"], "job", meter.used)
 
     def _finish(self, job: dict, status: str, **extra: object) -> None:
         job.update(status=status, finished=_now(), **extra)

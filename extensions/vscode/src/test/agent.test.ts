@@ -7,7 +7,7 @@ import type { AddressInfo } from "node:net";
 import * as os from "node:os";
 import * as path from "node:path";
 import { after, test } from "node:test";
-import { AgentTools, PlanStep, applyTextEdits } from "../core/agentTools";
+import { AgentTools, AgentToolsOptions, PlanReply, PlanStep, applyTextEdits } from "../core/agentTools";
 import { Work, makeRoom, runAgent } from "../core/agentLoop";
 import { DemoClient } from "../core/demo";
 import { McpServer, externalTools, isAllowed } from "../core/mcp";
@@ -47,8 +47,8 @@ function project(files: Record<string, string>): string {
 const signal = () => new AbortController().signal;
 const node = (script: string) => `"${process.execPath}" ${script}`;
 
-async function workbench(root: string, { autonomy = "auto" as Autonomy, answers = [] as Answer[], check = undefined as string | undefined } = {}) {
-  const copy = await WorkCopy.create(root, [], [], undefined, folder());
+async function workbench(root: string, { autonomy = "auto" as Autonomy, answers = [] as Answer[], check = undefined as string | undefined, approvePlan = undefined as AgentToolsOptions["approvePlan"], proposed = [] as Array<{ path: string; content: string | undefined }> } = {}) {
+  const copy = await WorkCopy.create(root, [], proposed, undefined, folder());
   const box = new Toolbox(copy.folder, { read: async (name) => copy.read(name), unsaved: () => [] });
   const asked: PermissionRequest[] = [];
   const remembered = new Set<string>();
@@ -57,9 +57,12 @@ async function workbench(root: string, { autonomy = "auto" as Autonomy, answers 
     return { answer: answers.shift() ?? "no" };
   }, remembered);
   const plans: PlanStep[][] = [];
-  const tools = new AgentTools(copy, box, permissions, check, (plan) => plans.push(plan));
+  const outputs: Array<string | undefined> = [];
+  const tools = new AgentTools(copy, box, permissions, {
+    check, changed: proposed.length > 0, approvePlan, onPlan: (plan) => plans.push(plan), onOutput: (_, output) => outputs.push(output),
+  });
   const run = async (name: string, args: Record<string, unknown> = {}) => (await box.run({ id: "1", name, arguments: args }, 5000, signal())).text;
-  return { copy, box, tools, run, asked, plans, remembered };
+  return { copy, box, tools, run, asked, plans, outputs, remembered };
 }
 
 // --- The copy ---------------------------------------------------------------------------------
@@ -204,7 +207,7 @@ function work(replies: Array<Partial<AskResponse>>, more: Partial<Work> = {}): {
       },
       run: async (call) => ({ text: `did ${call.name}` }) as never,
       verify: async () => undefined,
-      names: ["x"], limit: 1000, maxRounds: 10, maxTokens: 1000, signal: signal(), onTokens: () => undefined, ...more,
+      names: ["x"], limit: 1000, maxRounds: 10, maxTokens: 1000, signal: signal(), onTokens: () => undefined, onStep: async () => undefined, ...more,
     },
   };
 }
@@ -224,6 +227,48 @@ test("the agent stops at its limits of steps and tokens, with an answer", async 
   assert.equal((await runAgent(rounds.work)).stopped, "rounds");
   assert.deepEqual(rounds.sent.map((s) => s.last), [false, false, true]);
   assert.equal((await runAgent(work(always(), { maxTokens: 15 }).work)).stopped, "tokens");
+});
+
+test("the agent goes on from the steps of an earlier time, and tells each new one", async () => {
+  const earlier: ToolStep[] = [{ text: "", calls: [call("a")], results: [{ id: "a", text: "did a" }] }];
+  const told: number[] = [];
+  const spent: number[] = [];
+  const { work: job, sent } = work([{ calls: [call("b")] }, { answer: "Done." }], { steps: earlier, onStep: async (steps) => void told.push(steps.length), onTokens: (tokens) => void spent.push(tokens) });
+  assert.equal((await runAgent(job)).text, "Done.");
+  assert.deepEqual(sent.map((s) => s.steps?.length), [1, 2]);
+  assert.deepEqual(told, [2]);
+  assert.deepEqual(spent, [10, 10]);
+  assert.equal(earlier.length, 1, "what was saved is not touched");
+});
+
+test("nothing is changed before the developer approves the plan, and they can correct it", async () => {
+  const replies: PlanReply[] = [{ approved: false, comment: "Smaller" }, { approved: true, steps: ["Only this"] }];
+  const { copy, run, plans } = await workbench(project({ "a.txt": "a\n" }), { approvePlan: async () => replies.shift()! });
+  assert.match(await run("write_file", { path: "a.txt", content: "b\n" }), /Not yet/);
+  assert.match(await run("run_command", { command: "echo hi" }), /Not yet/);
+  assert.match(await run("propose_plan", { steps: ["One", "Two"] }), /another plan.*Smaller/s);
+  assert.match(await run("write_file", { path: "a.txt", content: "b\n" }), /Not yet/);
+  assert.match(await run("propose_plan", { steps: ["One"] }), /with changes[^]*1\. Only this/);
+  assert.deepEqual(plans, [[{ text: "Only this", status: "pending" }]]);
+  await run("write_file", { path: "a.txt", content: "b\n" });
+  assert.equal(copy.read("a.txt"), "b\n");
+  copy.dispose();
+});
+
+test("the output of a command is seen while it runs", async () => {
+  const root = project({ "slow.js": "console.log('first'); setTimeout(() => console.log('last'), 900);" });
+  const { copy, run, outputs } = await workbench(root, { check: node("slow.js") });
+  assert.match(await run("run_check"), /last/);
+  assert.equal(outputs[0], "");
+  assert.ok(outputs.includes("first"), JSON.stringify(outputs));
+  assert.equal(outputs.at(-1), undefined);
+  copy.dispose();
+});
+
+test("a copy that starts with changes still has to pass the check", async () => {
+  const { copy, tools } = await workbench(project({ "a.txt": "a\n" }), { check: "exit 0", proposed: [{ path: "a.txt", content: "b\n" }] });
+  assert.equal(await tools.needsCheck(), true);
+  copy.dispose();
 });
 
 test("old steps are cut down to make room, never the last one", () => {

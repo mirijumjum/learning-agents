@@ -4,21 +4,24 @@ import type { Finding } from "./models";
 /** One message of the chat. Kept in the workspace, so it is still there after a reload. */
 export type Entry =
   | { id: string; time: string; role: "user"; mode: string; text: string; files: string[]; /** The repository of the files. */ root?: string }
-  | { id: string; time: string; role: "assistant"; kind: "answer"; text: string; streaming?: boolean; /** What the model looked at in the project. */ looked?: string[] }
+  | { id: string; time: string; role: "assistant"; kind: "answer"; text: string; streaming?: boolean; tokens?: number; /** What the model looked at in the project. */ looked?: string[] }
   | {
     id: string; time: string; role: "assistant"; kind: "proposal"; summary: string;
     /** Which conversation and round: only the latest round of the current conversation has live buttons. */
     conversation: number; round: number;
     files: Array<{ path: string; action: string; added: number; removed: number }>;
     looked?: string[];
+    tokens?: number;
   }
   | {
     /** The agent at work: what it says, what it does and its plan. Its changes come in a proposal after it. */
-    id: string; time: string; role: "assistant"; kind: "agent"; text: string; streaming?: boolean; looked: string[]; plan: PlanStep[];
+    id: string; time: string; role: "assistant"; kind: "agent"; text: string; streaming?: boolean; looked: string[]; plan: PlanStep[]; tokens?: number;
+    /** The command that is running now, and the end of its output. */
+    live?: { command: string; output: string };
   }
-  | { id: string; time: string; role: "assistant"; kind: "review"; source: string; summary: string; findings: Finding[]; root: string }
+  | { id: string; time: string; role: "assistant"; kind: "review"; source: string; summary: string; findings: Finding[]; root: string; tokens?: number; /** The findings whose fix was asked for. */ asked?: number[] }
   | { id: string; time: string; role: "assistant"; kind: "job"; job: string; prompt: string }
-  | { id: string; time: string; role: "assistant"; kind: "check"; command: string; exitCode: number; output: string }
+  | { id: string; time: string; role: "assistant"; kind: "check"; command: string; exitCode: number; output: string; /** Still running. */ streaming?: boolean }
   | { id: string; time: string; role: "assistant"; kind: "error" | "note"; text: string };
 
 type Body<E> = E extends Entry ? Omit<E, "id" | "time"> : never;
@@ -32,6 +35,8 @@ export interface Thread {
   named?: boolean;
   created: string;
   updated: string;
+  /** All it has used, also in messages that are no longer kept. */
+  tokens?: number;
   entries: Entry[];
 }
 
@@ -89,7 +94,7 @@ export class ChatHistory {
     } else if (saved && typeof saved === "object" && Array.isArray((saved as Saved).threads)) {
       for (const thread of (saved as Saved).threads) {
         if (thread && typeof thread.id === "string" && Array.isArray(thread.entries)) {
-          this.threads.push({ ...thread, entries: thread.entries.filter(isEntry).map(notWriting).slice(-maxEntries) });
+          this.threads.push({ ...thread, entries: thread.entries.filter((e) => isEntry(e) && !(e.role === "assistant" && e.kind === "check" && e.streaming)).map(notWriting).slice(-maxEntries) });
         }
       }
     }
@@ -140,6 +145,15 @@ export class ChatHistory {
       }
     }
     return entry;
+  }
+
+  /** Adds what a request used to its conversation. */
+  spend(threadId: string, tokens: number): void {
+    const thread = this.threads.find((t) => t.id === threadId);
+    if (thread && tokens) {
+      thread.tokens = (thread.tokens ?? 0) + tokens;
+      this.persist();
+    }
   }
 
   /** Drops a message (an answer that never arrived). */
@@ -322,7 +336,7 @@ function fold(text: string): string {
 
 /** VS Code was closed while a message was being written: it will not go on. */
 function notWriting(entry: Entry): Entry {
-  return entry.role === "assistant" && "streaming" in entry && entry.streaming ? { ...entry, streaming: false } : entry;
+  return entry.role === "assistant" && "streaming" in entry && entry.streaming ? { ...entry, streaming: false, ...(entry.kind === "agent" && { live: undefined }) } : entry;
 }
 
 function isEntry(value: unknown): value is Entry {

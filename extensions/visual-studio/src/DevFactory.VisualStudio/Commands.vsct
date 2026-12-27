@@ -181,6 +181,16 @@
         <CommandFlag>TextChanges</CommandFlag>
         <Strings><ButtonText>Forget what the agent may do in this project</ButtonText><LocCanonicalName>.DevFactory.ForgetPermissions</LocCanonicalName></Strings>
       </Button>
+      <Button guid="guidCommands" id="Team" priority="0x0090" type="Button">
+        <Parent guid="guidCommands" id="MainWork" />
+        <CommandFlag>TextChanges</CommandFlag>
+        <Strings><ButtonText>Rules and commands of the team</ButtonText><LocCanonicalName>.DevFactory.Team</LocCanonicalName></Strings>
+      </Button>
+      <Button guid="guidCommands" id="Usage" priority="0x00A0" type="Button">
+        <Parent guid="guidCommands" id="MainWork" />
+        <CommandFlag>TextChanges</CommandFlag>
+        <Strings><ButtonText>Token usage</ButtonText><LocCanonicalName>.DevFactory.Usage</LocCanonicalName></Strings>
+      </Button>
       <Button guid="guidCommands" id="NewConversation" priority="0x0010" type="Button">
         <Parent guid="guidCommands" id="MainChats" />
         <CommandFlag>TextChanges</CommandFlag>
@@ -320,6 +330,8 @@
       <IDSymbol name="LearnProject" value="0x0123" />
       <IDSymbol name="ProjectNotes" value="0x0124" />
       <IDSymbol name="ForgetPermissions" value="0x0125" />
+      <IDSymbol name="Team" value="0x0126" />
+      <IDSymbol name="Usage" value="0x0127" />
       <IDSymbol name="NewConversation" value="0x0130" />
       <IDSymbol name="Conversations" value="0x0131" />
       <IDSymbol name="SearchHistory" value="0x0132" />

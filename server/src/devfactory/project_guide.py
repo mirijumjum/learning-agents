@@ -31,13 +31,13 @@ def guide_prompt(part: str, name: str, files: list[SourceFile]) -> str:
     return f"{label}: {name}\n\nFILES:\n{render_files(files)}"
 
 
-async def write_part(settings: Settings, factory: ClientFactory, body: dict) -> GuidePart:
+async def write_part(settings: Settings, factory: ClientFactory, body: dict, meter: Meter | None = None) -> GuidePart:
     part = body.get("part")
     if not isinstance(part, str) or part not in PARTS:
         raise AssistError(f"'part' must be one of: {', '.join(PARTS)}")
     name = parse_text(body, "name", limit=500)
     files = parse_files(body, settings, required=True)
-    meter = Meter(settings.max_tokens_per_job)
+    meter = meter or Meter(settings.max_tokens_per_job)
     agent = make_agent(settings, factory, PARTS[part])
     text = clean_answer(await ask_agent(agent, guide_prompt(part, name, files), meter))
     if not text:

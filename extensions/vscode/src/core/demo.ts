@@ -1,7 +1,7 @@
 import { withoutContext } from "./context";
 import { t } from "./i18n";
 import {
-  AgentRequest, AskRequest, AskResponse, GuidePart, GuideRequest, Job, JobRequest, JobSummary, KINDS, Proposal, ProposeRequest, Review, ReviewRequest, ServerInfo, WhoAmI,
+  AgentRequest, AskRequest, AskResponse, GuidePart, GuideRequest, Job, JobRequest, JobSummary, KINDS, Proposal, ProposeRequest, Review, ReviewRequest, ServerInfo, TeamItem, ToolStep, UsageReport, WhoAmI,
 } from "./models";
 import { CancelledError, DevFactoryApi } from "./serverClient";
 import { COMMITS_FILE, COMMIT_PROMPT, DIFF_FILE, PR_PROMPT, demoCommitMessage, demoPrDescription } from "./gitText";
@@ -154,6 +154,10 @@ function timestamp(date: Date): string {
   return `${date.toISOString().slice(0, 19)}+00:00`; // the server's format
 }
 
+function demoItem(kind: TeamItem["kind"], name: string, text: string, mode = ""): TeamItem {
+  return { kind, name, text, mode, project: "", author: t("demo"), updated: timestamp(new Date()), editable: true };
+}
+
 interface DemoJob {
   id: string;
   prompt: string;
@@ -169,6 +173,8 @@ export class DemoClient implements DevFactoryApi {
   readonly baseUrl = "demo://devfactory/";
   private readonly jobs = new Map<string, DemoJob>();
   private nextJob = 1;
+  /** Rules and commands: they last until VS Code closes. */
+  private items: TeamItem[] | undefined;
 
   constructor(
     private readonly delayMs = 600,
@@ -176,11 +182,11 @@ export class DemoClient implements DevFactoryApi {
   ) {}
 
   async info(): Promise<ServerInfo> {
-    return { name: "DevFactory", version: "demo", mode: "demo", auth: "demo", enabled: true, kinds: [...KINDS], languages: ["en"], features: ["ask_stream", "project_guide", "tools", "agent"], mcp_allowed: ["*"] };
+    return { name: "DevFactory", version: "demo", mode: "demo", auth: "demo", enabled: true, kinds: [...KINDS], languages: ["en"], features: ["ask_stream", "project_guide", "tools", "agent", "agent_plan", "usage", "team"], mcp_allowed: ["*"] };
   }
 
   async whoami(): Promise<WhoAmI> {
-    return { user: t("demo"), auth: "demo", mode: "demo", models: { strong: "demo", fast: "demo" } };
+    return { user: t("demo"), auth: "demo", mode: "demo", manager: true, models: { strong: "demo", fast: "demo" } };
   }
 
   async ask(request: AskRequest, signal?: AbortSignal): Promise<AskResponse> {
@@ -220,8 +226,15 @@ export class DemoClient implements DevFactoryApi {
   /** A small task: a plan, a change and a command, all of them real, to see how the agent works and asks. */
   async agentStream(request: AgentRequest, onText: (piece: string) => void, signal?: AbortSignal): Promise<AskResponse> {
     await pause(this.delayMs, signal);
-    const done = request.steps?.length ?? 0;
+    const earlier = request.steps ?? [];
+    const planned = (step: ToolStep) => step.calls.some((c) => c.name === "propose_plan");
+    const done = earlier.filter((step) => !planned(step)).length;
     const steps = [t("Look at the project"), t("Change a file"), t("Try it")];
+    const last = earlier.at(-1);
+    if (request.tools?.includes("propose_plan") && !done && !request.last && !(last && planned(last) && last.results.some((r) => r.text.startsWith("The developer approves")))) {
+      const notes = earlier.length ? t("Another example plan: the demo always makes the same one.") : t("An example plan: change, add or delete steps, and then let it start.");
+      return { answer: "", tokens: 0, calls: [{ id: `demo-plan-${earlier.length}`, name: "propose_plan", arguments: { steps, notes } }] };
+    }
     const plan = (doing: number) => ({ steps: steps.map((text, i) => ({ text, status: i < doing ? "done" : i === doing ? "doing" : "pending" })) });
     const file = request.files.find((f) => commentSyntax(f.path));
     const content = file && addDemoComment(file.path, file.content, withoutContext(request.question), "edit");
@@ -276,6 +289,56 @@ export class DemoClient implements DevFactoryApi {
     await pause(this.delayMs / 2, signal);
     const files = request.files.map((f) => `- \`${f.path}\``).join("\n");
     return { text: `${t("**Demo mode**: no model read these files. The real notes explain what each one does and how they work together.")}\n\n## Files\n\n${files}`, tokens: 0 };
+  }
+
+  /** Invented people and numbers, to see what the page looks like. */
+  async usage(from: string, to: string, everybody: boolean): Promise<UsageReport> {
+    const days: string[] = [];
+    for (let day = new Date(`${from}T00:00:00Z`); day <= new Date(`${to}T00:00:00Z`) && days.length < 800; day = new Date(day.getTime() + 24 * 3600_000)) {
+      days.push(day.toISOString().slice(0, 10));
+    }
+    const people = [["ana@example.com", 9000, ["agent", "ask", "tests"]], ["luis@example.com", 5000, ["ask", "review", "edit"]], ["marta@example.com", 2000, ["fix", "ask", "commit"]]] as const;
+    const users = people.map(([user, most, names], person) => {
+      const each = days.map((day, i) => ({ day, tokens: ((i * 7 + person * 3) % 5) * most }));
+      const tokens = each.reduce((sum, d) => sum + d.tokens, 0);
+      const kinds = names.map((kind, i) => ({ kind, tokens: Math.round(tokens * [0.6, 0.3, 0.1][i]), messages: Math.round((tokens * [0.6, 0.3, 0.1][i]) / 4000) }));
+      return { user, last: days.at(-1) ?? "", messages: kinds.reduce((sum, k) => sum + k.messages, 0), tokens, kinds, days: each };
+    });
+    if (!everybody) {
+      const { messages, tokens, kinds, days: each } = users[0];
+      return { from, to, messages, tokens, kinds, days: each };
+    }
+    const kinds = new Map<string, { kind: string; messages: number; tokens: number }>();
+    for (const k of users.flatMap((u) => u.kinds)) {
+      const sum = kinds.get(k.kind) ?? { kind: k.kind, messages: 0, tokens: 0 };
+      kinds.set(k.kind, { kind: k.kind, messages: sum.messages + k.messages, tokens: sum.tokens + k.tokens });
+    }
+    return {
+      from, to, users, kinds: [...kinds.values()].sort((a, b) => b.tokens - a.tokens),
+      messages: users.reduce((sum, u) => sum + u.messages, 0), tokens: users.reduce((sum, u) => sum + u.tokens, 0),
+      days: days.map((day, i) => ({ day, tokens: users.reduce((sum, u) => sum + u.days[i].tokens, 0) })),
+    };
+  }
+
+  async team(): Promise<{ items: TeamItem[] }> {
+    this.items ??= [
+      demoItem("rule", "tests", t("Every change comes with its tests.")),
+      demoItem("command", "new-endpoint", t("Add an endpoint for {input}, with its validation, its tests and its documentation, like those there are."), "agent"),
+    ];
+    return { items: [...this.items] };
+  }
+
+  async saveTeamItem(item: Pick<TeamItem, "kind" | "name" | "text" | "project" | "mode">, isNew: boolean): Promise<void> {
+    const { items } = await this.team();
+    const same = (i: TeamItem) => i.kind === item.kind && i.name === item.name;
+    if (isNew && items.some(same)) {
+      throw new Error(t("There is already one with that name: {0}.", item.name));
+    }
+    this.items = [...items.filter((i) => !same(i)), { ...demoItem(item.kind, item.name, item.text, item.mode), project: item.project }];
+  }
+
+  async deleteTeamItem(kind: string, name: string): Promise<void> {
+    this.items = (await this.team()).items.filter((i) => i.kind !== kind || i.name !== name);
   }
 
   async createJob(request: JobRequest): Promise<JobSummary> {

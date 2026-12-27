@@ -98,6 +98,15 @@ export class PreviewModel {
     return { start: hunk.start, end: hunk.start + hunk.newLines.length, lines: restored };
   }
 
+  /** The document's lines without what is still to be decided. */
+  withoutUndecided(lines: readonly string[]): string[] {
+    const result = [...lines];
+    for (const hunk of [...this.hunks].sort((a, b) => b.start - a.start)) {
+      result.splice(hunk.start, hunkLength(hunk), ...hunk.oldLines);
+    }
+    return result;
+  }
+
   /**
    * The developer edited the document: blocks after the edit move; a block the edit touches leaves the
    * preview as it is now (its lines stay, so it counts as accepted, except a deletion, which is kept).

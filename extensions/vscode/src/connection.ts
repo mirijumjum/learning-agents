@@ -24,6 +24,8 @@ export class Connection {
     private readonly secrets: vscode.SecretStorage,
     /** Called when the connection is dropped (the settings changed). */
     private readonly onDisconnect: () => void,
+    /** Called when there is a server or a person to ask for, or no longer. */
+    private readonly onConnected: () => void,
   ) {}
 
   disconnect(): void {
@@ -82,6 +84,7 @@ export class Connection {
       }
       return false;
     } finally {
+      this.onConnected();
       this.host.notify();
     }
   }
@@ -128,7 +131,7 @@ export class Connection {
     }
     const session = this.session;
     const helper = this.signInHelper;
-    await this.host.withBusy(t("Waiting for the sign-in in the browser…"), async (signal) => {
+    await this.host.withBusy(t("Waiting for the sign-in in the browser…"), async (signal, task) => {
       await session.signIn(helper, (url) => vscode.env.openExternal(vscode.Uri.parse(url, true)), signal);
       try {
         this.who = await this.client!.whoami();
@@ -138,7 +141,8 @@ export class Connection {
         }
         throw error;
       }
-      this.host.say(t("Signed in as {0}.", this.who.user));
+      this.onConnected();
+      task.say(t("Signed in as {0}.", this.who.user));
     });
   }
 
@@ -147,6 +151,7 @@ export class Connection {
     if (!this.demo) {
       this.who = undefined;
     }
+    this.onConnected();
     this.host.say(t("Signed out."));
     this.host.notify();
   }
@@ -195,6 +200,7 @@ export class Connection {
       model: this.who?.mode === "local" ? this.who.models.strong ?? "" : "",
       signIn: Boolean(this.session),
       user: this.who?.user ?? "",
+      manager: Boolean(this.who?.manager),
       enabled: this.info?.enabled ?? true,
     };
   }

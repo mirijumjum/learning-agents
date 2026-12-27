@@ -91,7 +91,7 @@ export class InlineChat implements vscode.Disposable {
       return;
     }
     if (this.controller.isBusy) {
-      void vscode.window.showInformationMessage(t("Patogramer is already working: wait or press Cancel."));
+      void vscode.window.showInformationMessage(t("Patogramer is already working in this chat: wait, press Cancel or open a new one."));
       return;
     }
     const document = await vscode.workspace.openTextDocument(thread.uri);

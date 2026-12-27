@@ -92,6 +92,8 @@ internal static class Commands
         Add(0x123, () => T("Read the whole repository (project guide)…"), controller.LearnProjectAsync);
         Add(0x124, () => T("Open the project notes"), controller.OpenNotesAsync);
         Add(0x125, () => T("Forget what the agent may do in this project"), Do(controller.ForgetPermissions));
+        Add(0x126, () => T("Rules and commands of the team"), () => Then(() => controller.Pages.ShowAsync("team")));
+        Add(0x127, () => T("Token usage"), () => Then(() => controller.Pages.ShowAsync("usage")));
         Add(0x130, () => T("New conversation"), () => Then(controller.NewConversationAsync));
         Add(0x131, () => T("Conversations…"), controller.PickConversationAsync);
         Add(0x132, () => T("Search the conversations…"), controller.SearchHistoryAsync);

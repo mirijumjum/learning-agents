@@ -4,7 +4,7 @@ import * as path from "node:path";
 import * as vscode from "vscode";
 import { COMMIT_PROMPT, DIFF_FILE, PR_PROMPT, branchFiles, cleanAnswer, commitDiff } from "./core/gitText";
 import { t } from "./core/i18n";
-import { findRoot, samePath } from "./core/workspace";
+import { findRoot, projectName, samePath } from "./core/workspace";
 import type { ContextFiles } from "./contextFiles";
 import type { Host } from "./host";
 
@@ -24,15 +24,17 @@ export class GitWriter {
   async commitMessage(): Promise<void> {
     const host = this.host;
     host.history.add({ role: "user", mode: "commit", text: t("Write the commit message"), files: [] });
-    await host.withBusy(t("Writing the commit message…"), async (signal) => {
+    await host.withBusy(t("Writing the commit message…"), async (signal, task) => {
       const root = this.repositoryRoot();
       const { diff, staged } = await commitDiff(root, signal);
       if (!diff.trim()) {
         throw new Error(t("There are no changes to describe."));
       }
       const client = await host.ensureConnected();
-      const message = cleanAnswer((await client.ask({ question: COMMIT_PROMPT, files: [{ path: DIFF_FILE, content: diff }] }, signal)).answer);
-      host.reply({ role: "assistant", kind: "answer", text: `${staged ? t("For the staged changes:") : t("For all the uncommitted changes:")}\n\n\`\`\`\n${message}\n\`\`\`` });
+      const { answer, tokens } = await client.ask({ question: COMMIT_PROMPT, files: [{ path: DIFF_FILE, content: diff }], activity: "commit", project: await projectName(root) }, signal);
+      const message = cleanAnswer(answer);
+      task.spent(tokens);
+      task.reply({ role: "assistant", kind: "answer", tokens, text: `${staged ? t("For the staged changes:") : t("For all the uncommitted changes:")}\n\n\`\`\`\n${message}\n\`\`\`` });
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const api = vscode.extensions.getExtension<any>("vscode.git")?.exports?.getAPI?.(1);
       // A repository Git has not seen yet (just created, or outside the folders): ask Git to open it.
@@ -43,11 +45,11 @@ export class GitWriter {
         api?.repositories?.[0];
       if (repository) {
         repository.inputBox.value = message;
-        host.say(t("The message is in the Source Control box: review it and commit."));
+        task.say(t("The message is in the Source Control box: review it and commit."));
         void vscode.commands.executeCommand("workbench.view.scm");
       } else {
         await vscode.env.clipboard.writeText(message);
-        host.say(t("The message is copied to the clipboard."));
+        task.say(t("The message is copied to the clipboard."));
       }
     });
   }
@@ -56,7 +58,7 @@ export class GitWriter {
   async prDescription(): Promise<void> {
     const host = this.host;
     host.history.add({ role: "user", mode: "pr", text: t("Write the pull request description"), files: [] });
-    await host.withBusy(t("Writing the pull request description…"), async (signal) => {
+    await host.withBusy(t("Writing the pull request description…"), async (signal, task) => {
       const root = this.repositoryRoot();
       let branch: Awaited<ReturnType<typeof branchFiles>>;
       try {
@@ -68,11 +70,13 @@ export class GitWriter {
         throw new Error(t("This branch has no changes against {0}.", branch.base));
       }
       const client = await host.ensureConnected();
-      const description = cleanAnswer((await client.ask({ question: PR_PROMPT, files: branch.files }, signal)).answer);
-      host.reply({ role: "assistant", kind: "answer", text: description });
+      const { answer, tokens } = await client.ask({ question: PR_PROMPT, files: branch.files, activity: "pr", project: await projectName(root) }, signal);
+      const description = cleanAnswer(answer);
+      task.spent(tokens);
+      task.reply({ role: "assistant", kind: "answer", tokens, text: description });
       const document = await vscode.workspace.openTextDocument({ language: "markdown", content: description + "\n" });
       await vscode.window.showTextDocument(document, { preview: false });
-      host.say(t("Description against {0}, in a new document: copy it into the pull request.", branch.base));
+      task.say(t("Description against {0}, in a new document: copy it into the pull request.", branch.base));
     });
   }
 }

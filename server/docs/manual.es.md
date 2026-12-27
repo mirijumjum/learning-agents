@@ -1,6 +1,6 @@
 # Servidor DevFactory: manual de instalación y operación
 
-*Versión 0.7.0 · [English version](manual.en.md)*
+*Versión 0.8.0 · [English version](manual.en.md)*
 
 El servidor DevFactory ejecuta los agentes que usan las extensiones de VS Code y Visual Studio. Recibe una
 pregunta o una instrucción junto con unos archivos, llama a un modelo de lenguaje y devuelve una respuesta, una
@@ -260,7 +260,20 @@ el correo es de uno de los dominios permitidos. No guarda ni el token ni ninguna
 ve solo sus tareas. Quien deja la empresa pierde el acceso al cerrarse su cuenta, como muy tarde cuando caduca su
 token actual (normalmente, una hora).
 
-### 4.4 Programas que no pueden iniciar sesión
+### 4.4 Los gestores
+
+Un gestor ve en su extensión cuánto ha gastado cada persona y en qué tareas, y puede cambiar o borrar las normas y
+comandos que hayan escrito los demás. Pon sus correos, separados por comas, y aplica la configuración:
+
+```ini
+DEVFACTORY_MANAGERS=ana@empresa.com,luis@empresa.com
+```
+
+Los demás ven solo su propio gasto. En un servidor sin inicio de sesión ni token (el de tu PC), lo eres tú. El servidor
+guarda, por día, persona y tipo de tarea, el número de mensajes y de tokens; nunca lo que se pregunta ni el código.
+Avisa al equipo de que ese dato se recoge con su correo.
+
+### 4.5 Programas que no pueden iniciar sesión
 
 GitHub Actions y la línea de comandos usan `DEVFACTORY_API_TOKEN`, que genera `install.sh`. Quien lo tenga puede
 usar el servidor y ver las tareas de todos: no lo repartas entre los desarrolladores.
@@ -327,6 +340,7 @@ En un servidor van en `config/devfactory.env`; en tu PC, en `server/.env`. Despu
 | `DEVFACTORY_SIGNIN_ISSUER` | | Dirección del servicio de identidad. Vacía = sin inicio de sesión |
 | `DEVFACTORY_SIGNIN_CLIENT_ID` | | Id de la aplicación registrada |
 | `DEVFACTORY_SIGNIN_EMAIL_DOMAINS` | | Dominios de correo permitidos, separados por comas |
+| `DEVFACTORY_MANAGERS` | | Correos de los gestores, separados por comas ([sección 4.4](#44-los-gestores)) |
 | `DEVFACTORY_SIGNIN_REDIRECT_URI` | `http://127.0.0.1:51789/callback` | Tiene que coincidir con la de la aplicación |
 | `DEVFACTORY_SIGNIN_SCOPES` | `openid email profile offline_access` | Sin `offline_access`, hay que volver a entrar cada vez que caduca el token |
 
@@ -337,7 +351,7 @@ En un servidor van en `config/devfactory.env`; en tu PC, en `server/.env`. Despu
 | `DEVFACTORY_ENABLED` | `true` | Con `false` rechaza trabajo nuevo sin parar el servidor |
 | `DEVFACTORY_API_TOKEN` | | Token para el runner y la línea de comandos, de 24 caracteres o más. Lo genera `install.sh` |
 | `DEVFACTORY_HOST`, `DEVFACTORY_PORT` | `127.0.0.1`, `8080` | Dónde escucha. Docker pone los suyos |
-| `DEVFACTORY_DATA_DIR` | `workspace/devfactory` | Carpeta de las tareas completas. En Docker, `DEVFACTORY_DATA` en `.env` |
+| `DEVFACTORY_DATA_DIR` | `workspace/devfactory` | Carpeta de las tareas completas, el gasto (`usage.db`) y las normas del equipo (`team.json`). En Docker, `DEVFACTORY_DATA` en `.env` |
 | `DEVFACTORY_ASSIST_CONCURRENCY` | `4` | Peticiones del asistente a la vez. Con un modelo local, no más de las que aguante |
 | `DEVFACTORY_MAX_REQUEST_BYTES` | `4000000` | Tamaño máximo de una petición |
 | `DEVFACTORY_MAX_CONTEXT_CHARS` | `400000` | Caracteres de todos los archivos de una petición |
@@ -395,6 +409,7 @@ Al instalar el servidor también tienes el comando `devfactory`:
 |---|---|
 | `devfactory check` | Prueba los ajustes de verdad: el inicio de sesión, cada modelo y las herramientas |
 | `devfactory serve` | Arranca el servidor |
+| `devfactory usage` | Lo que ha gastado cada persona, según los datos de este servidor. `--from`, `--to` y `--csv` |
 | `devfactory run "<tarea>"` | Ejecuta una tarea completa en este PC, sin servidor |
 | `devfactory submit "<tarea>" --wait` | La manda a un servidor, espera y descarga el resultado |
 | `devfactory status <id>` | Muestra una tarea |
@@ -414,13 +429,18 @@ Todas las rutas, salvo `/healthz` y `/v1/info`, necesitan `Authorization: Bearer
 |---|---|---|
 | `GET /healthz` | | Si está en marcha y cuántas tareas esperan |
 | `GET /v1/info` | | Qué modelos responden, cómo iniciar sesión y qué admite |
-| `GET /v1/whoami` | | Tu usuario y los modelos |
+| `GET /v1/whoami` | | Tu usuario, si eres gestor y los modelos |
 | `POST /v1/assist/ask` | `question`, `files`, `selection`, `guide` | `answer`, `tokens` |
 | `POST /v1/assist/ask/stream` | Lo mismo | La respuesta a medida que se escribe, un objeto JSON por línea |
 | `POST /v1/assist/agent/stream` | Lo de `ask/stream`, más `tools`, `external` y `environment` | Un paso del modo Agente, un objeto JSON por línea |
 | `POST /v1/assist/propose` | `instruction`, `kind`, `files`, `selection`, `history`, `guide` | `summary`, `changes`, `tokens` |
 | `POST /v1/assist/review` | `diff`, `request`, `files` | `summary`, `findings`, `tokens` |
 | `POST /v1/assist/guide` | `part` (`area` u `overview`), `name`, `files` | `text`, `tokens`: una parte de la guía del proyecto |
+| `GET /v1/usage?from=…&to=…` | Días como `2026-01-31` | Tus tokens, por día y tipo de tarea |
+| `GET /v1/usage/team?from=…&to=…` | Lo mismo; `format=csv` para una hoja de cálculo | Los de cada persona. Solo gestores |
+| `GET /v1/team` | | Las normas y comandos del equipo |
+| `PUT /v1/team/{kind}/{name}` | `text`, `project`, `mode`, `new` | Guarda una norma (`rule`) o un comando (`command`) |
+| `DELETE /v1/team/{kind}/{name}` | | La borra |
 | `POST /v1/jobs` | `prompt`, `languages` | El `id` de la tarea en cola |
 | `GET /v1/jobs` | | Tus últimas 50 tareas |
 | `GET /v1/jobs/{id}` | | Estado, progreso y resultado |
@@ -438,6 +458,10 @@ pueda cambiarlos. El servidor no guarda nada entre peticiones. Las herramientas 
 El servidor no ejecuta ninguna: la extensión lo hace todo y es quien pide permiso. Con un modelo que no sabe usar
 herramientas responde 400.
 
+Todas las peticiones del asistente admiten `project` (el nombre del proyecto, para sus normas) y `activity` (`commit`, `pr` o
+`helper`: con qué se cuenta su gasto). Con `propose_plan` entre las herramientas del agente, el modelo enseña su plan antes de
+empezar.
+
 `guide` es texto opcional con lo que ya se sabe del proyecto. `kind` es `edit`, `tests`, `fix`, `refactor` o `document`. Cada archivo es
 `{"path": "src/Calc.cs", "content": "..."}`, hasta 60 por petición. Un ejemplo, con el servidor en marcha en
 tu PC en modo demo:
@@ -451,7 +475,7 @@ Invoke-RestMethod -Method Post -Uri http://localhost:8080/v1/assist/ask -Content
 |---|---|
 | 400 | La petición no es válida; el mensaje dice por qué |
 | 401 | Falta iniciar sesión, o la sesión caducó o se rechazó |
-| 403 | El servicio de modelos no deja al servidor usar ese modelo |
+| 403 | El servicio de modelos no deja al servidor usar ese modelo, o eso es solo para los gestores |
 | 413 | La petición es demasiado grande, no cabe en el contexto del modelo o agotó sus tokens |
 | 429 | Límite de uso del servicio de modelos, o ya hay 20 tareas esperando |
 | 502 | El modelo o el inicio de sesión fallaron o no se pudo contactar con ellos, o la respuesta no se puede usar |
@@ -478,7 +502,7 @@ Desde `server/deploy`:
 0 2 * * * /opt/devfactory/server/deploy/scripts/backup.sh
 ```
 
-La copia contiene las tareas, la configuración (con sus secretos) y los certificados de Caddy. Guárdala con
+La copia contiene las tareas, el gasto y las normas del equipo, la configuración (con sus secretos) y los certificados de Caddy. Guárdala con
 el mismo cuidado que el servidor.
 
 **Restaurar.** Extrae `devfactory-<fecha>.tar`. Después, extrae `data.tgz` en la carpeta de datos y
@@ -502,13 +526,14 @@ sudo find /var/lib/devfactory/jobs -mindepth 1 -maxdepth 1 -mtime +60 -exec rm -
 | Alguien roba las credenciales de Palantir | Están en un único fichero del servidor con permisos 600. Nunca llegan a los PC, a GitHub, a los registros ni a las respuestas |
 | Alguien de la red usa la API | HTTPS e inicio de sesión de empresa, o el token de la API |
 | Tokens viajando sin cifrar | Solo Caddy abre puertos, y solo para HTTPS |
-| Un desarrollador ve el trabajo de otro | Cada uno lista solo sus tareas |
+| Un desarrollador ve el trabajo de otro | Cada uno lista solo sus tareas y su gasto |
 | Un modelo propone escribir donde no debe | Las rutas se comprueban en el servidor y otra vez en la extensión: nada fuera del repositorio ni en `.git` |
 | Instrucciones maliciosas dentro del código | En el servidor los modelos solo devuelven texto, que revisa una persona. En el PC, el modo Agente trabaja en una copia y pide permiso para cada cambio y comando |
 | Un desarrollador deja al Agente sin preguntar | Rechaza los comandos que parecen peligrosos, pero **no es un aislamiento**: los comandos se ejecutan con su usuario. `DEVFACTORY_AGENT=false` quita el modo a todos |
 | El Agente manda datos a programas externos | Avisa y pregunta antes de usar cada herramienta, salvo en *Sin preguntar*. `DEVFACTORY_MCP_ALLOWED` limita los servidores MCP. Lo comprueba la extensión: es una norma para los desarrolladores, no una barrera |
+| Alguien escribe una norma dañina | Las normas van en las instrucciones de todo el equipo. Cada una lleva el correo de su autor y cualquiera las puede leer; un gestor puede cambiarla o borrarla |
 | Un workflow llega a las credenciales de Palantir | El runner recibe solo el token de la API y no tiene acceso a Docker |
-| Gasto descontrolado | Tope de tokens por petición, pocas a la vez y una cola de 20 tareas |
+| Gasto descontrolado | Los gestores ven quién gasta cuánto. Tope de tokens por petición, pocas a la vez y una cola de 20 tareas |
 
 El servidor **se niega a arrancar** si escucha en la red sin comprobar quién llama, o con el sandbox `local`.
 

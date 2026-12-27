@@ -38,6 +38,17 @@ public interface IDevFactoryApi : IDisposable
     /// <summary>Writes a part of the project guide (servers with "project_guide").</summary>
     Task<GuidePart> WriteGuideAsync(GuideRequest request, CancellationToken ct);
 
+    /// <summary>The tokens used between two days (2026-01-31): one's own, or everybody's for the managers (servers with "usage").</summary>
+    Task<UsageReport> UsageAsync(string from, string to, bool everybody, CancellationToken ct);
+
+    /// <summary>The rules and commands of the team (servers with "team").</summary>
+    Task<TeamItems> TeamAsync(CancellationToken ct);
+
+    /// <summary>Adds one (<paramref name="isNew"/>: there must be none with that name) or changes it.</summary>
+    Task SaveTeamItemAsync(TeamItem item, bool isNew, CancellationToken ct);
+
+    Task DeleteTeamItemAsync(string kind, string name, CancellationToken ct);
+
     Task<JobSummary> CreateJobAsync(JobRequest request, CancellationToken ct);
 
     Task<JobList> ListJobsAsync(CancellationToken ct);
@@ -95,6 +106,18 @@ public sealed class ServerClient : IDevFactoryApi
     public Task<Review> ReviewAsync(ReviewRequest request, CancellationToken ct) => SendAsync<Review>(HttpMethod.Post, "v1/assist/review", request, ct);
 
     public Task<GuidePart> WriteGuideAsync(GuideRequest request, CancellationToken ct) => SendAsync<GuidePart>(HttpMethod.Post, "v1/assist/guide", request, ct);
+
+    public Task<UsageReport> UsageAsync(string from, string to, bool everybody, CancellationToken ct) =>
+        SendAsync<UsageReport>(HttpMethod.Get, $"v1/usage{(everybody ? "/team" : "")}?from={Uri.EscapeDataString(from)}&to={Uri.EscapeDataString(to)}", null, ct);
+
+    public Task<TeamItems> TeamAsync(CancellationToken ct) => SendAsync<TeamItems>(HttpMethod.Get, "v1/team", null, ct);
+
+    public Task SaveTeamItemAsync(TeamItem item, bool isNew, CancellationToken ct) =>
+        SendAsync<JObject>(HttpMethod.Put, TeamPath(item.Kind, item.Name), new { text = item.Text, project = item.Project, mode = item.Mode, @new = isNew }, ct);
+
+    public Task DeleteTeamItemAsync(string kind, string name, CancellationToken ct) => SendAsync<JObject>(HttpMethod.Delete, TeamPath(kind, name), null, ct);
+
+    private static string TeamPath(string kind, string name) => $"v1/team/{Uri.EscapeDataString(kind)}/{Uri.EscapeDataString(name)}";
 
     public Task<JobSummary> CreateJobAsync(JobRequest request, CancellationToken ct) => SendAsync<JobSummary>(HttpMethod.Post, "v1/jobs", request, ct);
 

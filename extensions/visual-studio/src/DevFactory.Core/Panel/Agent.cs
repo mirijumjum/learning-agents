@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
@@ -9,18 +10,45 @@ namespace DevFactory.Core;
 /// <param name="Failure">It stopped half way: there may be changes all the same.</param>
 public sealed record AgentResult(string Summary, IReadOnlyList<SourceFile> Files, IReadOnlyList<WantedFile> Changes, bool Sound, int Tokens, Exception? Failure);
 
+/// <summary>What the agent starts from: a new message, or a run that stopped.</summary>
+/// <param name="Proposed">Changes it goes on from: of this chat, still to be decided, or its own of an earlier time.</param>
+internal sealed record AgentStart(SavedRun Run, IReadOnlyList<SourceFile> Files, IReadOnlyList<WantedFile> Proposed);
+
 /// <summary>
 /// The agent mode inside Visual Studio: it gives the model a copy of the project and the tools to work in it, asks the
 /// developer for permission, and returns what changed. The controller shows it as any other proposal.
 /// </summary>
-public sealed class Agent(Controller host)
+public sealed class Agent(Controller host, string folder)
 {
+    private const int KeepRuns = 20;
+    private static readonly TimeSpan RunLife = TimeSpan.FromDays(14);
+
+    /// <summary>Tells the model that the steps it sees are of an earlier time.</summary>
+    private const string GoesOn =
+        "(This task stopped half way and the developer now wants you to go on with it. The steps below are what you had done. They may have changed files " +
+        "since, or kept only part of your changes: read a file again before changing it.)";
+
     private const int MaxHelpers = 4;
     private const int HelpersAtOnce = 2;
     private const int MaxActivity = 200;
     private const int DefaultToolChars = 60_000;
 
+    private static readonly Regex Bullet = new(@"^\s*(\d+[.)]|[-*])\s+");
+
+    /// <summary>What each run was doing, to go on if it stops.</summary>
+    private FileStore<SavedRun> runs = new(folder, KeepRuns, RunLife);
+
     private IIde Ide => host.Ide;
+
+    /// <summary>Another solution: its own runs.</summary>
+    public void Use(string otherFolder) => runs = new(otherFolder, KeepRuns, RunLife);
+
+    /// <summary>What a message of the agent was doing when it stopped, if it can go on.</summary>
+    public SavedRun? Stopped(string entryId) => runs.Load(entryId);
+
+    public bool CanResume(string entryId) => runs.Has(entryId);
+
+    public void ForgetRuns() => runs.Clear();
 
     private static string AllowedKey(string root) => $"agentAllowed|{Workspace.HexHash(root.ToLowerInvariant()).Substring(0, 16)}";
 
@@ -28,15 +56,55 @@ public sealed class Agent(Controller host)
     public void ForgetPermissions(string root) => host.Memory.Set(AllowedKey(root), null);
 
     /// <param name="proposed">Changes of this chat still to be decided: the agent goes on from them.</param>
-    public async Task<AgentResult> RunAsync(
-        IDevFactoryApi client, ServerInfo? info, string task, ReadContext context, string? guide, IReadOnlyList<WantedFile> proposed, CancellationToken ct)
+    public Task<AgentResult> StartAsync(IDevFactoryApi client, ServerInfo info, ChatTask task, Question question, IReadOnlyList<WantedFile> proposed)
     {
-        var root = context.Root;
+        var context = question.Context;
+        var run = new SavedRun(
+            context.Root, question.Text, question.Full, context.Files.Select(f => f.Path).ToList(), context.Selection, question.Guide, context.Active, [], [], [], false);
+        return RunAsync(client, info, task, new AgentStart(run, context.Files, proposed));
+    }
+
+    /// <summary>
+    /// Goes on with a task that stopped. <paramref name="undecided"/> are its changes still to be decided in the chat;
+    /// null if the chat no longer has them (Visual Studio was closed), and then those it had saved are used.
+    /// </summary>
+    public async Task<AgentResult> ResumeAsync(
+        IDevFactoryApi client, ServerInfo info, ChatTask task, SavedRun saved, string from, IReadOnlyList<WantedFile>? undecided)
+    {
+        var files = new List<SourceFile>();
+        foreach (var name in saved.Files)
+        {
+            if (await host.Previews.ReadProjectAsync(Workspace.ToFull(saved.Root, name)) is { } content)
+            {
+                files.Add(new SourceFile(name, content));
+            }
+        }
+        var proposed = undecided?.ToList() ?? [];
+        if (undecided is null)
+        {
+            foreach (var change in saved.Changes)
+            {
+                var current = await host.Previews.ReadProjectAsync(Workspace.ToFull(saved.Root, change.Path));
+                proposed.Add(new WantedFile(change.Path, (await MergeWithAsync(current, change)).Content));
+            }
+        }
+        var run = saved.Question.EndsWith(GoesOn, StringComparison.Ordinal) ? saved : saved with { Question = $"{saved.Question}\n\n{GoesOn}" };
+        var store = runs;
+        var result = await RunAsync(client, info, task, new AgentStart(run, files, proposed));
+        store.Remove(from);
+        return result;
+    }
+
+    private async Task<AgentResult> RunAsync(IDevFactoryApi client, ServerInfo info, ChatTask task, AgentStart start)
+    {
+        var state = start.Run;
+        var root = state.Root;
+        var ct = task.Ct;
+        var store = runs;
         var settings = host.Settings;
         var autonomy = settings.AgentPermissions;
         var configured = settings.McpServerList();
-        var history = host.History;
-        var entry = host.Reply(new Entry { Role = "assistant", Kind = "agent", Text = "", Streaming = true, Looked = [T("Copying the project…")], Plan = [] });
+        var entry = task.Reply(new Entry { Role = "assistant", Kind = "agent", Text = "", Streaming = true, Looked = [T("Copying the project…")], Plan = state.Plan });
         var activity = new List<string>();
         void Did(string what)
         {
@@ -48,24 +116,52 @@ public sealed class Agent(Controller host)
         {
             entry.Text = text;
             entry.Streaming = null;
-            history.Persist();
+            entry.Live = null;
+            task.History.Persist();
+        }
+        var tokens = 0;
+        void Spent(int more)
+        {
+            tokens += more;
+            task.Spent(more);
+            entry.Tokens = tokens > 0 ? tokens : null;
+            host.Notify();
+        }
+        void SetPlan(IReadOnlyList<PlanStep> plan)
+        {
+            state = state with { Plan = plan };
+            entry.Plan = plan;
+            host.Notify();
+        }
+        if (state.Steps.Count > 0)
+        {
+            store.Save(entry.Id, state); // it can go on again even if it stops at once
         }
         WorkCopy? copy = null;
         IReadOnlyList<McpServer> servers = [];
         try
         {
-            copy = await WorkCopy.CreateAsync(root, ProjectTools.Unsaved(Ide, root), proposed, ct);
+            copy = await WorkCopy.CreateAsync(root, ProjectTools.Unsaved(host.Previews, root), start.Proposed, ct);
             var check = settings.CheckCommand.Length > 0 ? settings.CheckCommand : Check.Detect(copy.Folder, InCopy(copy, root));
-            servers = await ConnectAsync(configured, info?.McpAllowed ?? ["*"], Did, ct);
+            servers = await ConnectAsync(configured, info.McpAllowed ?? ["*"], Did, ct);
             var external = McpServer.NameAll(servers);
             var box = MakeToolbox(root, copy);
-            var tools = await AgentTools.CreateAsync(copy, box, MakePermissions(root, autonomy, ct), check, plan =>
-            {
-                entry.Plan = plan;
-                host.Notify();
-            });
+            var tools = await AgentTools.CreateAsync(copy, box, MakePermissions(root, autonomy, task), new AgentToolsOptions(
+                check, start.Proposed.Count > 0, SetPlan,
+                (command, output) =>
+                {
+                    entry.Live = output is null ? null : new LiveOutput(command, output);
+                    host.Notify();
+                },
+                !settings.AgentPlan || autonomy != "ask" || state.Approved || !info.Can("agent_plan") ? null : async (steps, notes) =>
+                {
+                    var reply = await ApprovePlanAsync(task, steps, notes);
+                    state = state with { Approved = reply.Approved };
+                    return reply;
+                }));
             AddIdeTools(box, tools, copy, root);
-            AddTalkingTools(box, tools, client, info, root, autonomy, Did);
+            var project = await Git.ProjectNameAsync(root);
+            AddTalkingTools(box, tools, client, info, task, root, project, autonomy, Did, Spent);
             var own = box.Tools.Keys.ToList();
             foreach (var pair in external)
             {
@@ -78,13 +174,24 @@ public sealed class Agent(Controller host)
             }
             Task<ToolResult> Run(ToolCall call, int limit)
             {
-                if (call.Name != "update_plan")
+                if (call.Name is not ("update_plan" or "propose_plan"))
                 {
                     Did(external.TryGetValue(call.Name, out var used) ? T("Used {0}", $"{used.Server.Name} · {used.Tool}") : ProjectTools.Describe(call));
                 }
                 return box.RunAsync(call, limit, ct);
             }
-            var request = new AgentRequest(task, context.Files, context.Selection, guide, Environment(check, autonomy), external.Values.Select(e => e.Described).ToList());
+            var request = new AgentRequest(
+                state.Question, start.Files, state.Selection, state.Guide, Environment(check, autonomy), external.Values.Select(e => e.Described).ToList()) { Project = project };
+            async Task KeepAsync(IReadOnlyList<ToolStep> steps)
+            {
+                state = state with { Steps = steps };
+                if (tools.Touched || (start.Proposed.Count > 0 && state.Changes.Count == 0))
+                {
+                    tools.Touched = false;
+                    state = state with { Changes = (await copy!.ChangesAsync()).Changes };
+                }
+                store.Save(entry.Id, state);
+            }
             var done = await AgentLoop.RunAsync(new AgentWork(
                 use =>
                 {
@@ -108,10 +215,13 @@ public sealed class Agent(Controller host)
                     // It passes, or the developer does not want it to run: nothing to go on from.
                     return tools.Checked?.ExitCode == 0 || tools.CheckRefused ? null : (call, found.Text);
                 },
-                own, info?.ToolChars ?? DefaultToolChars, settings.AgentMaxRounds, settings.AgentMaxTokens,
-                tokens => host.Say(host.IsDemo ? "" : T("{0} tokens.", tokens))), ct);
+                own, info.ToolChars ?? DefaultToolChars, settings.AgentMaxRounds, settings.AgentMaxTokens, Spent, state.Steps, KeepAsync), ct);
             var sound = done.Stopped is null && (check is null || (tools.Checked?.ExitCode == 0 && !await tools.NeedsCheckAsync()));
-            var result = await CollectAsync(root, copy, CheckText(check, tools), sound, done.Tokens, null);
+            var result = await CollectAsync(root, copy, CheckText(check, tools), sound, tokens, null);
+            if (done.Stopped is null)
+            {
+                store.Remove(entry.Id); // finished: nothing to go on with
+            }
             End(EndText(done));
             return result;
         }
@@ -125,7 +235,7 @@ public sealed class Agent(Controller host)
             {
                 try
                 {
-                    left = await CollectAsync(root, copy, T("Not finished: this is what was done so far."), false, 0, failure);
+                    left = await CollectAsync(root, copy, T("Not finished: this is what was done so far."), false, tokens, failure);
                 }
                 catch (Exception)
                 {
@@ -149,7 +259,32 @@ public sealed class Agent(Controller host)
                 server.Dispose();
             }
             copy?.Dispose();
+            task.Say(host.IsDemo ? "" : T("{0} tokens.", tokens));
         }
+    }
+
+    /// <summary>Shows the plan before anything is changed: the developer can correct it, or ask for another.</summary>
+    private static async Task<PlanReply> ApprovePlanAsync(ChatTask task, IReadOnlyList<string> steps, string? notes)
+    {
+        var reply = await task.PromptAsync(new Prompt(
+            "plan", T("This is my plan. Is it all right?"), [new PromptOption("ok", T("Go ahead")), new PromptOption("other", T("Another plan"))], notes, Steps: steps));
+        if (reply.Value != "ok")
+        {
+            return new PlanReply(false, [], reply.Text);
+        }
+        var wanted = reply.Text.Split('\n').Select(line => Bullet.Replace(line, "").Trim()).Where(line => line.Length > 0).ToList();
+        return new PlanReply(true, wanted.Count > 0 ? wanted : steps);
+    }
+
+    /// <summary>A change of the agent over the file as it is now. <c>Clash</c>: both touch the same lines, and the agent's stay.</summary>
+    private static async Task<(string? Content, bool Clash)> MergeWithAsync(string? current, WorkChange change)
+    {
+        if ((current is null ? null : Workspace.Normalize(current).TrimStart('\uFEFF')) == change.Before)
+        {
+            return (change.After, false);
+        }
+        var merged = current is not null && change.Before is not null && change.After is not null ? await WorkCopy.MergeAsync(current, change.Before, change.After) : null;
+        return (merged ?? change.After, merged is null);
     }
 
     /// <summary>The open solution, in the copy.</summary>
@@ -165,24 +300,19 @@ public sealed class Agent(Controller host)
         var files = new List<SourceFile>();
         var wanted = new List<WantedFile>();
         var clashes = new List<string>();
-        foreach (var (path, before, after) in changes)
+        foreach (var change in changes)
         {
-            var current = await Ide.ReadAsync(Workspace.ToFull(root, path));
+            var current = await host.Previews.ReadProjectAsync(Workspace.ToFull(root, change.Path));
             if (current is not null)
             {
-                files.Add(new SourceFile(path, current));
+                files.Add(new SourceFile(change.Path, current));
             }
-            var content = after;
-            if ((current is null ? null : Workspace.Normalize(current).TrimStart('\uFEFF')) != before)
+            var (content, clash) = await MergeWithAsync(current, change);
+            wanted.Add(new WantedFile(change.Path, content));
+            if (clash)
             {
-                var merged = current is not null && before is not null && after is not null ? await WorkCopy.MergeAsync(current, before, after) : null;
-                content = merged ?? after;
-                if (merged is null)
-                {
-                    clashes.Add(path);
-                }
+                clashes.Add(change.Path);
             }
-            wanted.Add(new WantedFile(path, content));
         }
         string[] notes =
         [
@@ -193,12 +323,12 @@ public sealed class Agent(Controller host)
         return new AgentResult(string.Join("\n\n", notes.Where(n => n.Length > 0)), files, wanted, sound && clashes.Count == 0, tokens, failure);
     }
 
-    private Permissions MakePermissions(string root, string autonomy, CancellationToken ct)
+    private Permissions MakePermissions(string root, string autonomy, ChatTask task)
     {
         List<string> Allowed() => host.Memory.Get<List<string>>(AllowedKey(root)) ?? [];
         return new Permissions(autonomy, async (request, always, risk) =>
         {
-            var reply = await host.PromptAsync(PermissionPrompt(request, always, risk is not null), ct);
+            var reply = await task.PromptAsync(PermissionPrompt(request, always, risk is not null));
             return new PermissionReply(reply.Value is "once" or "always" ? reply.Value : "no", reply.Text);
         }, key => Allowed().Contains(key), key => host.Memory.Set(AllowedKey(root), Allowed().Append(key).Distinct().ToList()));
     }
@@ -222,7 +352,7 @@ public sealed class Agent(Controller host)
     /// <summary>What Visual Studio knows about the code, with what the agent changed in its copy.</summary>
     private void AddIdeTools(Toolbox box, AgentTools tools, WorkCopy copy, string root)
     {
-        var project = ProjectTools.Create(Ide, root, DefaultToolChars, [], _ => { });
+        var project = ProjectTools.Create(Ide, host.Previews, root, DefaultToolChars, [], _ => { });
         Tool AsItWas(string name) => async (args, limit, ct) =>
             $"(In the project as it was before your changes)\n{(await project.RunAsync(new ToolCall("", name, args), limit - 60, ct)).Text}";
         async Task<List<WantedFile>> ChangedAsync() =>
@@ -270,7 +400,8 @@ public sealed class Agent(Controller host)
         };
     }
 
-    private void AddTalkingTools(Toolbox box, AgentTools tools, IDevFactoryApi client, ServerInfo? info, string root, string autonomy, Action<string> did)
+    private void AddTalkingTools(
+        Toolbox box, AgentTools tools, IDevFactoryApi client, ServerInfo info, ChatTask task, string root, string project, string autonomy, Action<string> did, Action<int> spent)
     {
         box.Tools["remember"] = async (args, _, _) =>
         {
@@ -279,20 +410,21 @@ public sealed class Agent(Controller host)
             ProjectNotes.Add(root, note);
             return "Written down.";
         };
-        box.Tools["ask_helpers"] = async (args, _, ct) => await AskHelpersAsync(client, info, root, args.Texts("questions").Take(MaxHelpers).ToList(), did, ct);
+        box.Tools["ask_helpers"] = async (args, _, ct) => await AskHelpersAsync(client, info, root, project, args.Texts("questions").Take(MaxHelpers).ToList(), did, spent, ct);
         if (autonomy == "ask")
         {
-            box.Tools["ask_developer"] = async (args, _, ct) =>
+            box.Tools["ask_developer"] = async (args, _, _) =>
             {
                 var options = args.Texts("options").Take(4).Select(o => new PromptOption(o, o)).ToList();
-                var reply = await host.PromptAsync(new Prompt("question", args.Required("question"), options), ct);
+                var reply = await task.PromptAsync(new Prompt("question", args.Required("question"), options));
                 return $"The developer answers: {(reply.Text.Length > 0 ? reply.Text : reply.Value.Length > 0 ? reply.Value : "(nothing)")}";
             };
         }
     }
 
     /// <summary>Several questions about the code at once, each with its own conversation that only reads.</summary>
-    private async Task<string> AskHelpersAsync(IDevFactoryApi client, ServerInfo? info, string root, IReadOnlyList<string> questions, Action<string> did, CancellationToken ct)
+    private async Task<string> AskHelpersAsync(
+        IDevFactoryApi client, ServerInfo info, string root, string project, IReadOnlyList<string> questions, Action<string> did, Action<int> spent, CancellationToken ct)
     {
         if (questions.Count == 0)
         {
@@ -305,10 +437,13 @@ public sealed class Agent(Controller host)
             for (var i = Interlocked.Increment(ref next); i < questions.Count; i = Interlocked.Increment(ref next))
             {
                 var mine = i;
-                var tools = ProjectTools.Create(Ide, root, (info?.ToolChars ?? DefaultToolChars) / 2, [], call => did($"{T("Helper {0}", mine + 1)}: {ProjectTools.Describe(call)}"));
+                var tools = ProjectTools.Create(Ide, host.Previews, root, (info.ToolChars ?? DefaultToolChars) / 2, [], call => did($"{T("Helper {0}", mine + 1)}: {ProjectTools.Describe(call)}"));
                 try
                 {
-                    answers[i] = (await ToolLoop.AskAsync(use => client.AskStreamAsync(use.In(new AskRequest(questions[mine], [])), _ => { }, ct), tools, ct)).Reply.Answer;
+                    var request = new AskRequest(questions[mine], []) { Project = project, Activity = "helper" };
+                    var (reply, tokens, _) = await ToolLoop.AskAsync(use => client.AskStreamAsync(use.In(request), _ => { }, ct), tools, ct);
+                    spent(tokens);
+                    answers[i] = reply.Answer;
                 }
                 catch (Exception ex) when (!ct.IsCancellationRequested)
                 {

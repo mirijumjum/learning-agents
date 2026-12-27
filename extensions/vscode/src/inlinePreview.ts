@@ -4,7 +4,7 @@ import { Hunk, LineEdit, PreviewModel, hunkLength } from "./core/previewModel";
 import type { PendingChange } from "./core/proposal";
 import { LineChange, around, changedWords } from "./core/wordDiff";
 import { normalize, samePath, toFull } from "./core/workspace";
-import { autoSaves, confirm, defaultEol, readCurrent } from "./editorOps";
+import { autoSaves, confirm, defaultEol, onReadingDocuments, readCurrent } from "./editorOps";
 
 interface Preview {
   uri: vscode.Uri;
@@ -124,6 +124,7 @@ export class InlinePreviews implements vscode.CodeLensProvider, vscode.Disposabl
     /** Files of the round and how many are decided. */
     private readonly progress: () => { decided: number; total: number },
   ) {
+    onReadingDocuments((document) => this.withoutUndecided(document));
     this.disposables.push(
       this.lensesChanged,
       ...Object.values(this.styles),
@@ -170,6 +171,13 @@ export class InlinePreviews implements vscode.CodeLensProvider, vscode.Disposabl
 
   dispose(): void {
     this.disposables.forEach((d) => d.dispose());
+  }
+
+  /** What a file would have if nothing else were kept. */
+  private withoutUndecided(document: vscode.TextDocument): string {
+    const text = document.getText();
+    const preview = this.previews.get(document.uri.toString());
+    return preview ? preview.model.withoutUndecided(text.split(/\r?\n/)).join(document.eol === vscode.EndOfLine.CRLF ? "\r\n" : "\n") : text;
   }
 
   /** Blocks left to review for a change, or undefined if it is not shown in its file. */

@@ -6,10 +6,14 @@ namespace DevFactory.Core;
 /// <param name="Send">One request to the model.</param>
 /// <param name="Run">Does what it asks for, giving back at most so many characters.</param>
 /// <param name="Verify">Tries what was done, if it is needed: the check that ran and its result, for the model to go on from.</param>
+/// <param name="Steps">The steps of an earlier time, to go on from them.</param>
+/// <param name="OnStep">Told after each step, with all of them.</param>
+/// <param name="OnTokens">What each request used.</param>
 /// <param name="Limit">Characters the steps may add up to. The oldest are cut down to stay below.</param>
 public sealed record AgentWork(
     Func<ToolUse, Task<AskResponse>> Send, Func<ToolCall, int, Task<ToolResult>> Run, Func<Task<(ToolCall Call, string Text)?>> Verify,
-    IReadOnlyList<string> Names, int Limit, int MaxRounds, int MaxTokens, Action<int> OnTokens);
+    IReadOnlyList<string> Names, int Limit, int MaxRounds, int MaxTokens, Action<int> OnTokens,
+    IReadOnlyList<ToolStep>? Steps = null, Func<IReadOnlyList<ToolStep>, Task>? OnStep = null);
 
 /// <param name="Stopped">It had to stop before it said it had finished: "rounds" or "tokens".</param>
 public sealed record AgentFinished(string Text, int Tokens, string? Stopped = null);
@@ -58,7 +62,8 @@ public static class AgentLoop
 
     public static async Task<AgentFinished> RunAsync(AgentWork work, CancellationToken ct)
     {
-        var steps = new List<ToolStep>();
+        var steps = (work.Steps ?? []).ToList();
+        Task Stepped() => work.OnStep?.Invoke(steps.ToList()) ?? Task.CompletedTask;
         var repeated = new Dictionary<string, int>();
         var tokens = 0;
         for (var round = 1; ; round++)
@@ -68,7 +73,7 @@ public static class AgentLoop
             var reply = await work.Send(new ToolUse { Tools = work.Names, Steps = steps.ToList(), Last = stopped is not null });
             ct.ThrowIfCancellationRequested();
             tokens += reply.Tokens;
-            work.OnTokens(tokens);
+            work.OnTokens(reply.Tokens);
             if (stopped is not null)
             {
                 return new AgentFinished(reply.Answer, tokens, stopped);
@@ -82,6 +87,7 @@ public static class AgentLoop
                     return new AgentFinished(reply.Answer, tokens);
                 }
                 steps.Add(new ToolStep(reply.Answer, [check], [new CallResult(check.Id, found)]));
+                await Stepped();
                 continue;
             }
             var room = Math.Max(MinRoom, (int)(work.Limit * 0.4 / calls.Count));
@@ -97,6 +103,7 @@ public static class AgentLoop
                     : $"{text}\n(You have done exactly this {times} times with the same result: try something else, or finish and explain.)"));
             }
             steps.Add(new ToolStep(reply.Answer, calls, results));
+            await Stepped();
         }
     }
 }

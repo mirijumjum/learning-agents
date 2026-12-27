@@ -13,6 +13,11 @@
     GET  /v1/jobs/{id}                status, progress and result
     POST /v1/jobs/{id}/cancel         stop a queued or running job
     GET  /v1/jobs/{id}/artifacts.zip  task.txt, report.txt and the project
+    GET  /v1/usage                    the tokens you have used
+    GET  /v1/usage/team               those of everybody: only managers
+    GET  /v1/team                     the rules and commands the team shares
+    PUT  /v1/team/{kind}/{name}       adds or changes one
+    DELETE /v1/team/{kind}/{name}
 
 Who may call it: devfactory.auth. Which models answer: devfactory.backends.
 Jobs run one at a time; assistant requests run alongside them, a few at a time.
@@ -29,13 +34,16 @@ import logging
 from aiohttp import web
 
 from devfactory import assist, project_guide
-from devfactory.agents import ClientFactory
-from devfactory.auth import CALLER, auth_kind, authentication, json_error
+from devfactory.agents import ClientFactory, Meter
+from devfactory.auth import CALLER, auth_kind, authentication, is_manager, json_error
 from devfactory.backends import create_client_factory
 from devfactory.config import ConfigError, Settings, parse_languages
 from devfactory.errors import describe_failure
+from devfactory.files import AssistError
 from devfactory.jobs import FINISHED, JobQueue, JobStore, zip_job
 from devfactory.signin import CompanySignIn, SignInUnavailable
+from devfactory.team import NotYours, TeamLibrary
+from devfactory.usage import ACTIVITIES, UsageLog, as_csv, parse_range
 
 log = logging.getLogger("devfactory")
 
@@ -59,7 +67,7 @@ async def read_json(request: web.Request) -> dict:
 def features(settings: Settings) -> list[str]:
     """What this server can do, for the IDEs."""
     optional = {"tools": settings.tools, "agent": settings.tools and settings.agent}
-    return ["ask_stream", "project_guide", *(name for name, on in optional.items() if on)]
+    return ["ask_stream", "project_guide", "usage", "team", "agent_plan", *(name for name, on in optional.items() if on)]
 
 
 class GeneralApi:
@@ -106,6 +114,7 @@ class GeneralApi:
         caller, models = request[CALLER], self.settings.models
         return web.json_response({
             "user": caller.name,
+            "manager": is_manager(self.settings, caller),
             "auth": caller.auth,
             "mode": self.settings.mode,
             "models": {"strong": models.strong, "fast": models.fast},
@@ -115,8 +124,10 @@ class GeneralApi:
 class AssistApi:
     """The assistant of the IDEs: answered within the same call."""
 
-    def __init__(self, settings: Settings, client_factory: ClientFactory) -> None:
+    def __init__(self, settings: Settings, client_factory: ClientFactory, usage: UsageLog, team: TeamLibrary) -> None:
         self.settings = settings
+        self.usage = usage
+        self.team = team
         self.client_factory = client_factory
         self.slots = asyncio.Semaphore(max(1, settings.assist_concurrency))
 
@@ -131,9 +142,9 @@ class AssistApi:
         ]
 
     async def ask(self, request: web.Request) -> web.Response:
-        async def answer(settings: Settings, factory: ClientFactory, body: dict) -> tuple[dict, int]:
-            text, tokens = await assist.ask(settings, factory, body)
-            return {"answer": text, "tokens": tokens}, tokens
+        async def answer(settings: Settings, factory: ClientFactory, body: dict, meter: Meter) -> dict:
+            text, tokens = await assist.ask(settings, factory, body, meter)
+            return {"answer": text, "tokens": tokens}
 
         return await self._answer(request, "ask", answer)
 
@@ -161,7 +172,8 @@ class AssistApi:
         """
         if not self.settings.enabled:
             return json_error(503, SWITCHED_OFF)
-        body = await read_json(request)
+        body = self._with_rules(await read_json(request))
+        kind = "agent" if agent else "ask"
         try:
             stream = assist.AskStream(self.settings, self.client_factory, body, agent=agent)
         except Exception as exc:
@@ -178,36 +190,53 @@ class AssistApi:
                     await send({"delta": piece})
                 end = {"calls": [dataclasses.asdict(call) for call in stream.calls]} if stream.calls else {"done": True}
                 await send({**end, "tokens": stream.meter.used})
-                log.info("assist %s (stream) by %s: %d tokens", "agent" if agent else "ask", request[CALLER].name, stream.meter.used)
+                log.info("assist %s (stream) by %s: %d tokens", kind, request[CALLER].name, stream.meter.used)
             except (ConnectionResetError, asyncio.CancelledError):
                 raise  # the IDE went away
             except Exception as exc:
                 status, message = self._failure(exc, "ask")
                 await send({"error": message, "status": status})
+            finally:
+                self._count(request, kind, body, stream.meter)
         await response.write_eof()
         return response
 
     async def _answer(self, request: web.Request, name: str, action) -> web.Response:
         if not self.settings.enabled:
             return json_error(503, SWITCHED_OFF)
-        body = await read_json(request)
+        body, meter = self._with_rules(await read_json(request)), Meter(self.settings.max_tokens_per_job)
         try:
             async with self.slots:
-                result, tokens = await action(self.settings, self.client_factory, body)
+                result = await action(self.settings, self.client_factory, body, meter)
         except Exception as exc:
             return json_error(*self._failure(exc, name))
-        log.info("assist %s by %s: %d files, %d tokens", name, request[CALLER].name, len(body.get("files") or []), tokens)
+        finally:
+            kind = body.get("kind") if name == "propose" else name
+            self._count(request, kind if kind in (*assist.KINDS, name) else "edit", body, meter)
+        log.info("assist %s by %s: %d files, %d tokens", name, request[CALLER].name, len(body.get("files") or []), meter.used)
         return web.json_response(result)
 
     @staticmethod
     def _as_dict(action):
         """Adapts an action that returns a dataclass with its tokens."""
 
-        async def run(settings: Settings, factory: ClientFactory, body: dict) -> tuple[dict, int]:
-            result = await action(settings, factory, body)
-            return dataclasses.asdict(result), result.tokens
+        async def run(settings: Settings, factory: ClientFactory, body: dict, meter: Meter) -> dict:
+            return dataclasses.asdict(await action(settings, factory, body, meter))
 
         return run
+
+    def _with_rules(self, body: dict) -> dict:
+        """The request with the team's rules for its project, unless it goes without them."""
+        project = body.get("project")
+        rules = self.team.rules_for(project if isinstance(project, str) else "") if body.get("team_rules") is not False else ""
+        return {**body, assist.RULES: rules}
+
+    def _count(self, request: web.Request, kind: str, body: dict, meter: Meter) -> None:
+        if not meter.used:
+            return
+        activity = body.get("activity")
+        kind, message = ACTIVITIES.get(activity, (kind, True)) if isinstance(activity, str) else (kind, True)
+        self.usage.add(request[CALLER].name, kind, meter.used, int(message and not body.get("steps")))
 
     @staticmethod
     def _failure(exc: Exception, name: str) -> tuple[int, str]:
@@ -215,6 +244,73 @@ class AssistApi:
         if status >= 500:
             log.error("assist %s failed", name, exc_info=exc)
         return status, message
+
+
+class UsageApi:
+    """What each person has used. Only managers see the others."""
+
+    def __init__(self, settings: Settings, usage: UsageLog) -> None:
+        self.settings = settings
+        self.usage = usage
+
+    def routes(self) -> list[web.RouteDef]:
+        return [web.get("/v1/usage", self.mine), web.get("/v1/usage/team", self.everybody)]
+
+    async def mine(self, request: web.Request) -> web.Response:
+        return self._report(request, request[CALLER].name)
+
+    async def everybody(self, request: web.Request) -> web.Response:
+        if not is_manager(self.settings, request[CALLER]):
+            return json_error(403, "Only the managers of this server can see what the team uses.")
+        return self._report(request, None)
+
+    def _report(self, request: web.Request, user: str | None) -> web.Response:
+        try:
+            report = self.usage.report(*parse_range(request.query), user)
+        except AssistError as exc:
+            return json_error(400, str(exc))
+        if user is None and request.query.get("format") == "csv":
+            return web.Response(text=as_csv(report), content_type="text/csv", charset="utf-8")
+        return web.json_response(report)
+
+
+class TeamApi:
+    """The rules and commands the team shares."""
+
+    def __init__(self, settings: Settings, team: TeamLibrary) -> None:
+        self.settings = settings
+        self.team = team
+
+    def routes(self) -> list[web.RouteDef]:
+        one = "/v1/team/{kind}/{name}"
+        return [web.get("/v1/team", self.list), web.put(one, self.save), web.delete(one, self.delete)]
+
+    async def list(self, request: web.Request) -> web.Response:
+        caller = request[CALLER]
+        manager = is_manager(self.settings, caller)
+        return web.json_response({"items": [
+            {**dataclasses.asdict(item), "editable": manager or item.author == caller.name} for item in self.team.all()
+        ]})
+
+    async def save(self, request: web.Request) -> web.Response:
+        body = await read_json(request)
+        return self._change(request, lambda kind, name, user, manager: self.team.save(kind, name, body, user, manager=manager))
+
+    async def delete(self, request: web.Request) -> web.Response:
+        return self._change(request, lambda kind, name, user, manager: self.team.delete(kind, name, user, manager=manager))
+
+    def _change(self, request: web.Request, action) -> web.Response:
+        caller, kind, name = request[CALLER], request.match_info["kind"], request.match_info["name"]
+        try:
+            done = action(kind, name, caller.name, is_manager(self.settings, caller))
+        except AssistError as exc:
+            return json_error(400, str(exc))
+        except NotYours as exc:
+            return json_error(403, str(exc))
+        if not done:
+            return json_error(404, "It is no longer there.")
+        log.info("team %s %s: %s by %s", kind, name, "deleted" if request.method == "DELETE" else "saved", caller.name)
+        return web.json_response({"ok": True})
 
 
 class JobsApi:
@@ -291,7 +387,8 @@ def create_app(settings: Settings) -> web.Application:
     client_factory = create_client_factory(settings)
     sign_in = CompanySignIn(settings.sign_in) if settings.sign_in.enabled else None
     store = JobStore(settings.data_dir)
-    queue = JobQueue(settings, client_factory, store)
+    usage, team = UsageLog(settings.data_dir), TeamLibrary(settings.data_dir)
+    queue = JobQueue(settings, client_factory, store, usage)
 
     async def job_worker(app: web.Application):
         queue.recover()
@@ -300,10 +397,13 @@ def create_app(settings: Settings) -> web.Application:
         worker.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await worker
+        usage.close()
 
     app = web.Application(middlewares=[authentication(settings, sign_in)], client_max_size=settings.max_request_bytes)
     app.add_routes(GeneralApi(settings, sign_in, queue).routes())
-    app.add_routes(AssistApi(settings, client_factory).routes())
+    app.add_routes(AssistApi(settings, client_factory, usage, team).routes())
+    app.add_routes(UsageApi(settings, usage).routes())
+    app.add_routes(TeamApi(settings, team).routes())
     app.add_routes(JobsApi(settings, store, queue).routes())
     app.cleanup_ctx.append(job_worker)
     return app

@@ -2,6 +2,16 @@ using Newtonsoft.Json.Linq;
 
 namespace DevFactory.Core;
 
+/// <summary>What the developer says about a plan: yes, maybe with changes, or what they want instead.</summary>
+public sealed record PlanReply(bool Approved, IReadOnlyList<string> Steps, string Comment = "");
+
+/// <param name="Check">The command that checks the project, if there is one.</param>
+/// <param name="Changed">The copy already has changes that were never checked.</param>
+/// <param name="OnOutput">The output of the command that is running; null when it ends.</param>
+/// <param name="ApprovePlan">Shows the plan (its steps and some notes) and waits, when nothing may be done before the developer approves it.</param>
+public sealed record AgentToolsOptions(
+    string? Check, bool Changed, Action<IReadOnlyList<PlanStep>> OnPlan, Action<string, string?> OnOutput, Func<IReadOnlyList<string>, string?, Task<PlanReply>>? ApprovePlan = null);
+
 /// <summary>
 /// The tools that act, for the agent mode: they change files of its copy of the project and run commands there. The
 /// server only passes on what the model asks for (ACTING in server/src/devfactory/tools.py describes them to it).
@@ -14,25 +24,29 @@ public sealed class AgentTools
     private readonly WorkCopy copy;
     private readonly Toolbox box;
     private readonly Permissions permissions;
-    private readonly string? checkCommand;
-    private readonly Action<IReadOnlyList<PlanStep>> onPlan;
+    private readonly AgentToolsOptions options;
     private readonly string start;
+    private bool planPending;
     private string? checkedState;
 
-    private AgentTools(WorkCopy copy, Toolbox box, Permissions permissions, string? checkCommand, Action<IReadOnlyList<PlanStep>> onPlan, string start)
+    private AgentTools(WorkCopy copy, Toolbox box, Permissions permissions, AgentToolsOptions options, string start)
     {
         this.copy = copy;
         this.box = box;
         this.permissions = permissions;
-        this.checkCommand = checkCommand;
-        this.onPlan = onPlan;
+        this.options = options;
         this.start = start;
+        planPending = options.ApprovePlan is not null;
         box.Tools["edit_file"] = async (args, _, _) => await EditAsync(args);
         box.Tools["write_file"] = async (args, _, _) => await WriteAsync(args);
         box.Tools["delete_file"] = async (args, _, _) => await DeleteAsync(args);
         box.Tools["run_command"] = async (args, limit, ct) => await CommandAsync(args, limit, ct);
         box.Tools["update_plan"] = (args, _, _) => Task.FromResult<ToolResult>(Plan(args));
-        if (checkCommand is not null)
+        if (options.ApprovePlan is not null)
+        {
+            box.Tools["propose_plan"] = async (args, _, _) => await ProposeAsync(args);
+        }
+        if (options.Check is not null)
         {
             box.Tools["run_check"] = async (_, limit, ct) => await CheckAsync(limit, ct);
         }
@@ -44,13 +58,16 @@ public sealed class AgentTools
     /// <summary>The developer does not want the check to run.</summary>
     public bool CheckRefused { get; private set; }
 
-    public static async Task<AgentTools> CreateAsync(WorkCopy copy, Toolbox box, Permissions permissions, string? checkCommand, Action<IReadOnlyList<PlanStep>> onPlan) =>
-        new(copy, box, permissions, checkCommand, onPlan, await copy.StateAsync());
+    /// <summary>Something ran or changed since this was last set to false.</summary>
+    public bool Touched { get; set; }
+
+    public static async Task<AgentTools> CreateAsync(WorkCopy copy, Toolbox box, Permissions permissions, AgentToolsOptions options) =>
+        new(copy, box, permissions, options, options.Changed ? "" : await copy.StateAsync());
 
     /// <summary>Something changed and the check has not run since: it is time to try it.</summary>
     public async Task<bool> NeedsCheckAsync()
     {
-        if (checkCommand is null || CheckRefused)
+        if (options.Check is null || CheckRefused)
         {
             return false;
         }
@@ -60,6 +77,10 @@ public sealed class AgentTools
 
     public async Task AllowAsync(PermissionRequest request)
     {
+        if (planPending && request is { Chosen: false, Kind: not "note" })
+        {
+            throw new ToolException("Not yet: show your plan with propose_plan first. The developer has to approve it.");
+        }
         if (await permissions.RefusalAsync(request) is { } refusal)
         {
             throw new ToolException(refusal);
@@ -80,6 +101,7 @@ public sealed class AgentTools
         {
             copy.Write(relative, after);
         }
+        Touched = true;
         box.Forget();
         return after is null ? $"Deleted {relative}." : $"Written {relative}.";
     }
@@ -150,16 +172,17 @@ public sealed class AgentTools
 
     private async Task<string> CheckAsync(int limit, CancellationToken ct)
     {
+        var command = options.Check!;
         try
         {
-            await AllowAsync(new PermissionRequest("command", T("Run the project's check"), checkCommand!, checkCommand!, Chosen: true));
+            await AllowAsync(new PermissionRequest("command", T("Run the project's check"), command, command, Chosen: true));
         }
         catch (ToolException)
         {
             CheckRefused = true;
             throw;
         }
-        var result = await ExecuteAsync(checkCommand!, MaxMinutes, ct);
+        var result = await ExecuteAsync(command, MaxMinutes, ct);
         checkedState = await copy.StateAsync();
         Checked = result;
         return Describe(result, limit);
@@ -169,12 +192,34 @@ public sealed class AgentTools
     {
         try
         {
-            return await Check.RunAsync(command, copy.Folder, ct, TimeSpan.FromMinutes(minutes), copy.Environment, Permissions.IsCredential);
+            options.OnOutput(command, "");
+            return await Check.RunAsync(
+                command, copy.Folder, ct, TimeSpan.FromMinutes(minutes), copy.Environment, Permissions.IsCredential, output => options.OnOutput(command, output));
         }
         finally
         {
+            Touched = true;
+            options.OnOutput(command, null);
             box.Forget();
         }
+    }
+
+    private async Task<string> ProposeAsync(JObject arguments)
+    {
+        var steps = arguments.Texts("steps").Select(s => s.Trim()).Where(s => s.Length > 0).Take(20).ToList();
+        if (steps.Count == 0)
+        {
+            throw new ToolException("\"steps\" is missing.");
+        }
+        var reply = await options.ApprovePlan!(steps, arguments.Text("notes"));
+        planPending = !reply.Approved;
+        if (!reply.Approved)
+        {
+            return $"The developer wants another plan.{(reply.Comment.Length > 0 ? $" They say: {reply.Comment}" : "")} Show the new one with propose_plan.";
+        }
+        options.OnPlan(reply.Steps.Select(text => new PlanStep(text, "pending")).ToList());
+        var approved = reply.Steps.SequenceEqual(steps) ? "The developer approves the plan." : "The developer approves the plan with changes. Follow it like this:";
+        return $"{approved}\n{string.Join("\n", reply.Steps.Select((step, i) => $"{i + 1}. {step}"))}";
     }
 
     private string Plan(JObject arguments)
@@ -188,7 +233,7 @@ public sealed class AgentTools
         {
             throw new ToolException("\"steps\" is missing.");
         }
-        onPlan(steps);
+        options.OnPlan(steps);
         return "Shown.";
     }
 

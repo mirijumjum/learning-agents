@@ -32,10 +32,10 @@ public sealed class Jobs(Controller host)
         Current = null;
     }
 
-    public async Task StartAsync(IDevFactoryApi client, string prompt, CancellationToken ct)
+    public async Task StartAsync(IDevFactoryApi client, string prompt, ChatTask task)
     {
-        var job = await client.CreateJobAsync(new JobRequest(prompt, host.Settings.LanguageList()), ct);
-        host.Reply(new Entry { Role = "assistant", Kind = "job", Job = job.Id, Prompt = prompt });
+        var job = await client.CreateJobAsync(new JobRequest(prompt, host.Settings.LanguageList()), task.Ct);
+        task.Reply(new Entry { Role = "assistant", Kind = "job", Job = job.Id, Prompt = prompt });
         _ = WatchAsync(job.Id);
     }
 
@@ -96,11 +96,11 @@ public sealed class Jobs(Controller host)
         {
             return;
         }
-        await host.WithBusyAsync(T("Downloading the result…"), async ct =>
+        await host.Tasks.RunAsync(T("Downloading the result…"), async task =>
         {
-            var bytes = await (await host.Connection.EnsureAsync()).DownloadArtifactsAsync(job.Id, ct);
+            var bytes = await (await host.Connection.EnsureAsync()).DownloadArtifactsAsync(job.Id, task.Ct);
             File.WriteAllBytes(target, bytes);
-            host.Say(T("Saved to {0}.", target));
+            task.Say(T("Saved to {0}.", target));
             OfferFolder(target);
         });
     }
@@ -113,11 +113,11 @@ public sealed class Jobs(Controller host)
         }
     }
 
-    public Task ListAsync() => host.WithBusyAsync(T("Loading your tasks…"), async ct =>
+    public Task ListAsync() => host.Tasks.RunAsync(T("Loading your tasks…"), async task =>
     {
-        var jobs = (await (await host.Connection.EnsureAsync()).ListJobsAsync(ct)).Jobs;
+        var jobs = (await (await host.Connection.EnsureAsync()).ListJobsAsync(task.Ct)).Jobs;
         List = jobs.Take(15).ToList();
-        host.Say(jobs.Count > 0 ? "" : T("You have no tasks on the server."));
+        task.Say(jobs.Count > 0 ? "" : T("You have no tasks on the server."));
     });
 
     private string Describe(Job job) => job.Status switch

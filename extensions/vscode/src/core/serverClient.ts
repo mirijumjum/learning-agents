@@ -1,6 +1,6 @@
 import { t } from "./i18n";
 import type {
-  AgentRequest, AskRequest, AskResponse, GuidePart, GuideRequest, Job, JobRequest, JobSummary, Proposal, ProposeRequest, Review, ReviewRequest, ServerInfo, ToolCall, WhoAmI,
+  AgentRequest, AskRequest, AskResponse, GuidePart, GuideRequest, Job, JobRequest, JobSummary, Proposal, ProposeRequest, Review, ReviewRequest, ServerInfo, TeamItem, ToolCall, UsageReport, WhoAmI,
 } from "./models";
 
 export class ApiError extends Error {
@@ -36,6 +36,13 @@ export interface DevFactoryApi {
   review(request: ReviewRequest, signal?: AbortSignal): Promise<Review>;
   /** Writes a part of the project guide (servers with "project_guide"). */
   writeGuide(request: GuideRequest, signal?: AbortSignal): Promise<GuidePart>;
+  /** The tokens used between two days (2026-01-31): one's own, or everybody's for the managers (servers with "usage"). */
+  usage(from: string, to: string, everybody: boolean, signal?: AbortSignal): Promise<UsageReport>;
+  /** The rules and commands of the team (servers with "team"). */
+  team(signal?: AbortSignal): Promise<{ items: TeamItem[] }>;
+  /** Adds one (`isNew`: there must be none with that name) or changes it. */
+  saveTeamItem(item: Pick<TeamItem, "kind" | "name" | "text" | "project" | "mode">, isNew: boolean): Promise<unknown>;
+  deleteTeamItem(kind: string, name: string): Promise<unknown>;
   createJob(request: JobRequest, signal?: AbortSignal): Promise<JobSummary>;
   listJobs(signal?: AbortSignal): Promise<{ jobs: JobSummary[] }>;
   getJob(id: string, signal?: AbortSignal): Promise<Job>;
@@ -168,6 +175,22 @@ export class ServerClient implements DevFactoryApi {
     return this.json("POST", "v1/assist/guide", request, signal);
   }
 
+  usage(from: string, to: string, everybody: boolean, signal?: AbortSignal): Promise<UsageReport> {
+    return this.json("GET", `v1/usage${everybody ? "/team" : ""}?${new URLSearchParams({ from, to })}`, undefined, signal);
+  }
+
+  team(signal?: AbortSignal): Promise<{ items: TeamItem[] }> {
+    return this.json("GET", "v1/team", undefined, signal);
+  }
+
+  saveTeamItem({ kind, name, text, project, mode }: Pick<TeamItem, "kind" | "name" | "text" | "project" | "mode">, isNew: boolean): Promise<unknown> {
+    return this.json("PUT", teamPath(kind, name), { text, project, mode, new: isNew }, undefined);
+  }
+
+  deleteTeamItem(kind: string, name: string): Promise<unknown> {
+    return this.json("DELETE", teamPath(kind, name), undefined, undefined);
+  }
+
   createJob(request: JobRequest, signal?: AbortSignal): Promise<JobSummary> {
     return this.json("POST", "v1/jobs", request, signal);
   }
@@ -240,6 +263,8 @@ export class ServerClient implements DevFactoryApi {
     }
   }
 }
+
+const teamPath = (kind: string, name: string) => `v1/team/${encodeURIComponent(kind)}/${encodeURIComponent(name)}`;
 
 async function readError(response: Response): Promise<{ message: string; signIn: boolean }> {
   const text = await response.text().catch(() => "");

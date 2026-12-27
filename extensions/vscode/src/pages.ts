@@ -1,0 +1,184 @@
+// The pages of the panel besides the chat: the rules and commands of the team, and the tokens used. Both live on
+// the server.
+import * as path from "node:path";
+import * as vscode from "vscode";
+import type { Connection } from "./connection";
+import type { ContextFiles } from "./contextFiles";
+import { t } from "./core/i18n";
+import type { TeamItem, UsageReport } from "./core/models";
+import { cleanName, commandsFor, expandCommand } from "./core/team";
+import { dayRange, thisMonth, usageCsv } from "./core/usage";
+import { projectName } from "./core/workspace";
+import { Host, describe } from "./host";
+
+export type PageId = "team" | "usage";
+
+/** What others may have changed on the server is read again after this. */
+const FRESH_MS = 60_000;
+
+export class Pages {
+  private open: PageId | undefined;
+  private loading = false;
+  private error = "";
+  private items: TeamItem[] = [];
+  private readAt = 0;
+  private project = "";
+  private range = thisMonth();
+  /** The managers see everybody's first. */
+  private everybody = true;
+  private report: UsageReport | undefined;
+  /** The last question to the server: an answer to an earlier one is not shown. */
+  private asked = 0;
+
+  constructor(private readonly host: Host, private readonly connection: Connection, private readonly context: ContextFiles) {}
+
+  private has(feature: PageId): boolean {
+    return Boolean(this.connection.info?.features?.includes(feature));
+  }
+
+  private get isManager(): boolean {
+    return Boolean(this.connection.who?.manager);
+  }
+
+  /** Another server or another person: nothing of the one before is kept. */
+  reset(): void {
+    this.items = [];
+    this.readAt = 0;
+    this.report = undefined;
+    this.asked++;
+    this.loading = false;
+    if (this.open && this.connection.client && this.has(this.open)) {
+      void this.show(this.open);
+    } else {
+      this.open = undefined;
+      void this.refreshCommands();
+    }
+  }
+
+  async show(page: string): Promise<void> {
+    this.open = page === "team" || page === "usage" ? page : undefined;
+    this.error = "";
+    if (this.open) {
+      await this.load(this.open === "team" ? () => this.readTeam() : () => this.readUsage());
+    } else {
+      this.host.notify();
+    }
+  }
+
+  /** Runs something of the open page: what goes wrong is said there. */
+  private async load(action: () => Promise<void>): Promise<boolean> {
+    this.loading = true;
+    this.error = "";
+    this.host.notify();
+    try {
+      await action();
+      return true;
+    } catch (error) {
+      this.error = describe(error);
+      return false;
+    } finally {
+      this.loading = false;
+      this.host.notify();
+    }
+  }
+
+  // --- Rules and commands ------------------------------------------------------------------------
+  private async readTeam(): Promise<void> {
+    const client = await this.host.ensureConnected();
+    const { items } = await client.team();
+    this.items = items;
+    this.readAt = Date.now();
+    const root = this.context.anyRoot;
+    this.project = root ? await projectName(root) : "";
+  }
+
+  /** The commands to suggest, read again now and then. It never bothers with an error: there is just nothing to suggest. */
+  async refreshCommands(): Promise<void> {
+    if (this.has("team") && this.connection.who && Date.now() - this.readAt > FRESH_MS) {
+      this.readAt = Date.now();
+      await this.readTeam().catch(() => undefined);
+      this.host.notify();
+    }
+  }
+
+  /** The message that "/name ..." stands for, or undefined if it is not a command of the team. */
+  async command(text: string): Promise<{ mode: string; text: string } | undefined> {
+    await this.refreshCommands();
+    return expandCommand(text, commandsFor(this.items, this.project));
+  }
+
+  /** Returns true if it was saved. */
+  async save(item: { kind: string; name: string; text: string; mode: string; here: boolean }, isNew: boolean): Promise<boolean> {
+    const name = isNew ? cleanName(item.name) : item.name;
+    return this.load(async () => {
+      if (!name || !item.text.trim()) {
+        throw new Error(t("Write a name and a text."));
+      }
+      if (item.here && !this.project) {
+        throw new Error(t("Open a folder or a file of the repository first."));
+      }
+      const kind = item.kind === "command" ? "command" : "rule";
+      // Changing the text of one of another project does not move it to this one.
+      const before = isNew ? undefined : this.items.find((i) => i.kind === kind && i.name === name);
+      const project = item.here ? before?.project || this.project : "";
+      const client = await this.host.ensureConnected();
+      await client.saveTeamItem({ kind, name, text: item.text.trim(), project, mode: kind === "command" ? item.mode : "" }, isNew);
+      await this.readTeam();
+    });
+  }
+
+  async remove(kind: string, name: string): Promise<void> {
+    const yes = t("Delete");
+    const question = kind === "command" ? t("Delete the command /{0}?", name) : t("Delete the rule {0}?", name);
+    if ((await vscode.window.showWarningMessage(question, { modal: true, detail: t("It is deleted for the whole team.") }, yes)) === yes) {
+      await this.load(async () => {
+        await (await this.host.ensureConnected()).deleteTeamItem(kind, name);
+        await this.readTeam();
+      });
+    }
+  }
+
+  // --- Usage -------------------------------------------------------------------------------------
+  private async readUsage(): Promise<void> {
+    const asked = ++this.asked;
+    const client = await this.host.ensureConnected();
+    const report = await client.usage(this.range.from, this.range.to, this.everybody && this.isManager);
+    if (asked === this.asked) {
+      this.report = report;
+    }
+  }
+
+  async setUsage(from: string, to: string, everybody: boolean): Promise<void> {
+    this.range = dayRange(from, to) ?? this.range;
+    this.everybody = everybody;
+    await this.load(() => this.readUsage());
+  }
+
+  async saveUsage(): Promise<void> {
+    const { report } = this;
+    if (!report?.users) {
+      return;
+    }
+    const folder = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? "";
+    const target = await vscode.window.showSaveDialog({
+      defaultUri: vscode.Uri.file(path.join(folder, `patogramer-${report.from}-${report.to}.csv`)), filters: { CSV: ["csv"] },
+    });
+    if (target) {
+      await this.load(async () => {
+        await vscode.workspace.fs.writeFile(target, Buffer.from(`\ufeff${usageCsv(report)}`)); // the mark tells Excel that it is UTF-8
+      });
+    }
+  }
+
+  // --- For the panel -----------------------------------------------------------------------------
+  view() {
+    const page = this.open && { id: this.open, loading: this.loading, error: this.error };
+    return {
+      pages: { team: this.has("team"), usage: this.has("usage") },
+      commands: commandsFor(this.items, this.project).map(({ name, text, mode }) => ({ name, mode, hint: text.split("\n")[0].slice(0, 120) })),
+      page: this.open === "team" ? { ...page, items: this.items, project: this.project }
+        : this.open === "usage" ? { ...page, ...this.range, manager: this.isManager, everybody: this.everybody && this.isManager, report: this.report }
+        : undefined,
+    };
+  }
+}

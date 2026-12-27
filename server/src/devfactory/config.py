@@ -103,6 +103,11 @@ class Env:
             raise ConfigError(f"{name} must be one of: {', '.join(options)}")
         return value
 
+    def items(self, name: str, default: str = "", *, lower: bool = False) -> tuple[str, ...]:
+        """Several values separated by commas."""
+        text = self.text(name, default)
+        return tuple(item.strip() for item in (text.lower() if lower else text).split(",") if item.strip())
+
     def flag(self, name: str, default: bool) -> bool:
         return self.text(name, str(default)).lower() in ("1", "true", "yes")
 
@@ -235,6 +240,7 @@ class Settings:
     reasoning_effort: str = ""  # optional, e.g. "none" to skip "thinking" on some local models
     # Who can use the server
     sign_in: SignInSettings = SignInSettings()
+    managers: tuple[str, ...] = ()  # the e-mails of who may see everybody's usage
     api_token: str = field(default="", repr=False)  # for GitHub Actions and the command line
     # Where it listens and keeps its data
     host: str = "127.0.0.1"
@@ -274,6 +280,7 @@ class Settings:
             local=LocalSettings.from_env(env),
             reasoning_effort=env.text("DEVFACTORY_REASONING_EFFORT"),
             sign_in=SignInSettings.from_env(env),
+            managers=env.items("DEVFACTORY_MANAGERS", lower=True),
             api_token=env.text("DEVFACTORY_API_TOKEN"),
             host=env.text("DEVFACTORY_HOST", cls.host),
             port=env.number("DEVFACTORY_PORT", cls.port),
@@ -283,7 +290,7 @@ class Settings:
             max_request_bytes=env.number("DEVFACTORY_MAX_REQUEST_BYTES", cls.max_request_bytes),
             max_context_chars=env.number("DEVFACTORY_MAX_CONTEXT_CHARS", cls.max_context_chars),
             agent=env.flag("DEVFACTORY_AGENT", cls.agent),
-            mcp_allowed=tuple(filter(None, (item.strip() for item in env.text("DEVFACTORY_MCP_ALLOWED", "*").split(",")))),
+            mcp_allowed=env.items("DEVFACTORY_MCP_ALLOWED", "*"),
             tools=env.flag("DEVFACTORY_TOOLS", cls.tools),
             guide_chars=env.number("DEVFACTORY_GUIDE_CHARS", cls.guide_chars),
             max_output_tokens=env.number("DEVFACTORY_MAX_OUTPUT_TOKENS", cls.max_output_tokens),
@@ -315,6 +322,8 @@ class Settings:
     def check_server(self) -> None:
         """Refuse to start half configured, or to expose an unsafe server to the network."""
         self.sign_in.check()
+        if self.managers and not self.sign_in.enabled:
+            raise ConfigError("DEVFACTORY_MANAGERS needs the company sign-in: without it nobody has an e-mail address.")
         if self.guide_chars < MIN_GUIDE_CHARS:
             raise ConfigError(f"DEVFACTORY_GUIDE_CHARS must be {MIN_GUIDE_CHARS} or more.")
         if self.listens_only_here:

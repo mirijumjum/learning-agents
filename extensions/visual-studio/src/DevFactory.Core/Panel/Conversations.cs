@@ -15,70 +15,66 @@ public sealed class Conversations(Controller host)
         return entry;
     }
 
-    public async Task NewAsync()
+    public Task NewAsync()
     {
-        await host.DropLiveAsync();
         History.NewThread();
+        return OpenedAsync();
+    }
+
+    public Task OpenAsync(string id) => History.SwitchTo(id) ? OpenedAsync() : Task.CompletedTask;
+
+    /// <summary>Another chat is on screen: with its own changes in the files.</summary>
+    private async Task OpenedAsync()
+    {
+        host.Jobs.List = null;
         host.Notify();
+        await host.Proposals.ChatOpenedAsync();
     }
 
     /// <summary>Deletes a conversation (the open one by default), with a way back in the notice.</summary>
     public async Task RemoveAsync(string? id = null)
     {
         id ??= History.Current.Id;
-        if (host.IsBusy)
+        if (host.Tasks.IsBusy(id))
         {
-            host.TellBusy();
+            host.Tasks.TellBusy();
             return;
         }
-        await host.DropLiveAsync(id);
+        await host.Proposals.DropAsync(id);
         var history = History;
         if (history.Remove(id) is { Entries.Count: > 0 } deleted)
         {
             OfferUndo(history, deleted);
         }
-        host.Notify();
+        await OpenedAsync();
     }
 
     private async void OfferUndo(ChatHistory history, ChatThread deleted)
     {
-        if (await host.Ide.NoticeAsync(T("Chat “{0}” deleted.", Title(deleted)), T("Undo")))
+        if (await host.Ide.NoticeAsync(T("Chat “{0}” deleted.", TitleOf(deleted)), T("Undo")))
         {
             history.Restore(deleted);
-            host.Notify();
+            await OpenedAsync();
         }
     }
 
-    private static string Title(ChatThread thread) => thread.Title.Length > 0 ? thread.Title : T("(empty)");
-
-    /// <summary>An answer arrived in a conversation that is not open: says so, with a way to go to it.</summary>
-    public async void AnnounceReply(ChatHistory history, string id)
-    {
-        if (history != History || id == history.Current.Id || history.List.FirstOrDefault(t => t.Id == id) is not { } thread)
-        {
-            return;
-        }
-        if (await host.Ide.NoticeAsync(T("The answer is in the chat “{0}”.", Title(thread)), T("Open the chat")) && history.SwitchTo(id))
-        {
-            host.Notify();
-        }
-    }
+    public static string TitleOf(ChatThread thread) => thread.Title.Length > 0 ? thread.Title : T("(empty)");
 
     /// <summary>True if everything was deleted.</summary>
     public async Task<bool> ClearAsync()
     {
-        if (host.IsBusy)
+        if (host.Tasks.AnyBusy)
         {
-            host.TellBusy();
+            host.Tasks.TellBusy();
             return false;
         }
         if (!await host.Ide.ConfirmAsync(T("Delete every Patogramer conversation of this workspace?"), "", T("Clear")))
         {
             return false;
         }
-        await host.DropLiveAsync();
+        await host.Proposals.DropAsync();
         History.Clear();
-        host.Notify();
+        await OpenedAsync();
         return true;
     }
 
@@ -92,7 +88,7 @@ public sealed class Conversations(Controller host)
             [
                 new PickItem(New, $"+ {T("New conversation")}"),
                 .. History.List.Select(t => new PickItem(
-                    t.Id, $"{(t.Id == History.Current.Id ? "● " : "")}{Title(t)}", $"{T("{0} message(s)", t.Entries.Count)} · {ChatHistory.LocalTime(t.Updated)}", CanEdit: true)),
+                    t.Id, $"{(t.Id == History.Current.Id ? "● " : "")}{TitleOf(t)}", $"{T("{0} message(s)", t.Entries.Count)} · {ChatHistory.LocalTime(t.Updated)}", CanEdit: true)),
                 new PickItem(All, T("Delete every conversation…")),
             ];
             var chosen = await host.Ide.PickOneAsync(
@@ -126,8 +122,7 @@ public sealed class Conversations(Controller host)
             }
             else
             {
-                History.SwitchTo(item.Id);
-                host.Notify();
+                await OpenAsync(item.Id);
             }
             return;
         }
@@ -140,13 +135,12 @@ public sealed class Conversations(Controller host)
         var chosen = await host.Ide.PickOneAsync(T("Search the Patogramer conversations"), T("Words to look for"), text =>
         {
             found = History.Search(text).ToDictionary(m => m.Entry.Id);
-            return found.Values.Select(m => new PickItem(m.Entry.Id, m.Snippet, $"{Title(m.Thread)} · {ChatHistory.LocalTime(m.Entry.Time)}")).ToList();
+            return found.Values.Select(m => new PickItem(m.Entry.Id, m.Snippet, $"{TitleOf(m.Thread)} · {ChatHistory.LocalTime(m.Entry.Time)}")).ToList();
         });
         if (chosen is var (item, _) && found.TryGetValue(item.Id, out var match))
         {
-            History.SwitchTo(match.Thread.Id);
             focus = match.Entry.Id;
-            host.Notify();
+            await OpenAsync(match.Thread.Id);
             host.Ide.ShowPanel();
         }
     }

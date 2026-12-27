@@ -1,6 +1,6 @@
 # DevFactory server — Installation and operation manual
 
-*Version 0.7.0 · [Versión en español](manual.es.md)*
+*Version 0.8.0 · [Versión en español](manual.es.md)*
 
 The DevFactory server runs the agents that the VS Code and Visual Studio extensions use. It receives a
 question or an instruction together with some files, calls a language model and returns an answer, a proposal
@@ -257,7 +257,20 @@ expired and that the e-mail belongs to one of the allowed domains. It stores nei
 Each developer sees only their own tasks. Whoever leaves the company loses access when their account is closed,
 at the latest when their current token expires (usually an hour).
 
-### 4.4 Programs that cannot sign in
+### 4.4 The managers
+
+A manager sees in their extension how much each person has used and on which tasks, and can change or delete the rules and
+commands others have written. Set their e-mails, separated by commas, and apply the settings:
+
+```ini
+DEVFACTORY_MANAGERS=ana@company.com,luis@company.com
+```
+
+Everybody else sees only their own usage. On a server with neither sign-in nor token (the one on your PC), it is you. The
+server keeps, per day, person and kind of task, the number of messages and tokens; never what is asked nor the code.
+Tell the team that this is recorded with their e-mail.
+
+### 4.5 Programs that cannot sign in
 
 GitHub Actions and the command line use `DEVFACTORY_API_TOKEN`, which `install.sh` generates. Whoever has it can
 use the server and see everybody's tasks: do not hand it out to the developers.
@@ -323,6 +336,7 @@ On a server they go in `config/devfactory.env`; on your PC, in `server/.env`. Af
 | `DEVFACTORY_SIGNIN_ISSUER` | | Address of the identity service. Empty = no sign-in |
 | `DEVFACTORY_SIGNIN_CLIENT_ID` | | Id of the registered application |
 | `DEVFACTORY_SIGNIN_EMAIL_DOMAINS` | | Allowed e-mail domains, separated by commas |
+| `DEVFACTORY_MANAGERS` | | E-mails of the managers, separated by commas ([section 4.4](#44-the-managers)) |
 | `DEVFACTORY_SIGNIN_REDIRECT_URI` | `http://127.0.0.1:51789/callback` | Must match the application's |
 | `DEVFACTORY_SIGNIN_SCOPES` | `openid email profile offline_access` | Without `offline_access`, people sign in again each time the token expires |
 
@@ -333,7 +347,7 @@ On a server they go in `config/devfactory.env`; on your PC, in `server/.env`. Af
 | `DEVFACTORY_ENABLED` | `true` | `false` rejects new work without stopping the server |
 | `DEVFACTORY_API_TOKEN` | | Token for the runner and the command line; 24 characters or more. `install.sh` generates it |
 | `DEVFACTORY_HOST`, `DEVFACTORY_PORT` | `127.0.0.1`, `8080` | Listening address. Docker sets its own |
-| `DEVFACTORY_DATA_DIR` | `workspace/devfactory` | Folder of the full tasks. In Docker, `DEVFACTORY_DATA` in `.env` |
+| `DEVFACTORY_DATA_DIR` | `workspace/devfactory` | Folder of the full tasks, the usage (`usage.db`) and the team's rules (`team.json`). In Docker, `DEVFACTORY_DATA` in `.env` |
 | `DEVFACTORY_ASSIST_CONCURRENCY` | `4` | Assistant requests at the same time. With a local model, no more than it can take |
 | `DEVFACTORY_MAX_REQUEST_BYTES` | `4000000` | Largest request |
 | `DEVFACTORY_MAX_CONTEXT_CHARS` | `400000` | Characters of all the files in a request |
@@ -391,6 +405,7 @@ Installing the server also gives you the `devfactory` command:
 |---|---|
 | `devfactory check` | Tries the settings for real: the sign-in, each model and the tools |
 | `devfactory serve` | Starts the server |
+| `devfactory usage` | What each person has used, from this server's data. `--from`, `--to` and `--csv` |
 | `devfactory run "<task>"` | Runs a full task on this PC, with no server |
 | `devfactory submit "<task>" --wait` | Sends it to a server, waits and downloads the result |
 | `devfactory status <id>` | Shows a task |
@@ -410,13 +425,18 @@ All routes except `/healthz` and `/v1/info` need `Authorization: Bearer <token>`
 |---|---|---|
 | `GET /healthz` | | Whether it is running and how many tasks are waiting |
 | `GET /v1/info` | | Which models answer, how to sign in and what it supports |
-| `GET /v1/whoami` | | Your user and the models |
+| `GET /v1/whoami` | | Your user, whether you are a manager, and the models |
 | `POST /v1/assist/ask` | `question`, `files`, `selection`, `guide` | `answer`, `tokens` |
 | `POST /v1/assist/ask/stream` | The same | The answer as it is written, one JSON object per line |
 | `POST /v1/assist/agent/stream` | As `ask/stream`, plus `tools`, `external` and `environment` | One step of the Agent mode, one JSON object per line |
 | `POST /v1/assist/propose` | `instruction`, `kind`, `files`, `selection`, `history`, `guide` | `summary`, `changes`, `tokens` |
 | `POST /v1/assist/review` | `diff`, `request`, `files` | `summary`, `findings`, `tokens` |
 | `POST /v1/assist/guide` | `part` (`area` or `overview`), `name`, `files` | `text`, `tokens`: one part of the project guide |
+| `GET /v1/usage?from=…&to=…` | Days like `2026-01-31` | Your tokens, by day and kind of task |
+| `GET /v1/usage/team?from=…&to=…` | The same; `format=csv` for a spreadsheet | Each person's. Managers only |
+| `GET /v1/team` | | The rules and commands of the team |
+| `PUT /v1/team/{kind}/{name}` | `text`, `project`, `mode`, `new` | Saves a rule (`rule`) or a command (`command`) |
+| `DELETE /v1/team/{kind}/{name}` | | Deletes it |
 | `POST /v1/jobs` | `prompt`, `languages` | The `id` of the queued task |
 | `GET /v1/jobs` | | Your latest 50 tasks |
 | `GET /v1/jobs/{id}` | | Status, progress and result |
@@ -434,6 +454,9 @@ rounds. `external` describes those of the developer's MCP servers: `[{"name", "d
 runs none of them: the extension does it all, and asks for permission. With a model that cannot use tools it answers
 400.
 
+Every assistant request takes `project` (the project's name, for its rules) and `activity` (`commit`, `pr` or `helper`: what its
+usage is counted as). With `propose_plan` among the agent's tools, the model shows its plan before it starts.
+
 `guide` is optional text with what is already known about the project. `kind` is `edit`, `tests`, `fix`, `refactor` or `document`. Each file is
 `{"path": "src/Calc.cs", "content": "..."}`, up to 60 per request. An example, with the server running on
 your PC in demo mode:
@@ -447,7 +470,7 @@ Invoke-RestMethod -Method Post -Uri http://localhost:8080/v1/assist/ask -Content
 |---|---|
 | 400 | The request is not valid; the message says why |
 | 401 | Sign-in missing, expired or rejected |
-| 403 | The model service does not let the server use that model |
+| 403 | The model service does not let the server use that model, or that is only for the managers |
 | 413 | The request is too large, does not fit in the model's context or used up its tokens |
 | 429 | The model service's usage limit, or 20 tasks already waiting |
 | 502 | The model or the sign-in service failed or could not be reached, or the answer could not be used |
@@ -474,7 +497,7 @@ Run these from `server/deploy`:
 0 2 * * * /opt/devfactory/server/deploy/scripts/backup.sh
 ```
 
-The backup contains the tasks, the settings (secrets included) and Caddy's certificates. Keep it as safe
+The backup contains the tasks, the usage and the team's rules, the settings (secrets included) and Caddy's certificates. Keep it as safe
 as the server itself.
 
 **Restore.** Extract `devfactory-<date>.tar`. Then extract `data.tgz` into the data folder and `config.tgz`
@@ -497,13 +520,14 @@ sudo find /var/lib/devfactory/jobs -mindepth 1 -maxdepth 1 -mtime +60 -exec rm -
 | Someone steals Palantir's credentials | They are in one file of the server with 600 permissions. They never reach the PCs, GitHub, the logs or the answers |
 | Someone on the network uses the API | HTTPS and the company sign-in, or the API token |
 | Tokens travelling in the clear | Only Caddy opens ports, and only for HTTPS |
-| A developer sees another's work | Each one lists only their own tasks |
+| A developer sees another's work | Each one lists only their own tasks and usage |
 | A model proposes writing where it should not | Paths are checked on the server and again in the extension: nothing outside the repository or in `.git` |
 | Malicious instructions inside the code | On the server the models only return text, which a person reviews. On the PC, the Agent mode works in a copy and asks for permission for each change and command |
 | A developer lets the Agent work without asking | It refuses commands that look risky, but this is **not isolation**: commands run with their user. `DEVFACTORY_AGENT=false` takes the mode away from everybody |
 | The Agent sends data to outside programs | It warns and asks before using each tool, except in *Without asking*. `DEVFACTORY_MCP_ALLOWED` limits the MCP servers. The extension checks it: it is a rule for developers, not a barrier |
+| Someone writes a harmful rule | Rules go into the instructions of the whole team. Each one carries its author's e-mail and anyone can read them; a manager can change or delete it |
 | A workflow reaches Palantir's credentials | The runner receives only the API token and has no access to Docker |
-| Runaway spending | Token ceiling per request, limited concurrency and a queue of 20 tasks |
+| Runaway spending | The managers see who uses how much. Token ceiling per request, limited concurrency and a queue of 20 tasks |
 
 The server **refuses to start** if it listens on the network without checking who calls, or with the `local`
 sandbox.

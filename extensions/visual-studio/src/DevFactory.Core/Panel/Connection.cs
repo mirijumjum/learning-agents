@@ -74,6 +74,7 @@ public sealed class Connection(Controller host)
         }
         finally
         {
+            host.Pages.Reset();
             host.Notify();
         }
     }
@@ -122,19 +123,20 @@ public sealed class Connection(Controller host)
                 : T("This server has no company sign-in: use the API token (Patogramer: Save the API token)."));
             return;
         }
-        await host.WithBusyAsync(T("Waiting for the sign-in in the browser…"), async ct =>
+        await host.Tasks.RunAsync(T("Waiting for the sign-in in the browser…"), async task =>
         {
-            await current.SignInAsync(signIn, host.Ide.OpenBrowser, ct);
+            await current.SignInAsync(signIn, host.Ide.OpenBrowser, task.Ct);
             try
             {
-                Who = await Client!.WhoAmIAsync(ct);
+                Who = await Client!.WhoAmIAsync(task.Ct);
             }
             catch (ApiException ex) when (ex.NeedsSignIn)
             {
                 current.SignOut(); // the server does not take this account: the error says why
                 throw;
             }
-            host.Say(T("Signed in as {0}.", Who.User));
+            host.Pages.Reset();
+            task.Say(T("Signed in as {0}.", Who.User));
         });
     }
 
@@ -145,7 +147,8 @@ public sealed class Connection(Controller host)
         {
             Who = null;
         }
-        host.Say(T("Signed out."));
+        host.Pages.Reset();
+        host.Tasks.Say(T("Signed out."));
         host.Notify();
     }
 
@@ -190,6 +193,7 @@ public sealed class Connection(Controller host)
         mode = Info?.Mode ?? "",
         signIn = session is not null,
         user = Who?.User ?? "",
+        manager = Who?.Manager == true,
         model = ModelName,
         enabled = Info?.Enabled ?? true,
     };

@@ -9,6 +9,9 @@ namespace DevFactory.Core;
 /// <summary>A step of the agent's plan. <paramref name="Status"/>: pending, doing or done.</summary>
 public sealed record PlanStep(string Text, string Status);
 
+/// <summary>The command that is running now, and the end of its output.</summary>
+public sealed record LiveOutput(string Command, string Output);
+
 public sealed record FileChange(string Path, string Action, int Added, int Removed);
 
 /// <summary>One message of the chat, as the panel draws it and as it is saved. Each kind uses some of the fields.</summary>
@@ -64,6 +67,14 @@ public sealed class Entry
     /// <summary>The agent's plan.</summary>
     public IReadOnlyList<PlanStep>? Plan { get; set; }
 
+    public LiveOutput? Live { get; set; }
+
+    /// <summary>What it used.</summary>
+    public int? Tokens { get; set; }
+
+    /// <summary>Of a review: the findings whose fix was asked for.</summary>
+    public IReadOnlyList<int>? Asked { get; set; }
+
     [JsonIgnore]
     public bool IsUser => Role == "user";
 
@@ -107,6 +118,9 @@ public sealed class ChatThread
 
     public string Updated { get; set; } = "";
 
+    /// <summary>All it has used, also in messages that are no longer kept.</summary>
+    public long Tokens { get; set; }
+
     public List<Entry> Entries { get; set; } = [];
 }
 
@@ -142,11 +156,12 @@ public sealed class ChatHistory
         {
             if (thread is { Id.Length: > 0, Entries: not null })
             {
-                thread.Entries.RemoveAll(e => e is not { Id.Length: > 0, Role: "user" or "assistant" });
+                thread.Entries.RemoveAll(e => e is not { Id.Length: > 0, Role: "user" or "assistant" } or { Kind: "check", Streaming: true });
                 Trim(thread);
                 foreach (var entry in thread.Entries)
                 {
                     entry.Streaming = null; // Visual Studio closed while it was being written
+                    entry.Live = null;
                 }
                 threads.Add(thread);
             }
@@ -180,6 +195,16 @@ public sealed class ChatHistory
         return entry;
     }
 
+    /// <summary>Adds what a request used to its conversation.</summary>
+    public void Spend(string threadId, int tokens)
+    {
+        if (tokens != 0 && threads.Find(t => t.Id == threadId) is { } thread)
+        {
+            thread.Tokens += tokens;
+            Persist();
+        }
+    }
+
     /// <summary>Drops a message (an answer that never arrived).</summary>
     public void RemoveEntry(string id)
     {
@@ -199,6 +224,8 @@ public sealed class ChatHistory
     }
 
     public Entry? Find(string id) => threads.SelectMany(t => t.Entries).FirstOrDefault(e => e.Id == id);
+
+    public ChatThread? ThreadOf(string entryId) => threads.Find(t => t.Entries.Any(e => e.Id == entryId));
 
     /// <summary>Starts a conversation, unless the current one is still empty.</summary>
     public ChatThread NewThread()

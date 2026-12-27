@@ -280,11 +280,11 @@ def _report(job: JobResult, run: TestRun) -> str:
 
 
 def build_workflow(
-    settings: Settings, client_factory: ClientFactory, job_dir: Path, progress: Progress
+    settings: Settings, client_factory: ClientFactory, job_dir: Path, progress: Progress, meter: Meter
 ) -> Workflow:
     project = job_dir / "project"
     project.mkdir(parents=True, exist_ok=True)
-    team = Team(settings, client_factory, Meter(settings.max_tokens_per_job))
+    team = Team(settings, client_factory, meter)
     common = (team, project, progress)
 
     analyst = Analyst("analyst", *common)
@@ -310,9 +310,15 @@ def build_workflow(
 
 
 async def run_job(
-    prompt: str, settings: Settings, client_factory: ClientFactory, job_dir: Path, progress: Progress
+    prompt: str,
+    settings: Settings,
+    client_factory: ClientFactory,
+    job_dir: Path,
+    progress: Progress,
+    meter: Meter | None = None,
 ) -> JobResult:
-    workflow = build_workflow(settings, client_factory, job_dir, progress)
+    meter = meter or Meter(settings.max_tokens_per_job)
+    workflow = build_workflow(settings, client_factory, job_dir, progress, meter)
     events = await workflow.run(JobRequest(prompt))
     outputs = events.get_outputs()
     if not outputs:

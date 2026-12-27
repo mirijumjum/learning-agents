@@ -50,6 +50,13 @@ public static class ContextText
     public static string CheckFailed(string command, int exitCode, string output) =>
         $"The project check `{command}` fails (exit code {exitCode}) after the changes. Fix the cause. Its output:\n```\n{output.TrimEnd()}\n```";
 
+    /// <summary>What a review found, to fix it.</summary>
+    public static string Findings(IReadOnlyList<Finding> findings)
+    {
+        var lines = string.Join("\n", findings.Select(f => $"- {f.Path}:{f.Line} ({f.Severity}): {Regex.Replace(f.Message, @"\s+", " ").Trim()}"));
+        return $"A review of the code found this. Fix it and nothing else:\n{(lines.Length > 12_000 ? lines.Substring(0, 12_000) : lines)}";
+    }
+
     /// <summary>Which of the files is open, so the model does not go on about the one of an earlier message.</summary>
     public static string OpenFile(string? relative) =>
         relative is null ? "" : $"The developer has `{relative}` open: this message is about that file unless it names another one.";

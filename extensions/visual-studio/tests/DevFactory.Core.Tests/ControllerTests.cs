@@ -467,8 +467,262 @@ public sealed class ControllerTests : IDisposable
         Assert.Contains(ide.Said, s => s.StartsWith("The project guide is up to date"));
     }
 
+    [Fact]
+    public async Task Works_in_a_chat_while_another_one_is_used()
+    {
+        ide.Answer = _ => false;
+        var go = new TaskCompletionSource<bool>();
+        server.Hold = request => request.Question.StartsWith("Slow") ? go.Task : Task.CompletedTask;
+        var slow = Send(new { type = "send", text = "Slow" });
+        var first = Panel.History.Current.Id;
+        await Send(new { type = "newConversation" });
+        Assert.Equal("", State().Value<string>("busy"));
+        Assert.Equal("Slow", State()["elsewhere"]![0]!.Value<string>("title"));
+        await Send(new { type = "send", text = "Quick" });
+        Assert.Equal("Hello you", State()["history"]!.Last!.Value<string>("text"));
+        go.SetResult(true);
+        await slow;
+        Assert.Equal(2, State()["history"]!.Count());
+        Assert.Empty(State()["elsewhere"]!);
+        Assert.Contains("The answer is in the chat “Slow”.", ide.Said);
+        await Send(new { type = "openConversation", id = first });
+        Assert.Equal("Hello you", State()["history"]!.Last!.Value<string>("text"));
+        Assert.Equal((7, 7), (State()["history"]!.Last!.Value<int>("tokens"), State()["thread"]!.Value<int>("tokens")));
+    }
+
+    [Fact]
+    public async Task Each_chat_has_its_own_changes_in_the_files()
+    {
+        server.Propose = _ => new Proposal("one", [new Change("src/Calc.cs", "modify", Better, "")], 5);
+        await ProposeAsync();
+        var first = Panel.History.Current.Id;
+        await Send(new { type = "newConversation" });
+        Assert.Equal(Calc, ide.Open[calc]);
+        await Send(new { type = "mode", mode = "ask" });
+        await Send(new { type = "send", text = "And this?" });
+        Assert.Equal(Workspace.Normalize(Calc), Workspace.Normalize(server.Asked.Last().Files.Single().Content));
+        await Send(new { type = "openConversation", id = first });
+        Assert.Equal(2, Panel.Previews.HunksOf(calc).Count);
+        // The model reads the project, not what is only proposed.
+        await Send(new { type = "send", text = "What does it do?" });
+        Assert.DoesNotContain("a + b", server.Asked.Last().Files.Single().Content);
+    }
+
+    [Fact]
+    public async Task Undoes_a_round_after_restarting_and_keeps_what_came_later()
+    {
+        settings.ProposalMode = "auto";
+        var before = string.Concat(Enumerable.Range(1, 12).Select(i => $"line {i}\n"));
+        var notes = temp.Write("notes.txt", before);
+        ide.OpenFile(notes);
+        server.Propose = _ => new Proposal("", [new Change("notes.txt", "modify", before.Replace("line 2\n", "two\n"), "")], 5);
+        await ProposeAsync();
+        ide.Open[notes] = ide.Open[notes].Replace("line 11\n", "mine\n");
+        controller!.Dispose();
+        controller = null;
+        var round = State()["history"]!.Last!;
+        Assert.True(round.Value<bool>("undo"));
+        await Send(new { type = "undoRound", id = round.Value<string>("id") });
+        Assert.Equal(before.Replace("line 11\n", "mine\n"), ide.Open[notes]);
+        Assert.False(State()["history"]![1]!.Value<bool>("undo"));
+    }
+
+    [Fact]
+    public async Task Fixes_a_finding_and_then_the_rest()
+    {
+        Directory.Delete(temp.Full(".git"));
+        await temp.CommitAsync();
+        temp.Write("src/Calc.cs", Calc + "// new\r\n");
+        server.Findings = [new Finding("src/Calc.cs", 2, "warning", "First"), new Finding("README.md", 1, "info", "Second"), new Finding("src/Calc.cs", 3, "info", "Third")];
+        await Send(new { type = "mode", mode = "review" });
+        await Send(new { type = "send", text = "" });
+        var id = State()["history"]!.Last!.Value<string>("id");
+        await Send(new { type = "fixFindings", id, index = 1 });
+        var request = server.Proposed.Single();
+        Assert.Equal(("fix", "README.md"), (request.Kind, request.Files.Single().Path));
+        Assert.Contains("- README.md:1 (info): Second", request.Instruction);
+        await Send(new { type = "fixFindings", id });
+        Assert.DoesNotContain("Second", server.Proposed.Last().Instruction.Split(["Earlier"], StringSplitOptions.None)[0]);
+        Assert.Contains("Third", server.Proposed.Last().Instruction);
+        Assert.Equal([1, 0, 2], State()["history"]![1]!["asked"]!.Select(i => (int)i));
+        await Send(new { type = "fixFindings", id });
+        Assert.Equal(2, server.Proposed.Count);
+    }
+
+    /// <summary>Runs the agent, answering what it asks with <paramref name="answer"/>.</summary>
+    private async Task AnsweringAsync(Task running, Func<JObject, (string Value, string Text)> answer)
+    {
+        while (!running.IsCompleted)
+        {
+            if (State()["prompt"] is JObject { HasValues: true } prompt)
+            {
+                var (value, text) = answer(prompt);
+                await Send(new { type = "answer", id = prompt.Value<string>("id"), value, text });
+            }
+            await Task.Delay(10);
+        }
+        await running;
+    }
+
+    [Fact]
+    public async Task The_agent_shows_its_plan_and_follows_the_one_the_developer_corrects()
+    {
+        Directory.Delete(temp.Full(".git"));
+        await temp.CommitAsync();
+        server.Features = ["agent", "agent_plan"];
+        server.Work = request => (request.Steps?.Count ?? 0) switch
+        {
+            0 => new AskResponse("", 1, [Call("1", "write_file", new { path = "New.cs", content = "n\n" })]),
+            1 => new AskResponse("", 1, [Call("2", "propose_plan", new { steps = new[] { "Everything" }, notes = "Quick" })]),
+            2 => new AskResponse("", 1, [Call("3", "propose_plan", new { steps = new[] { "Write", "Try" } })]),
+            _ => new AskResponse("Done", 1),
+        };
+        await Send(new { type = "mode", mode = "agent" });
+        List<string> shown = [];
+        await AnsweringAsync(Send(new { type = "send", text = "Do it" }), prompt =>
+        {
+            Assert.Equal("plan", prompt.Value<string>("kind"));
+            shown.Add(string.Join("+", prompt["steps"]!));
+            return shown.Count == 1 ? ("other", "Smaller") : ("ok", "1. Write\n2. Write the tests");
+        });
+        Assert.Equal(["Everything", "Write+Try"], shown);
+        var results = server.Worked.Last().Steps!.Select(s => s.Results.Single().Text).ToList();
+        Assert.Contains("Not yet: show your plan", results[0]);
+        Assert.Contains("They say: Smaller", results[1]);
+        Assert.Contains("2. Write the tests", results[2]);
+        Assert.Equal(["Write", "Write the tests"], State()["history"]![1]!["plan"]!.Select(p => p.Value<string>("text")));
+        Assert.Contains("propose_plan", server.Worked[0].Tools!);
+
+        await Send(new { type = "agentPlan", value = false });
+        await AnsweringAsync(Send(new { type = "send", text = "Again" }), _ => ("no", ""));
+        Assert.DoesNotContain("propose_plan", server.Worked.Last().Tools!);
+    }
+
+    [Fact]
+    public async Task The_agent_goes_on_from_where_it_stopped_also_after_restarting()
+    {
+        Directory.Delete(temp.Full(".git"));
+        await temp.CommitAsync();
+        server.Features = ["agent"];
+        (settings.AgentPermissions, settings.ProposalMode) = ("auto", "review");
+        server.Work = request => request.Steps is { Count: > 0 } ? throw new InvalidOperationException("no luck")
+            : new AskResponse("", 3, [Call("1", "write_file", new { path = "Half.cs", content = "half\n" })]);
+        await Send(new { type = "mode", mode = "agent" });
+        await Send(new { type = "send", text = "Long task" });
+        Assert.True(State().Value<bool>("resume"));
+
+        controller!.Dispose();
+        controller = null;
+        ide.Open.Clear();
+        File.Delete(temp.Full("Half.cs"));
+        Assert.True(State().Value<bool>("resume"));
+        server.Work = request => request.Steps!.Count == 1
+            ? new AskResponse("", 3, [Call("2", "read_file", new { path = "Half.cs" })])
+            : new AskResponse("All done", 3);
+        await Send(new { type = "resume" });
+        var last = server.Worked.Last();
+        Assert.StartsWith("Long task", last.Question);
+        Assert.Contains("This task stopped half way", last.Question);
+        Assert.Contains("half", last.Steps!.Last().Results[0].Text);
+        Assert.Contains(State()["history"]!, e => e.Value<string>("text") == "All done" && e.Value<int>("tokens") == 6);
+        Assert.Equal("Half.cs", State()["proposal"]!["changes"]!.Single().Value<string>("path"));
+        Assert.False(State().Value<bool>("resume"));
+    }
+
+    [Fact]
+    public async Task Shows_the_output_of_the_check_while_it_runs()
+    {
+        settings.CheckCommand = "echo first& ping -n 3 127.0.0.1 >nul& echo last";
+        await Send(new { type = "connect" });
+        var running = Send(new { type = "runCheck" });
+        var live = false;
+        while (!running.IsCompleted)
+        {
+            live |= State()["history"]!.Last is { } last && last.Value<bool?>("streaming") == true && last.Value<string>("output") == "first";
+            await Task.Delay(20);
+        }
+        await running;
+        Assert.True(live);
+        var done = State()["history"]!.Last!;
+        Assert.Contains("last", done.Value<string>("output"));
+        Assert.Null(done["streaming"]);
+    }
+
+    [Fact]
+    public async Task The_team_shares_rules_and_commands()
+    {
+        server.Features = ["ask_stream", "team"];
+        await Send(new { type = "connect" });
+        await Send(new { type = "page", page = "team" });
+        Assert.Equal("team", State()["page"]!.Value<string>("id"));
+        var saved = await Send(new { type = "saveTeam", kind = "command", name = "Nuevo Endpoint", text = "Add {input} with tests", mode = "ask", here = true, isNew = true });
+        Assert.Equal("teamSaved", JObject.FromObject(saved!).Value<string>("type"));
+        Assert.Equal("nuevo-endpoint", State()["commands"]!.Single().Value<string>("name"));
+        Assert.Equal(Path.GetFileName(temp.Path), server.Items.Single().Project);
+        Assert.Null(await Send(new { type = "saveTeam", kind = "rule", name = "x", text = " ", mode = "", here = false, isNew = true }));
+        Assert.Equal("Write a name and a text.", State()["page"]!.Value<string>("error"));
+
+        await Send(new { type = "send", text = "/nuevo-endpoint invoices" });
+        Assert.StartsWith("Add invoices with tests", server.Asked.Last().Question);
+        Assert.Equal("/nuevo-endpoint invoices", State()["history"]![0]!.Value<string>("text"));
+        await Send(new { type = "send", text = "/other thing" });
+        Assert.StartsWith("/other thing", server.Asked.Last().Question);
+        await Send(new { type = "deleteTeam", kind = "command", name = "nuevo-endpoint" });
+        Assert.Empty(server.Items);
+    }
+
+    [Fact]
+    public async Task Only_a_manager_sees_what_everybody_uses()
+    {
+        server.Features = ["ask_stream", "usage"];
+        await Send(new { type = "connect" });
+        await Send(new { type = "page", page = "usage" });
+        Assert.False(server.Everybody);
+        Assert.Null(State()["page"]!["report"]!["users"]);
+        server.Who = () => new WhoAmI("boss", "company", "palantir", null, Manager: true);
+        await Send(new { type = "connect" });
+        await Send(new { type = "usage", from = "2026-02-28", to = "2026-02-01", everybody = true });
+        Assert.True(server.Everybody);
+        var page = State()["page"]!;
+        Assert.Equal(("2026-02-01", "2026-02-28", true), (page.Value<string>("from"), page.Value<string>("to"), page.Value<bool>("manager")));
+        Assert.Equal("=ana", page["report"]!["users"]![0]!.Value<string>("user"));
+        Assert.Contains("\"'=ana\",ask,2,30", Usage.ToCsv(await server.UsageAsync("a", "b", true, default)));
+        await Send(new { type = "page" });
+        Assert.Null(State()["page"]);
+    }
+
     private sealed class ScriptedServer : IDevFactoryApi
     {
+        /// <summary>What a question waits for before it is answered.</summary>
+        public Func<AskRequest, Task> Hold { get; set; } = _ => Task.CompletedTask;
+
+        public IReadOnlyList<Finding> Findings { get; set; } = [new("src/Calc.cs", 2, "info", "Look")];
+
+        public List<TeamItem> Items { get; } = [];
+
+        public bool Everybody { get; private set; }
+
+        public Task<UsageReport> UsageAsync(string from, string to, bool everybody, CancellationToken ct)
+        {
+            Everybody = everybody;
+            IReadOnlyList<KindUsage> kinds = [new("ask", 2, 30)];
+            return Task.FromResult(new UsageReport(from, to, 2, 30, kinds, [], everybody ? [new PersonUsage("=ana", from, 2, 30, kinds, [])] : null));
+        }
+
+        public Task<TeamItems> TeamAsync(CancellationToken ct) => Task.FromResult(new TeamItems(Items.ToList()));
+
+        public Task SaveTeamItemAsync(TeamItem item, bool isNew, CancellationToken ct)
+        {
+            Items.Add(item);
+            return Task.CompletedTask;
+        }
+
+        public Task DeleteTeamItemAsync(string kind, string name, CancellationToken ct)
+        {
+            Items.RemoveAll(i => i.Kind == kind && i.Name == name);
+            return Task.CompletedTask;
+        }
+
         public Func<WhoAmI> Who { get; set; } = () => new WhoAmI("ana", "token", "local", null);
 
         public List<AskRequest> Asked { get; } = [];
@@ -513,6 +767,7 @@ public sealed class ControllerTests : IDisposable
             {
                 await Task.Delay(-1, ct);
             }
+            await Hold(request);
             var reply = Reply(request);
             foreach (var word in reply.Answer.Split(' '))
             {
@@ -527,7 +782,7 @@ public sealed class ControllerTests : IDisposable
             return Task.FromResult(Propose(request));
         }
 
-        public Task<Review> ReviewAsync(ReviewRequest request, CancellationToken ct) => Task.FromResult(new Review("Fine", [new Finding("src/Calc.cs", 2, "info", "Look")], 1));
+        public Task<Review> ReviewAsync(ReviewRequest request, CancellationToken ct) => Task.FromResult(new Review("Fine", Findings, 1));
 
         public Task<JobSummary> CreateJobAsync(JobRequest request, CancellationToken ct) => throw new NotSupportedException();
 

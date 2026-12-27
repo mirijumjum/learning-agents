@@ -179,7 +179,7 @@ describe("streamed answers", () => {
 
   it("demo mode streams the same answer it gives at once", async () => {
     const demo = new DemoClient(1, 1);
-    assert.deepEqual((await demo.info()).features, ["ask_stream", "project_guide", "tools", "agent"]);
+    assert.deepEqual((await demo.info()).features, ["ask_stream", "project_guide", "tools", "agent", "agent_plan", "usage", "team"]);
     const pieces: string[] = [];
     const streamed = await demo.askStream({ question: "q", files: [] }, (p) => pieces.push(p));
     assert.ok(pieces.length > 3);

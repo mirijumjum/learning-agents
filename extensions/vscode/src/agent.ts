@@ -4,21 +4,22 @@ import * as path from "node:path";
 import * as vscode from "vscode";
 import type { ReadContext } from "./contextFiles";
 import { detectCheckCommand } from "./core/check";
-import { AgentTools, applyTextEdits } from "./core/agentTools";
+import { AgentTools, PlanReply, PlanStep, applyTextEdits } from "./core/agentTools";
 import { Finished, runAgent } from "./core/agentLoop";
 import type { Entry } from "./core/history";
 import { t } from "./core/i18n";
 import { ExternalTool, McpServer, McpSettings, describeMcp, externalTools, isAllowed } from "./core/mcp";
-import type { ServerInfo, SourceFile, ToolCall } from "./core/models";
+import type { ServerInfo, SourceFile, ToolCall, ToolStep } from "./core/models";
 import { addProjectNote } from "./core/notes";
 import { Autonomy, PermissionRequest, Permissions } from "./core/permissions";
+import type { FileStore, SavedRun } from "./core/savedRuns";
 import { CancelledError, DevFactoryApi } from "./core/serverClient";
 import { Tool, ToolError, Toolbox, numberArg, required, textArg } from "./core/toolbox";
 import { askWithTools } from "./core/toolLoop";
 import { WorkChange, WorkCopy, mergeChanges } from "./core/workCopy";
-import { git, toFull } from "./core/workspace";
-import { readCurrent } from "./editorOps";
-import { Host, Prompt, describe, settings } from "./host";
+import { git, projectName, toFull } from "./core/workspace";
+import { readProject } from "./editorOps";
+import { Host, Prompt, Task, describe, settings } from "./host";
 import { describeCall, projectTools, unsavedFiles } from "./projectTools";
 
 const ALLOWED_KEY = "devfactory.agentAllowed";
@@ -30,6 +31,8 @@ const PROBLEMS_MS = 6000;
 const QUIET_MS = 1200;
 const RENAME_TRIES = 6;
 const RENAME_WAIT_MS = 2000;
+/** Tells the model that the steps it sees are of an earlier time. */
+const GOES_ON = "(This task stopped half way and the developer now wants you to go on with it. The steps below are what you had done. They may have changed files since, or kept only part of your changes: read a file again before changing it.)";
 
 /** What the agent leaves: the changes for the developer to decide, and how sure they can be of them. */
 export interface AgentResult {
@@ -44,48 +47,134 @@ export interface AgentResult {
   failure: unknown;
 }
 
-export interface AgentTask {
+/** What the agent starts from: a new message, or a run that stopped. */
+interface Start {
+  root: string;
   task: string;
-  context: ReadContext;
-  guide: string | undefined;
-  /** Changes of this chat still to be decided: the agent goes on from them. */
-  proposed: Array<{ path: string; content: string | undefined }>;
-  signal: AbortSignal;
+  question: string;
+  files: SourceFile[];
+  selection?: SavedRun["selection"];
+  guide?: string;
+  active?: string;
+  /** Changes it goes on from: of this chat, still to be decided, or its own of an earlier time. */
+  proposed: Wanted[];
+  steps: ToolStep[];
+  /** What it had changed, by those steps. */
+  changes: SavedRun["changes"];
+  plan: PlanStep[];
+  approved: boolean;
 }
 
+/** A file as somebody wants it; undefined deletes it. */
+interface Wanted {
+  path: string;
+  content: string | undefined;
+}
+
+type AgentEntry = Extract<Entry, { kind: "agent" }>;
+
 export class Agent {
-  constructor(private readonly host: Host, private readonly memory: vscode.Memento) {}
+  constructor(
+    private readonly host: Host,
+    private readonly memory: vscode.Memento,
+    /** What each run was doing, to go on if it stops. */
+    private readonly runs: FileStore<SavedRun>,
+  ) {}
 
   /** Forgets what was allowed for good in this project. */
   async forgetPermissions(): Promise<void> {
     await this.memory.update(ALLOWED_KEY, undefined);
   }
 
-  async run(client: DevFactoryApi, info: ServerInfo | undefined, { task, context, guide, proposed, signal }: AgentTask): Promise<AgentResult> {
-    const { root } = context;
-    const { agentPermissions: autonomy, checkCommand, agentMaxRounds, agentMaxTokens } = settings();
-    const entry = this.host.reply({ role: "assistant", kind: "agent", text: "", streaming: true, looked: [t("Copying the project…")], plan: [] });
-    const show = (change: Partial<Extract<Entry, { kind: "agent" }>>) => {
+  /** What a message of the agent was doing when it stopped, if it can go on. */
+  stopped(entryId: string): SavedRun | undefined {
+    return this.runs.has(entryId) ? this.runs.load(entryId) : undefined;
+  }
+
+  canResume(entryId: string): boolean {
+    return this.runs.has(entryId);
+  }
+
+  forgetRuns(): void {
+    this.runs.clear();
+  }
+
+  start(client: DevFactoryApi, info: ServerInfo, task: Task, { text, full, context, guide }: { text: string; full: string; context: ReadContext; guide: string | undefined }, proposed: Wanted[]): Promise<AgentResult> {
+    const { root, files, selection, active } = context;
+    return this.run(client, info, task, { root, task: text, question: full, files, selection, guide, active, proposed, steps: [], changes: [], plan: [], approved: false });
+  }
+
+  /**
+   * Goes on with a task that stopped. `undecided` are its changes still to be decided in the chat; undefined if the
+   * chat no longer has them (VS Code was closed), and then those it had saved are used.
+   */
+  async resume(client: DevFactoryApi, info: ServerInfo, task: Task, saved: SavedRun, from: string, undecided: Wanted[] | undefined): Promise<AgentResult> {
+    const { root, steps, plan, approved, selection, guide, active } = saved;
+    const read = await Promise.all(saved.files.map(async (name) => ({ path: name, content: await readProject(vscode.Uri.file(toFull(root, name))) })));
+    const files = read.filter((f): f is SourceFile => f.content !== undefined);
+    const proposed = undecided ?? await Promise.all(saved.changes.map(async (change) => {
+      const current = await readProject(vscode.Uri.file(toFull(root, change.path)));
+      return { path: change.path, content: (await mergeWith(current, change)).content };
+    }));
+    const question = saved.question.endsWith(GOES_ON) ? saved.question : `${saved.question}\n\n${GOES_ON}`;
+    const result = await this.run(client, info, task, { root, task: saved.task, question, files, selection, guide, active, proposed, steps, changes: saved.changes, plan, approved });
+    this.runs.remove(from);
+    return result;
+  }
+
+  private async run(client: DevFactoryApi, info: ServerInfo, task: Task, start: Start): Promise<AgentResult> {
+    const { root } = start;
+    const { signal } = task;
+    const { agentPermissions: autonomy, checkCommand, agentMaxRounds, agentMaxTokens, agentPlan } = settings();
+    const entry = task.reply({ role: "assistant", kind: "agent", text: "", streaming: true, looked: [t("Copying the project…")], plan: start.plan });
+    const show = (change: Partial<AgentEntry>) => {
       this.host.history.update(entry.id, change as Partial<Entry>, false);
-      this.host.notify();
+      this.host.notifySoon();
     };
+    const end = (change: Partial<AgentEntry>) => this.host.history.update(entry.id, { ...change, streaming: false, live: undefined } as Partial<Entry>);
     const activity: string[] = [];
     const did = (what: string) => {
       activity.push(what);
       show({ looked: activity.slice(-MAX_ACTIVITY) });
     };
+    const state: SavedRun = {
+      root, task: start.task, question: start.question, files: start.files.map((f) => f.path), selection: start.selection, guide: start.guide, active: start.active,
+      steps: start.steps, changes: start.changes, plan: start.plan, approved: start.approved,
+    };
+    if (start.steps.length) {
+      this.runs.save(entry.id, state); // it can go on again even if it stops at once
+    }
     let copy: WorkCopy | undefined;
     let servers: McpServer[] = [];
     let text = "";
+    let tokens = 0;
+    const spent = (more: number) => {
+      tokens += more;
+      task.spent(more);
+      show({ tokens });
+    };
     try {
-      copy = await WorkCopy.create(root, unsavedFiles(root), proposed, signal);
+      copy = await WorkCopy.create(root, unsavedFiles(root), start.proposed, signal);
       const check = checkCommand || detectCheckCommand(copy.folder);
-      servers = await this.connect(info?.mcp_allowed ?? ["*"], did, signal);
+      servers = await this.connect(info.mcp_allowed ?? ["*"], did, signal);
       const external = externalTools(servers);
-      const permissions = this.permissions(autonomy, signal);
       const box = this.toolbox(root, copy);
-      const tools = new AgentTools(copy, box, permissions, check, (plan) => show({ plan }));
-      this.addEditorTools(box, tools, copy, { client, info, root, autonomy, signal, did });
+      const setPlan = (plan: PlanStep[]) => {
+        state.plan = plan;
+        show({ plan });
+      };
+      const tools = new AgentTools(copy, box, this.permissions(autonomy, task), {
+        check, changed: start.proposed.length > 0, onPlan: setPlan,
+        onOutput: (command, output) => show({ live: output === undefined ? undefined : { command, output } }),
+        ...(agentPlan && autonomy === "ask" && !start.approved && info.features?.includes("agent_plan") && {
+          approvePlan: async (steps, notes) => {
+            const reply = await this.approvePlan(task, steps, notes);
+            state.approved = reply.approved;
+            return reply;
+          },
+        }),
+      });
+      this.addEditorTools(box, tools, copy, { client, info, root, autonomy, task, did, spent });
       for (const [name, { server, tool }] of external) {
         box.tools[name] = async (args) => {
           await tools.allow({ kind: "external", key: `${server.name}/${tool}`, title: t("Use {0} of {1}", tool, server.name), detail: JSON.stringify(args, null, 2) });
@@ -93,11 +182,11 @@ export class Agent {
         };
       }
       const request = {
-        question: task, files: context.files, selection: context.selection, guide,
+        question: start.question, files: start.files, selection: start.selection, guide: start.guide, project: await projectName(root),
         environment: environmentText(check, autonomy), external: [...external.values()].map((e): ExternalTool => e.described),
       };
       const run = (call: ToolCall, limit: number) => {
-        if (call.name !== "update_plan") {
+        if (call.name !== "update_plan" && call.name !== "propose_plan") {
           did(external.has(call.name) ? t("Used {0}", call.name.replace("__", " · ")) : describeCall(call));
         }
         return box.run(call, limit, signal);
@@ -122,18 +211,30 @@ export class Agent {
           return tools.checked?.result.exitCode === 0 || tools.checkRefused ? undefined : { call, text: found };
         },
         names: Object.keys(box.tools).filter((name) => !external.has(name)),
-        limit: info?.tool_chars ?? 60_000, maxRounds: agentMaxRounds, maxTokens: agentMaxTokens, signal,
-        onTokens: (tokens) => this.host.say(this.host.isDemo ? "" : t("{0} tokens.", tokens)),
+        limit: info.tool_chars ?? 60_000, maxRounds: agentMaxRounds, maxTokens: agentMaxTokens, signal,
+        steps: start.steps,
+        onStep: async (steps) => {
+          state.steps = [...steps];
+          if (tools.touched || (start.proposed.length && !state.changes.length)) {
+            tools.touched = false;
+            state.changes = (await copy!.changes()).changes;
+          }
+          this.runs.save(entry.id, state);
+        },
+        onTokens: spent,
       });
       const sound = !check || (tools.checked?.result.exitCode === 0 && !(await tools.needsCheck()));
-      const result = await this.collect(root, copy, { summary: checkText(check, tools), sound: sound && !done.stopped, tokens: done.tokens, failure: undefined });
-      this.host.history.update(entry.id, { text: endText(done), streaming: false } as Partial<Entry>);
+      const result = await this.collect(root, copy, { summary: checkText(check, tools), sound: sound && !done.stopped, tokens, failure: undefined });
+      if (!done.stopped) {
+        this.runs.remove(entry.id); // finished: nothing to go on with
+      }
+      end({ text: endText(done), tokens });
       return result;
     } catch (error) {
-      this.host.history.update(entry.id, { text, streaming: false } as Partial<Entry>);
+      end({ text, tokens });
       // What it had done is not lost: the developer decides.
       const failure = signal.aborted ? new CancelledError() : error;
-      const left = copy && (await this.collect(root, copy, { summary: t("Not finished: this is what was done so far."), sound: false, tokens: 0, failure }).catch(() => undefined));
+      const left = copy && (await this.collect(root, copy, { summary: t("Not finished: this is what was done so far."), sound: false, tokens, failure }).catch(() => undefined));
       if (!left?.files.length && !left?.changes.length) {
         throw failure;
       }
@@ -141,7 +242,18 @@ export class Agent {
     } finally {
       servers.forEach((server) => server.close());
       copy?.dispose();
+      task.say(this.host.isDemo ? "" : t("{0} tokens.", tokens));
     }
+  }
+
+  /** Shows the plan before anything is changed: the developer can correct it, or ask for another. */
+  private async approvePlan(task: Task, steps: string[], notes: string | undefined): Promise<PlanReply> {
+    const { value, text } = await task.prompt({
+      kind: "plan", title: t("This is my plan. Is it all right?"), reason: notes, steps,
+      options: [{ value: "ok", label: t("Go ahead") }, { value: "other", label: t("Another plan") }], input: true,
+    });
+    const wanted = text.split("\n").map((line) => line.replace(/^\s*(\d+[.)]|[-*])\s+/, "").trim()).filter(Boolean);
+    return value === "ok" ? { approved: true, steps: wanted.length ? wanted : steps } : { approved: false, comment: text };
   }
 
   /** The changes, over the files as the developer has them now (they may have gone on working meanwhile). */
@@ -151,7 +263,7 @@ export class Agent {
     const wanted: AgentResult["changes"] = [];
     const clashes: string[] = [];
     for (const change of changes) {
-      const current = await readCurrent(vscode.Uri.file(toFull(root, change.path)));
+      const current = await readProject(vscode.Uri.file(toFull(root, change.path)));
       if (current !== undefined) {
         files.push({ path: change.path, content: current });
       }
@@ -169,10 +281,10 @@ export class Agent {
     return { ...base, files, changes: wanted, summary: notes.filter(Boolean).join("\n\n"), sound: base.sound && !clashes.length };
   }
 
-  private permissions(autonomy: Autonomy, signal: AbortSignal): Permissions {
+  private permissions(autonomy: Autonomy, task: Task): Permissions {
     const allowed = () => this.memory.get<string[]>(ALLOWED_KEY, []);
     return new Permissions(autonomy, async (request, { always, risk }) => {
-      const reply = await this.host.prompt(permissionPrompt(request, always, risk), signal);
+      const reply = await task.prompt(permissionPrompt(request, always, risk));
       return { answer: reply.value === "once" || reply.value === "always" ? reply.value : "no", comment: reply.text };
     }, { has: (key) => allowed().includes(key), add: (key) => void this.memory.update(ALLOWED_KEY, [...allowed(), key]) });
   }
@@ -191,7 +303,8 @@ export class Agent {
     return box;
   }
 
-  private addEditorTools(box: Toolbox, tools: AgentTools, copy: WorkCopy, { client, info, root, autonomy, signal, did }: { client: DevFactoryApi; info: ServerInfo | undefined; root: string; autonomy: Autonomy; signal: AbortSignal; did: (what: string) => void }): void {
+  private addEditorTools(box: Toolbox, tools: AgentTools, copy: WorkCopy, { client, info, root, autonomy, task, did, spent }: { client: DevFactoryApi; info: ServerInfo; root: string; autonomy: Autonomy; task: Task; did: (what: string) => void; spent: (tokens: number) => void }): void {
+    const { signal } = task;
     const project = projectTools(root, 60_000, [], () => undefined);
     const asItWas = (name: string): Tool => async (args, limit) => {
       const { text } = await project.run({ id: "", name, arguments: args }, limit - 60, signal);
@@ -208,30 +321,32 @@ export class Agent {
         addProjectNote(root, note);
         return "Written down.";
       },
-      ask_helpers: (args) => this.helpers(client, info, root, args, signal, did),
+      ask_helpers: (args) => this.helpers(client, info, root, args, signal, did, spent),
     } satisfies Record<string, Tool>);
     if (autonomy === "ask") {
       box.tools.ask_developer = async (args) => {
         const options = (Array.isArray(args.options) ? args.options : []).map(String).filter(Boolean).slice(0, 4);
-        const reply = await this.host.prompt({ kind: "question", title: required(args, "question"), options: options.map((label) => ({ value: label, label })), input: true }, signal);
+        const reply = await task.prompt({ kind: "question", title: required(args, "question"), options: options.map((label) => ({ value: label, label })), input: true });
         return `The developer answers: ${reply.text || reply.value || "(nothing)"}`;
       };
     }
   }
 
   /** Several questions about the code at once, each with its own conversation that only reads. */
-  private async helpers(client: DevFactoryApi, info: ServerInfo | undefined, root: string, args: Record<string, unknown>, signal: AbortSignal, did: (what: string) => void): Promise<string> {
+  private async helpers(client: DevFactoryApi, info: ServerInfo, root: string, args: Record<string, unknown>, signal: AbortSignal, did: (what: string) => void, spent: (tokens: number) => void): Promise<string> {
     const questions = (Array.isArray(args.questions) ? args.questions : []).map(String).filter((q) => q.trim()).slice(0, MAX_HELPERS);
     if (!questions.length) {
       throw new ToolError('"questions" is missing.');
     }
+    const project = await projectName(root);
     const answers: string[] = [];
     let next = 0;
     const helper = async () => {
       for (let i = next++; i < questions.length; i = next++) {
-        const tools = projectTools(root, Math.floor((info?.tool_chars ?? 60_000) / 2), [], (call) => did(`${t("Helper {0}", i + 1)}: ${describeCall(call)}`));
+        const tools = projectTools(root, Math.floor((info.tool_chars ?? 60_000) / 2), [], (call) => did(`${t("Helper {0}", i + 1)}: ${describeCall(call)}`));
         try {
-          const { reply } = await askWithTools((use) => client.askStream({ question: questions[i], files: [], ...use }, () => undefined, signal), tools, signal);
+          const { reply, tokens } = await askWithTools((use) => client.askStream({ question: questions[i], files: [], activity: "helper", project, ...use }, () => undefined, signal), tools, signal);
+          spent(tokens);
           answers[i] = reply.answer;
         } catch (error) {
           signal.throwIfAborted();

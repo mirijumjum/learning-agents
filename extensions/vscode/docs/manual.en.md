@@ -1,6 +1,6 @@
 # Patogramer for VS Code — User manual
 
-*Version 0.13.0 · [Versión en español](manual.es.md)*
+*Version 0.14.0 · [Versión en español](manual.es.md)*
 
 Patogramer is a coding assistant inside VS Code. You ask about your code or ask for a change, and it
 proposes the edits **inside the file itself**, in colors, so you keep what you want and discard the rest.
@@ -109,6 +109,7 @@ The panel is a chat:
   **as they are written** (with a server that supports it), and **Stop** stops them.
 - **Bottom**: the message box.
   - **Enter** sends; **Shift+Enter** adds a line break.
+  - **@** adds a file; **/** uses a [command of the team](#rules-and-commands-of-the-team).
   - Above the text, the **context chips**: the files that go with your message (see
     [section 5](#5-what-is-sent-with-your-message)).
   - Below it, the **mode** list and the send button (■ cancels while it works).
@@ -116,8 +117,8 @@ The panel is a chat:
     [section 7](#7-human-in-the-loop-auto-or-only-the-diff)).
 
 The **…** menu in the panel's header also has: Export the conversation, Connect to the server, Run the
-project check, Write the commit message, Write the pull request description and Delete every
-conversation.
+project check, Write the commit message, Write the pull request description, Rules and commands of
+the team, the token usage and Delete every conversation.
 
 ## 4. Modes
 
@@ -130,7 +131,7 @@ conversation.
 | **Fix** | Describe a bug or paste the error message, and it fixes it | Proposes |
 | **Refactor** | Reorganize the code without changing what it does | Proposes |
 | **Document** | Add comments and documentation | Proposes |
-| **Review changes** | Review your uncommitted Git changes; each finding takes you to its line | No |
+| **Review changes** | Review your uncommitted Git changes; each finding takes you to its line and has a **Fix** button (and one for all) | No |
 | **Full task** | A long job that runs on the server (see [section 14](#14-full-tasks-on-the-server)) | On the server |
 
 From the editor too: **right click → Patogramer** has Ask about this code, Explain this code, Propose a
@@ -171,9 +172,16 @@ this round** takes it all back. The first time you choose it, Patogramer explain
 from mistakes, and the list of risky commands helps, but it is not a wall. Use *Without asking* only with projects and
 models you trust. Commands do not get the environment variables that look like passwords or tokens.
 
+**Before it starts it shows you its plan** (with *Ask permission*). Change, add or delete steps and press **Go ahead**, or write
+what should be different and press **Another plan**. It touches nothing until you say so. The **plan first** chip turns it
+off, so it starts at once.
+
 While it works:
 
 - The **plan** is ticked off in the chat, and under it you see the last thing it did. Click it for the list.
+- The **output** of the tests and the commands appears live.
+- You can go on in **another chat**: press **+** and ask. A line at the top says what is being done in the others, and a
+  notification tells you when it finishes or needs an answer.
 - When you say **no**, you can write why or what to do instead: the agent reads it and goes on.
 - If in doubt, it **asks you**, with options (only with *Ask permission*). If the panel is not on screen, a
   notification appears.
@@ -183,6 +191,10 @@ While it works:
 
 It stops by itself after 60 steps or 2 million tokens (`devfactory.agentMaxRounds` and
 `devfactory.agentMaxTokens`). A task uses far more than a question, because every step is another request.
+
+**If it stops half way** (it reached the limit, the connection failed, you stopped it or closed VS Code), press **Continue** at
+the end of the chat: it goes on from where it was, with what it already knew and had changed. You can for 14 days, if you
+have written nothing else in that chat since.
 
 **What else it can do:**
 
@@ -213,6 +225,28 @@ The agent can use **MCP** servers: programs that give access to issues, document
 You can add any you like. They start with each of the agent's tasks and, with *Ask permission*, before using each tool it
 warns you that it belongs to another program and asks. With *Without asking* it uses them directly. If your company has
 limited which ones may be used, the chat says which is left out and the agent goes on without it. What they return goes to the model. Do not write passwords in the settings: use `${env:NAME}`.
+
+### Rules and commands of the team
+
+The team shares two things on the server, which anyone can add from their own PC in **Rules and commands of the team**
+(the panel's **⋯** button, next to **+**, or the command palette):
+
+- **Rules**: what everybody's code should do ("errors are always logged with our logger"). They go with every message of
+  the whole team, with nothing for anyone to do.
+- **Commands**: messages you use often. Type **/** in the message box and pick one: `/new-endpoint invoices` sends the
+  command's text in its mode, with "invoices" in the place of `{input}`.
+
+Each one can be for every project or only for the one you have open (known by the name of its repository). Whoever wrote
+it can change or delete it, and so can a manager. Do not write passwords in them: the whole team sees them.
+
+### How many tokens you use
+
+- **Each answer** says the tokens it used, and at the top, next to the chat's name, is the total of the **conversation**.
+- **My token usage** (**⋯** button) shows yours between two dates, this month when you open it, and on what kinds of task.
+
+If you are a **manager**, that page is called **Token usage of the team**: how much each person has used, by the e-mail
+they sign in with, and mostly on which tasks. **Save as CSV** opens it in Excel. Whoever runs the server decides who is a
+manager. Only numbers are kept: never your questions or your code.
 
 ## 5. What is sent with your message
 
@@ -393,7 +427,8 @@ The command **Patogramer: Switch between Human in the loop (HITL) and Auto** tog
 - **Review the proposal**: asks the assistant to review the diff before you keep it.
 - **Undo this round**: in the history, under a proposal you kept something from, the **Undo this round**
   link puts **every** file it touched back as it was before it (files it created are deleted). It asks to
-  confirm. It is available only while VS Code stays open.
+  confirm. It also works after closing VS Code, for 30 days. What you changed later stays; if it was the same lines, it
+  warns you before that is lost.
 
 ## 9. Fixing errors from the lightbulb
 
@@ -424,7 +459,7 @@ right click or assign another shortcut to **Patogramer: Ask here, in the editor*
 2. Runs the project's check command. It is found from the repository: `npm test` (or `npm run build`),
    `dotnet test` / `dotnet build`, `python -m pytest`, `go test ./...`, `cargo test`, Maven or Gradle.
    Set your own with `devfactory.checkCommand`.
-3. Shows the result in the chat: **passes** or **fails**, with the output.
+3. Shows the output live and, at the end, the result in the chat: **passes** or **fails**, with the output.
 4. If it fails, **Fix it** sends the output to the assistant, which proposes the fix. **Run again** repeats
    the check.
 
@@ -438,8 +473,8 @@ round and kept at least one.
 - Everything you discuss stays in the history, saved **per workspace**, and is still there after a
   restart.
 - You can have **several conversations**. Each is named after its first message.
-  - **+** (or *New conversation*) starts another; undecided changes of the current one go back as they
-    were.
+  - **+** (or *New conversation*) starts another, even if the current one is still working (up to 4 at a time). Each
+    chat's undecided changes leave the files when you leave it, and come back when you open it again.
   - Click the name (or *Conversations…*) to list them: open, **rename** (pencil) or **delete** (trash can).
 - **⌕ Search** (or *Search the conversations…*) searches all of them, ignoring case and accents. Picking a
   result opens that conversation at that message.
@@ -480,7 +515,7 @@ In demo mode:
 - The commit message and the pull request description are written from the diff, with no model.
 - *Explore the project* really searches for the longest word of your question, so you see how it is shown. Nothing
   leaves your PC.
-- *Agent* makes a plan, writes an example comment in the copy and runs `git status`, so you see how it asks for
+- *Agent* shows you an example plan, writes an example comment in the copy and runs `git status`, so you see how it asks for
   permission.
 - *Read the whole repository* says what it would take with a real model and writes an example guide, which is
   never sent to a model.
@@ -518,6 +553,7 @@ Change them in **File → Preferences → Keyboard Shortcuts** by searching for 
 | `devfactory.includeRelatedFiles` | `true` | Send the related files (up to 4) |
 | `devfactory.exploreProject` | `true` | Let the model search and read the project by itself |
 | `devfactory.agentPermissions` | `ask` | `ask` (the agent asks for permission) or `auto` (without asking) |
+| `devfactory.agentPlan` | `true` | The agent shows its plan and waits for your yes. Only with `ask` |
 | `devfactory.agentMaxRounds` | `60` | The most steps in one of the agent's tasks |
 | `devfactory.agentMaxTokens` | `2000000` | The most tokens in one of the agent's tasks |
 | `devfactory.mcpServers` | `{}` | MCP servers the agent may use |
@@ -538,7 +574,7 @@ on the left and the marks). For example:
 }
 ```
 
-The agent's four settings are only read from your user settings: a repository cannot change them.
+The agent's five settings are only read from your user settings: a repository cannot change them.
 
 ## 18. Accessibility and themes
 
@@ -584,7 +620,9 @@ animate anything.
   any other service.
 - Files that may hold secrets (`.env*`, `*secret*`, keys, certificates, `appsettings.<environment>.json`)
   **are not sent without your confirmation**.
-- **Read the whole repository** sends all its code to that server and its model, except the files that may hold
+- The server writes down **how many tokens you use and on what kind of task**, with your e-mail; the managers see it. It does
+  not keep what you ask or your code.
+- **Reading the whole repository** sends all its code to that server and its model, except the files that may hold
   secrets. They are recognised by their name, and private keys also by their content; a password written inside
   the code would be sent.
 - With **explore the project**, the same goes for what the model searches and reads by itself: it does not see those

@@ -2,7 +2,7 @@
   "name": "devfactory",
   "displayName": "%displayName%",
   "description": "%description%",
-  "version": "0.13.0",
+  "version": "0.14.0",
   "publisher": "devfactory-local",
   "private": true,
   "license": "UNLICENSED",
@@ -168,6 +168,16 @@
         "title": "%command.learnProject%",
         "category": "Patogramer",
         "icon": "$(book)"
+      },
+      {
+        "command": "devfactory.team",
+        "title": "%command.team%",
+        "category": "Patogramer"
+      },
+      {
+        "command": "devfactory.usage",
+        "title": "%command.usage%",
+        "category": "Patogramer"
       },
       {
         "command": "devfactory.projectNotes",
@@ -627,6 +637,12 @@
             "%config.agentPermissions.ask%",
             "%config.agentPermissions.auto%"
           ]
+        },
+        "devfactory.agentPlan": {
+          "type": "boolean",
+          "default": true,
+          "scope": "application",
+          "description": "%config.agentPlan%"
         },
         "devfactory.agentMaxRounds": {
           "type": "integer",

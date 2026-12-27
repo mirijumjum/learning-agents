@@ -12,6 +12,9 @@ public static class Check
     /// <summary>Keeps the end of a command's output (where the errors usually are).</summary>
     public const int MaxOutput = 12_000;
 
+    /// <summary>While it runs, only the last lines are shown.</summary>
+    private const int MaxLive = 3000;
+
     private static readonly Regex DotNetProject = new(@"\.(sln|slnx|csproj|fsproj|vbproj)$", RegexOptions.IgnoreCase);
     private static readonly Regex Ansi = new("\u001b\\][^\u0007\u001b]*(\u0007|\u001b\\\\)|\u001b\\[[0-?]*[ -/]*[@-~]|\u001b[@-Z\\\\-_]");
 
@@ -94,7 +97,10 @@ public static class Check
     }
 
     /// <summary>Runs the check in the project's folder, through the shell. Cancelling stops it.</summary>
-    public static async Task<CheckResult> RunAsync(string command, string folder, CancellationToken ct, TimeSpan? limit = null, IReadOnlyDictionary<string, string>? extra = null, Func<string, bool>? without = null)
+    /// <param name="onOutput">Gets the last lines while it runs.</param>
+    public static async Task<CheckResult> RunAsync(
+        string command, string folder, CancellationToken ct, TimeSpan? limit = null, IReadOnlyDictionary<string, string>? extra = null,
+        Func<string, bool>? without = null, Action<string>? onOutput = null)
     {
         var time = limit ?? TimeSpan.FromMinutes(15);
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -109,7 +115,8 @@ public static class Check
         }
         try
         {
-            var result = await Processes.RunAsync("cmd.exe", $"/d /s /c \"{command}\"", folder, stop.Token, merge: true, keep: MaxOutput * 4, environment: environment, without: without);
+            var result = await Processes.RunAsync("cmd.exe", $"/d /s /c \"{command}\"", folder, stop.Token, merge: true, keep: MaxOutput * 4, environment: environment, without: without,
+                onOutput: onOutput is null ? null : output => onOutput(Workspace.Normalize(Tail(StripAnsi(output), MaxLive)).Trim()));
             return new CheckResult(command, result.ExitCode, Workspace.Normalize(Tail(StripAnsi(result.Output)).Trim()));
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)

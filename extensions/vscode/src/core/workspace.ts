@@ -164,6 +164,18 @@ export function git(root: string, args: string[], signal?: AbortSignal, fine: nu
 }
 
 /** The uncommitted changes (staged and not), plus new files not ignored by Git, as one unified diff. Without the project guide: it is not code to review. */
+const projectNames = new Map<string, Promise<string>>();
+
+/** What the project is called, the same on every computer: its repository's name, or else its folder's. */
+export function projectName(root: string): Promise<string> {
+  let name = projectNames.get(root);
+  if (!name) {
+    name = git(root, ["config", "--get", "remote.origin.url"]).catch(() => "").then((url) => url.trim().replace(/[\\/]+$/, "").replace(/\.git$/, "").split(/[\\/:]/).pop() || path.basename(root));
+    projectNames.set(root, name);
+  }
+  return name;
+}
+
 export async function gitDiff(root: string, maxChars = MAX_CONTEXT_CHARS, signal?: AbortSignal): Promise<string> {
   let diff = await git(root, ["diff", "HEAD", "--no-color", "--no-ext-diff", "--find-renames", "--", ".", `:(exclude)${GUIDE_FOLDER}`], signal);
   const untracked = await git(root, ["ls-files", "--others", "--exclude-standard", "-z"], signal);

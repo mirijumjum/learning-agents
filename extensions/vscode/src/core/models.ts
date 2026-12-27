@@ -36,6 +36,8 @@ export interface ServerInfo {
 
 export interface WhoAmI {
   user: string;
+  /** May see what everybody uses, and change what others wrote for the team. */
+  manager?: boolean;
   auth: string;
   mode: string;
   models: Record<string, string>;
@@ -82,7 +84,15 @@ export interface ToolUse {
   opened?: SourceFile[];
 }
 
-export interface AskRequest extends ToolUse {
+/** What every request to a model may say about itself. */
+export interface About {
+  /** The name of the project, for the rules of the team that are only for it. */
+  project?: string;
+  /** What it is for, when the request does not tell: "commit", "pr" or "helper". The server counts it as that. */
+  activity?: string;
+}
+
+export interface AskRequest extends ToolUse, About {
   question: string;
   files: SourceFile[];
   selection?: Selection;
@@ -114,7 +124,7 @@ export interface Change {
   diff: string;
 }
 
-export interface ProposeRequest extends ToolUse {
+export interface ProposeRequest extends ToolUse, About {
   instruction: string;
   kind: string;
   files: SourceFile[];
@@ -131,7 +141,7 @@ export interface Proposal {
   calls?: ToolCall[];
 }
 
-export interface ReviewRequest {
+export interface ReviewRequest extends About {
   diff: string;
   request: string;
   files: SourceFile[];
@@ -160,6 +170,37 @@ export interface GuideRequest {
 export interface GuidePart {
   text: string;
   tokens: number;
+}
+
+/** A rule or a command of the team. */
+export interface TeamItem {
+  kind: "rule" | "command";
+  name: string;
+  text: string;
+  /** Only for this project; empty for all of them. */
+  project: string;
+  /** Of a command: the mode it runs in. */
+  mode: string;
+  author: string;
+  updated: string;
+  /** This developer may change it. */
+  editable: boolean;
+}
+
+export interface Usage {
+  messages: number;
+  tokens: number;
+  /** What it was used for, the most used first. */
+  kinds: Array<{ kind: string; messages: number; tokens: number }>;
+  days: Array<{ day: string; tokens: number }>;
+}
+
+/** The tokens used between two days. */
+export interface UsageReport extends Usage {
+  from: string;
+  to: string;
+  /** Each person, for the managers. */
+  users?: Array<Usage & { user: string; last: string }>;
 }
 
 export interface JobRequest {

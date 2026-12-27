@@ -33,6 +33,7 @@ empresa y GitHub.
 | `src/devfactory/assist.py` | Preguntar, proponer y revisar: qué se manda al modelo y cómo se comprueba su respuesta |
 | `src/devfactory/backends/` | Un fichero por modo: `palantir.py`, `local.py`, `demo.py`. Un tipo de modelo nuevo es un fichero nuevo aquí |
 | `src/devfactory/agents.py`, `errors.py` | Agentes, topes de tokens y qué significa cada fallo de un modelo |
+| `src/devfactory/usage.py`, `team.py` | El gasto de cada persona, y las normas y comandos del equipo |
 | `src/devfactory/config.py` | Todos los ajustes |
 | `src/devfactory/check.py` | `devfactory check`: prueba los ajustes de verdad |
 | `src/devfactory/workflow.py`, `files.py`, `sandbox.py` | Tareas completas |

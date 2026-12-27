@@ -12,6 +12,10 @@
   /** The @mention being typed: where it starts in the text, what follows the @, and the suggestions. */
   let mention = null;
   let mentionSeq = 0;
+  /** The menu of the top bar is open. */
+  let menuOpen = false;
+  /** The rule or command being written in its page: {kind, name, text, mode, here, isNew}. */
+  let writing = null;
   /** The messages whose attached files are being shown. */
   const openClips = new Set();
   /** The check outputs the developer opened or closed by hand. */
@@ -231,6 +235,10 @@
       button(t("Save the API token…"), () => post("setApiToken"), { class: "small" }));
   }
 
+  const numbers = (n, options) => new Intl.NumberFormat(state.language || "en", options).format(n);
+  /** "1,234 tokens", or nothing when none were used (the demo, an old server). */
+  const tokensOf = (n) => (n ? t("{0} tokens", numbers(n)) : "");
+
   /** The conversation's name: click to see the others. */
   function threadBar(s) {
     const thread = s.thread || { title: "", count: 1 };
@@ -239,16 +247,47 @@
         el("span", { class: "label" }, thread.title || t("New conversation")),
         thread.count > 1 ? el("span", { class: "count" }, String(thread.count)) : null,
         el("span", { class: "caret" }, "▾")),
+      thread.tokens ? el("span", { class: "spent", title: t("Used in this conversation: {0}", tokensOf(thread.tokens)) }, `${numbers(thread.tokens, { notation: "compact", maximumFractionDigits: 1 })} tok`) : null,
       button("⌕", () => post("searchHistory"), { class: "icon", title: t("Search the conversations"), "aria-label": t("Search the conversations") }),
       button("⇩", () => post("exportConversation"), { class: "icon", title: t("Export the conversation to Markdown"), "aria-label": t("Export the conversation to Markdown") }),
       button("+", () => post("newConversation"), { class: "icon", title: t("New conversation"), "aria-label": t("New conversation") }),
       s.history.length || thread.count > 1
         ? button(bin(), () => post("deleteConversation"), { class: "icon delete", title: t("Delete this chat"), "aria-label": t("Delete this chat"), disabled: Boolean(s.busy) })
+        : null,
+      s.pages.team || s.pages.usage
+        ? button("⋯", () => toggleMenu(!menuOpen), { id: "menu-button", class: "icon", title: t("Team and usage"), "aria-label": t("Team and usage"), "aria-expanded": menuOpen ? "true" : "false" })
         : null);
   }
 
-  /** Who wrote a message and when, above it. */
-  const byline = (who, at) => el("div", { class: "who" }, el("span", { class: "name" }, who), at ? el("span", { class: "time" }, time(at)) : null);
+  function toggleMenu(open) {
+    menuOpen = open;
+    render();
+    const target = document.getElementById(open ? "menu" : "menu-button");
+    if (target) (open ? target.querySelector("button") : target).focus();
+  }
+
+  function menu(s) {
+    const item = (page, label) => el("li", {}, button(label, () => {
+      menuOpen = false;
+      post("page", { page });
+      render();
+    }));
+    return el("ul", { id: "menu", class: "menu", "aria-label": t("Team and usage"), onkeydown: (e) => e.key === "Escape" && toggleMenu(false) },
+      s.pages.team ? item("team", t("Rules and commands of the team")) : null,
+      s.pages.usage ? item("usage", s.connection.manager ? t("Token usage of the team") : t("My token usage")) : null);
+  }
+
+  /** What goes on in the other chats, while this one is open. */
+  function elsewhere(s) {
+    return el("ul", { class: "elsewhere", "aria-label": t("Working in other chats") }, s.elsewhere.map((chat) => el("li", { class: chat.asking ? "asking" : "" },
+      chat.asking ? el("span", { "aria-hidden": "true" }, "?") : el("span", { class: "typing", "aria-hidden": "true" }, el("i"), el("i"), el("i")),
+      el("span", { class: "label", title: chat.label }, chat.asking ? t("“{0}” needs your answer", chat.title) : t("Working in “{0}”", chat.title)),
+      button(t("Go"), () => post("openConversation", { id: chat.id }), { class: chat.asking ? "small" : "secondary small", "aria-label": t("Go to the chat “{0}”", chat.title) }))));
+  }
+
+  /** Who wrote a message, when and what it used, above it. */
+  const byline = (who, at, tokens) => el("div", { class: "who" }, el("span", { class: "name" }, who), at ? el("span", { class: "time" }, time(at)) : null,
+    tokens ? el("span", { class: "time" }, `· ${tokensOf(tokens)}`) : null);
 
   // --- Chat --------------------------------------------------------------------------------------
   function welcome(s) {
@@ -328,7 +367,7 @@
 
   function assistant(e, ...body) {
     return el("div", { class: `msg assistant ${e.kind}`, "data-id": e.id }, duck(),
-      el("div", { class: "body" }, byline("Patogramer", e.time), el("div", { class: "bubble" }, ...body)));
+      el("div", { class: "body" }, byline("Patogramer", e.time, e.tokens), el("div", { class: "bubble" }, ...body)));
   }
 
   /** What the model looked at in the project by itself: the last thing while it works, then a list to open. */
@@ -360,10 +399,41 @@
     const log = e.looked.length ? el("details", { class: "looked", open: outputs.get(e.id) || false, ontoggle: (event) => outputs.set(e.id, event.target.open) },
       el("summary", {}, e.streaming ? e.looked[e.looked.length - 1] : t("What it did ({0})", e.looked.length)),
       el("ul", {}, e.looked.map((what) => el("li", {}, what)))) : null;
-    return assistant(e, plan, log, e.text ? markdown(e.text, e) : null, e.streaming
+    const live = e.live ? el("div", { class: "live" }, el("code", {}, `$ ${e.live.command}`), liveOutput(e.live.output)) : null;
+    return assistant(e, plan, log, live, e.text ? markdown(e.text, e) : null, e.streaming
       ? el("div", { class: "row" }, el("span", { class: "typing", role: "status", "aria-label": t("Working…") }, el("i"), el("i"), el("i")), el("span", { class: "grow" }),
         button(t("Stop"), () => post("cancel"), { class: "secondary small", title: t("Stop the agent. What it has done so far is shown for you to decide.") }))
       : e.text ? el("div", { class: "row end" }, link(t("Copy"), () => post("copy", { id: e.id }))) : null);
+  }
+
+  /** The end of what a command is writing, scrolled to its last line. */
+  function liveOutput(output) {
+    if (!output) return null;
+    const lines = output.split("\n").slice(-12);
+    return el("pre", { class: "output" }, lines.join("\n"));
+  }
+
+  /** The agent stopped half way (a limit, an error, the editor closed): it can go on with all it knew. */
+  const resumeCard = () => el("div", { class: "msg assistant resume" }, duck(), el("div", { class: "body" }, el("div", { class: "bubble" },
+    el("p", {}, t("The agent stopped half way. It can go on with what it already knows.")),
+    el("div", { class: "row" }, button(t("Continue"), () => post("resume"))))));
+
+  /** The plan of the agent, before it changes anything: a step per line, to correct them. */
+  function planCard(p) {
+    const steps = el("textarea", { class: "comment steps", "aria-label": t("The steps of the plan, one per line"), rows: String(Math.min(12, p.steps.length + 1)) });
+    steps.value = p.steps.map((step, i) => `${i + 1}. ${step}`).join("\n");
+    const comment = el("textarea", { class: "comment", rows: "1", "aria-label": t("What the other plan should be like"), placeholder: t("For another plan: what should be different?") });
+    const [start, other] = p.options;
+    return el("div", { class: "msg assistant prompt plan-prompt", role: "group", "aria-label": p.title }, duck(), el("div", { class: "body" }, byline("Patogramer"), el("div", { class: "bubble" },
+      el("div", { class: "title" }, p.title),
+      p.reason ? el("p", { class: "muted" }, p.reason) : null,
+      steps,
+      el("p", { class: "hint" }, t("You can change the steps. Nothing is touched until you say so.")),
+      comment,
+      el("div", { class: "row" },
+        button(start.label, () => post("answer", { id: p.id, value: start.value, text: steps.value })),
+        button(other.label, () => (comment.value.trim() ? post("answer", { id: p.id, value: other.value, text: comment.value }) : comment.focus()), { class: "secondary" }),
+        button(t("Stop"), () => post("cancel"), { class: "secondary" })))));
   }
 
   /** The agent asks something and waits: permission for one thing, or a question. */
@@ -390,6 +460,13 @@
   }
 
   function checkEntry(s, e) {
+    if (e.streaming) {
+      return assistant(e,
+        el("div", { class: "title" }, t("Check")),
+        el("p", {}, el("code", {}, e.command)),
+        liveOutput(e.output),
+        el("div", { class: "row" }, el("span", { class: "typing", role: "status", "aria-label": t("Working…") }, el("i"), el("i"), el("i")), el("span", { class: "grow" }), button(t("Stop"), () => post("cancel"), { class: "secondary small" })));
+    }
     const passed = e.exitCode === 0;
     const lines = e.output ? e.output.split("\n").length : 0;
     return assistant(e,
@@ -460,7 +537,9 @@
         undoLink(e)) : null);
   }
 
-  function reviewEntry(e) {
+  function reviewEntry(s, e) {
+    const asked = e.asked || [];
+    const left = e.findings.length - asked.length;
     const order = { error: 0, warning: 1, info: 2 };
     const findings = e.findings.map((f, index) => Object.assign({ index }, f)).sort((a, b) => (order[a.severity] ?? 3) - (order[b.severity] ?? 3));
     return assistant(e,
@@ -471,8 +550,12 @@
         ? el("ul", { class: "findings" }, findings.map((f) => el("li", {},
           el("span", { class: `badge ${f.severity}` }, f.severity),
           link(`${f.path}:${f.line}`, () => post("finding", { id: e.id, index: f.index })),
-          el("div", { class: "message" }, f.message))))
-        : el("p", { class: "muted" }, t("No findings.")));
+          el("div", { class: "message" }, f.message),
+          el("div", { class: "change-foot" }, asked.includes(f.index)
+            ? el("span", { class: "muted" }, t("fix asked for"), " ", link(t("Ask again"), () => post("fixFindings", { id: e.id, index: f.index })))
+            : button(t("Fix it"), () => post("fixFindings", { id: e.id, index: f.index }), { class: "secondary small", disabled: Boolean(s.busy), title: t("Ask for a change that fixes this") })))))
+        : el("p", { class: "muted" }, t("No findings.")),
+      left > 1 ? el("div", { class: "row" }, button(t("Fix all ({0})", left), () => post("fixFindings", { id: e.id }), { disabled: Boolean(s.busy), title: t("Ask for one change that fixes them all") })) : null);
   }
 
   function jobEntry(s, e) {
@@ -497,7 +580,7 @@
       case "answer": return answerEntry(s, e);
       case "agent": return agentEntry(e);
       case "proposal": return proposalEntry(s, e);
-      case "review": return reviewEntry(e);
+      case "review": return reviewEntry(s, e);
       case "job": return jobEntry(s, e);
       case "check": return checkEntry(s, e);
       case "error": return assistant(e, el("p", { class: "error", role: "alert" }, e.text), retry(s, e));
@@ -534,7 +617,8 @@
           el("span", { class: "typing" }, el("i"), el("i"), el("i")), el("span", { class: "muted" }, s.busy),
           button(t("Cancel"), () => post("cancel"), { class: "secondary small" }))))));
     }
-    if (s.prompt) list.push(keep("prompt", s.prompt, () => promptCard(s.prompt)));
+    if (s.prompt) list.push(keep("prompt", s.prompt, () => (s.prompt.kind === "plan" ? planCard(s.prompt) : promptCard(s.prompt))));
+    if (s.resume) list.push(keep("resume", 0, resumeCard));
     place(chatBox, list);
     return chatBox;
   }
@@ -618,14 +702,14 @@
     const refining = Boolean(s.proposal && s.proposal.changes.some((c) => c.status === "pending") && CHANGE_MODES.includes(s.mode));
     const suggesting = Boolean(mention && mention.items.length);
     textarea.placeholder = refining ? t("Write another instruction to refine the proposal…") : mode.placeholder;
-    textarea.setAttribute("aria-label", t("Message (@ adds a file)"));
+    textarea.setAttribute("aria-label", t("Message (@ adds a file, / a command of the team)"));
     textarea.setAttribute("aria-expanded", String(suggesting));
     if (suggesting) textarea.setAttribute("aria-activedescendant", `mention-${mention.index}`);
     else textarea.removeAttribute("aria-activedescendant");
 
     const sends = !["review", "job"].includes(s.mode);
     place(box, [
-      sends ? keep("chips", [s.context.active, s.context.includeActive, s.context.files, s.related, s.failure, s.guide, s.explore, s.mode], () => contextChips(s)) : null,
+      sends ? keep("chips", [s.context.active, s.context.includeActive, s.context.files, s.related, s.failure, s.guide, s.explore, s.mode, s.agentPlan, s.agentPermissions], () => contextChips(s)) : null,
       suggesting ? keep("mentions", [mention.items, mention.index], mentionList) : null,
       textarea,
       sends ? keep("meter", [s.context.size, s.related], () => sizeMeter(s) || el("span", { hidden: true })) : null,
@@ -681,6 +765,16 @@
           : t("Patogramer only sees what you send (click to let it search and read the project)"),
         onclick: () => post("explore", { value: !on }),
       }, el("span", { "aria-hidden": "true" }, on ? "◉ " : "○ "), t("explore the project")));
+    }
+    if (s.mode === "agent" && s.agentPlan.available && s.agentPermissions === "ask") {
+      const { on } = s.agentPlan;
+      chips.append(el("button", {
+        type: "button",
+        class: `chip extra ${on ? "on" : "off"}`,
+        "aria-pressed": on ? "true" : "false",
+        title: on ? t("The agent shows you its plan and waits for your yes before it changes anything (click to let it start at once)") : t("The agent starts at once (click to see its plan first)"),
+        onclick: () => post("agentPlan", { value: !on }),
+      }, el("span", { "aria-hidden": "true" }, on ? "◉ " : "○ "), t("plan first")));
     }
     if (s.guide.exists) {
       const on = s.guide.include;
@@ -743,6 +837,13 @@
   /** The @ being typed just before the cursor, if any: asks the extension for files and symbols. */
   function findMention(box) {
     const before = box.value.slice(0, box.selectionStart);
+    const slash = /^\/([a-z0-9-]*)$/i.exec(before);
+    if (slash && state && state.pages.team) {
+      if (!mention) post("commands"); // the team may have added some
+      mention = { start: 0, query: slash[1], command: true, items: commandItems(slash[1]), index: 0 };
+      render();
+      return;
+    }
     const match = /(^|\s)@([^\s@]*)$/.exec(before);
     if (!match) {
       if (mention) {
@@ -757,15 +858,19 @@
     post("mention", { query, seq: mention.seq });
   }
 
+  /** The commands of the team that match what follows the "/". */
+  const commandItems = (query) => state.commands.filter((c) => c.name.includes(query.toLowerCase()))
+    .sort((a, b) => a.name.indexOf(query) - b.name.indexOf(query)).map((c) => ({ kind: "command", label: c.name, detail: c.hint }));
+
   function chooseMention(item) {
     if (!mention || !item) return;
     const text = textarea.value;
     const end = mention.start + 1 + mention.query.length;
-    const insert = `@${item.label} `;
+    const insert = `${mention.command ? "/" : "@"}${item.label} `;
     setDraft(text.slice(0, mention.start) + insert + text.slice(end));
     const caret = mention.start + insert.length;
     mention = null;
-    post("addMention", { full: item.full });
+    if (item.full) post("addMention", { full: item.full });
     render();
     textarea.focus();
     textarea.setSelectionRange(caret, caret);
@@ -773,7 +878,7 @@
 
   function mentionList() {
     if (!mention || !mention.items.length) return null;
-    return el("ul", { id: "mentions", class: "mentions", role: "listbox", "aria-label": t("Files and symbols") },
+    return el("ul", { id: "mentions", class: "mentions", role: "listbox", "aria-label": mention.command ? t("Commands of the team") : t("Files and symbols") },
       mention.items.map((item, i) => el("li", {
         id: `mention-${i}`,
         role: "option",
@@ -784,7 +889,7 @@
           chooseMention(item);
         },
       },
-      el("span", { class: `kind ${item.kind}`, "aria-hidden": "true" }, item.kind === "file" ? "📄" : "ƒ"),
+      el("span", { class: `kind ${item.kind}`, "aria-hidden": "true" }, { file: "📄", command: "/" }[item.kind] || "ƒ"),
       el("span", { class: "name" }, item.label),
       el("span", { class: "where" }, item.detail))));
   }
@@ -843,6 +948,113 @@
     el("option", { value: "auto", selected: s.agentPermissions === "auto", title: titles.auto }, t("Without asking")));
   }
 
+  // --- The other pages -----------------------------------------------------------------------------
+  const pageBox = el("main", { class: "page" });
+  function page(s) {
+    const p = s.page;
+    const title = p.id === "team" ? t("Rules and commands of the team") : p.everybody ? t("Token usage of the team") : t("My token usage");
+    place(pageBox, [
+      keep("page head", [p.id, title], () => el("div", { class: "row page-head" },
+        button("←", () => {
+          writing = null;
+          post("page", { page: "" });
+        }, { class: "icon", title: t("Back to the chat"), "aria-label": t("Back to the chat") }), el("h2", {}, title))),
+      s.connection.demo ? keep("page demo", p.id, () => el("p", { class: "hint" }, p.id === "usage" ? t("Demo mode: these people and numbers are invented.") : t("Demo mode: what you add here is forgotten when you close the editor."))) : null,
+      p.error ? keep("page error", p.error, () => el("p", { class: "error", role: "alert" }, p.error)) : null,
+      ...(p.id === "team" ? teamPage(s, p) : usagePage(s, p)),
+      p.loading ? keep("page loading", 0, () => el("p", { class: "muted", role: "status" }, t("Loading…"))) : null,
+    ]);
+    return pageBox;
+  }
+
+  function teamPage(s, p) {
+    const section = (kind, title, hint, add) => {
+      const items = p.items.filter((i) => i.kind === kind);
+      return keep(`team ${kind}`, [items, s.modes], () => el("section", {},
+        el("h4", {}, title),
+        el("p", { class: "hint" }, hint),
+        items.length ? el("ul", { class: "findings" }, items.map((i) => el("li", {},
+          el("div", { class: "change-head" },
+            el("strong", {}, kind === "command" ? `/${i.name}` : i.name),
+            i.mode ? el("span", { class: "badge" }, modeName(s, i.mode)) : null,
+            i.project ? el("span", { class: "badge", title: t("Only for this project") }, i.project) : null,
+            el("span", { class: "grow" }),
+            i.editable ? button(pencil(), () => write({ ...i, here: Boolean(i.project), isNew: false }), { class: "clip", title: t("Change {0}", i.name), "aria-label": t("Change {0}", i.name) }) : null,
+            i.editable ? button(bin(), () => post("deleteTeam", { kind, name: i.name }), { class: "clip", title: t("Delete {0}", i.name), "aria-label": t("Delete {0}", i.name) }) : null),
+          el("div", { class: "message pre" }, i.text),
+          el("div", { class: "muted small-text" }, i.author)))) : null,
+        button(add, () => write({ kind, name: "", text: "", mode: "agent", here: false, isNew: true }), { class: "secondary small" })));
+    };
+    if (writing) return [keep("team form", [writing, p.project, s.modes], () => teamForm(s, p))];
+    return [
+      section("rule", t("Rules"), t("Every answer follows them, for everybody. For example: “errors are always logged with our logger”."), t("Add a rule")),
+      section("command", t("Commands"), t("Messages you use often. Write / in the message box to use one."), t("Add a command")),
+    ];
+  }
+
+  function write(item) {
+    writing = item;
+    render();
+    const first = pageBox.querySelector(item && item.isNew ? "input" : "textarea");
+    if (first) first.focus();
+  }
+
+  const modeName = (s, id) => (s.modes.find((m) => m.id === id) || { label: { guide: t("Project guide"), commit: t("Commit"), pr: t("Pull request") }[id] || id }).label;
+
+  /** A rule or a command being written. It is not drawn again while it is, so nothing typed is lost. */
+  function teamForm(s, p) {
+    const item = writing;
+    const command = item.kind === "command";
+    const name = el("input", { type: "text", value: item.name, maxlength: "40", disabled: !item.isNew, placeholder: command ? t("new-endpoint") : t("error-handling") });
+    const text = el("textarea", { class: "comment", rows: "6", maxlength: "8000", placeholder: command ? t("Add an endpoint for {input}, with its validation and its tests.") : t("What everybody's code should do, in a few words.") });
+    text.value = item.text;
+    const mode = command ? el("select", {}, s.modes.filter((m) => !["review", "job"].includes(m.id)).map((m) => el("option", { value: m.id, selected: m.id === item.mode }, m.label))) : null;
+    const project = item.project || p.project;
+    const here = el("input", { type: "checkbox", checked: item.here, disabled: !project });
+    return el("form", {
+      class: "team-form",
+      onsubmit: (e) => {
+        e.preventDefault();
+        post("saveTeam", { kind: item.kind, name: name.value, text: text.value, mode: mode ? mode.value : "", here: here.checked, isNew: item.isNew });
+      },
+    },
+    el("label", {}, t("Name"), name),
+    mode ? el("label", {}, t("Mode"), mode) : null,
+    el("label", {}, command ? t("Message") : t("Rule"), text),
+    command ? el("p", { class: "hint" }, t("{input} is replaced by what is written after the command's name.")) : null,
+    el("label", { class: "check" }, here, project ? t("Only for the project {0}", project) : t("Only for the project that is open")),
+    el("div", { class: "row" }, el("button", { type: "submit" }, t("Save for the team")), button(t("Cancel"), () => write(null), { class: "secondary" })));
+  }
+
+  function usagePage(s, p) {
+    const ask = (change) => post("usage", { from: p.from, to: p.to, everybody: p.everybody, ...change });
+    const date = (name, label) => el("label", {}, label, el("input", { type: "date", value: p[name], onchange: (e) => e.target.value && ask({ [name]: e.target.value }) }));
+    const report = p.report;
+    return [
+      keep("usage filters", [p.from, p.to, p.manager, p.everybody], () => el("div", { class: "row filters" },
+        date("from", t("From")), date("to", t("To")),
+        p.manager ? el("label", {}, t("Whose"), el("select", { onchange: (e) => ask({ everybody: e.target.value === "all" }) },
+          el("option", { value: "all", selected: p.everybody }, t("Everybody's")), el("option", { value: "own", selected: !p.everybody }, t("Mine")))) : null)),
+      report ? keep("usage report", [report, s.modes], () => el("div", {},
+        el("p", { class: "total" }, el("strong", {}, tokensOf(report.tokens) || t("{0} tokens", 0)), " · ", t("{0} message(s)", numbers(report.messages))),
+        report.kinds.length ? kindBars(s, report) : el("p", { class: "muted" }, t("Nothing was used in these days.")),
+        report.users && report.users.length ? el("section", {},
+          el("div", { class: "row" }, el("h4", {}, t("Each person ({0})", report.users.length)), el("span", { class: "grow" }), button(t("Save as CSV"), () => post("saveUsage"), { class: "secondary small" })),
+          el("ul", { class: "findings" }, report.users.map((u) => el("li", {}, el("details", {},
+            el("summary", {}, el("span", { class: "person" }, el("strong", { title: u.user }, u.user), el("span", { class: "counts" }, tokensOf(u.tokens) || t("{0} tokens", 0))),
+              el("div", { class: "muted small-text" }, [u.kinds.length ? t("Mostly {0} ({1})", modeName(s, u.kinds[0].kind), share(u.kinds[0].tokens, u.tokens)) : "", t("{0} message(s)", numbers(u.messages)), t("last on {0}", u.last)].filter(Boolean).join(" · "))),
+            kindBars(s, u)))))) : null)) : null,
+    ];
+  }
+
+  const share = (part, whole) => numbers(whole ? part / whole : 0, { style: "percent" });
+
+  /** What the tokens were used for: a bar per kind of work. */
+  const kindBars = (s, usage) => el("ul", { class: "kinds" }, usage.kinds.map((k) => el("li", { class: `mode-${k.kind}` },
+    el("span", { class: "label" }, modeName(s, k.kind)),
+    el("span", { class: "track", "aria-hidden": "true" }, el("span", { class: "fill", style: `width:${usage.tokens ? Math.round((100 * k.tokens) / usage.tokens) : 0}%` })),
+    el("span", { class: "counts", title: t("{0} message(s)", numbers(k.messages)) }, `${share(k.tokens, usage.tokens)} · ${tokensOf(k.tokens) || t("{0} tokens", 0)}`))));
+
   function grow(box) {
     box.style.height = "auto";
     box.style.height = `${Math.min(box.scrollHeight, 220)}px`;
@@ -864,16 +1076,20 @@
     shown = new Set();
     place(app, [
       keep("connection", state.connection, () => connection(state)),
-      keep("thread", [state.thread, Boolean(state.history.length), Boolean(state.busy)], () => threadBar(state)),
-      chat(state),
-      composer(state),
+      keep("thread", [state.thread, Boolean(state.history.length), Boolean(state.busy), state.pages, menuOpen], () => threadBar(state)),
+      menuOpen ? keep("menu", [state.pages, state.connection.manager], () => menu(state)) : null,
+      state.elsewhere.length ? keep("elsewhere", state.elsewhere, () => elsewhere(state)) : null,
+      ...(state.page ? [page(state)] : [chat(state), composer(state)]),
     ]);
     for (const name of [...pieces.keys()]) {
       if (!shown.has(name)) pieces.delete(name);
     }
     if (first) grow(textarea);
 
-    const count = state.history.length + (state.busy ? 1 : 0) + (state.prompt ? 1 : 0);
+    for (const output of chatBox.querySelectorAll(".live .output, .check .output")) {
+      if (output.closest("details") === null) output.scrollTop = output.scrollHeight;
+    }
+    const count = state.history.length + (state.busy ? 1 : 0) + (state.prompt ? 1 : 0) + (state.resume ? 1 : 0);
     if (atBottom || count !== lastCount) chatBox.scrollTop = chatBox.scrollHeight;
     lastCount = count;
     if (state.focus) {
@@ -899,8 +1115,12 @@
         mention.index = 0;
         render();
       }
+    } else if (message.type === "teamSaved") {
+      writing = null;
+      render();
     } else if (message.type === "state") {
       state = message.state;
+      if (mention && mention.command) mention.items = commandItems(mention.query);
       render();
     } else if (message.type === "input") {
       // From a menu: what was being written stays in the box, unless the menu brings its own text to edit.

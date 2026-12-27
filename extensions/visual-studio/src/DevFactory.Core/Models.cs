@@ -40,7 +40,8 @@ public sealed record ServerInfo(
     public bool Can(string feature) => Features?.Contains(feature) == true;
 }
 
-public sealed record WhoAmI(string User, string Auth, string Mode, IReadOnlyDictionary<string, string>? Models);
+/// <param name="Manager">May see what everybody uses, and change what others wrote for the team.</param>
+public sealed record WhoAmI(string User, string Auth, string Mode, IReadOnlyDictionary<string, string>? Models, bool Manager = false);
 
 public sealed record SourceFile(string Path, string Content);
 
@@ -57,8 +58,18 @@ public sealed record CallResult(string Id, string Text);
 /// <summary>What the model asked for once, and what was found.</summary>
 public sealed record ToolStep(string Text, IReadOnlyList<ToolCall> Calls, IReadOnlyList<CallResult> Results);
 
+/// <summary>What every request to a model may say about itself.</summary>
+public abstract record ModelRequest
+{
+    /// <summary>The name of the project, for the rules of the team that are only for it.</summary>
+    public string? Project { get; init; }
+
+    /// <summary>What it is for, when the request does not tell: "commit", "pr" or "helper". The server counts it as that.</summary>
+    public string? Activity { get; init; }
+}
+
 /// <summary>The tools a request offers, and what was done with them so far (servers with "tools").</summary>
-public abstract record ToolRequest
+public abstract record ToolRequest : ModelRequest
 {
     public IReadOnlyList<string>? Tools { get; init; }
 
@@ -109,7 +120,7 @@ public sealed record Change(string Path, string Action, string Content, string D
 
 public sealed record Proposal(string Summary, IReadOnlyList<Change> Changes, int Tokens, IReadOnlyList<ToolCall>? Calls = null) : IToolReply;
 
-public sealed record ReviewRequest(string Diff, string Request, IReadOnlyList<SourceFile> Files);
+public sealed record ReviewRequest(string Diff, string Request, IReadOnlyList<SourceFile> Files) : ModelRequest;
 
 public sealed record Finding(string Path, int Line, string Severity, string Message);
 
@@ -119,6 +130,27 @@ public sealed record Review(string Summary, IReadOnlyList<Finding> Findings, int
 public sealed record GuideRequest(string Part, string Name, IReadOnlyList<SourceFile> Files);
 
 public sealed record GuidePart(string Text, int Tokens);
+
+/// <summary>A rule or a command of the team.</summary>
+/// <param name="Kind">rule or command</param>
+/// <param name="Project">Only for this project; empty for all of them.</param>
+/// <param name="Mode">Of a command: the mode it runs in.</param>
+/// <param name="Editable">This developer may change it.</param>
+public sealed record TeamItem(string Kind, string Name, string Text, string Project = "", string Mode = "", string Author = "", string Updated = "", bool Editable = false);
+
+public sealed record TeamItems(IReadOnlyList<TeamItem> Items);
+
+public sealed record KindUsage(string Kind, int Messages, long Tokens);
+
+public sealed record DayUsage(string Day, long Tokens);
+
+public sealed record PersonUsage(string User, string Last, int Messages, long Tokens, IReadOnlyList<KindUsage> Kinds, IReadOnlyList<DayUsage> Days);
+
+/// <summary>The tokens used between two days.</summary>
+/// <param name="Kinds">What they were used for, the most used first.</param>
+/// <param name="Users">Each person, for the managers.</param>
+public sealed record UsageReport(
+    string From, string To, int Messages, long Tokens, IReadOnlyList<KindUsage> Kinds, IReadOnlyList<DayUsage> Days, IReadOnlyList<PersonUsage>? Users = null);
 
 public sealed record JobRequest(string Prompt, IReadOnlyList<string>? Languages);
 

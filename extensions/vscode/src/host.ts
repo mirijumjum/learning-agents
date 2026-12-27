@@ -79,6 +79,7 @@ export function settings() {
     sendProblems: config.get<boolean>("sendProblems", true),
     checkCommand: config.get<string>("checkCommand", "").trim(),
     agentPermissions: autonomy(config.get<string>("agentPermissions")),
+    agentPlan: config.get<boolean>("agentPlan", true),
     agentMaxRounds: Math.max(1, config.get<number>("agentMaxRounds", 60)),
     agentMaxTokens: Math.max(1000, config.get<number>("agentMaxTokens", 2_000_000)),
     mcpServers: config.get<Record<string, McpSettings>>("mcpServers", {}),
@@ -95,7 +96,7 @@ export function describe(error: unknown): string {
 
 /** Something the developer has to answer in the chat before the work goes on. */
 export interface Prompt {
-  kind: "permission" | "question";
+  kind: "permission" | "question" | "plan";
   title: string;
   reason?: string;
   /** The command or the change, exactly. */
@@ -103,6 +104,8 @@ export interface Prompt {
   diff?: boolean;
   warning?: string;
   options: Array<{ value: string; label: string }>;
+  /** Of a plan: its steps, that the developer can change. */
+  steps?: string[];
   /** They can also write something. */
   input: boolean;
 }
@@ -112,24 +115,40 @@ export interface PromptReply {
   text: string;
 }
 
+/** Something running for a chat, whatever chat is open meanwhile. */
+export interface Task {
+  readonly thread: string;
+  readonly signal: AbortSignal;
+  /** Adds a message to its chat. */
+  reply(entry: NewEntry): Entry;
+  /** The line under the message box, in its chat. */
+  say(status: string): void;
+  /** What it is doing now. */
+  working(label: string): void;
+  /** Tokens it has used, for the total of the chat. */
+  spent(tokens: number): void;
+  /** Says in the chat what went wrong. */
+  failed(error: unknown): void;
+  /** Asks in the chat and waits for the answer. Cancelling the task cancels it. */
+  prompt(prompt: Prompt): Promise<PromptReply>;
+}
+
 /** The controller, as the parts see it. */
 export interface Host {
   readonly history: ChatHistory;
   readonly isDemo: boolean;
-  /** Something is running (an answer, a proposal, a check). */
+  /** Something is running in the open chat (an answer, a proposal, a check). */
   readonly isBusy: boolean;
   /**
    * Runs an action with the panel's "working" state, a Cancel button and errors shown in the chat.
-   * What it replies goes to `thread` (the current conversation by default), even if another is opened meanwhile.
+   * It belongs to `thread` (the open conversation by default), even if another is opened meanwhile.
    */
-  withBusy(label: string, action: (signal: AbortSignal) => Promise<void>, thread?: string): Promise<void>;
-  /** Adds a message to the conversation the running action belongs to. */
-  reply(entry: NewEntry): Entry;
+  withBusy(label: string, action: (signal: AbortSignal, task: Task) => Promise<void>, thread?: string): Promise<void>;
   ensureConnected(): Promise<DevFactoryApi>;
-  /** Asks in the chat and waits for the answer. Cancelling the task cancels it. */
-  prompt(prompt: Prompt, signal: AbortSignal): Promise<PromptReply>;
   /** Redraws the panel. */
   notify(): void;
+  /** The same in a moment, for what changes many times a second. */
+  notifySoon(): void;
   /** The line under the message box. */
   say(status: string): void;
   /** An error under the message box. */

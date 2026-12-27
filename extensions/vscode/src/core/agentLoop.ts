@@ -20,7 +20,12 @@ export interface Work {
   maxRounds: number;
   maxTokens: number;
   signal: AbortSignal;
-  onTokens(total: number): void;
+  /** The steps of an earlier time, to go on from them. */
+  steps?: ToolStep[];
+  /** Told after each step, with all of them. */
+  onStep(steps: readonly ToolStep[]): Promise<void>;
+  /** What each request used. */
+  onTokens(tokens: number): void;
 }
 
 export interface Finished {
@@ -56,7 +61,7 @@ export function makeRoom(steps: ToolStep[], limit: number): void {
 }
 
 export async function runAgent(work: Work): Promise<Finished> {
-  const steps: ToolStep[] = [];
+  const steps: ToolStep[] = [...(work.steps ?? [])];
   const repeated = new Map<string, number>();
   let tokens = 0;
   for (let round = 1; ; round++) {
@@ -65,7 +70,7 @@ export async function runAgent(work: Work): Promise<Finished> {
     const reply = await work.send({ tools: work.names, steps, last: Boolean(stopped) });
     work.signal.throwIfAborted();
     tokens += reply.tokens;
-    work.onTokens(tokens);
+    work.onTokens(reply.tokens);
     const calls = reply.calls ?? [];
     if (stopped) {
       return { text: reply.answer, tokens, stopped };
@@ -77,6 +82,7 @@ export async function runAgent(work: Work): Promise<Finished> {
         return { text: reply.answer, tokens };
       }
       steps.push({ text: reply.answer, calls: [failed.call], results: [{ id: failed.call.id, text: failed.text }] });
+      await work.onStep(steps);
       continue;
     }
     const room = Math.max(MIN_ROOM, Math.floor((work.limit * 0.4) / calls.length));
@@ -90,5 +96,6 @@ export async function runAgent(work: Work): Promise<Finished> {
       results.push({ id: call.id, text: times < SAME_AGAIN ? text : `${text}\n(You have done exactly this ${times} times with the same result: try something else, or finish and explain.)` });
     }
     steps.push({ text: reply.answer, calls, results });
+    await work.onStep(steps);
   }
 }

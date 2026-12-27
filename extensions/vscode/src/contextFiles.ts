@@ -6,8 +6,8 @@ import * as vscode from "vscode";
 import { Problem, failedCommandText, problemsText } from "./core/context";
 import { t } from "./core/i18n";
 import type { Selection, SourceFile } from "./core/models";
-import { MAX_CONTEXT_CHARS, MAX_FILES, findRoot, isTextFile, mayHoldSecrets, samePath, toRelative } from "./core/workspace";
-import { readCurrent } from "./editorOps";
+import { MAX_CONTEXT_CHARS, MAX_FILES, findRoot, isTextFile, mayHoldSecrets, samePath, toFull, toRelative } from "./core/workspace";
+import { readCurrent, readProject } from "./editorOps";
 import { Host, settings } from "./host";
 import { relatedFiles } from "./related";
 import { TerminalWatcher } from "./terminalWatcher";
@@ -122,6 +122,12 @@ export class ContextFiles implements vscode.Disposable {
   /** The repository of the conversation, else of the open file, else the first folder. */
   startPath(): string | undefined {
     return this.root ?? this.activeFile()?.full ?? vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+  }
+
+  /** The repository that is being worked on, if any. */
+  get anyRoot(): string | undefined {
+    const start = this.startPath();
+    return this.root ?? (start && this.rootFor(start));
   }
 
   /** Adds files to the context; `replace` makes them the whole context (the file picker). */
@@ -287,12 +293,13 @@ export class ContextFiles implements vscode.Disposable {
 
   /**
    * The files to send (active file first) and the selection, after asking about possible secrets. With
-   * `noneIsFine` (the project guide goes with the message) there may be no file at all.
+   * `noneIsFine` (the project guide goes with the message) there may be no file at all. With `about`, only those
+   * files, whatever is open.
    */
-  async read(related: boolean, demo: boolean, noneIsFine = false): Promise<ReadContext> {
+  async read(related: boolean, demo: boolean, noneIsFine = false, about?: { root: string; files: string[] }): Promise<ReadContext> {
     const editor = this.lastEditor; // the developer may open another file while this is being read
-    const active = this.includeActive ? this.activeFile() : undefined;
-    const items = this.items();
+    const active = this.includeActive && !about ? this.activeFile() : undefined;
+    const items = about ? about.files.map((relative) => ({ full: toFull(about.root, relative), relative, root: about.root })) : this.items();
     if (related && active && this.includeRelated && editor) {
       const root = active.root;
       for (const relative of await relatedFiles(editor, root).catch(() => [])) {
@@ -361,7 +368,7 @@ export class ContextFiles implements vscode.Disposable {
 
   /** The same files as they are now (after taking a proposal out of them); those that are gone are left out. */
   async reread(root: string, files: SourceFile[]): Promise<SourceFile[]> {
-    const now = await Promise.all(files.map(async (f) => ({ path: f.path, content: await readCurrent(vscode.Uri.file(path.join(root, f.path))) })));
+    const now = await Promise.all(files.map(async (f) => ({ path: f.path, content: await readProject(vscode.Uri.file(path.join(root, f.path))) })));
     return now.filter((f): f is SourceFile => f.content !== undefined);
   }
 

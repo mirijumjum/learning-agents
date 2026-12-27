@@ -326,7 +326,7 @@ def test_the_demo_agent_works_to_the_end(tmp_path):
             break
         seen += [call["name"] for call in lines[-1]["calls"]]
         steps.append(answered(lines[-1]["calls"]))
-    assert seen == ["update_plan", "list_files", "write_file", "update_plan"] and lines[-1]["done"]
+    assert seen == ["update_plan", "list_files", "write_file", "run_check", "update_plan"] and lines[-1]["done"]
 
 
 def test_every_tool_is_only_declared_and_says_what_it_needs():

@@ -42,6 +42,12 @@ export function checkFailedText(failed: FailedCommand): string {
   return `The project check \`${failed.command}\` fails (exit code ${failed.exitCode}) after the changes. Fix the cause. Its output:\n\`\`\`\n${failed.output.trimEnd()}\n\`\`\``;
 }
 
+/** What a review found, to fix it. */
+export function findingsText(findings: ReadonlyArray<{ path: string; line: number; severity: string; message: string }>): string {
+  const lines = findings.map((f) => `- ${f.path}:${f.line} (${f.severity}): ${f.message.replace(/\s+/g, " ").trim()}`);
+  return `A review of the code found this. Fix it and nothing else:\n${lines.join("\n").slice(0, 12_000)}`;
+}
+
 /** The longest question or instruction sent: the server refuses more than 20,000 characters. */
 export const MAX_TEXT = 19_000;
 const MAX_CONVERSATION = 10_000;

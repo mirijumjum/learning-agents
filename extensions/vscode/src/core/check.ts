@@ -6,6 +6,10 @@ import { CancelledError } from "./serverClient";
 /** Keeps the end of a command's output (where the errors usually are). */
 export const MAX_CHECK_OUTPUT = 12_000;
 
+/** While it runs, only the last lines are shown, a few times a second. */
+const MAX_LIVE_OUTPUT = 3000;
+const LIVE_MS = 200;
+
 const has = (root: string, name: string) => fs.existsSync(path.join(root, name));
 
 function list(root: string): string[] {
@@ -82,12 +86,19 @@ export function tail(text: string, max = MAX_CHECK_OUTPUT): string {
   return "…\n" + (newline >= 0 && newline < 200 ? cut.slice(newline + 1) : cut);
 }
 
-/** Runs the check in the project's folder, through the shell. Cancelling stops it. */
-export function runCheck(command: string, cwd: string, signal?: AbortSignal, timeoutMs = 15 * 60_000, env: NodeJS.ProcessEnv = process.env): Promise<CheckResult> {
+/** Runs the check in the project's folder, through the shell. Cancelling stops it. `onOutput` gets the last lines while it runs. */
+export function runCheck(command: string, cwd: string, signal?: AbortSignal, timeoutMs = 15 * 60_000, env: NodeJS.ProcessEnv = process.env, onOutput?: (output: string) => void): Promise<CheckResult> {
   return new Promise((resolve, reject) => {
     let output = "";
+    let scheduled: NodeJS.Timeout | undefined;
     const keep = (chunk: Buffer) => {
       output = (output + chunk.toString("utf8")).slice(-MAX_CHECK_OUTPUT * 4);
+      if (onOutput && !scheduled) {
+        scheduled = setTimeout(() => {
+          scheduled = undefined;
+          onOutput(tail(stripAnsi(output), MAX_LIVE_OUTPUT).trim());
+        }, LIVE_MS);
+      }
     };
     const windows = process.platform === "win32";
     const child = spawn(command, {
@@ -120,6 +131,7 @@ export function runCheck(command: string, cwd: string, signal?: AbortSignal, tim
       reject(error);
     });
     child.on("close", (code) => {
+      clearTimeout(scheduled);
       clearTimeout(timer);
       signal?.removeEventListener("abort", onAbort);
       if (signal?.aborted) {

@@ -33,6 +33,7 @@ company sign-in and GitHub.
 | `src/devfactory/assist.py` | Ask, propose and review: what is sent to the model and how its answer is checked |
 | `src/devfactory/backends/` | One file per mode: `palantir.py`, `local.py`, `demo.py`. A new kind of model is a new file here |
 | `src/devfactory/agents.py`, `errors.py` | Agents, token ceilings and what each failure of a model means |
+| `src/devfactory/usage.py`, `team.py` | What each person uses, and the rules and commands of the team |
 | `src/devfactory/config.py` | Every setting |
 | `src/devfactory/check.py` | `devfactory check`: tries the settings for real |
 | `src/devfactory/workflow.py`, `files.py`, `sandbox.py` | Full tasks |

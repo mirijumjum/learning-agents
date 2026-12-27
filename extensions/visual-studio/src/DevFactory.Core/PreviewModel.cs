@@ -105,6 +105,18 @@ public sealed class PreviewModel
         return new LineEdit(hunk.Start, hunk.Start + hunk.NewLines.Count, hunk.OldLines);
     }
 
+    /// <summary>The document's lines without what is still to be decided.</summary>
+    public List<string> WithoutUndecided(IEnumerable<string> lines)
+    {
+        var result = lines.ToList();
+        foreach (var hunk in hunks.OrderByDescending(h => h.Start))
+        {
+            result.RemoveRange(hunk.Start, hunk.Length);
+            result.InsertRange(hunk.Start, hunk.OldLines);
+        }
+        return result;
+    }
+
     /// <summary>
     /// The developer edited the document: blocks after the edit move; a block the edit touches leaves the
     /// preview as it is now (its lines stay, so it counts as accepted, except a deletion, which is kept).

@@ -12,11 +12,11 @@ public static class ProjectTools
     private static readonly TimeSpan LanguageTime = TimeSpan.FromSeconds(15);
 
     /// <param name="known">Files the message already carries, as it carries them (a proposal still to decide may change them).</param>
-    public static ToolSet Create(IIde ide, string root, int limit, IReadOnlyList<SourceFile> known, Action<ToolCall> onCall)
+    public static ToolSet Create(IIde ide, InlinePreviews previews, string root, int limit, IReadOnlyList<SourceFile> known, Action<ToolCall> onCall)
     {
         var box = new Toolbox(root, new ProjectEditor(
-            async relative => known.FirstOrDefault(f => f.Path == relative)?.Content ?? await ide.ReadAsync(Workspace.ToFull(root, relative)),
-            () => Unsaved(ide, root)));
+            async relative => known.FirstOrDefault(f => f.Path == relative)?.Content ?? await previews.ReadProjectAsync(Workspace.ToFull(root, relative)),
+            () => Unsaved(previews, root)));
         box.Tools["find_definition"] = async (args, _, ct) =>
         {
             var name = Short(args.Required("name"));
@@ -29,8 +29,8 @@ public static class ProjectTools
     }
 
     /// <summary>The open files of the project with changes that are not saved.</summary>
-    public static IReadOnlyList<SourceFile> Unsaved(IIde ide, string root) =>
-        ide.Unsaved().Where(f => Workspace.IsInside(root, f.Path)).Select(f => f with { Path = Workspace.ToRelative(root, f.Path) }).ToList();
+    public static IReadOnlyList<SourceFile> Unsaved(InlinePreviews previews, string root) =>
+        previews.UnsavedProject().Where(f => Workspace.IsInside(root, f.Path)).Select(f => f with { Path = Workspace.ToRelative(root, f.Path) }).ToList();
 
     /// <summary>"Calc.Add" or "Calc::Add": the last name.</summary>
     private static string Short(string name) => name.Split(['.', ':', '#'], StringSplitOptions.RemoveEmptyEntries).LastOrDefault() ?? name;

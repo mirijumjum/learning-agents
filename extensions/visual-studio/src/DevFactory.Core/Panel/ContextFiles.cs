@@ -115,7 +115,7 @@ public sealed class ContextFiles(Controller host)
         }
         if (status.Length > 0)
         {
-            host.Say(status);
+            host.Tasks.Say(status);
         }
         host.Notify();
     }
@@ -269,11 +269,12 @@ public sealed class ContextFiles(Controller host)
 
     /// <summary>The files to send (open file first) and the selection, after asking about possible secrets.</summary>
     /// <param name="noneIsFine">The model can do without files: it looks for them, or it has the project guide.</param>
-    public async Task<ReadContext> ReadAsync(CancellationToken ct, bool noneIsFine = false)
+    /// <param name="about">Only these files, whatever is open.</param>
+    public async Task<ReadContext> ReadAsync(CancellationToken ct, bool noneIsFine = false, (string Root, IReadOnlyList<string> Files)? about = null)
     {
         var editor = Ide.Active; // the developer may open another file while this is being read
-        var active = IncludeActive ? ActiveFile() : null;
-        var items = Items();
+        var active = IncludeActive && about is null ? ActiveFile() : null;
+        var items = about is var (place0, wanted) ? wanted.Select(f => new ContextFile(Workspace.ToFull(place0, f), f, place0)).ToList() : Items();
         if (items.Count == 0 && noneIsFine && AnyRoot is { } place)
         {
             return new ReadContext(place, null, [], null, []);
@@ -303,7 +304,7 @@ public sealed class ContextFiles(Controller host)
                 }
                 secretsAllowed.Add(item.Full);
             }
-            if (await Ide.ReadAsync(item.Full) is not { } text || (i >= asked && total + text.Length > Workspace.MaxContextChars))
+            if (await host.Previews.ReadProjectAsync(item.Full) is not { } text || (i >= asked && total + text.Length > Workspace.MaxContextChars))
             {
                 continue; // gone, or a related file that does not fit
             }
@@ -340,7 +341,7 @@ public sealed class ContextFiles(Controller host)
         var now = new List<SourceFile>();
         foreach (var file in earlier)
         {
-            if (await Ide.ReadAsync(Path.Combine(root, file.Path.Replace('/', '\\'))) is { } text)
+            if (await host.Previews.ReadProjectAsync(Path.Combine(root, file.Path.Replace('/', '\\'))) is { } text)
             {
                 now.Add(file with { Content = text });
             }

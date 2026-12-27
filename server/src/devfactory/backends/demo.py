@@ -86,7 +86,7 @@ class DemoClient(BaseChatClient):
         may_look = options.get("tools") and options.get("tool_choice") != "none" and not found
         call = self._tool_call(prompt) if may_look else None
         if self.role == "assist_agent" and options.get("tool_choice") != "none":
-            call = self._agent_step(sum(m.role == "tool" for m in messages))
+            call = self._agent_step(sum(m.role == "tool" for m in messages), options.get("tools") or [])
         answer = "" if call else self._answer(f"{found}\n{prompt}" if self.role == "assist_propose" else prompt)
         contents = [call] if call else [Content.from_text(word) for word in re.findall(r"\S+\s*|\s+", answer)]
         if stream:
@@ -102,18 +102,22 @@ class DemoClient(BaseChatClient):
         return whole()
 
     @staticmethod
-    def _agent_step(done: int) -> Content | None:
-        """The agent mode at work: a plan, a file and the end."""
+    def _agent_step(done: int, tools: list) -> Content | None:
+        """The agent mode at work: a plan (shown for approval if the developer wants to), a file, the check and the end."""
         def plan(*statuses: str) -> dict:
             steps = zip(("Look at the project", "Write a demo file"), statuses, strict=True)
             return {"steps": [{"text": text, "status": status} for text, status in steps]}
 
+        may = {tool.name for tool in tools}
         script = [
+            ("propose_plan", {"steps": ["Look at the project", "Write a demo file"], "notes": "This is the demo's plan."}),
             ("update_plan", plan("doing", "pending")),
             ("list_files", {}),
             ("write_file", {"path": "demo-agent.md", "content": "# Demo\n\nWritten by the agent mode, with no model.\n"}),
+            ("run_check", {}),
             ("update_plan", plan("done", "done")),
         ]
+        script = [(name, arguments) for name, arguments in script if name != "propose_plan" or name in may]
         if done >= len(script):
             return None
         name, arguments = script[done]

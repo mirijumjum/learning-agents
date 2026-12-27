@@ -28,6 +28,7 @@ KINDS = {
 MAX_FILES = 60
 MAX_HISTORY = 10
 MAX_GUIDE_CHARS = 60_000
+RULES = "_rules"  # where the server puts the team's rules in the body of a request
 
 _BAD_CHARS = re.compile(r'[\x00-\x1f<>:"|?*]')
 _FILE = re.compile(r"^=== FILE: *(.+?) *===[ \t]*\n(.*?)^=== END FILE ===[ \t]*$", re.DOTALL | re.MULTILINE)
@@ -169,6 +170,11 @@ def parse_guide(body: dict) -> str:
     return parse_text(body, "guide", required=False, limit=MAX_GUIDE_CHARS)
 
 
+def rules_of(body: dict) -> str:
+    """The team's rules (devfactory.team). The server puts them in; what a request brings under this name is dropped."""
+    return body.get(RULES, "")
+
+
 # --- Prompts ------------------------------------------------------------------
 def render_files(files: list[SourceFile]) -> str:
     blocks = []
@@ -185,13 +191,18 @@ def _selection_text(selection: Selection | None) -> str:
     return f"SELECTED FRAGMENT in {selection.path}{where}:\n<<<\n{selection.text}\n>>>\n\n"
 
 
-def _guide_text(guide: str) -> str:
-    return f"PROJECT GUIDE (notes written earlier about the whole project):\n<<<\n{guide}\n>>>\n\n" if guide else ""
+def _guide_text(guide: str, rules: str = "") -> str:
+    """What is known beforehand: the team's rules and the notes about the project."""
+    parts = [
+        ("RULES OF THE TEAM (follow them, unless the developer asks for something else)", rules),
+        ("PROJECT GUIDE (notes written earlier about the whole project)", guide),
+    ]
+    return "".join(f"{title}:\n<<<\n{text}\n>>>\n\n" for title, text in parts if text)
 
 
-def ask_prompt(question: str, files: list[SourceFile], selection: Selection | None, guide: str = "") -> str:
+def ask_prompt(question: str, files: list[SourceFile], selection: Selection | None, guide: str = "", rules: str = "") -> str:
     return (
-        f"QUESTION:\n{question}\n\n{_guide_text(guide)}{_selection_text(selection)}"
+        f"QUESTION:\n{question}\n\n{_guide_text(guide, rules)}{_selection_text(selection)}"
         f"FILES:\n{render_files(files) or '(none)'}"
     )
 
@@ -203,6 +214,7 @@ def propose_prompt(
     selection: Selection | None,
     history: list[dict[str, str]],
     guide: str = "",
+    rules: str = "",
 ) -> str:
     earlier = ""
     if history:
@@ -210,13 +222,13 @@ def propose_prompt(
                  for i, r in enumerate(history, 1)]
         earlier = "EARLIER ROUNDS (the files below already include them):\n" + "\n".join(lines) + "\n\n"
     return (
-        f"KIND OF CHANGE: {kind}. {KINDS[kind]}\n\nINSTRUCTION:\n{instruction}\n\n{earlier}{_guide_text(guide)}"
+        f"KIND OF CHANGE: {kind}. {KINDS[kind]}\n\nINSTRUCTION:\n{instruction}\n\n{earlier}{_guide_text(guide, rules)}"
         f"{_selection_text(selection)}FILES YOU MAY CHANGE:\n{render_files(files) or '(none sent: find them with your tools)'}"
     )
 
 
-def review_prompt(diff: str, files: list[SourceFile], request: str) -> str:
-    extra = f"REQUEST:\n{request}\n\n" if request else ""
+def review_prompt(diff: str, files: list[SourceFile], request: str, rules: str = "") -> str:
+    extra = _guide_text("", rules) + (f"REQUEST:\n{request}\n\n" if request else "")
     context = f"\n\nFULL FILES FOR CONTEXT:\n{render_files(files)}" if files else ""
     return f"{extra}DIFF:\n{diff}{context}"
 
@@ -300,7 +312,7 @@ def parse_review(answer: str) -> Review:
 def _parse_question(settings: Settings, body: dict) -> str:
     question = parse_text(body, "question")
     files = parse_files(body, settings, required=False)
-    return ask_prompt(question, files, parse_selection(body), parse_guide(body))
+    return ask_prompt(question, files, parse_selection(body), parse_guide(body), rules_of(body))
 
 
 def _parse_task(settings: Settings, body: dict) -> str:
@@ -308,14 +320,14 @@ def _parse_task(settings: Settings, body: dict) -> str:
     files = parse_files(body, settings, required=False)
     environment = parse_text(body, "environment", required=False)
     return (
-        f"TASK:\n{task}\n\nENVIRONMENT:\n{environment or '(unknown)'}\n\n{_guide_text(parse_guide(body))}"
+        f"TASK:\n{task}\n\nENVIRONMENT:\n{environment or '(unknown)'}\n\n{_guide_text(parse_guide(body), rules_of(body))}"
         f"{_selection_text(parse_selection(body))}FILES THE DEVELOPER SENT:\n{render_files(files) or '(none)'}"
     )
 
 
-async def ask(settings: Settings, factory: ClientFactory, body: dict) -> tuple[str, int]:
+async def ask(settings: Settings, factory: ClientFactory, body: dict, meter: Meter | None = None) -> tuple[str, int]:
     prompt = _parse_question(settings, body)
-    meter = Meter(settings.max_tokens_per_job)
+    meter = meter or Meter(settings.max_tokens_per_job)
     answer = await ask_agent(make_agent(settings, factory, "assist_ask"), prompt, meter)
     return clean_text(answer), meter.used
 
@@ -386,7 +398,7 @@ class ThinkFilter:
         return rest
 
 
-async def propose(settings: Settings, factory: ClientFactory, body: dict) -> Proposal:
+async def propose(settings: Settings, factory: ClientFactory, body: dict, meter: Meter | None = None) -> Proposal:
     instruction = parse_text(body, "instruction")
     kind = body.get("kind", "edit")
     if kind not in KINDS:
@@ -398,9 +410,9 @@ async def propose(settings: Settings, factory: ClientFactory, body: dict) -> Pro
     opened = [f for f in parse_files(body, settings, required=False, name="opened") if f.path.lower() not in known]
     selection = parse_selection(body)
     history = parse_history(body)
-    meter = Meter(settings.max_tokens_per_job)
+    meter = meter or Meter(settings.max_tokens_per_job)
     agent = ToolAgent(settings, factory, "assist_propose", use, meter)
-    prompt = propose_prompt(instruction, kind, files, selection, history, parse_guide(body))
+    prompt = propose_prompt(instruction, kind, files, selection, history, parse_guide(body), rules_of(body))
     answer = await agent.ask(prompt)
     if agent.calls:
         return Proposal(clean_text(answer), tokens=meter.used, calls=agent.calls)
@@ -417,12 +429,12 @@ async def propose(settings: Settings, factory: ClientFactory, body: dict) -> Pro
     return proposal
 
 
-async def review(settings: Settings, factory: ClientFactory, body: dict) -> Review:
+async def review(settings: Settings, factory: ClientFactory, body: dict, meter: Meter | None = None) -> Review:
     diff = parse_text(body, "diff", limit=settings.max_context_chars)
     request = parse_text(body, "request", required=False)
     files = parse_files(body, settings, required=False)
-    meter = Meter(settings.max_tokens_per_job)
+    meter = meter or Meter(settings.max_tokens_per_job)
     agent = make_agent(settings, factory, "assist_review")
-    result = parse_review(await ask_agent(agent, review_prompt(diff, files, request), meter))
+    result = parse_review(await ask_agent(agent, review_prompt(diff, files, request, rules_of(body)), meter))
     result.tokens = meter.used
     return result

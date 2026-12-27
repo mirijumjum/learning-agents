@@ -18,6 +18,21 @@ export interface PlanStep {
   status: "pending" | "doing" | "done";
 }
 
+/** What the developer says about a plan: yes, maybe with changes, or what they want instead. */
+export type PlanReply = { approved: true; steps: string[] } | { approved: false; comment: string };
+
+export interface AgentToolsOptions {
+  /** The command that checks the project, if there is one. */
+  check: string | undefined;
+  /** The copy already has changes that were never checked. */
+  changed: boolean;
+  onPlan(steps: PlanStep[]): void;
+  /** Shows the plan and waits, when nothing may be done before the developer approves it. */
+  approvePlan?(steps: string[], notes: string | undefined): Promise<PlanReply>;
+  /** The output of the command that is running; undefined when it ends. */
+  onOutput(command: string, output: string | undefined): void;
+}
+
 /** The last time the project's check ran, and on which state of the copy. */
 export interface Checked {
   state: string;
@@ -28,16 +43,19 @@ export class AgentTools {
   checked: Checked | undefined;
   /** The developer does not want the check to run. */
   checkRefused = false;
+  /** Something ran or changed since this was last set to false. */
+  touched = false;
+  private planPending: boolean;
   private readonly start: Promise<string>;
 
   constructor(
     private readonly copy: WorkCopy,
     private readonly box: Toolbox,
     private readonly permissions: Permissions,
-    private readonly checkCommand: string | undefined,
-    private readonly onPlan: (steps: PlanStep[]) => void,
+    private readonly options: AgentToolsOptions,
   ) {
-    this.start = copy.state();
+    this.planPending = Boolean(options.approvePlan);
+    this.start = options.changed ? Promise.resolve("") : copy.state();
     this.start.catch(() => undefined); // told when it is needed
     Object.assign(box.tools, {
       edit_file: (args) => this.edit(args),
@@ -45,13 +63,14 @@ export class AgentTools {
       delete_file: (args) => this.remove(args),
       run_command: (args, limit, signal) => this.command(args, limit, signal),
       update_plan: async (args) => this.plan(args),
-      ...(checkCommand && { run_check: (_args, limit, signal) => this.check(limit, signal) } satisfies Record<string, Tool>),
+      ...(options.approvePlan && { propose_plan: (args) => this.propose(args) } satisfies Record<string, Tool>),
+      ...(options.check && { run_check: (_args, limit, signal) => this.check(limit, signal) } satisfies Record<string, Tool>),
     } satisfies Record<string, Tool>);
   }
 
   /** Something changed and the check has not run since: it is time to try it. */
   async needsCheck(): Promise<boolean> {
-    if (!this.checkCommand || this.checkRefused) {
+    if (!this.options.check || this.checkRefused) {
       return false;
     }
     const now = await this.copy.state();
@@ -59,6 +78,9 @@ export class AgentTools {
   }
 
   async allow(request: PermissionRequest): Promise<void> {
+    if (this.planPending && !request.chosen && request.kind !== "note") {
+      throw new ToolError("Not yet: show your plan with propose_plan first. The developer has to approve it.");
+    }
     const refusal = await this.permissions.refusal(request);
     if (refusal) {
       throw new ToolError(refusal);
@@ -74,6 +96,7 @@ export class AgentTools {
     } else {
       this.copy.write(relative, after);
     }
+    this.touched = true;
     this.box.forget();
     return after === undefined ? `Deleted ${relative}.` : `Written ${relative}.`;
   }
@@ -133,7 +156,7 @@ export class AgentTools {
   }
 
   async check(limit: number, signal: AbortSignal): Promise<string> {
-    const command = this.checkCommand!;
+    const command = this.options.check!;
     try {
       await this.allow({ kind: "command", key: command, title: t("Run the project's check"), detail: command, chosen: true });
     } catch (error) {
@@ -148,10 +171,29 @@ export class AgentTools {
   private async execute(command: string, minutes: number, signal: AbortSignal): Promise<CheckResult> {
     const env = { ...safeEnvironment(process.env), ...this.copy.environment };
     try {
-      return await runCheck(command, this.copy.folder, signal, minutes * 60_000, env);
+      this.options.onOutput(command, "");
+      return await runCheck(command, this.copy.folder, signal, minutes * 60_000, env, (output) => this.options.onOutput(command, output));
     } finally {
+      this.touched = true;
+      this.options.onOutput(command, undefined);
       this.box.forget();
     }
+  }
+
+  private async propose(args: Record<string, unknown>): Promise<string> {
+    const steps = (Array.isArray(args.steps) ? args.steps : []).map((step) => String(step).trim()).filter(Boolean).slice(0, 20);
+    if (!steps.length) {
+      throw new ToolError('"steps" is missing.');
+    }
+    const reply = await this.options.approvePlan!(steps, textArg(args, "notes"));
+    if (!reply.approved) {
+      this.planPending = true;
+      return `The developer wants another plan.${reply.comment ? ` They say: ${reply.comment}` : ""} Show the new one with propose_plan.`;
+    }
+    this.planPending = false;
+    this.options.onPlan(reply.steps.map((text) => ({ text, status: "pending" })));
+    const same = reply.steps.join("\n") === steps.join("\n");
+    return `${same ? "The developer approves the plan." : "The developer approves the plan with changes. Follow it like this:"}\n${reply.steps.map((step, i) => `${i + 1}. ${step}`).join("\n")}`;
   }
 
   private plan(args: Record<string, unknown>): string {
@@ -162,7 +204,7 @@ export class AgentTools {
     if (!steps.length) {
       throw new ToolError('"steps" is missing.');
     }
-    this.onPlan(steps.slice(0, 20));
+    this.options.onPlan(steps.slice(0, 20));
     return "Shown.";
   }
 }

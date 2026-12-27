@@ -10,13 +10,20 @@ import type { DevFactoryExtension } from "../extension";
 
 const results: string[] = [];
 
+let debug: () => unknown = () => "";
+const STEP_MS = 60_000;
+
 async function step(name: string, action: () => Promise<void>): Promise<void> {
+  let timer: NodeJS.Timeout | undefined;
   try {
-    await action();
+    // One that waits for ever says so, instead of leaving the window open.
+    await Promise.race([action(), new Promise((_, reject) => (timer = setTimeout(() => reject(new Error("it does not end")), STEP_MS)))]);
     results.push(`ok   ${name}`);
   } catch (error) {
-    results.push(`FAIL ${name}\n${(error as Error).stack ?? error}`);
+    results.push(`FAIL ${name}\n${JSON.stringify(debug()).slice(-2500)}\n${(error as Error).stack ?? error}`);
     throw error;
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -41,6 +48,7 @@ export async function run(): Promise<void> {
     const { controller, inlineChat } = (await extension.activate()) as DevFactoryExtension;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const state = () => controller.state() as any;
+    debug = () => { const { prompt, busy, history, proposal, error, status } = state(); return { proposal, error, status, busy, history: history.slice(-3), prompt }; };
     const folder = vscode.workspace.workspaceFolders![0].uri.fsPath;
     const calc = vscode.Uri.file(path.join(folder, "src", "Calc.cs"));
     const original = fs.readFileSync(calc.fsPath, "utf8").replace(/\r\n/g, "\n");
@@ -69,7 +77,7 @@ export async function run(): Promise<void> {
       assert.ok(document.isDirty, "the file is changed in the editor, not saved");
       // The editor title has Keep all / Discard all while the file has changes to decide.
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const inline = (controller as any).inline;
+      const inline = (controller as any).proposals.inline;
       const ranges = inline.styles.add;
       assert.ok(ranges, "the added-lines style exists");
       const hover = inline.hover(document, inline.previews.get(calc.toString()).model.hunks[0]);
@@ -120,7 +128,7 @@ export async function run(): Promise<void> {
     const after = ["// header", "class Shapes", "{", "    int Sides = 4;", "    // keep", "}", ""].join("\n");
     fs.writeFileSync(shapes.fsPath, before);
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const inline = (controller as any).inline;
+    const inline = (controller as any).proposals.inline;
 
     await step("added, modified and removed lines are separate blocks; typing moves them", async () => {
       const pending = new PendingChange({ path: "src/Shapes.cs", action: "modify", content: after, diff: "" }, before);
@@ -541,8 +549,111 @@ export async function run(): Promise<void> {
         assert.notEqual(first.id, second.id);
         assert.deepEqual(kinds(first), ["user", reply]);
         assert.deepEqual(kinds(second), []);
+        if (mode === "edit") {
+          const one = await vscode.workspace.openTextDocument(path.join(folder, "src", "One.cs"));
+          assert.ok(!lf(one).includes("Patogramer demo"), "the files show the changes of the open chat only");
+          assert.equal(state().proposal, undefined);
+          await controller.handle({ type: "openConversation", id: first.id });
+          assert.ok(lf(one).includes("Patogramer demo"));
+          assert.equal(state().proposal.changes[0].blocks, 1);
+          await controller.newConversation();
+          assert.ok(!lf(one).includes("Patogramer demo"));
+          await controller.handle({ type: "openConversation", id: first.id });
+          await controller.discardAll();
+          assert.ok(!lf(one).includes("Patogramer demo"));
+        }
       }
-      await vscode.commands.executeCommand("devfactory.rejectFile");
+    });
+
+    await step("one chat works while another one answers", async () => {
+      await controller.newConversation();
+      controller.setMode("edit");
+      const first = controller.history.current;
+      const working = controller.run("Slow change");
+      await controller.newConversation();
+      assert.equal(state().busy, "");
+      assert.deepEqual(state().elsewhere.map((o: { id: string; title: string }) => [o.id, o.title]), [[first.id, "Slow change"]]);
+      controller.setMode("ask");
+      await Promise.all([working, controller.run("Meanwhile")]);
+      assert.deepEqual(entries().map((e) => e.kind ?? e.text), ["Meanwhile", "answer"]);
+      assert.deepEqual(state().elsewhere, []);
+      await controller.handle({ type: "openConversation", id: first.id });
+      assert.equal(state().proposal.changes[0].status, "pending");
+      await controller.discardAll();
+    });
+
+    await step("undoing a round keeps what was changed later in other lines", async () => {
+      const file = path.join(folder, "src", "Later.cs");
+      fs.writeFileSync(file, "class Later\n{\n    int a;\n    int b;\n    int c;\n    int d;\n}\n");
+      const doc = await vscode.workspace.openTextDocument(file);
+      await vscode.window.showTextDocument(doc);
+      await waitFor(() => state().context.active?.path === "src/Later.cs", "Later.cs");
+      await controller.newConversation();
+      controller.setMode("edit");
+      await controller.run("to be undone");
+      const { id } = entries().at(-1)!;
+      await controller.applyAll();
+      const edit = new vscode.WorkspaceEdit();
+      const line = lf(doc).split("\n").indexOf("    int d;");
+      edit.insert(doc.uri, new vscode.Position(line, 0), "    int later;\n");
+      await vscode.workspace.applyEdit(edit);
+      await controller.undoRound(id, false);
+      assert.equal(lf(doc), "class Later\n{\n    int a;\n    int b;\n    int c;\n    int later;\n    int d;\n}\n");
+      await doc.save();
+    });
+
+    await step("what a review found can be fixed from it, one by one or all", async () => {
+      await controller.newConversation();
+      const finding = (name: string) => ({ path: `src/${name}.cs`, line: 1, severity: "warning", message: `wrong in ${name}` });
+      const { id } = controller.history.add({ role: "assistant", kind: "review", source: "x", summary: "x", findings: [finding("One"), finding("Two")], root: folder });
+      const client = await controller.ensureConnected() as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+      const propose = client.propose.bind(client);
+      const sent: any[] = []; // eslint-disable-line @typescript-eslint/no-explicit-any
+      client.propose = (request: unknown, signal: AbortSignal) => (sent.push(request), propose(request, signal));
+      try {
+        await controller.handle({ type: "fixFindings", id, index: 1 });
+        assert.deepEqual(sent[0].files.map((f: { path: string }) => f.path), ["src/Two.cs"]);
+        assert.match(sent[0].instruction, /src\/Two\.cs:1 \(warning\): wrong in Two/);
+        await controller.handle({ type: "fixFindings", id });
+        assert.match(sent[1].instruction, /wrong in One/);
+        assert.doesNotMatch(sent[1].instruction.split("found this")[1], /wrong in Two/);
+        assert.deepEqual(state().history[0].asked, [1, 0]);
+      } finally {
+        delete client.propose;
+        await controller.discardAll();
+      }
+    });
+
+    await step("the rules and commands of the team, and the usage, have their pages", async () => {
+      await controller.handle({ type: "page", page: "team" });
+      assert.deepEqual(state().page.items.map((i: { name: string }) => i.name), ["tests", "new-endpoint"]);
+      const saved = new Promise<string>((resolve) => controller.onDidPost((m) => resolve(m.type)));
+      await controller.handle({ type: "saveTeam", kind: "command", name: "Say Hello", text: "Say hello to {input}", mode: "ask", here: true, isNew: true });
+      assert.equal(await saved, "teamSaved");
+      assert.deepEqual(state().commands.map((c: { name: string }) => c.name), ["new-endpoint", "say-hello"]);
+      await controller.handle({ type: "saveTeam", kind: "command", name: "say-hello", text: "x", mode: "ask", here: false, isNew: true });
+      assert.match(state().page.error, /already one/);
+      await controller.handle({ type: "page", page: "usage" });
+      assert.equal(state().page.report.users.length, 3);
+      await controller.handle({ type: "usage", from: "2026-01-01", to: "2026-01-02", everybody: false });
+      assert.equal(state().page.report.users, undefined);
+      assert.equal(state().page.report.to, "2026-01-02");
+      await controller.handle({ type: "page", page: "" });
+      assert.equal(state().page, undefined);
+
+      await controller.newConversation();
+      controller.setMode("edit");
+      const client = await controller.ensureConnected() as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+      const stream = client.askStream.bind(client);
+      const asked: string[] = [];
+      client.askStream = (request: { question: string }, ...more: unknown[]) => (asked.push(request.question), stream(request, ...more));
+      try {
+        await controller.run("/say-hello the ducks");
+      } finally {
+        delete client.askStream;
+      }
+      assert.match(asked[0], /^Say hello to the ducks/);
+      assert.deepEqual([entries()[0].mode, entries()[0].text, state().mode], ["ask", "/say-hello the ducks", "edit"]);
     });
 
     await step("the welcome's buttons send their message", async () => {
@@ -706,6 +817,7 @@ export async function run(): Promise<void> {
       fs.writeFileSync(target, "export function oldName() { return 1; }\n");
       fs.writeFileSync(other, "import { oldName } from \"./agent\";\nexport const x = oldName();\n");
       await controller.setAgentPermissions("ask");
+      await controller.setAgentPlan(false);
       await config().update("checkCommand", "git --version", vscode.ConfigurationTarget.Workspace);
       const { requests, prompts, last } = await runAgentTask("Rename it", [
         { calls: [act("update_plan", { steps: [{ text: "Rename", status: "doing" }] }), act("ask_developer", { question: "Which name?", options: ["newName", "other"] })] },
@@ -733,6 +845,60 @@ export async function run(): Promise<void> {
       assert.equal(fs.existsSync(path.join(folder, ".patogramer", "notes.md")), false);
       await controller.handle({ type: "discardAll" });
       await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+    });
+
+    await step("the agent shows its plan first, and nothing is done until it is approved", async () => {
+      await config().update("checkCommand", "git --version", vscode.ConfigurationTarget.Workspace);
+      await controller.newConversation();
+      await controller.setAgentPlan(true);
+      try {
+        const { requests, prompts } = await runAgentTask("With a plan", [
+          { calls: [act("write_file", { path: "src/plan.txt", content: "x\n" })] },
+          { calls: [act("propose_plan", { steps: ["Write it", "Delete everything"], notes: "Short" })] },
+          { calls: [act("propose_plan", { steps: ["Write it", "Try it"] })] },
+          { calls: [act("write_file", { path: "src/plan.txt", content: "x\n" })] },
+          { answer: "Done." },
+        ], [{ value: "other", text: "delete nothing" }, { value: "ok", text: "1. Write it well\n2. Try it" }, { value: "once" }, { value: "always" }]);
+        assert.deepEqual(prompts.map((p) => p.kind), ["plan", "plan", "permission", "permission"]);
+        assert.deepEqual(prompts[0].steps, ["Write it", "Delete everything"]);
+        assert.match(requests[1].steps[0].results[0].text, /propose_plan first/);
+        assert.match(requests[2].steps[1].results[0].text, /delete nothing/);
+        assert.match(requests[3].steps[2].results[0].text, /1\. Write it well/);
+        assert.deepEqual(state().history.at(-2).plan.map((p: { text: string }) => p.text), ["Write it well", "Try it"]);
+        assert.equal(state().history.at(-2).tokens, 50);
+        await controller.discardAll();
+      } finally {
+        await controller.setAgentPlan(false);
+      }
+    });
+
+    await step("the agent goes on from where it stopped, also after closing VS Code", async () => {
+      await controller.newConversation();
+      await config().update("agentMaxRounds", 1, vscode.ConfigurationTarget.Global);
+      try {
+        await runAgentTask("In two parts", [{ calls: [act("write_file", { path: "src/part1.txt", content: "1\n" })] }, { answer: "Not yet." }], [{ value: "once" }]);
+        assert.equal(state().resume, true);
+        await controller.proposals.drop(); // as after closing: the changes to decide are not there
+        assert.equal(state().proposal, undefined);
+        const client = await controller.ensureConnected() as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const requests: any[] = []; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const script: Reply[] = [{ calls: [act("read_file", { path: "src/part1.txt" })] }, { answer: "All done." }];
+        await config().update("agentMaxRounds", undefined, vscode.ConfigurationTarget.Global);
+        client.agentStream = async (request: unknown) => (requests.push(structuredClone(request)), { answer: "", tokens: 1, ...script.shift() });
+        try {
+          await controller.handle({ type: "resume" });
+        } finally {
+          delete client.agentStream;
+        }
+        assert.match(requests[0].question, /^In two parts[^]*stopped half way/);
+        assert.equal(requests[0].steps.length, 1);
+        assert.match(requests[1].steps[1].results[0].text, /1/);
+        assert.deepEqual(state().proposal.changes.map((c: { path: string }) => c.path), ["src/part1.txt"]);
+        assert.equal(state().resume, false);
+        await controller.discardAll();
+      } finally {
+        await config().update("agentMaxRounds", undefined, vscode.ConfigurationTarget.Global);
+      }
     });
 
     await step("the agent goes on while the check fails, and without asking the result is written", async () => {

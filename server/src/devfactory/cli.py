@@ -98,6 +98,20 @@ def _download(url: str, job_id: str, out: Path) -> None:
     print(f"Files in {out.resolve()}")
 
 
+def _usage(args: argparse.Namespace) -> int:
+    from devfactory.usage import UsageLog, as_csv, parse_range
+
+    report = UsageLog(Settings.from_env().data_dir).report(*parse_range({"from": args.first, "to": args.last}))
+    if args.csv:
+        print(as_csv(report), end="")
+        return 0
+    print(f"{report['from']} to {report['to']}: {report['tokens']:,} tokens, {report['messages']:,} messages")
+    for person in report["users"]:
+        kinds = ", ".join(f"{k['kind']} {k['tokens']:,}" for k in person["kinds"])
+        print(f"{person['user']:<40} {person['tokens']:>14,}  {kinds}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="devfactory", description="Prompt -> task, code, tests and docs.")
     parser.add_argument("--env-file", help="load settings from this file")
@@ -114,6 +128,10 @@ def main(argv: list[str] | None = None) -> int:
     commands.add_parser("run", parents=[work], help="run the agents on this machine")
     commands.add_parser("serve", help="start the HTTP server")
     commands.add_parser("check", help="try the settings: the sign-in service and the models")
+    usage = commands.add_parser("usage", help="what each person has used, from this server's data")
+    usage.add_argument("--from", dest="first", default="", help="first day, like 2026-01-31 (30 days ago)")
+    usage.add_argument("--to", dest="last", default="", help="last day (today)")
+    usage.add_argument("--csv", action="store_true", help="one line per person and kind of work, for a spreadsheet")
     submit = commands.add_parser("submit", parents=[work, remote], help="send a task to the server")
     submit.add_argument("--wait", action="store_true", help="wait and download the result")
     submit.add_argument("--timeout", type=int, default=7200)
@@ -147,6 +165,8 @@ def main(argv: list[str] | None = None) -> int:
             from devfactory.check import check
 
             return 0 if asyncio.run(check(Settings.from_env())) else 1
+        if args.command == "usage":
+            return _usage(args)
         if args.command == "submit":
             return _submit(args)
         if args.command == "status":

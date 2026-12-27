@@ -8,6 +8,8 @@ public sealed record ProcessResult(int ExitCode, string Output, string Error);
 
 public static class Processes
 {
+    private static readonly TimeSpan FollowEvery = TimeSpan.FromMilliseconds(200);
+
     /// <summary>One argument, quoted as the C runtime reads it back.</summary>
     public static string Quote(string argument)
     {
@@ -31,10 +33,11 @@ public static class Processes
     }
 
     /// <summary>Runs a program without a window. Cancelling stops it and everything it started.</summary>
+    /// <param name="onOutput">Gets all the output so far, now and then while it runs, where the caller runs.</param>
     /// <param name="without">Which variables of Visual Studio's environment the program does not get.</param>
     public static async Task<ProcessResult> RunAsync(
         string program, string arguments, string folder, CancellationToken ct, bool merge = false, int keep = int.MaxValue,
-        IReadOnlyDictionary<string, string>? environment = null, Func<string, bool>? without = null)
+        IReadOnlyDictionary<string, string>? environment = null, Func<string, bool>? without = null, Action<string>? onOutput = null)
     {
         ct.ThrowIfCancellationRequested();
         var start = new ProcessStartInfo(program, arguments)
@@ -66,6 +69,10 @@ public static class Processes
         var reading = Task.WhenAll(PumpAsync(process.StandardOutput, output, keep), PumpAsync(process.StandardError, error, keep));
         using (ct.Register(() => Kill(process.Id)))
         {
+            if (onOutput is not null)
+            {
+                await FollowAsync(exited.Task, output, onOutput);
+            }
             await exited.Task;
             // A child left running (a build server) may keep the pipes open: do not wait for it for ever.
             await Task.WhenAny(reading, Task.Delay(3000));
@@ -76,6 +83,23 @@ public static class Processes
             lock (error)
             {
                 return new ProcessResult(process.ExitCode, output.ToString(), merge ? "" : error.ToString());
+            }
+        }
+    }
+
+    private static async Task FollowAsync(Task exited, StringBuilder output, Action<string> onOutput)
+    {
+        var told = "";
+        while (await Task.WhenAny(exited, Task.Delay(FollowEvery)) != exited)
+        {
+            string now;
+            lock (output)
+            {
+                now = output.ToString();
+            }
+            if (now != told)
+            {
+                onOutput(told = now);
             }
         }
     }

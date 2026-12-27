@@ -159,6 +159,14 @@ ACTING = {tool.name: tool for tool in (
         }),
     ),
     _tool(
+        "propose_plan",
+        "Show the developer the plan of the task and wait: they approve it, change it or say no. Until they approve one, "
+        "nothing can be changed.",
+        required=("steps",),
+        steps=_list("What you will do, in order, each in a sentence, in the language of the task.", {"type": "string"}),
+        notes=_text("Only if needed: decisions you made or doubts, in one or two sentences."),
+    ),
+    _tool(
         "ask_developer",
         "Ask the developer to decide something important that you cannot find out.",
         required=("question",),

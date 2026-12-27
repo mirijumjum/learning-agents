@@ -170,9 +170,8 @@ internal sealed class InlineChat : IOleCommandTarget
         {
             return;
         }
-        if (package.Controller.IsBusy)
+        if (!package.Controller.Tasks.CanStart())
         {
-            package.Controller.TellBusy();
             return;
         }
         box.Clear();
@@ -184,12 +183,12 @@ internal sealed class InlineChat : IOleCommandTarget
         var controller = package.Controller;
         Say(T("You"), text);
         var waiting = Say("Patogramer", mode == "ask" ? T("Thinking about the answer…") : T("Preparing the proposal…"));
-        var history = controller.History;
-        var before = history.All.Count;
+        var chat = controller.History.Current; // another one may be opened before the answer arrives
+        var before = new HashSet<string>(chat.Entries.Select(e => e.Id));
         // While a streamed answer arrives, show it in the box too.
         void Follow()
         {
-            if (mode == "ask" && history.All.Count > 0 && history.All[history.All.Count - 1] is { Kind: "answer", Text: { Length: > 0 } piece })
+            if (mode == "ask" && chat.Entries.LastOrDefault() is { Kind: "answer", Text: { Length: > 0 } piece })
             {
                 Markdown.Show(waiting, piece);
                 scroll.ScrollToEnd();
@@ -205,8 +204,8 @@ internal sealed class InlineChat : IOleCommandTarget
         {
             controller.Changed -= Follow;
         }
-        var result = history.All.Skip(before).LastOrDefault(e => !e.IsUser && e.Kind != "check");
-        var blocks = controller.BlocksLeft();
+        var result = chat.Entries.LastOrDefault(e => !e.IsUser && e.Kind != "check" && !before.Contains(e.Id));
+        var blocks = controller.Proposals.BlocksLeft;
         var files = result?.FileChanges.Count ?? 0;
         Markdown.Show(waiting, result?.Kind switch
         {

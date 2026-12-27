@@ -44,6 +44,13 @@ def sign_in_error(message: str) -> web.Response:
     return json_error(401, message, auth="sign_in")
 
 
+def is_manager(settings: Settings, caller: Caller) -> bool:
+    """Who may see everybody's usage and change what others wrote. On a server without sign-in, anyone on that machine."""
+    if caller.is_service:
+        return auth_kind(settings) == "none"
+    return caller.name.lower() in settings.managers
+
+
 def auth_kind(settings: Settings) -> str:
     """How to identify yourself: "company", "token" or "none"."""
     return "company" if settings.sign_in.enabled else "token" if settings.api_token else "none"

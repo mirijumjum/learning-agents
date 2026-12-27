@@ -15,19 +15,20 @@ public sealed class GitWriter(Controller host)
     public async Task CommitMessageAsync()
     {
         host.History.Add(Entry.User("commit", T("Write the commit message")));
-        await host.WithBusyAsync(T("Writing the commit message…"), async ct =>
+        await host.Tasks.RunAsync(T("Writing the commit message…"), async task =>
         {
-            var (diff, staged) = await Git.CommitDiffAsync(RepositoryRoot(), ct);
+            var root = RepositoryRoot();
+            var (diff, staged) = await Git.CommitDiffAsync(root, task.Ct);
             if (diff.Trim().Length == 0)
             {
                 throw new InvalidOperationException(T("There are no changes to describe."));
             }
             var client = await host.Connection.EnsureAsync();
-            var message = Git.CleanAnswer((await client.AskAsync(new AskRequest(Git.CommitPrompt, [new SourceFile(Git.DiffFile, diff)]), ct)).Answer);
-            host.Reply(Entry.Assistant("answer", $"{(staged ? T("For the staged changes:") : T("For all the uncommitted changes:"))}\n\n```\n{message}\n```"));
+            var (message, tokens) = await WriteAsync(client, task, root, "commit", new AskRequest(Git.CommitPrompt, [new SourceFile(Git.DiffFile, diff)]));
+            Answer(task, $"{(staged ? T("For the staged changes:") : T("For all the uncommitted changes:"))}\n\n```\n{message}\n```", tokens);
             host.Ide.Copy(message);
             host.Ide.ShowGitChanges();
-            host.Say(T("The message is copied: paste it in Git Changes, review it and commit."));
+            task.Say(T("The message is copied: paste it in Git Changes, review it and commit."));
         });
     }
 
@@ -35,18 +36,34 @@ public sealed class GitWriter(Controller host)
     public async Task PullRequestAsync()
     {
         host.History.Add(Entry.User("pr", T("Write the pull request description")));
-        await host.WithBusyAsync(T("Writing the pull request description…"), async ct =>
+        await host.Tasks.RunAsync(T("Writing the pull request description…"), async task =>
         {
-            var (target, files) = await Git.BranchAsync(RepositoryRoot(), ct);
+            var root = RepositoryRoot();
+            var (target, files) = await Git.BranchAsync(root, task.Ct);
             if (files[0].Content.Trim().Length == 0)
             {
                 throw new InvalidOperationException(T("This branch has no changes against {0}.", target));
             }
             var client = await host.Connection.EnsureAsync();
-            var description = Git.CleanAnswer((await client.AskAsync(new AskRequest(Git.PullRequestPrompt, files), ct)).Answer);
-            host.Reply(Entry.Assistant("answer", description));
+            var (description, tokens) = await WriteAsync(client, task, root, "pr", new AskRequest(Git.PullRequestPrompt, files));
+            Answer(task, description, tokens);
             await host.Ide.OpenMarkdownAsync("pull-request", description + "\n");
-            host.Say(T("Description against {0}, in a new document: copy it into the pull request.", target));
+            task.Say(T("Description against {0}, in a new document: copy it into the pull request.", target));
         });
+    }
+
+    /// <param name="activity">What it is for: the server counts its tokens as that.</param>
+    private static async Task<(string Text, int Tokens)> WriteAsync(IDevFactoryApi client, ChatTask task, string root, string activity, AskRequest request)
+    {
+        var reply = await client.AskAsync(request with { Activity = activity, Project = await Git.ProjectNameAsync(root) }, task.Ct);
+        task.Spent(reply.Tokens);
+        return (Git.CleanAnswer(reply.Answer), reply.Tokens);
+    }
+
+    private static void Answer(ChatTask task, string text, int tokens)
+    {
+        var entry = Entry.Assistant("answer", text);
+        entry.Tokens = tokens > 0 ? tokens : null;
+        task.Reply(entry);
     }
 }

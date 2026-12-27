@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IO.Compression;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -30,13 +31,23 @@ public sealed class DemoClient(int delayMs = 600, int stepMs = 1500) : IDevFacto
 
     private readonly Dictionary<string, DemoJob> jobs = [];
 
+    /// <summary>Rules and commands: they last until Visual Studio closes.</summary>
+    private readonly List<TeamItem> items =
+    [
+        Item("rule", "tests", T("Every change comes with its tests.")),
+        Item("command", "new-endpoint", T("Add an endpoint for {input}, with its validation, its tests and its documentation, like those there are."), "agent"),
+    ];
+
+    private static TeamItem Item(string kind, string name, string text, string mode = "", string project = "") =>
+        new(kind, name, text, project, mode, T("demo"), Stamp(DateTime.UtcNow), Editable: true);
+
     public string BaseUrl => "demo://devfactory/";
 
     public Task<ServerInfo> InfoAsync(CancellationToken ct) =>
         Task.FromResult(new ServerInfo(
-            "DevFactory", "demo", "demo", "demo", true, Kinds.All, Features: ["ask_stream", "project_guide", "tools", "agent"], McpAllowed: ["*"]));
+            "DevFactory", "demo", "demo", "demo", true, Kinds.All, Features: ["ask_stream", "project_guide", "tools", "agent", "agent_plan", "usage", "team"], McpAllowed: ["*"]));
 
-    public Task<WhoAmI> WhoAmIAsync(CancellationToken ct) => Task.FromResult(new WhoAmI(T("demo"), "demo", "demo", null));
+    public Task<WhoAmI> WhoAmIAsync(CancellationToken ct) => Task.FromResult(new WhoAmI(T("demo"), "demo", "demo", null, Manager: true));
 
     public async Task<AskResponse> AskAsync(AskRequest request, CancellationToken ct)
     {
@@ -83,8 +94,18 @@ public sealed class DemoClient(int delayMs = 600, int stepMs = 1500) : IDevFacto
     public async Task<AskResponse> AgentStreamAsync(AgentRequest request, Action<string> onText, CancellationToken ct)
     {
         await Task.Delay(delayMs, ct);
-        var done = request.Steps?.Count ?? 0;
+        static bool Planned(ToolStep step) => step.Calls.Any(c => c.Name == "propose_plan");
+        var earlier = request.Steps ?? [];
+        var done = earlier.Count(step => !Planned(step));
         string[] steps = [T("Look at the project"), T("Change a file"), T("Try it")];
+        var approved = earlier.LastOrDefault() is { } last && Planned(last) && last.Results.Any(r => r.Text.StartsWith("The developer approves", StringComparison.Ordinal));
+        if (request.Tools?.Contains("propose_plan") == true && done == 0 && request.Last != true && !approved)
+        {
+            var notes = earlier.Count > 0
+                ? T("Another example plan: the demo always makes the same one.")
+                : T("An example plan: change, add or delete steps, and then let it start.");
+            return new AskResponse("", 0, [new ToolCall($"demo-plan-{earlier.Count}", "propose_plan", new JObject { ["steps"] = new JArray(steps), ["notes"] = notes })]);
+        }
         (string, JObject) Plan(int doing) => ("update_plan", new JObject
         {
             ["steps"] = new JArray(steps.Select((text, i) => new JObject { ["text"] = text, ["status"] = i < doing ? "done" : i == doing ? "doing" : "pending" })),
@@ -138,6 +159,61 @@ public sealed class DemoClient(int delayMs = 600, int stepMs = 1500) : IDevFacto
         return new Review(
             T("**Demo review**: always the same. No model read your changes."),
             where is { } at ? [new Finding(at.Path, at.Line, "info", T("Example finding: click it to go to this line."))] : [], 0);
+    }
+
+    /// <summary>Invented people and numbers, to see what the page looks like.</summary>
+    public Task<UsageReport> UsageAsync(string from, string to, bool everybody, CancellationToken ct)
+    {
+        var first = DateTime.ParseExact(from, "yyyy-MM-dd", CultureInfo.InvariantCulture);
+        var count = Math.Min(800, (DateTime.ParseExact(to, "yyyy-MM-dd", CultureInfo.InvariantCulture) - first).Days + 1);
+        var days = Enumerable.Range(0, Math.Max(0, count)).Select(i => first.AddDays(i).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)).ToList();
+        (string User, int Most, string[] Kinds)[] people =
+        [
+            ("ana@example.com", 9000, ["agent", "ask", "tests"]),
+            ("luis@example.com", 5000, ["ask", "review", "edit"]),
+            ("marta@example.com", 2000, ["fix", "ask", "commit"]),
+        ];
+        double[] shares = [0.6, 0.3, 0.1];
+        var users = people.Select((person, p) =>
+        {
+            var each = days.Select((day, i) => new DayUsage(day, ((i * 7) + (p * 3)) % 5 * person.Most)).ToList();
+            var tokens = each.Sum(d => d.Tokens);
+            var kinds = person.Kinds.Select((kind, i) => new KindUsage(kind, (int)Math.Round(tokens * shares[i] / 4000), (long)Math.Round(tokens * shares[i]))).ToList();
+            return new PersonUsage(person.User, days.LastOrDefault() ?? "", kinds.Sum(k => k.Messages), tokens, kinds, each);
+        }).ToList();
+        if (!everybody)
+        {
+            var own = users[0];
+            return Task.FromResult(new UsageReport(from, to, own.Messages, own.Tokens, own.Kinds, own.Days));
+        }
+        return Task.FromResult(new UsageReport(
+            from, to, users.Sum(u => u.Messages), users.Sum(u => u.Tokens),
+            users.SelectMany(u => u.Kinds).GroupBy(k => k.Kind).Select(g => new KindUsage(g.Key, g.Sum(k => k.Messages), g.Sum(k => k.Tokens))).OrderByDescending(k => k.Tokens).ToList(),
+            days.Select((day, i) => new DayUsage(day, users.Sum(u => u.Days[i].Tokens))).ToList(),
+            users));
+    }
+
+    public Task<TeamItems> TeamAsync(CancellationToken ct) => Task.FromResult(new TeamItems(items.ToList()));
+
+    public Task SaveTeamItemAsync(TeamItem item, bool isNew, CancellationToken ct)
+    {
+        var at = items.FindIndex(i => i.Kind == item.Kind && i.Name == item.Name);
+        if (isNew && at >= 0)
+        {
+            throw new InvalidOperationException(T("There is already one with that name: {0}.", item.Name));
+        }
+        if (at >= 0)
+        {
+            items.RemoveAt(at);
+        }
+        items.Add(Item(item.Kind, item.Name, item.Text, item.Mode, item.Project));
+        return Task.CompletedTask;
+    }
+
+    public Task DeleteTeamItemAsync(string kind, string name, CancellationToken ct)
+    {
+        items.RemoveAll(i => i.Kind == kind && i.Name == name);
+        return Task.CompletedTask;
     }
 
     public Task<JobSummary> CreateJobAsync(JobRequest request, CancellationToken ct)

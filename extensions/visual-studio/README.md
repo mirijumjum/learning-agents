@@ -12,6 +12,8 @@ same modes, and the changes inside the file, in colors. In English and Spanish.
 - **Let it know your project**: it searches it by itself, or reads the whole repository and writes a guide.
 - **Generate tests, fix bugs, refactor and document**, from the panel, the right click or the lightbulb.
 - **Review** your uncommitted changes, and write commit messages and pull request descriptions.
+- **Go on in another chat** while the agent works: it shows you its plan first, and goes on from where it was if it stops.
+- **Share with the team** rules and commands (`/new-endpoint`), and see how many tokens you use.
 - **Try it without a server** in demo mode: click **Try demo mode** in the panel.
 
 **User manual:** `docs/manual.en.md`.

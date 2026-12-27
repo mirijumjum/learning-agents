@@ -50,6 +50,9 @@ public sealed class OptionsPage : DialogPage
     [TypeConverter(typeof(AutonomyConverter))]
     public string AgentPermissions { get; set; } = "";
 
+    [TSection("Agent"), TName("Agent: show the plan first"), TText("When it asks for permission, the agent shows its plan and waits for your yes before changing anything. You can change the steps.")]
+    public bool AgentPlan { get; set; }
+
     [TSection("Agent"), TName("Agent: most steps"), TText("The most steps the agent may take in one task.")]
     public int AgentMaxRounds { get; set; }
 
@@ -77,7 +80,7 @@ public sealed class OptionsPage : DialogPage
         (ProposalMode, SaveAfterApply, SendProblems, IncludeRelatedFiles) = (from.ProposalMode, from.SaveAfterApply, from.SendProblems, from.IncludeRelatedFiles);
         (CheckCommand, CheckAfterApply, Language) = (from.CheckCommand, from.CheckAfterApply, from.Language);
         (IncludeProjectGuide, ExploreProject, McpServers) = (from.IncludeProjectGuide, from.ExploreProject, from.McpServers);
-        (AgentPermissions, AgentMaxRounds, AgentMaxTokens) = (from.AgentPermissions, from.AgentMaxRounds, from.AgentMaxTokens);
+        (AgentPermissions, AgentPlan, AgentMaxRounds, AgentMaxTokens) = (from.AgentPermissions, from.AgentPlan, from.AgentMaxRounds, from.AgentMaxTokens);
     }
 
     public override void SaveSettingsToStorage()
@@ -87,7 +90,7 @@ public sealed class OptionsPage : DialogPage
         (to.ProposalMode, to.SaveAfterApply, to.SendProblems, to.IncludeRelatedFiles) = (ProposalMode, SaveAfterApply, SendProblems, IncludeRelatedFiles);
         (to.CheckCommand, to.CheckAfterApply, to.Language) = (CheckCommand, CheckAfterApply, Language);
         (to.IncludeProjectGuide, to.ExploreProject, to.McpServers) = (IncludeProjectGuide, ExploreProject, McpServers);
-        (to.AgentPermissions, to.AgentMaxRounds, to.AgentMaxTokens) = (AgentPermissions, AgentMaxRounds, AgentMaxTokens);
+        (to.AgentPermissions, to.AgentPlan, to.AgentMaxRounds, to.AgentMaxTokens) = (AgentPermissions, AgentPlan, AgentMaxRounds, AgentMaxTokens);
         to.Save();
     }
 

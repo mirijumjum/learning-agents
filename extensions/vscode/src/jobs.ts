@@ -5,7 +5,7 @@ import { t } from "./core/i18n";
 import type { Job, JobSummary } from "./core/models";
 import type { DevFactoryApi } from "./core/serverClient";
 import type { ContextFiles } from "./contextFiles";
-import { Host, describe, settings } from "./host";
+import { Host, Task, describe, settings } from "./host";
 
 export interface JobView {
   id: string;
@@ -32,9 +32,9 @@ export class Jobs implements vscode.Disposable {
     this.follow?.abort();
   }
 
-  async start(client: DevFactoryApi, prompt: string, signal: AbortSignal): Promise<void> {
-    const job = await client.createJob({ prompt, languages: settings().languages }, signal);
-    this.host.reply({ role: "assistant", kind: "job", job: job.id, prompt });
+  async start(client: DevFactoryApi, prompt: string, task: Task): Promise<void> {
+    const job = await client.createJob({ prompt, languages: settings().languages }, task.signal);
+    task.reply({ role: "assistant", kind: "job", job: job.id, prompt });
     void this.watch(job.id);
   }
 
@@ -93,10 +93,10 @@ export class Jobs implements vscode.Disposable {
     if (!target) {
       return;
     }
-    await this.host.withBusy(t("Downloading the result…"), async (signal) => {
+    await this.host.withBusy(t("Downloading the result…"), async (signal, task) => {
       const bytes = await (await this.host.ensureConnected()).downloadArtifacts(job.id, signal);
       await vscode.workspace.fs.writeFile(target, bytes);
-      this.host.say(t("Saved to {0}.", target.fsPath));
+      task.say(t("Saved to {0}.", target.fsPath));
       const reveal = t("Show in folder");
       void vscode.window.showInformationMessage(t("Task result saved to {0}.", target.fsPath), reveal).then((choice) => {
         if (choice) {
@@ -107,10 +107,10 @@ export class Jobs implements vscode.Disposable {
   }
 
   async listMine(): Promise<void> {
-    await this.host.withBusy(t("Loading your tasks…"), async (signal) => {
+    await this.host.withBusy(t("Loading your tasks…"), async (signal, task) => {
       const { jobs } = await (await this.host.ensureConnected()).listJobs(signal);
       this.list = jobs.slice(0, 15);
-      this.host.say(jobs.length ? "" : t("You have no tasks on the server."));
+      task.say(jobs.length ? "" : t("You have no tasks on the server."));
     });
   }
 }

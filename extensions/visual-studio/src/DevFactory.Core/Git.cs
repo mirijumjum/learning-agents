@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.ComponentModel;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -70,6 +71,20 @@ public static class Git
         return diff.Length <= maxChars
             ? diff.ToString()
             : throw new InvalidOperationException(T("The changes are too large to review at once ({0} characters); commit part of them first.", diff.Length));
+    }
+
+    private static readonly ConcurrentDictionary<string, string> Names = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>What the project is called, the same on every computer: its repository's name, or else its folder's.</summary>
+    public static async Task<string> ProjectNameAsync(string root)
+    {
+        if (!Names.TryGetValue(root, out var name))
+        {
+            var url = await TryAsync(root, CancellationToken.None, "config", "--get", "remote.origin.url") ?? "";
+            name = Regex.Replace(url.Trim().TrimEnd('/', '\\'), @"\.git$", "").Split('/', '\\', ':').Last();
+            Names[root] = name = name.Length > 0 ? name : Path.GetFileName(root.TrimEnd('/', '\\'));
+        }
+        return name;
     }
 
     /// <summary>A new file as a unified diff (for untracked files in a review).</summary>

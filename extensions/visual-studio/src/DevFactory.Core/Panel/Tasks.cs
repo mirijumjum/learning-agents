@@ -1,0 +1,232 @@
+namespace DevFactory.Core;
+
+public sealed record PromptOption(string Value, string Label);
+
+/// <summary>Something the developer has to answer in the chat before the work goes on. They can also write something.</summary>
+/// <param name="Kind">permission, question or plan</param>
+/// <param name="Detail">The command or the change, exactly.</param>
+/// <param name="Diff">The detail is a diff.</param>
+/// <param name="Steps">Of a plan: its steps, that the developer can change.</param>
+public sealed record Prompt(
+    string Kind, string Title, IReadOnlyList<PromptOption> Options, string? Reason = null, string? Detail = null, bool Diff = false, string? Warning = null, bool Input = true,
+    IReadOnlyList<string>? Steps = null);
+
+public sealed record PromptReply(string Value, string Text);
+
+/// <summary>Something running for a chat, whatever chat is open meanwhile.</summary>
+public sealed class ChatTask(Controller host, Tasks tasks, string thread, string label, CancellationToken ct)
+{
+    public string Thread { get; } = thread;
+
+    /// <summary>Another solution may be opened, with its own conversations, before it ends.</summary>
+    public ChatHistory History { get; } = host.History;
+
+    public CancellationToken Ct { get; } = ct;
+
+    public string Label { get; private set; } = label;
+
+    public DateTime Started { get; } = DateTime.UtcNow;
+
+    /// <summary>What it needs to know from the developer.</summary>
+    internal (string Id, Prompt Prompt, TaskCompletionSource<PromptReply> Reply)? Asking { get; private set; }
+
+    /// <summary>Adds a message to its chat.</summary>
+    public Entry Reply(Entry entry) => History.Add(entry, Thread);
+
+    /// <summary>The line under the message box, in its chat.</summary>
+    public void Say(string status) => tasks.Say(status, Thread);
+
+    /// <summary>What it is doing now.</summary>
+    public void Working(string what)
+    {
+        Label = $"{what}…";
+        host.Notify();
+    }
+
+    /// <summary>Tokens it has used, for the total of the chat.</summary>
+    public void Spent(int tokens) => History.Spend(Thread, tokens);
+
+    /// <summary>Says in the chat what went wrong.</summary>
+    public void Failed(Exception ex)
+    {
+        Reply(ex is OperationCanceledException ? Entry.Note(T("Cancelled.")) : Entry.Assistant("error", ex.Message));
+        if (ex is ApiException { NeedsSignIn: true })
+        {
+            host.Connection.SignInExpired(ex.Message);
+        }
+    }
+
+    /// <summary>Asks in the chat and waits for the answer; if it is not on screen, a notice says so. Cancelling the task cancels it.</summary>
+    public async Task<PromptReply> PromptAsync(Prompt prompt)
+    {
+        Ct.ThrowIfCancellationRequested();
+        var reply = new TaskCompletionSource<PromptReply>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var cancelling = Ct.Register(() => reply.TrySetCanceled());
+        Asking = (Guid.NewGuid().ToString("N"), prompt, reply);
+        host.Notify();
+        if (!tasks.IsOnScreen(Thread))
+        {
+            tasks.OfferToOpen(T("Patogramer needs your answer: {0}", prompt.Title), Thread);
+        }
+        try
+        {
+            return await reply.Task;
+        }
+        finally
+        {
+            Asking = null;
+            host.Notify();
+        }
+    }
+}
+
+/// <summary>
+/// What is running: one task per chat, so the agent can work in one while you ask in another. Each one has its own
+/// state line, its Cancel button and what it asks the developer.
+/// </summary>
+public sealed class Tasks(Controller host)
+{
+    private const int MaxAtOnce = 4;
+    private const int MaxAnswer = 8000;
+
+    /// <summary>A task that took this long tells it has finished, if the panel is not on screen.</summary>
+    private static readonly TimeSpan Long = TimeSpan.FromSeconds(15);
+
+    private readonly Dictionary<string, (ChatTask Task, CancellationTokenSource Stop)> running = [];
+
+    /// <summary>The lines under the message box, of each chat.</summary>
+    private readonly Dictionary<string, (string Status, string Error)> lines = [];
+
+    private string OpenThread => host.History.Current.Id;
+
+    public string Status => LineOf(OpenThread).Status;
+
+    public string Error => LineOf(OpenThread).Error;
+
+    public bool AnyBusy => running.Count > 0;
+
+    private (string Status, string Error) LineOf(string thread) => lines.TryGetValue(thread, out var line) ? line : ("", "");
+
+    public void Say(string status, string? thread = null) => lines[thread ?? OpenThread] = (status, LineOf(thread ?? OpenThread).Error);
+
+    public void Fail(string error, string? thread = null) => lines[thread ?? OpenThread] = (LineOf(thread ?? OpenThread).Status, error);
+
+    /// <summary>Whether something runs in a chat (the open one by default).</summary>
+    public bool IsBusy(string? thread = null) => running.ContainsKey(thread ?? OpenThread);
+
+    public bool IsOnScreen(string thread) => thread == OpenThread && host.Ide.PanelVisible;
+
+    public void Cancel()
+    {
+        if (running.TryGetValue(OpenThread, out var own))
+        {
+            own.Stop.Cancel();
+        }
+    }
+
+    public void CancelAll() => running.Values.ToList().ForEach(r => r.Stop.Cancel());
+
+    public void TellBusy() => _ = host.Ide.NoticeAsync(T("Patogramer is already working in this chat: wait, press Cancel or open a new one."));
+
+    /// <summary>Whether something can start in a chat (the open one by default); if not, it says why.</summary>
+    public bool CanStart(string? thread = null)
+    {
+        if (IsBusy(thread))
+        {
+            TellBusy();
+            return false;
+        }
+        if (running.Count >= MaxAtOnce)
+        {
+            _ = host.Ide.NoticeAsync(T("Patogramer is already working in {0} chats: wait until one finishes.", MaxAtOnce));
+            return false;
+        }
+        return true;
+    }
+
+    /// <summary>Runs an action with a "working" state, a Cancel button and its errors in the chat it belongs to.</summary>
+    public async Task RunAsync(string label, Func<ChatTask, Task> action, string? thread = null)
+    {
+        thread ??= OpenThread;
+        if (!CanStart(thread))
+        {
+            return;
+        }
+        using var stop = new CancellationTokenSource();
+        var task = new ChatTask(host, this, thread, label, stop.Token);
+        running[thread] = (task, stop);
+        lines.Remove(thread);
+        host.Notify();
+        try
+        {
+            await action(task);
+        }
+        catch (Exception ex)
+        {
+            task.Failed(stop.IsCancellationRequested ? new OperationCanceledException() : ex);
+        }
+        finally
+        {
+            running.Remove(thread);
+            host.Notify();
+            Announce(task);
+        }
+    }
+
+    /// <summary>The answer to what a task asks.</summary>
+    /// <param name="value">The option chosen, if any.</param>
+    public void Answer(string id, string value, string text)
+    {
+        text = text.Trim();
+        foreach (var (task, _) in running.Values.ToList())
+        {
+            if (task.Asking is { } question && question.Id == id)
+            {
+                question.Reply.TrySetResult(new PromptReply(value, text.Length > MaxAnswer ? text.Substring(0, MaxAnswer) : text));
+            }
+        }
+    }
+
+    /// <summary>Something ended in a chat that is not on screen: says so, with a way to go there.</summary>
+    private void Announce(ChatTask task)
+    {
+        if (task.Ct.IsCancellationRequested || task.History != host.History || task.History.List.FirstOrDefault(t => t.Id == task.Thread) is not { } chat)
+        {
+            return;
+        }
+        var title = Conversations.TitleOf(chat);
+        if (task.Thread != OpenThread)
+        {
+            OfferToOpen(T("The answer is in the chat “{0}”.", title), task.Thread);
+        }
+        else if (!host.Ide.PanelVisible && DateTime.UtcNow - task.Started > Long)
+        {
+            OfferToOpen(T("Patogramer has finished: {0}", title), task.Thread);
+        }
+    }
+
+    public async void OfferToOpen(string message, string thread)
+    {
+        if (await host.Ide.NoticeAsync(message, T("Open the chat")))
+        {
+            await host.GuardAsync(() => host.Conversations.OpenAsync(thread));
+            host.Ide.ShowPanel();
+        }
+    }
+
+    /// <summary>What the open chat is doing.</summary>
+    public string Busy => running.TryGetValue(OpenThread, out var own) ? own.Task.Label : "";
+
+    /// <summary>What the open chat asks, to be drawn.</summary>
+    public (string Id, Prompt Prompt)? Asking =>
+        running.TryGetValue(OpenThread, out var own) && own.Task.Asking is { } question ? (question.Id, question.Prompt) : null;
+
+    /// <summary>What goes on in the other chats.</summary>
+    public IEnumerable<object> Elsewhere() => running.Values.Where(r => r.Task.Thread != OpenThread).Select(r => new
+    {
+        id = r.Task.Thread,
+        title = host.History.List.FirstOrDefault(t => t.Id == r.Task.Thread) is { } chat ? Conversations.TitleOf(chat) : "",
+        label = r.Task.Label,
+        asking = r.Task.Asking is not null,
+    });
+}

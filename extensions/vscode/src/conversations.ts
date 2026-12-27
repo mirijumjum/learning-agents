@@ -12,6 +12,9 @@ export class Conversations {
     private readonly host: Host,
     /** Withdraws what the current conversation shows in the files. */
     private readonly dropLive: (threadId?: string) => Promise<void>,
+    /** Another chat is open now. */
+    private readonly opened: () => Promise<void>,
+    private readonly tasks: { isBusy(threadId?: string): boolean; readonly anyBusy: boolean; tellBusy(): void },
   ) {}
 
   /** The message to scroll to, once. */
@@ -22,42 +25,36 @@ export class Conversations {
   }
 
   async newConversation(): Promise<void> {
-    await this.dropLive();
     this.host.history.newThread();
     this.host.notify();
+    await this.opened();
   }
 
-  /** Something was answered in a conversation that is not the open one any more: say so, with a way to go there. */
-  announceReply(id: string): void {
-    const history = this.host.history;
-    const thread = history.list.find((th) => th.id === id);
-    if (!thread || id === history.current.id) {
-      return;
+  async open(id: string): Promise<void> {
+    if (this.host.history.switchTo(id)) {
+      this.host.notify();
+      await this.opened();
     }
-    const open = t("Open the chat");
-    void vscode.window.showInformationMessage(t("The answer is in the chat “{0}”.", thread.title || t("(empty)")), open).then((choice) => {
-      if (choice === open && history.switchTo(id)) {
-        this.host.notify();
-      }
-    });
   }
 
   /** Deletes a conversation (the open one by default), with a way back in the notification. */
   async remove(id = this.host.history.current.id): Promise<void> {
     const history = this.host.history;
-    if (this.host.isBusy) {
-      void vscode.window.showInformationMessage(t("Patogramer is already working: wait or press Cancel."));
+    if (this.tasks.isBusy(id)) {
+      this.tasks.tellBusy();
       return;
     }
     await this.dropLive(id);
     const deleted = history.remove(id);
     this.host.notify();
+    await this.opened();
     if (deleted?.entries.length) {
       const undo = t("Undo");
       void vscode.window.showInformationMessage(t("Chat “{0}” deleted.", deleted.title || t("(empty)")), undo).then((choice) => {
         if (choice === undo) {
           history.restore(deleted);
           this.host.notify();
+          void this.opened();
         }
       });
     }
@@ -65,8 +62,8 @@ export class Conversations {
 
   /** Returns true if everything was deleted. */
   async clear(): Promise<boolean> {
-    if (this.host.isBusy) {
-      void vscode.window.showInformationMessage(t("Patogramer is already working: wait or press Cancel."));
+    if (this.tasks.anyBusy) {
+      this.tasks.tellBusy();
       return false;
     }
     const clear = t("Clear");
@@ -132,8 +129,7 @@ export class Conversations {
       } else if (!chosen.id) {
         await this.newConversation();
       } else {
-        history.switchTo(chosen.id);
-        this.host.notify();
+        await this.open(chosen.id);
       }
     });
     picker.onDidHide(() => picker.dispose());
@@ -163,9 +159,8 @@ export class Conversations {
       const chosen = picker.selectedItems[0];
       picker.hide();
       if (chosen) {
-        history.switchTo(chosen.thread);
         this.focusEntry = chosen.entry;
-        this.host.notify();
+        await this.open(chosen.thread);
         await vscode.commands.executeCommand("devfactory.openPanel");
       }
     });

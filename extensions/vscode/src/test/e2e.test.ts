@@ -75,7 +75,7 @@ describe("against a DevFactory server", { skip: server ? false : "DEVFACTORY_TES
         return { text: "ok" };
       },
       verify: async () => undefined,
-      names: ["list_files", "write_file", "update_plan"], limit: 60_000, maxRounds: 10, maxTokens: 1_000_000, signal, onTokens: () => undefined,
+      names: ["list_files", "write_file", "update_plan"], limit: 60_000, maxRounds: 10, maxTokens: 1_000_000, signal, onTokens: () => undefined, onStep: async () => undefined,
     });
     assert.ok(done.text.length > 0 && !done.stopped);
     assert.ok(seen.includes("write_file"), seen.join());
@@ -105,6 +105,34 @@ describe("against a DevFactory server", { skip: server ? false : "DEVFACTORY_TES
     const overview = await client.writeGuide({ part: "overview", name: "demo", files: [{ path: "NOTES.md", content: area.text }] });
     assert.ok(overview.text.length > 0 && overview.tokens > 0);
     assert.ok((await client.ask({ question: "What is it?", files: [], guide: overview.text })).answer.length > 0);
+  });
+
+  it("shares rules and commands with the team", async () => {
+    const name = `e2e-${Date.now()}`;
+    const item = { kind: "command" as const, name, text: "Add {input}", project: "", mode: "agent" };
+    await client.saveTeamItem(item, true);
+    await assert.rejects(client.saveTeamItem(item, true), ApiError);
+    await client.saveTeamItem({ ...item, text: "Add {input} with tests" }, false);
+    const saved = (await client.team()).items.find((i) => i.name === name);
+    assert.equal(saved?.text, "Add {input} with tests");
+    assert.ok(saved?.editable && saved.updated);
+    await client.deleteTeamItem("command", name);
+    assert.ok(!(await client.team()).items.some((i) => i.name === name));
+  });
+
+  it("counts the tokens and what they were for", async () => {
+    await client.ask({ question: "Commit", files: [], activity: "commit" });
+    const today = new Date();
+    const day = (offset: number) => new Date(today.getTime() + offset * 24 * 3600_000).toISOString().slice(0, 10);
+    const report = await client.usage(day(-1), day(1), false);
+    assert.ok(report.tokens > 0 && report.kinds.some((k) => k.kind === "commit"), JSON.stringify(report));
+    assert.equal(report.users, undefined);
+    const everybody = client.usage(day(-1), day(1), true);
+    if ((await client.whoami()).manager) {
+      assert.ok((await everybody).users!.length > 0);
+    } else {
+      await assert.rejects(everybody, /managers/);
+    }
   });
 
   it("runs a full task and downloads its result", async () => {

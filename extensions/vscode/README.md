@@ -12,6 +12,8 @@ A coding assistant inside VS Code that works with your company's DevFactory serv
 - **Hand a task to the Agent**: it works in a copy of the project, runs the tests and fixes until they pass. You choose
   whether it asks for permission for each thing or works without asking.
 - **Read the whole repository** and remember how it works; it says first how long it takes and how many tokens.
+- **Go on in another chat** while the agent works: it shows you its plan first, and goes on from where it was if it stops.
+- **Share with the team** rules and commands (`/new-endpoint`), and see how many tokens you use.
 - **Try it with no server** in demo mode: click **Try demo mode** in the panel.
 
 **User manual / Manual de usuario:** `docs/manual.en.md` (English) and `docs/manual.es.md` (español).
@@ -48,7 +50,8 @@ To debug, open `extensions/vscode` in VS Code and press F5. Two more test suites
 | Path | Contents |
 |---|---|
 | `src/core/` | Everything that does not depend on VS Code: server client, sign-in, demo, diff, proposals, history |
-| `src/controller.ts` | The panel and its actions |
+| `src/controller.ts`, `panelMessages.ts` | What the panel shows and its actions, and which action each of its messages is |
+| `src/tasks.ts`, `assistant.ts`, `proposals.ts`, `pages.ts` | What is running in each chat, what is asked of the models, the proposed changes, and the team and usage pages |
 | `src/inlinePreview.ts`, `src/inlineChat.ts` | Changes inside the file, and Ctrl+I |
 | `src/connection.ts`, `contextFiles.ts`, `conversations.ts`, `rounds.ts`, `projectCheck.ts`, `projectGuide.ts`, `projectTools.ts`, `gitWriter.ts`, `jobs.ts` | One responsibility each |
 | `src/agent.ts`, `src/core/agentLoop.ts`, `agentTools.ts`, `workCopy.ts`, `permissions.ts`, `mcp.ts` | Agent mode: the loop, its tools, the separate copy, the permissions and the MCP servers |
