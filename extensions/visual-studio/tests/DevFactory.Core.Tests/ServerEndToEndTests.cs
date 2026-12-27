@@ -1,12 +1,41 @@
 namespace DevFactory.Core.Tests;
 
 /// <summary>
-/// Against a real DevFactory server with the mock model. Runs only when DEVFACTORY_TEST_SERVER is set,
-/// for example: DEVFACTORY_PROVIDER=mock devfactory serve, then DEVFACTORY_TEST_SERVER=http://127.0.0.1:8080.
+/// Against a real DevFactory server in demo mode. Runs only when DEVFACTORY_TEST_SERVER is set,
+/// for example: DEVFACTORY_MODE=demo devfactory serve, then DEVFACTORY_TEST_SERVER=http://127.0.0.1:8080.
 /// </summary>
 public class ServerEndToEndTests
 {
     private static readonly string? Url = Environment.GetEnvironmentVariable("DEVFACTORY_TEST_SERVER");
+
+    [Fact]
+    public async Task The_panel_explores_works_as_an_agent_and_reads_the_repository()
+    {
+        if (Url is null)
+        {
+            return;
+        }
+        using var temp = new TempFolder();
+        using var data = new TempFolder();
+        await temp.CommitAsync(("src/Calc.cs", "class Calc\n{\n}\n"));
+        var settings = ClientSettings.Load(Path.Combine(data.Path, "settings.json"));
+        (settings.ServerUrl, settings.AgentPermissions) = (Url, "auto");
+        var ide = new FakeIde(temp.Path);
+        using var panel = new Controller(ide, settings, data.Path);
+
+        await panel.RunAsync("Where is Calc?");
+        var answer = panel.History.All.Last();
+        Assert.StartsWith("Demo answer", answer.Text);
+        Assert.NotEmpty(answer.Looked!);
+
+        await panel.LearnProjectAsync();
+        Assert.Contains("Demo notes", File.ReadAllText(temp.Full(".patogramer/overview.md")));
+
+        panel.SetMode("agent");
+        await panel.RunAsync("Write the demo file");
+        Assert.Equal("Demo task: I wrote `demo-agent.md`. No model was used.", panel.History.All.Single(e => e.Kind == "agent").Text);
+        Assert.Contains("Written by the agent mode", ide.Open[temp.Full("demo-agent.md")]);
+    }
 
     [Fact]
     public async Task Ask_propose_refine_review_and_jobs()
@@ -22,7 +51,7 @@ public class ServerEndToEndTests
 
         var file = new SourceFile("src/Calc.cs", "class Calc\r\n{\r\n}\r\n");
         var answer = await client.AskAsync(new AskRequest("What is Calc?", [file], null), default);
-        Assert.StartsWith("Mock answer", answer.Answer);
+        Assert.StartsWith("Demo answer", answer.Answer);
 
         var pieces = new List<string>();
         var streamed = await client.AskStreamAsync(new AskRequest("What is Calc?", [file]), pieces.Add, default);
@@ -32,10 +61,10 @@ public class ServerEndToEndTests
         conversation.Accept("Add a method", await client.ProposeAsync(conversation.Request("Add a method"), default));
         var change = Assert.Single(conversation.Changes);
         Assert.Equal("modify", change.Action);
-        Assert.EndsWith("// changed by mock\n", change.Change.Content);
+        Assert.EndsWith("// changed by the demo\n", change.Change.Content);
 
         conversation.Accept("Again", await client.ProposeAsync(conversation.Request("Again"), default));
-        Assert.Equal(2, conversation.Changes.Single().Change.Content.Split(["// changed by mock"], StringSplitOptions.None).Length - 1);
+        Assert.Equal(2, conversation.Changes.Single().Change.Content.Split(["// changed by the demo"], StringSplitOptions.None).Length - 1);
 
         var review = await client.ReviewAsync(new ReviewRequest(Git.NewFileDiff("src/Calc.cs", "x"), "", []), default);
         Assert.Equal("src/Calc.cs", review.Findings.Single().Path);

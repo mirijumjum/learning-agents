@@ -166,12 +166,13 @@ public sealed class ControllerTests : IDisposable
         ide.OpenFile(calc);
         server.Propose = _ => new Proposal("", [new Change("package.json", "create", "{}\n", "")], 5);
         await ProposeAsync();
-        Assert.False(File.Exists(temp.Full("package.json")));
-        var id = State()["proposal"]!["changes"]![0]!.Value<string>("id");
-        await Send(new { type = "apply", id });
-        Assert.False(File.Exists(temp.Full("package.json")));
+        // It is in the file to be looked at, but not on disk, and it is not kept in bulk without a yes.
+        Assert.Equal("", File.ReadAllText(temp.Full("package.json")));
+        await Send(new { type = "applyAll" });
+        Assert.Equal("pending", State()["proposal"]!["changes"]![0]!.Value<string>("status"));
         ide.Answer = _ => true;
-        await Send(new { type = "apply", id });
+        await Send(new { type = "applyAll" });
+        Assert.Equal("applied", State()["proposal"]!["changes"]![0]!.Value<string>("status"));
         Assert.Equal("{}\r\n", ide.Open[temp.Full("package.json")]);
     }
 
@@ -322,22 +323,153 @@ public sealed class ControllerTests : IDisposable
         await Send(new { type = "connect" });
         var connection = State()["connection"]!;
         Assert.True(connection.Value<bool>("connected"));
-        Assert.False(connection.Value<bool>("foundry"));
+        Assert.False(connection.Value<bool>("signIn"));
         Assert.Equal("", connection.Value<string>("user"));
 
-        server.Who = () => new WhoAmI("service", "service", "vllm", new Dictionary<string, string> { ["strong"] = "coder", ["fast"] = "coder" });
+        server.Who = () => new WhoAmI("service", "token", "local", new Dictionary<string, string> { ["strong"] = "coder", ["fast"] = "coder" });
         await Send(new { type = "setApiToken" });
         connection = State()["connection"]!;
         Assert.Equal(("service", "coder"), (connection.Value<string>("user"), connection.Value<string>("model")));
 
-        server.Who = () => new WhoAmI("ana", "foundry", "foundry", new Dictionary<string, string> { ["strong"] = "ri.language-model" });
+        server.Who = () => new WhoAmI("ana", "company", "palantir", new Dictionary<string, string> { ["strong"] = "ri.language-model" });
         await Send(new { type = "connect" });
         Assert.Equal("", State()["connection"]!.Value<string>("model"));
     }
 
+    private static ToolCall Call(string id, string name, object arguments) => new(id, name, JObject.FromObject(arguments));
+
+    [Fact]
+    public async Task Sends_again_what_failed_and_makes_the_change_an_answer_describes()
+    {
+        server.Reply = _ => throw new InvalidOperationException("no luck");
+        await Send(new { type = "send", text = "How do I fix Add?" });
+        Assert.True(State()["history"]!.Last!.Value<bool>("retry"));
+        server.Reply = _ => new AskResponse("Use + in src/Calc.cs:3", 7);
+        await Send(new { type = "retry" });
+        var history = State()["history"]!;
+        Assert.Equal(2, history.Count());
+        Assert.True(history[1]!.Value<bool>("doable"));
+        Assert.Equal(["src/Calc.cs:3"], history[1]!["links"]!.Select(l => (string?)l));
+        await Send(new { type = "openLink", id = history[1]!.Value<string>("id"), text = "src/Calc.cs:3" });
+        Assert.Equal(2, ide.Shown);
+
+        server.Propose = _ => new Proposal("", [new Change("src/Calc.cs", "modify", Better, "")], 5);
+        await Send(new { type = "doIt", id = history[1]!.Value<string>("id") });
+        Assert.Contains("You answered:\nUse + in", server.Proposed.Single().Instruction);
+        Assert.Equal(2, Panel.Previews.HunksOf(calc).Count);
+    }
+
+    [Fact]
+    public async Task Looks_at_the_project_by_itself_and_remembers_the_conversation()
+    {
+        Directory.Delete(temp.Full(".git"));
+        await temp.CommitAsync();
+        server.Features = ["ask_stream", "tools"];
+        server.Reply = request => request.Steps is { Count: > 0 }
+            ? new AskResponse(request.Steps[0].Results[0].Text, 2)
+            : new AskResponse("Let me see", 1, [Call("1", "read_file", new { path = "README.md" })]);
+        await Send(new { type = "send", text = "What is this?" });
+        var answer = State()["history"]!.Last!;
+        Assert.Contains("# Demo", answer.Value<string>("text"));
+        Assert.Equal(["Read README.md"], answer["looked"]!.Select(l => (string?)l));
+        await Send(new { type = "explore", value = false });
+        server.Reply = _ => new AskResponse("ok", 1);
+        await Send(new { type = "send", text = "And why?" });
+        Assert.Null(server.Asked.Last().Tools);
+        Assert.Contains("Developer: What is this?", server.Asked.Last().Question);
+    }
+
+    [Fact]
+    public async Task Does_not_write_over_a_file_it_never_read()
+    {
+        server.Propose = _ => new Proposal("", [new Change("README.md", "create", "gone\n", "")], 5);
+        await ProposeAsync();
+        Assert.StartsWith("The model wanted to replace README.md", State()["history"]!.Last!.Value<string>("text"));
+        Assert.Equal("# Demo\n", File.ReadAllText(temp.Full("README.md")));
+    }
+
+    [Fact]
+    public async Task The_agent_works_in_a_copy_asks_for_permission_and_tries_what_it_did()
+    {
+        Directory.Delete(temp.Full(".git"));
+        await temp.CommitAsync();
+        settings.CheckCommand = "findstr /c:\"a + b\" src\\Calc.cs";
+        server.Features = ["ask_stream", "tools", "agent"];
+        server.Work = request => (request.Steps?.Count ?? 0) switch
+        {
+            0 => new AskResponse("", 1, [Call("1", "update_plan", new { steps = new[] { new { text = "Fix", status = "doing" } } }), Call("2", "edit_file", new { path = "src/Calc.cs", old_text = "a - b", new_text = "a * b" })]),
+            1 => new AskResponse("Finished", 1),
+            2 => new AskResponse("", 1, [Call("3", "edit_file", new { path = "src/Calc.cs", old_text = "a * b", new_text = "a + b" })]),
+            _ => new AskResponse("Now it adds", 1),
+        };
+        await Send(new { type = "mode", mode = "agent" });
+        var running = Send(new { type = "send", text = "Fix Add" });
+        var asked = new List<string>();
+        while (!running.IsCompleted)
+        {
+            if (State()["prompt"] is JObject { HasValues: true } prompt && !asked.Contains(prompt.Value<string>("id")!))
+            {
+                asked.Add(prompt.Value<string>("id")!);
+                Assert.Equal(Calc, File.ReadAllText(calc));
+                await Send(new { type = "answer", id = prompt.Value<string>("id"), value = "always" });
+            }
+            await Task.Delay(10);
+        }
+        await running;
+        Assert.Equal(2, asked.Count); // the changes, and the check
+        Assert.Contains("It failed (exit code 1)", server.Worked[2].Steps!.Last().Results.Single().Text);
+        var history = State()["history"]!;
+        Assert.Equal(("agent", "Now it adds"), (history[1]!.Value<string>("kind"), history[1]!.Value<string>("text")));
+        Assert.Equal("Fix", history[1]!["plan"]![0]!.Value<string>("text"));
+        Assert.Contains("it passes", history.Last!.Value<string>("summary"));
+        Assert.Contains("a + b", ide.Open[calc]);
+        Assert.Single(Panel.Previews.HunksOf(calc)); // still to be decided
+        Assert.Equal(Calc, File.ReadAllText(calc));
+    }
+
+    [Fact]
+    public async Task The_agent_without_asking_writes_the_result_and_keeps_what_it_did_when_it_fails()
+    {
+        Directory.Delete(temp.Full(".git"));
+        await temp.CommitAsync();
+        server.Features = ["agent"];
+        await Send(new { type = "agentPermissions", value = "auto" });
+        Assert.Contains("Let the agent work without asking you?", ide.Asked);
+        await Send(new { type = "mode", mode = "agent" });
+        server.Work = request => request.Steps is { Count: > 0 }
+            ? new AskResponse(request.Steps[0].Results[1].Text, 1)
+            : new AskResponse("", 1, [Call("1", "write_file", new { path = "New.cs", content = "n\n" }), Call("2", "run_command", new { command = "git push" })]);
+        await Send(new { type = "send", text = "Write it" });
+        Assert.Contains("Refused", State()["history"]![1]!.Value<string>("text"));
+        Assert.Equal("n", ide.Open[temp.Full("New.cs")].Trim());
+
+        server.Work = request => request.Steps is { Count: > 0 } ? throw new InvalidOperationException("no luck")
+            : new AskResponse("", 1, [Call("1", "write_file", new { path = "Half.cs", content = "h\n" })]);
+        await Send(new { type = "send", text = "More" });
+        Assert.Contains(State()["history"]!, e => e.Value<string>("text") == "no luck");
+        Assert.Contains("Not finished", State()["history"]!.Last!.Value<string>("summary"));
+        Assert.Equal("Half.cs", State()["proposal"]!["changes"]!.Last!.Value<string>("path"));
+    }
+
+    [Fact]
+    public async Task Reads_the_whole_repository_and_sends_what_it_knows()
+    {
+        Directory.Delete(temp.Full(".git"));
+        await temp.CommitAsync();
+        server.Features = ["ask_stream", "project_guide"];
+        await Send(new { type = "learnProject" });
+        Assert.Contains("Read the whole repository?", ide.Asked);
+        Assert.True(State()["guide"]!.Value<bool>("exists"));
+        Assert.True(File.Exists(temp.Full(".patogramer/overview.md")));
+        await Send(new { type = "send", text = "Hi" });
+        Assert.Contains("About", server.Asked.Last().Guide);
+        await Send(new { type = "learnProject" });
+        Assert.Contains(ide.Said, s => s.StartsWith("The project guide is up to date"));
+    }
+
     private sealed class ScriptedServer : IDevFactoryApi
     {
-        public Func<WhoAmI> Who { get; set; } = () => new WhoAmI("ana", "service", "mock", null);
+        public Func<WhoAmI> Who { get; set; } = () => new WhoAmI("ana", "token", "local", null);
 
         public List<AskRequest> Asked { get; } = [];
 
@@ -347,9 +479,28 @@ public sealed class ControllerTests : IDisposable
 
         public bool Wait { get; set; }
 
+        public string[] Features { get; set; } = ["ask_stream"];
+
+        public List<AgentRequest> Worked { get; } = [];
+
+        /// <summary>What the agent's model says each time.</summary>
+        public Func<AgentRequest, AskResponse> Work { get; set; } = _ => new AskResponse("Done", 1);
+
+        public Func<AskRequest, AskResponse> Reply { get; set; } = _ => new AskResponse("Hello you", 7);
+
+        public Task<AskResponse> AgentStreamAsync(AgentRequest request, Action<string> onText, CancellationToken ct)
+        {
+            Worked.Add(request);
+            var reply = Work(request);
+            onText(reply.Answer);
+            return Task.FromResult(reply);
+        }
+
+        public Task<GuidePart> WriteGuideAsync(GuideRequest request, CancellationToken ct) => Task.FromResult(new GuidePart($"About {request.Name}", 10));
+
         public string BaseUrl => "http://test/";
 
-        public Task<ServerInfo> InfoAsync(CancellationToken ct) => Task.FromResult(new ServerInfo("DevFactory", "1", "service", true, Kinds.All, null, ["ask_stream"]));
+        public Task<ServerInfo> InfoAsync(CancellationToken ct) => Task.FromResult(new ServerInfo("DevFactory", "1", "local", "token", true, Kinds.All, Features: Features));
 
         public Task<WhoAmI> WhoAmIAsync(CancellationToken ct) => Task.FromResult(Who());
 
@@ -362,9 +513,12 @@ public sealed class ControllerTests : IDisposable
             {
                 await Task.Delay(-1, ct);
             }
-            onText("Hello ");
-            onText("you");
-            return new AskResponse("Hello you", 7);
+            var reply = Reply(request);
+            foreach (var word in reply.Answer.Split(' '))
+            {
+                onText(word);
+            }
+            return reply;
         }
 
         public Task<Proposal> ProposeAsync(ProposeRequest request, CancellationToken ct)

@@ -29,6 +29,39 @@ public sealed class FakeIde(string folder) : IIde
 
     public event Action<string>? DocumentClosed;
 
+    public event Action<string>? DocumentSaved;
+
+    public bool PanelVisible => true;
+
+    public int? Choice { get; set; }
+
+    public List<CodePlace> Places { get; } = [];
+
+    /// <summary>What Visual Studio finds in the copy of the agent.</summary>
+    public Func<IReadOnlyList<WantedFile>, IReadOnlyList<Problem>?> Analyse { get; set; } = _ => null;
+
+    public Func<IReadOnlyList<WantedFile>, string, string, IReadOnlyList<SourceFile>?> Rename { get; set; } = (_, _, _) => null;
+
+    public IReadOnlyList<SourceFile> Unsaved() =>
+        Open.Where(o => !File.Exists(o.Key) || File.ReadAllText(o.Key) != o.Value).Select(o => new SourceFile(o.Key, o.Value)).ToList();
+
+    public Task<IReadOnlyList<CodePlace>> FindDefinitionAsync(string name, CancellationToken ct) => Task.FromResult<IReadOnlyList<CodePlace>>(Places);
+
+    public Task<IReadOnlyList<CodePlace>> FindReferencesAsync(string path, int line, string name, CancellationToken ct) => Task.FromResult<IReadOnlyList<CodePlace>>(Places);
+
+    public Task<IReadOnlyList<Problem>?> ProblemsWithAsync(IReadOnlyList<WantedFile> changed, CancellationToken ct) => Task.FromResult(Analyse(changed));
+
+    public Task<IReadOnlyList<SourceFile>?> RenameAsync(IReadOnlyList<WantedFile> changed, string path, int line, string name, string newName, CancellationToken ct) =>
+        Task.FromResult(Rename(changed, name, newName));
+
+    public Task<int?> ChooseAsync(string message, string detail, params string[] actions)
+    {
+        Asked.Add(message);
+        return Task.FromResult(Choice);
+    }
+
+    public Task WithProgressAsync(string title, Func<Action<string, double>, CancellationToken, Task> action) => action((text, _) => Said.Add(text), CancellationToken.None);
+
     public void OpenFile(string path, int line = 0, int? lastLine = null)
     {
         Open[path] = File.ReadAllText(path);
@@ -90,6 +123,7 @@ public sealed class FakeIde(string folder) : IIde
             return Task.FromResult(false);
         }
         File.WriteAllText(path, text);
+        DocumentSaved?.Invoke(path);
         return Task.FromResult(true);
     }
 
@@ -113,8 +147,8 @@ public sealed class FakeIde(string folder) : IIde
 
     public List<Problem> Problems { get; } = [];
 
-    public Task<IReadOnlyList<Problem>> ProblemsAsync(IReadOnlyList<string> paths) =>
-        Task.FromResult<IReadOnlyList<Problem>>(Problems.Where(p => paths.Contains(p.Path, StringComparer.OrdinalIgnoreCase)).ToList());
+    public Task<IReadOnlyList<Problem>> ProblemsAsync(IReadOnlyList<string>? paths) =>
+        Task.FromResult<IReadOnlyList<Problem>>(Problems.Where(p => paths is null || paths.Contains(p.Path, StringComparer.OrdinalIgnoreCase)).ToList());
 
     public List<string> Definitions { get; } = [];
 

@@ -28,7 +28,7 @@ public class DemoTests
         var conversation = new ProposalConversation("fix", [new SourceFile("src/Calc.cs", Calc)], new Selection("src/Calc.cs", "a - b", 5, 5));
         conversation.Accept("Make Add add", await demo.ProposeAsync(conversation.Request("Make Add add"), default));
         var lines = conversation.Changes.Single().Change.Content.Split('\n');
-        Assert.Equal("    // DevFactory demo: example proposal, no model was used (Make Add add)", lines[4]);
+        Assert.Equal("    // Patogramer demo: example proposal, no model was used (Make Add add)", lines[4]);
         Assert.Equal((1, 0), conversation.Changes[0].Counts);
         conversation.Accept("Use checked", await demo.ProposeAsync(conversation.Request("Use checked"), default));
         Assert.Equal((1, 0), conversation.Changes.Single().Counts);
@@ -38,9 +38,9 @@ public class DemoTests
     [Fact]
     public void Uses_the_comments_of_each_language()
     {
-        Assert.Matches(@"^#!/usr/bin/env python\n# DevFactory demo: .*\(the tests for this code would go here\)\nprint", DemoClient.AddComment("app.py", "#!/usr/bin/env python\nprint(1)\n", "", "tests"));
-        Assert.Matches(@"^<\?xml.*\n<!-- DevFactory demo: .* -->\n<Window", DemoClient.AddComment("Main.xaml", "<?xml version=\"1.0\"?>\n<Window/>\n", "x", "edit"));
-        Assert.Matches(@"^/\* DevFactory demo: .*\(\* / evil\) \*/\n", DemoClient.AddComment("site.css", "a{}\n", "*/ evil", "edit"));
+        Assert.Matches(@"^#!/usr/bin/env python\n# Patogramer demo: .*\(the tests for this code would go here\)\nprint", DemoClient.AddComment("app.py", "#!/usr/bin/env python\nprint(1)\n", "", "tests"));
+        Assert.Matches(@"^<\?xml.*\n<!-- Patogramer demo: .* -->\n<Window", DemoClient.AddComment("Main.xaml", "<?xml version=\"1.0\"?>\n<Window/>\n", "x", "edit"));
+        Assert.Matches(@"^/\* Patogramer demo: .*\(\* / evil\) \*/\n", DemoClient.AddComment("site.css", "a{}\n", "*/ evil", "edit"));
         Assert.Null(DemoClient.AddComment("data.json", "{}", "x", "edit"));
         Assert.Equal(("#", ""), DemoClient.CommentSyntax("Makefile"));
         Assert.Equal(("//", ""), DemoClient.CommentSyntax("Thing.unknown"));
@@ -212,9 +212,10 @@ public class WireTests
     [Fact]
     public async Task Speaks_the_servers_snake_case()
     {
-        var info = await Client("""{"name":"DevFactory","version":"1","auth":"user","enabled":true,"kinds":["edit"],"features":["ask_stream"],"foundry":{"url":"u","authorize_url":"a","token_url":"t","client_id":"c","scopes":"s","redirect_uri":"r"}}""").InfoAsync(default);
-        Assert.Equal(new FoundryInfo("u", "a", "t", "c", "s", "r"), info.Foundry);
-        Assert.Equal(["ask_stream"], info.Features!);
+        var info = await Client("""{"name":"DevFactory","version":"1","mode":"palantir","auth":"company","enabled":true,"kinds":["edit"],"features":["ask_stream"],"mcp_allowed":["npx "],"tool_chars":9,"sign_in":{"issuer":"u","authorize_url":"a","token_url":"t","client_id":"c","scopes":"s","redirect_uri":"r"}}""").InfoAsync(default);
+        Assert.Equal(new SignInInfo("u", "a", "t", "c", "s", "r"), info.SignIn);
+        Assert.Equal(("palantir", true, false, 9), (info.Mode, info.Can("ask_stream"), info.Can("agent"), info.ToolChars));
+        Assert.Equal(["npx "], info.McpAllowed!);
         var sent = new List<string>();
         await Client("""{"answer":"x","tokens":3}""", sent: sent).AskAsync(new AskRequest("q", [new SourceFile("a", "b")], new Selection("a", "b", 1, 2)), default);
         Assert.Equal("""{"question":"q","files":[{"path":"a","content":"b"}],"selection":{"path":"a","text":"b","start_line":1,"end_line":2}}""", sent.Single());
@@ -227,7 +228,7 @@ public class WireTests
         var answer = await Client("{\"delta\":\"Hola, \"}\n{\"delta\":\"¿qué tal?\"}\n{\"done\":true,\"tokens\":12}\n").AskStreamAsync(new AskRequest("q", []), pieces.Add, default);
         Assert.Equal(new AskResponse("Hola, ¿qué tal?", 12), answer);
         Assert.Equal(["Hola, ", "¿qué tal?"], pieces);
-        var error = await Assert.ThrowsAsync<ApiException>(() => Client("{\"error\":\"Sign in again\",\"status\":401,\"auth\":\"foundry\"}\n").AskStreamAsync(new AskRequest("q", []), _ => { }, default));
+        var error = await Assert.ThrowsAsync<ApiException>(() => Client("{\"error\":\"Sign in again\",\"status\":401,\"auth\":\"sign_in\"}\n").AskStreamAsync(new AskRequest("q", []), _ => { }, default));
         Assert.True(error.NeedsSignIn);
         error = await Assert.ThrowsAsync<ApiException>(() => Client("{\"delta\":\"Ho\"}\n").AskStreamAsync(new AskRequest("q", []), _ => { }, default));
         Assert.Contains("cut off", error.Message);

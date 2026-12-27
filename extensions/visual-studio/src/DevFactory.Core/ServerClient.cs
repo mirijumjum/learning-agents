@@ -10,11 +10,11 @@ public sealed class ApiException(HttpStatusCode status, string message, bool nee
 {
     public HttpStatusCode Status { get; } = status;
 
-    /// <summary>The server asked for a (new) Foundry sign-in.</summary>
+    /// <summary>The server asked for a (new) company sign-in.</summary>
     public bool NeedsSignIn { get; } = needsSignIn;
 }
 
-/// <summary>What the panel needs from DevFactory: the real server (ServerClient) or the demo (DemoClient).</summary>
+/// <summary>What the panel needs from Patogramer: the real server (ServerClient) or the demo (DemoClient).</summary>
 public interface IDevFactoryApi : IDisposable
 {
     string BaseUrl { get; }
@@ -28,9 +28,15 @@ public interface IDevFactoryApi : IDisposable
     /// <summary>Like AskAsync, calling <paramref name="onText"/> with each piece as it arrives (servers with "ask_stream").</summary>
     Task<AskResponse> AskStreamAsync(AskRequest request, Action<string> onText, CancellationToken ct);
 
+    /// <summary>One turn of the agent mode: what it says, or what it wants to do (servers with "agent").</summary>
+    Task<AskResponse> AgentStreamAsync(AgentRequest request, Action<string> onText, CancellationToken ct);
+
     Task<Proposal> ProposeAsync(ProposeRequest request, CancellationToken ct);
 
     Task<Review> ReviewAsync(ReviewRequest request, CancellationToken ct);
+
+    /// <summary>Writes a part of the project guide (servers with "project_guide").</summary>
+    Task<GuidePart> WriteGuideAsync(GuideRequest request, CancellationToken ct);
 
     Task<JobSummary> CreateJobAsync(JobRequest request, CancellationToken ct);
 
@@ -44,8 +50,8 @@ public interface IDevFactoryApi : IDisposable
 }
 
 /// <summary>
-/// Gives the bearer token for the server: the developer's Foundry token (user mode), the API token
-/// (service mode) or nothing. <c>forceRefresh</c> is true after the server rejected the last one.
+/// Gives the bearer token for the server: the developer's company sign-in, the API token
+/// or nothing. <c>forceRefresh</c> is true after the server rejected the last one.
 /// </summary>
 public delegate Task<string?> TokenProvider(bool forceRefresh, CancellationToken cancellationToken);
 
@@ -75,7 +81,7 @@ public sealed class ServerClient : IDevFactoryApi
         }
         return url.Scheme == Uri.UriSchemeHttps || (url.Scheme == Uri.UriSchemeHttp && url.IsLoopback)
             ? url
-            : throw new ArgumentException(T("Use https:// for a server on another machine (http:// only for localhost): your token travels in every request."));
+            : throw new ArgumentException(T("Use https:// for a server on another machine (http:// only for localhost): your sign-in travels in every request."));
     }
 
     public Task<ServerInfo> InfoAsync(CancellationToken ct) => SendAsync<ServerInfo>(HttpMethod.Get, "v1/info", null, ct, authenticate: false);
@@ -87,6 +93,8 @@ public sealed class ServerClient : IDevFactoryApi
     public Task<Proposal> ProposeAsync(ProposeRequest request, CancellationToken ct) => SendAsync<Proposal>(HttpMethod.Post, "v1/assist/propose", request, ct);
 
     public Task<Review> ReviewAsync(ReviewRequest request, CancellationToken ct) => SendAsync<Review>(HttpMethod.Post, "v1/assist/review", request, ct);
+
+    public Task<GuidePart> WriteGuideAsync(GuideRequest request, CancellationToken ct) => SendAsync<GuidePart>(HttpMethod.Post, "v1/assist/guide", request, ct);
 
     public Task<JobSummary> CreateJobAsync(JobRequest request, CancellationToken ct) => SendAsync<JobSummary>(HttpMethod.Post, "v1/jobs", request, ct);
 
@@ -103,9 +111,13 @@ public sealed class ServerClient : IDevFactoryApi
         return await response.Content.ReadAsByteArrayAsync();
     }
 
-    public async Task<AskResponse> AskStreamAsync(AskRequest request, Action<string> onText, CancellationToken ct)
+    public Task<AskResponse> AskStreamAsync(AskRequest request, Action<string> onText, CancellationToken ct) => StreamAsync("v1/assist/ask/stream", request, onText, ct);
+
+    public Task<AskResponse> AgentStreamAsync(AgentRequest request, Action<string> onText, CancellationToken ct) => StreamAsync("v1/assist/agent/stream", request, onText, ct);
+
+    private async Task<AskResponse> StreamAsync(string path, AskRequest request, Action<string> onText, CancellationToken ct)
     {
-        using var response = await SendRawAsync(HttpMethod.Post, "v1/assist/ask/stream", request, ct, true, stream: true);
+        using var response = await SendRawAsync(HttpMethod.Post, path, request, ct, true, stream: true);
         var answer = new StringBuilder();
         // .NET Framework cannot cancel a read that is waiting: closing the response does it.
         using var stop = ct.Register(response.Dispose);
@@ -122,16 +134,17 @@ public sealed class ServerClient : IDevFactoryApi
                 if (item.Value<string>("error") is { Length: > 0 } error)
                 {
                     var status = item.Value<int?>("status") ?? 502;
-                    throw new ApiException((HttpStatusCode)status, $"{status}: {error}", item.Value<string>("auth") == "foundry" || status == 401);
+                    throw new ApiException((HttpStatusCode)status, $"{status}: {error}", item.Value<string>("auth") == "sign_in" || status == 401);
                 }
                 if (item.Value<string>("delta") is { Length: > 0 } delta)
                 {
                     answer.Append(delta);
                     onText(delta);
                 }
-                if (item.Value<bool?>("done") == true)
+                var calls = item["calls"] is JArray asked ? asked.ToObject<List<ToolCall>>(JsonSerializer.Create(Json.Wire)) : null;
+                if (calls is not null || item.Value<bool?>("done") == true)
                 {
-                    return new AskResponse(answer.ToString(), item.Value<int?>("tokens") ?? 0);
+                    return new AskResponse(answer.ToString(), item.Value<int?>("tokens") ?? 0, calls);
                 }
             }
         }
@@ -210,7 +223,7 @@ public sealed class ServerClient : IDevFactoryApi
         try
         {
             var body = JObject.Parse(text);
-            return ($"{status}: {body.Value<string>("error") ?? text}", body.Value<string>("auth") == "foundry");
+            return ($"{status}: {body.Value<string>("error") ?? text}", body.Value<string>("auth") == "sign_in");
         }
         catch (JsonException)
         {

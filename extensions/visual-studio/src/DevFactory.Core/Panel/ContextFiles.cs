@@ -192,7 +192,7 @@ public sealed class ContextFiles(Controller host)
             .. Section(T("Open files"), Ide.OpenFiles()),
             .. Section(T("Solution folder"), found),
         ];
-        var picked = await Ide.PickManyAsync(T("Files for DevFactory"), T("Type to search; Space ticks a file. What is ticked is sent with your message."), items);
+        var picked = await Ide.PickManyAsync(T("Files for Patogramer"), T("Type to search; Space ticks a file. What is ticked is sent with your message."), items);
         if (picked is not null)
         {
             Add(picked, replace: true);
@@ -268,14 +268,19 @@ public sealed class ContextFiles(Controller host)
     }
 
     /// <summary>The files to send (open file first) and the selection, after asking about possible secrets.</summary>
-    public async Task<ReadContext> ReadAsync(CancellationToken ct)
+    /// <param name="noneIsFine">The model can do without files: it looks for them, or it has the project guide.</param>
+    public async Task<ReadContext> ReadAsync(CancellationToken ct, bool noneIsFine = false)
     {
         var editor = Ide.Active; // the developer may open another file while this is being read
         var active = IncludeActive ? ActiveFile() : null;
         var items = Items();
+        if (items.Count == 0 && noneIsFine && AnyRoot is { } place)
+        {
+            return new ReadContext(place, null, [], null, []);
+        }
         if (items.Count == 0)
         {
-            throw new InvalidOperationException(T("Open a file or add some to the context (the + button, or right click → DevFactory)."));
+            throw new InvalidOperationException(T("Open a file or add some to the context (the + button, or right click → Patogramer)."));
         }
         var root = items[0].Root;
         var asked = items.Count;
@@ -292,7 +297,7 @@ public sealed class ContextFiles(Controller host)
             if (!host.IsDemo && Workspace.MayHoldSecrets(item.Relative) && !secretsAllowed.Contains(item.Full))
             {
                 if (!await Ide.ConfirmAsync(
-                    T("{0} may hold secrets.", item.Relative), T("Its content would be sent to the DevFactory server and to the model it uses."), T("Send anyway")))
+                    T("{0} may hold secrets.", item.Relative), T("Its content would be sent to the DevFactory server and to its model."), T("Send anyway")))
                 {
                     continue;
                 }

@@ -2,7 +2,7 @@ using Newtonsoft.Json;
 
 namespace DevFactory.Core;
 
-/// <summary>The extension's own settings, per Windows user (Tools > Options > DevFactory). Holds no secret.</summary>
+/// <summary>The extension's own settings, per Windows user (Tools > Options > Patogramer). Holds no secret.</summary>
 public sealed class ClientSettings
 {
     public string ServerUrl { get; set; } = "http://localhost:8080";
@@ -28,6 +28,22 @@ public sealed class ClientSettings
     public string CheckCommand { get; set; } = "";
 
     public bool CheckAfterApply { get; set; }
+
+    /// <summary>Send with every message what Patogramer knows about the whole project, once it has read it.</summary>
+    public bool IncludeProjectGuide { get; set; } = true;
+
+    /// <summary>The model may search and read the project by itself.</summary>
+    public bool ExploreProject { get; set; } = true;
+
+    /// <summary>ask (the agent needs a yes for each change and command) or auto.</summary>
+    public string AgentPermissions { get; set; } = "ask";
+
+    public int AgentMaxRounds { get; set; } = 60;
+
+    public int AgentMaxTokens { get; set; } = 2_000_000;
+
+    /// <summary>MCP servers whose tools the agent may use, by name, as JSON.</summary>
+    public string McpServers { get; set; } = "";
 
     /// <summary>Where it was read from.</summary>
     [JsonIgnore]
@@ -73,6 +89,21 @@ public sealed class ClientSettings
 
     public static string CleanMode(string? mode) => mode is "auto" or "diff" ? mode : "review";
 
+    public static string CleanAutonomy(string? value) => value == "auto" ? "auto" : "ask";
+
+    /// <summary>The MCP servers; throws if they are not written properly.</summary>
+    public IReadOnlyDictionary<string, McpSettings> McpServerList()
+    {
+        try
+        {
+            return McpServers.Length == 0 ? new Dictionary<string, McpSettings>() : JsonConvert.DeserializeObject<Dictionary<string, McpSettings>>(McpServers) ?? [];
+        }
+        catch (JsonException ex)
+        {
+            throw new InvalidOperationException(T("The MCP servers in the options are not valid JSON: {0}", ex.Message));
+        }
+    }
+
     private void Clean()
     {
         ServerUrl = (ServerUrl ?? "").Trim();
@@ -80,5 +111,9 @@ public sealed class ClientSettings
         Language = Language is "en" or "es" ? Language : "auto";
         Languages ??= "en";
         CheckCommand = (CheckCommand ?? "").Trim();
+        AgentPermissions = CleanAutonomy(AgentPermissions);
+        AgentMaxRounds = Math.Max(1, AgentMaxRounds);
+        AgentMaxTokens = Math.Max(1000, AgentMaxTokens);
+        McpServers = (McpServers ?? "").Trim();
     }
 }

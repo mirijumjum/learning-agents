@@ -72,7 +72,7 @@ internal sealed class InlineChat : IOleCommandTarget
         box.SetResourceReference(Control.ForegroundProperty, CommonControlsColors.TextBoxTextBrushKey);
         box.SetResourceReference(Control.BorderBrushProperty, CommonControlsColors.TextBoxBorderBrushKey);
         box.SetResourceReference(System.Windows.Controls.Primitives.TextBoxBase.CaretBrushProperty, CommonControlsColors.TextBoxTextBrushKey);
-        var prompt = T("Ask DevFactory about these lines, or ask for a change");
+        var prompt = T("Ask Patogramer about these lines, or ask for a change");
         AutomationProperties.SetName(box, prompt);
         box.PreviewKeyDown += OnKey;
         var hint = new TextBlock { Text = T("For example: why can this fail? / add validation for b"), IsHitTestVisible = false, Opacity = 0.65, Margin = new Thickness(8, 4, 4, 0) };
@@ -126,7 +126,7 @@ internal sealed class InlineChat : IOleCommandTarget
         if (EditorViews.Last is not { IsClosed: false } view || view.TextBuffer != view.TextDataModel.DocumentBuffer
             || components.GetService<IVsEditorAdaptersFactoryService>().GetViewAdapter(view) is not { } adapter)
         {
-            package.Run(async () => await package.Ide.NoticeAsync(T("Open a file to ask DevFactory about it.")));
+            package.Run(async () => await package.Ide.NoticeAsync(T("Open a file to ask Patogramer about it.")));
             return;
         }
         var room = Room.Of(view);
@@ -183,7 +183,7 @@ internal sealed class InlineChat : IOleCommandTarget
     {
         var controller = package.Controller;
         Say(T("You"), text);
-        var waiting = Say("DevFactory", mode == "ask" ? T("Thinking about the answer…") : T("Preparing the proposal…"));
+        var waiting = Say("Patogramer", mode == "ask" ? T("Thinking about the answer…") : T("Preparing the proposal…"));
         var history = controller.History;
         var before = history.All.Count;
         // While a streamed answer arrives, show it in the box too.
@@ -215,7 +215,7 @@ internal sealed class InlineChat : IOleCommandTarget
             "proposal" when files > 0 => T("Done in {0} file(s). Ctrl+Z undoes it.", files),
             "proposal" => T("No changes proposed."),
             "answer" or "error" or "note" => result.Text ?? "",
-            _ => T("Done: see the DevFactory panel."),
+            _ => T("Done: see the Patogramer panel."),
         });
         scroll.ScrollToEnd();
         if (!closed && blocks == 0)

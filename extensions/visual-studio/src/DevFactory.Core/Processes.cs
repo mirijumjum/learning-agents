@@ -31,8 +31,10 @@ public static class Processes
     }
 
     /// <summary>Runs a program without a window. Cancelling stops it and everything it started.</summary>
+    /// <param name="without">Which variables of Visual Studio's environment the program does not get.</param>
     public static async Task<ProcessResult> RunAsync(
-        string program, string arguments, string folder, CancellationToken ct, bool merge = false, int keep = int.MaxValue, IReadOnlyDictionary<string, string>? environment = null)
+        string program, string arguments, string folder, CancellationToken ct, bool merge = false, int keep = int.MaxValue,
+        IReadOnlyDictionary<string, string>? environment = null, Func<string, bool>? without = null)
     {
         ct.ThrowIfCancellationRequested();
         var start = new ProcessStartInfo(program, arguments)
@@ -46,6 +48,10 @@ public static class Processes
             StandardOutputEncoding = Encoding.UTF8,
             StandardErrorEncoding = Encoding.UTF8,
         };
+        foreach (var name in start.EnvironmentVariables.Keys.Cast<string>().Where(n => without?.Invoke(n) == true).ToList())
+        {
+            start.EnvironmentVariables.Remove(name);
+        }
         foreach (var pair in environment ?? new Dictionary<string, string>())
         {
             start.EnvironmentVariables[pair.Key] = pair.Value;

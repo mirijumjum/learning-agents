@@ -14,6 +14,9 @@ public sealed record Mention(string Kind, string Label, string Detail, string Fu
 /// <param name="CanEdit">It has the buttons to rename and delete it.</param>
 public sealed record PickItem(string Id, string Label, string Description = "", string Section = "", bool Picked = false, bool CanEdit = false);
 
+/// <summary>A place in the code. <paramref name="Line"/> is 1-based; <paramref name="Path"/>, absolute.</summary>
+public sealed record CodePlace(string Path, int Line);
+
 public enum PickAction { Open, Rename, Delete }
 
 /// <summary>
@@ -39,6 +42,9 @@ public interface IIde
     /// <summary>The text as the editor has it, or the file on disk; null if it does not exist.</summary>
     Task<string?> ReadAsync(string path);
 
+    /// <summary>The open files with unsaved changes (absolute paths).</summary>
+    IReadOnlyList<SourceFile> Unsaved();
+
     // --- Changing files (undoable, unsaved) ---------------------------------------------------------
     /// <summary>Creates an empty file.</summary>
     Task CreateAsync(string path);
@@ -58,14 +64,34 @@ public interface IIde
 
     Task SelectLinesAsync(string path, int first, int last);
 
-    /// <summary>A document changed (by anyone, DevFactory too).</summary>
+    /// <summary>A document changed (by anyone, Patogramer too).</summary>
     event Action<string, IReadOnlyList<TextEdit>>? DocumentChanged;
 
     event Action<string>? DocumentClosed;
 
+    event Action<string>? DocumentSaved;
+
     // --- What Visual Studio knows about the code ------------------------------------------------------
-    /// <summary>The errors and warnings of the Error List in these files.</summary>
-    Task<IReadOnlyList<Problem>> ProblemsAsync(IReadOnlyList<string> paths);
+    /// <summary>The errors and warnings of the Error List in these files (null: all of them).</summary>
+    Task<IReadOnlyList<Problem>> ProblemsAsync(IReadOnlyList<string>? paths);
+
+    /// <summary>Where a name is defined in the solution.</summary>
+    Task<IReadOnlyList<CodePlace>> FindDefinitionAsync(string name, CancellationToken ct);
+
+    /// <summary>Where the name at this line (1-based) of a file is used.</summary>
+    Task<IReadOnlyList<CodePlace>> FindReferencesAsync(string path, int line, string name, CancellationToken ct);
+
+    /// <summary>
+    /// The errors and warnings the solution's files would have with these contents, without touching them (null
+    /// content: deleted); null if Visual Studio does not analyse any of them.
+    /// </summary>
+    Task<IReadOnlyList<Problem>?> ProblemsWithAsync(IReadOnlyList<WantedFile> changed, CancellationToken ct);
+
+    /// <summary>
+    /// The files a rename changes, and their new content, with these files changed first; nothing is written. Null
+    /// if Visual Studio cannot rename there.
+    /// </summary>
+    Task<IReadOnlyList<SourceFile>?> RenameAsync(IReadOnlyList<WantedFile> changed, string path, int line, string name, string newName, CancellationToken ct);
 
     /// <summary>The files where the names the code near the caret uses are defined, one for each use.</summary>
     Task<IReadOnlyList<string>> DefinitionsAsync(ActiveEditor editor, CancellationToken ct);
@@ -75,6 +101,13 @@ public interface IIde
     // --- Talking to the developer -----------------------------------------------------------------------
     /// <summary>A question with one button that says yes (<paramref name="action"/>) and Cancel.</summary>
     Task<bool> ConfirmAsync(string message, string detail, string action);
+
+    /// <summary>A question with several answers and Cancel: the position of the one chosen, or null.</summary>
+    Task<int?> ChooseAsync(string message, string detail, params string[] actions);
+
+    /// <summary>Runs something long that does not stop the developer, showing how far it is and with a way to cancel it.</summary>
+    /// <param name="action">Is given how to report: what it is doing and how much is done (0 to 1).</param>
+    Task WithProgressAsync(string title, Func<Action<string, double>, CancellationToken, Task> action);
 
     /// <summary>A notice that does not interrupt, with an optional button; true if it was pressed.</summary>
     Task<bool> NoticeAsync(string message, string? action = null, bool warning = false);
@@ -109,4 +142,6 @@ public interface IIde
     void OpenSettings();
 
     void ShowPanel();
+
+    bool PanelVisible { get; }
 }

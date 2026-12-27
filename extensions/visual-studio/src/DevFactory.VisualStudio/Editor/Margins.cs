@@ -78,8 +78,8 @@ internal sealed class BeforeProvider : IAsyncQuickInfoSourceProvider
                     var last = Math.Min(hunk.Start + hunk.Length, snapshot.LineCount) - 1;
                     var span = snapshot.CreateTrackingSpan(Span.FromBounds(snapshot.GetLineFromLineNumber(hunk.Start).Start, snapshot.GetLineFromLineNumber(last).End), SpanTrackingMode.EdgeInclusive);
                     object content = hunk.Kind == HunkKind.Delete
-                        ? $"DevFactory: {T("Keep removes these lines; Discard leaves them.")}"
-                        : new ContainerElement(ContainerElementStyle.Stacked, $"DevFactory: {T("Before the change:")}",
+                        ? $"Patogramer: {T("Keep removes these lines; Discard leaves them.")}"
+                        : new ContainerElement(ContainerElementStyle.Stacked, $"Patogramer: {T("Before the change:")}",
                             new ClassifiedTextElement(new ClassifiedTextRun(PredefinedClassificationTypeNames.Other, string.Join("\n", hunk.OldLines.Take(20)), ClassifiedTextRunStyle.UseClassificationFont)));
                     item = new QuickInfoItem(span, content);
                 }

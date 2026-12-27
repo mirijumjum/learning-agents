@@ -55,7 +55,8 @@ internal abstract class ThemedDialog : DialogWindow
 
 internal sealed class ConfirmDialog : ThemedDialog
 {
-    public ConfirmDialog(string message, string detail, string action) : base("DevFactory")
+    /// <param name="actions">The buttons, the usual one first; Cancel goes after them.</param>
+    public ConfirmDialog(string message, string detail, params string[] actions) : base("Patogramer")
     {
         Width = 480;
         SizeToContent = SizeToContent.Height;
@@ -68,11 +69,21 @@ internal sealed class ConfirmDialog : ThemedDialog
         {
             content.Children.Add(new ScrollViewer { Content = Text(detail, 10), MaxHeight = 260, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
         }
-        AddButton(action, () => DialogResult = true, isDefault: true);
+        for (var i = 0; i < actions.Length; i++)
+        {
+            var mine = i;
+            AddButton(actions[i], () =>
+            {
+                Chosen = mine;
+                DialogResult = true;
+            }, isDefault: i == 0);
+        }
         AddButton(T("Cancel"), null, isCancel: true);
         AutomationProperties.SetHelpText(this, $"{message} {detail}");
         Fill(content);
     }
+
+    public int Chosen { get; private set; }
 }
 
 internal sealed class InputDialog : ThemedDialog

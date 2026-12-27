@@ -62,17 +62,17 @@ internal static class MarkColors
     [Export(typeof(EditorFormatDefinition))]
     [Name(Added)]
     [UserVisible(true)]
-    internal sealed class AddedDefinition() : Definition(HunkKind.Add, "DevFactory: added lines");
+    internal sealed class AddedDefinition() : Definition(HunkKind.Add, "Patogramer: added lines");
 
     [Export(typeof(EditorFormatDefinition))]
     [Name(Deleted)]
     [UserVisible(true)]
-    internal sealed class DeletedDefinition() : Definition(HunkKind.Delete, "DevFactory: removed lines");
+    internal sealed class DeletedDefinition() : Definition(HunkKind.Delete, "Patogramer: removed lines");
 
     [Export(typeof(EditorFormatDefinition))]
     [Name(Modified)]
     [UserVisible(true)]
-    internal sealed class ModifiedDefinition() : Definition(HunkKind.Modify, "DevFactory: changed lines");
+    internal sealed class ModifiedDefinition() : Definition(HunkKind.Modify, "Patogramer: changed lines");
 }
 
 /// <summary>The marks in the scroll bar.</summary>

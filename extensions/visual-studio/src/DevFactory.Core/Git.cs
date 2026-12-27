@@ -25,7 +25,10 @@ public static class Git
         "Do not invent anything that is not in the diff. Do not mention AI, assistants or tools that wrote it. Answer with the " +
         "description only.";
 
-    public static async Task<string> RunAsync(string root, CancellationToken ct, params string[] arguments)
+    public static Task<string> RunAsync(string root, CancellationToken ct, params string[] arguments) => RunAsync(root, ct, 0, arguments);
+
+    /// <param name="fine">The highest exit code that is not a failure.</param>
+    public static async Task<string> RunAsync(string root, CancellationToken ct, int fine, params string[] arguments)
     {
         ProcessResult result;
         try
@@ -36,7 +39,7 @@ public static class Git
         {
             throw new InvalidOperationException(T("Git is not installed or not on the PATH."));
         }
-        return result.ExitCode == 0 ? result.Output : throw new InvalidOperationException($"git {arguments[0]}: {result.Error.Trim()}");
+        return result.ExitCode >= 0 && result.ExitCode <= fine ? result.Output : throw new InvalidOperationException($"git {arguments[0]}: {result.Error.Trim()}");
     }
 
     private static async Task<string?> TryAsync(string root, CancellationToken ct, params string[] arguments)
@@ -51,15 +54,15 @@ public static class Git
         }
     }
 
-    /// <summary>The uncommitted changes (staged and not), plus new files not ignored by Git, as one unified diff.</summary>
+    /// <summary>The uncommitted changes (staged and not), plus new files not ignored by Git, as one unified diff. Without the project guide: it is not code to review.</summary>
     public static async Task<string> DiffAsync(string root, CancellationToken ct, int maxChars = Workspace.MaxContextChars)
     {
-        var diff = new StringBuilder(await RunAsync(root, ct, "diff", "HEAD", "--no-color", "--no-ext-diff", "--find-renames"));
+        var diff = new StringBuilder(await RunAsync(root, ct, "diff", "HEAD", "--no-color", "--no-ext-diff", "--find-renames", "--", ".", $":(exclude){Workspace.GuideFolder}"));
         var untracked = await RunAsync(root, ct, "ls-files", "--others", "--exclude-standard", "-z");
         foreach (var relative in untracked.Split(['\0'], StringSplitOptions.RemoveEmptyEntries))
         {
             var full = Path.Combine(root, relative);
-            if (diff.Length < maxChars && !Workspace.MayHoldSecrets(relative) && Workspace.IsText(full))
+            if (diff.Length < maxChars && !relative.StartsWith(Workspace.GuideFolder + "/", StringComparison.Ordinal) && !Workspace.MayHoldSecrets(relative) && Workspace.IsText(full))
             {
                 diff.Append(NewFileDiff(relative, File.ReadAllText(full)));
             }

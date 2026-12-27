@@ -35,7 +35,7 @@ public sealed class Jobs(Controller host)
     public async Task StartAsync(IDevFactoryApi client, string prompt, CancellationToken ct)
     {
         var job = await client.CreateJobAsync(new JobRequest(prompt, host.Settings.LanguageList()), ct);
-        host.History.Add(new Entry { Role = "assistant", Kind = "job", Job = job.Id, Prompt = prompt });
+        host.Reply(new Entry { Role = "assistant", Kind = "job", Job = job.Id, Prompt = prompt });
         _ = WatchAsync(job.Id);
     }
 

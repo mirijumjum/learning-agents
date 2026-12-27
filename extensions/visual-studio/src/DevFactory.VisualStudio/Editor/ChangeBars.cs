@@ -69,7 +69,7 @@ internal sealed class ChangeBars : ITagger<InterLineAdornmentTag>
                 continue;
             }
             var header = i == 0;
-            var key = header ? $"{hunk.Id} {InlinePreviews.Summary(hunks)}" : hunk.Id;
+            var key = header ? $"{hunk.Id} {InlinePreviews.Summary(hunks)} {Proposals.Previews?.Progress()}" : hunk.Id;
             if (!tags.TryGetValue(key, out var tag))
             {
                 tag = new InterLineAdornmentTag((_, _, _) => Bar(path, hunk, header, rowHeight), isAboveLine: false, rowHeight * (header ? 2 : 1), HorizontalPositioningMode.ViewRelative, 8, null);
@@ -95,11 +95,20 @@ internal sealed class ChangeBars : ITagger<InterLineAdornmentTag>
         {
             var hunks = Proposals.Of(path);
             var top = Row(rowHeight);
-            top.Children.Add(Label($"{T("DevFactory: {0} change(s) to review", hunks.Count)} ({InlinePreviews.Summary(hunks)})", null));
+            top.Children.Add(Label($"{T("Patogramer: {0} change(s) to review", hunks.Count)} ({InlinePreviews.Summary(hunks)})", null));
             top.Children.Add(Button($"✓ {T("Keep all")}", T("Keep every proposed change in this file"), p => p.DecideAllAsync(path, true)));
             top.Children.Add(Button($"✕ {T("Discard all")}", T("Leave this file as it was"), p => p.DecideAllAsync(path, false)));
             top.Children.Add(Button("↑", T("Go to the previous proposed change"), p => p.MoveAsync(-1)));
             top.Children.Add(Button("↓", T("Go to the next proposed change"), p => p.MoveAsync(1)));
+            if (Proposals.Previews is { FilesShown: > 1 } previews)
+            {
+                var (decided, total) = previews.Progress();
+                top.Children.Add(Button($"→ {T("Next file")} ({T("{0} of {1} files decided", decided, total)})", T("Go to the next file with changes to decide"), p => p.NextFileAsync(path)));
+            }
+            if (Proposals.Previews?.IsSensitive(path) == true)
+            {
+                top.Children.Add(Label($"⚠ {T("Sensitive file (CI, settings, dependencies or secrets): check it before keeping it")}", null));
+            }
             bar.Children.Add(top);
         }
         var row = Row(rowHeight);

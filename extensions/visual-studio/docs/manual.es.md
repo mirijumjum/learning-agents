@@ -1,12 +1,12 @@
-# Manual de usuario de DevFactory para Visual Studio
+# Manual de usuario de Patogramer para Visual Studio
 
-*Versión 2.1 · [English version](manual.en.md)*
+*Versión 3.0 · [English version](manual.en.md)*
 
-DevFactory es un asistente de programación dentro de Visual Studio. Le preguntas por tu código o le pides un
+Patogramer es un asistente de programación dentro de Visual Studio. Le preguntas por tu código o le pides un
 cambio, y él te propone las modificaciones **dentro del propio archivo**, en colores, para que te quedes con
-lo que quieras y descartes el resto. Por detrás usa el **servidor local de DevFactory** de tu equipo, que a
-su vez usa modelos propios, servidos con **vLLM**, o los de **Palantir Foundry** con tu propio usuario. En tu PC no se
-guarda ninguna clave de los modelos.
+lo que quieras y descartes el resto. Por detrás usa el **servidor DevFactory** de tu empresa, que a su vez
+usa los modelos de **Palantir** o uno propio. Inicias sesión con tu correo de empresa; las credenciales de los
+modelos se quedan en el servidor.
 
 ## Índice
 
@@ -16,7 +16,7 @@ guarda ninguna clave de los modelos.
 4. [Los modos](#4-los-modos)
 5. [Qué se envía con tu mensaje](#5-qué-se-envía-con-tu-mensaje)
 6. [Revisar los cambios propuestos](#6-revisar-los-cambios-propuestos)
-7. [Aceptarlo todo o solo ver el diff](#7-aceptarlo-todo-o-solo-ver-el-diff)
+7. [Human in the loop, Auto o solo el diff](#7-human-in-the-loop-auto-o-solo-el-diff)
 8. [Refinar una propuesta y deshacer una ronda](#8-refinar-una-propuesta-y-deshacer-una-ronda)
 9. [Corregir errores con la bombilla](#9-corregir-errores-con-la-bombilla)
 10. [Preguntar desde el editor (Alt+I)](#10-preguntar-desde-el-editor-alti)
@@ -41,11 +41,11 @@ commit y las revisiones.
 1. Consigue el archivo `devfactory-visual-studio.vsix`. Te lo pasa tu equipo, o lo generas (más abajo).
 2. Cierra Visual Studio.
 3. Haz doble clic en el archivo y sigue el instalador.
-4. Abre Visual Studio. En el menú **Extensiones** aparece **DevFactory**, y ahí **Abrir el panel**. También en
+4. Abre Visual Studio. En el menú **Extensiones** aparece **Patogramer**, y ahí **Abrir el panel**. También en
    **Ver → Otras ventanas**. Acopla el panel donde quieras, como cualquier otra ventana.
 
 **Actualizar:** los mismos pasos con el archivo nuevo. **Desinstalar:** **Extensiones → Administrar
-extensiones → DevFactory → Desinstalar**.
+extensiones → Patogramer → Desinstalar**.
 
 ### Generar el instalador
 
@@ -61,17 +61,18 @@ El archivo queda en `dist\devfactory-visual-studio.vsix`.
 
 ### Conectar con el servidor
 
-1. En **Extensiones → DevFactory → Opciones…**, pon en **Dirección del servidor** la que te haya dado tu
+1. En **Extensiones → Patogramer → Opciones…**, pon en **Dirección del servidor** la que te haya dado tu
    equipo, por ejemplo `https://devfactory.lan`. Para un servidor en tu mismo PC vale
    `http://localhost:8080`; para otras máquinas solo se acepta `https://`.
 2. En el panel, pulsa **Conectar**.
-3. Si el servidor usa el inicio de sesión de Foundry, pulsa **Iniciar sesión en Foundry**. Se abre el
-   navegador; entras con tu cuenta y vuelves a Visual Studio. La sesión se renueva sola y se guarda cifrada
-   para tu usuario de Windows (puedes desactivarlo en las opciones).
-4. Si el servidor usa modelos propios (vLLM), pulsa **Guardar el token de la API…** y pega el token que te dé tu
-   equipo. Solo se hace una vez. También está en **Extensiones → DevFactory → Guardar el token de la API**.
+3. Pulsa **Iniciar sesión con tu cuenta de empresa**. Se abre el navegador; entras con tu correo de empresa y
+   vuelves a Visual Studio. La sesión se renueva sola y se guarda cifrada para tu usuario de Windows (puedes
+   desactivarlo en las opciones).
+4. Si el servidor no tiene inicio de sesión de empresa (pruebas), pulsa **Guardar el token de la API…** y pega el que
+   te dé tu equipo. También está en **Extensiones → Patogramer → Guardar el token de la API**.
 
-Arriba del panel verás un punto verde con tu nombre, o con el del modelo si es propio, cuando todo esté listo.
+Arriba del panel verás un punto verde con tu nombre y qué modelos responden: **Palantir**, **Modelo local** o
+**Servidor en modo demo**.
 
 ### Sin servidor: el modo demo
 
@@ -79,6 +80,9 @@ Si todavía no tienes servidor, pulsa **Probar el modo demo**. Todo funciona igu
 los cambios son ejemplos (ver [Modo demo](#15-modo-demo)).
 
 ### Tu primer cambio
+
+En un chat nuevo, los botones **Explícame este archivo**, **Genera tests** y **Revisa mis cambios** empiezan
+con un clic. Para pedir tu propio cambio:
 
 1. Abre un archivo de código.
 2. Escribe abajo, en la caja de mensaje, por ejemplo: *«Añade validación de que b no sea cero»*.
@@ -91,8 +95,9 @@ El panel es un chat:
 
 - **Arriba**: el estado de la conexión (o «Modo demo») y la barra de la conversación: su nombre (clic para
   ver las demás), ⌕ buscar, ⇩ exportar y **+** nueva conversación.
-- **En medio**: el historial. Tus mensajes van a la derecha, en azul y con «Tú»; las respuestas, a la
-  izquierda, en un recuadro con el patito y «DevFactory». Las
+- **En medio**: el historial. Tus mensajes van a la derecha, con «Tú» y **un color por modo** (azul para
+  Preguntar, verde para Editar, rojo para Corregir…); el **clip** de debajo enseña los archivos enviados. Las respuestas, a la
+  izquierda, en un recuadro con el patito y «Patogramer». Las
   respuestas aparecen **a medida que se escriben** (con un servidor que lo admite) y puedes pararlas con
   **Parar**.
 - **Abajo**: la caja de mensaje.
@@ -100,17 +105,20 @@ El panel es un chat:
   - Encima del texto, los **chips de contexto**: los archivos que van con tu mensaje (ver
     [sección 5](#5-qué-se-envía-con-tu-mensaje)).
   - Debajo, el desplegable de **modo** y el botón de enviar (■ para cancelar mientras trabaja).
-  - En los modos que cambian código, el interruptor **Cambios: Revisar uno a uno / Aceptar todo**.
+  - En los modos que cambian código, al lado del modo: **HITL · Human in the loop** o **Auto** (ver
+    [sección 7](#7-human-in-the-loop-auto-o-solo-el-diff)).
 
-El menú **Extensiones → DevFactory** tiene además: Conectar con el servidor, Ejecutar la comprobación del
-proyecto, Escribir el mensaje de commit, Escribir la descripción de la pull request, Opciones… y Borrar todas
-las conversaciones.
+El menú **Extensiones → Patogramer** tiene además: Conectar con el servidor, Darle una tarea al agente, Leer el
+repositorio entero (guía del proyecto), Abrir las notas del proyecto, Ejecutar la comprobación del proyecto, Escribir
+el mensaje de commit, Escribir la descripción de la pull request, Olvidar los permisos del agente en este proyecto,
+Opciones… y Borrar todas las conversaciones.
 
 ## 4. Los modos
 
 | Modo | Para qué sirve | ¿Cambia archivos? |
 |---|---|---|
 | **Preguntar** | Preguntar sobre tu código: qué hace, por qué falla, cómo usar algo | No |
+| **Agente** | Encargar una tarea entera: la hace, la prueba y la corrige (ver [El modo Agente](#el-modo-agente)) | En una copia; tú decides |
 | **Editar** | Pedir cualquier cambio descrito con tus palabras | Propone |
 | **Tests** | Generar pruebas del código seleccionado (la descripción es opcional) | Propone |
 | **Corregir** | Describir un error o pegar el mensaje de error para que lo arregle | Propone |
@@ -119,13 +127,84 @@ las conversaciones.
 | **Revisar cambios** | Revisar lo que llevas sin confirmar en Git; cada hallazgo lleva a su línea | No |
 | **Tarea completa** | Un trabajo largo que se ejecuta en el servidor (ver [sección 14](#14-tareas-completas-en-el-servidor)) | En el servidor |
 
-También desde el editor: **clic derecho → DevFactory** tiene Preguntar sobre este código, Explicar este
+También desde el editor: **clic derecho → Patogramer** tiene Preguntar sobre este código, Explicar este
 código, Proponer un cambio, Generar tests, Corregir un error, Refactorizar, Documentar, Revisar mis
 cambios, Tarea completa y las opciones de contexto. *Explicar*, *Generar tests*, *Documentar* y *Revisar
 mis cambios* se lanzan directamente, sin escribir nada.
 
 **Consejo:** selecciona las líneas que te interesan antes de enviar. La selección se envía marcada y el
 asistente se centra en ella.
+
+### El modo Agente
+
+En los demás modos el modelo propone un cambio y ahí termina. El **Agente** trabaja en la tarea hasta acabarla: mira
+el proyecto, hace un plan, cambia archivos, lanza los tests o la compilación y, si fallan, lo corrige y vuelve a probar.
+
+Todo eso pasa en una **copia aparte** de tu proyecto, en la carpeta temporal de tu PC, sin historial de Git ni
+conexión con el remoto. Tus archivos no se tocan hasta el final, cuando el resultado aparece en el chat como cualquier
+propuesta, con sus colores. El mensaje dice si la comprobación **pasa, falla o no se ha lanzado**, según lo que vio la
+extensión, no lo que diga el modelo.
+
+A la derecha del modo eliges cuánto te pregunta:
+
+| | Pedir permiso (por defecto) | Sin preguntar |
+|---|---|---|
+| Leer y buscar en el proyecto | No pregunta | No pregunta |
+| Cambiar un archivo de la copia | Enseña el cambio: **Permitir**, **Permitir todos los cambios de esta tarea** o **No** | Lo hace |
+| Lanzar un comando o los tests | Enseña el comando exacto: **Permitir**, **Siempre en este proyecto** o **No** | Lo hace |
+| Comandos peligrosos (publicar, `git push`, borrar fuera de la copia, descargar, administrador…) | Avisa, y pregunta todas las veces | Los rechaza |
+| Usar una herramienta externa (MCP) | Avisa y enseña lo que se envía: **Permitir**, **Siempre en este proyecto** o **No** | Lo hace |
+| Recordar algo del proyecto | Pregunta | Lo hace |
+| El resultado final | Lo revisas en el archivo, en colores | Se escribe en tus archivos si la comprobación pasa o no hay ninguna |
+
+Con **Sin preguntar**, los archivos sensibles, los borrados y lo que no pasa la comprobación te esperan igualmente. **Deshacer
+esta ronda** lo quita todo. La primera vez que lo eliges, Patogramer te explica lo que supone.
+
+**Ojo con los comandos.** Se ejecutan en tu PC, con tu usuario, y pueden hacer lo que tú puedes hacer. La copia protege
+tus archivos de los errores, y la lista de comandos peligrosos ayuda, pero no es un muro. Usa *Sin preguntar* solo con
+proyectos y modelos de confianza. Los comandos no reciben las variables de entorno que parecen contraseñas o tokens.
+
+Mientras trabaja:
+
+- El **plan** se va tachando en el chat, y debajo ves lo último que ha hecho. Pulsa para ver la lista.
+- Si dices que **no**, puedes escribir por qué o qué hacer en su lugar: el agente lo lee y sigue.
+- Si duda, **te pregunta** con opciones (solo en *Pedir permiso*). Si el panel no se ve, sale un aviso arriba en Visual Studio.
+- **Parar** lo detiene. Lo que haya hecho se enseña para que decidas; nunca se escribe solo.
+- Puedes seguir editando. Si tocas un archivo que él también cambia, se juntan los dos cambios; si son las mismas
+  líneas, te avisa.
+
+Se para solo a los 60 pasos o a los 2 millones de tokens (**Agente: máximo de pasos** y
+**Agente: máximo de tokens**). Una tarea gasta bastante más que una pregunta, porque cada paso es otra petición.
+
+**Qué más sabe hacer:**
+
+- **Renombrar** con Visual Studio en todos los sitios donde se usa algo (C# y Visual Basic).
+- **Ver los errores** de compilación de lo que ha cambiado, sin compilar (C# y Visual Basic).
+- **Preguntar a ayudantes**: hasta cuatro búsquedas a la vez, que solo leen.
+- **Recordar**: apunta datos del proyecto («aquí los tests usan xUnit») en `.patogramer/notes.md`, que va con todos tus
+  mensajes, en todos los modos. Ábrelo y corrígelo con **Extensiones → Patogramer → Abrir las notas del proyecto**.
+
+**Olvidar los permisos del agente en este proyecto** (**Extensiones → Patogramer**) quita todo lo que marcaste como *Siempre*.
+
+La copia lleva tu código tal como lo tienes, con lo que no has guardado. No lleva lo que ignora Git (los `.env`, por
+ejemplo), así que un test que los necesite fallará. Las dependencias instaladas (`node_modules`, `.venv`, `vendor`) no se
+copian: se comparten con tu proyecto, y un comando que las cambie las cambia de verdad.
+
+### Conectar el Agente con otras herramientas (MCP)
+
+El agente puede usar servidores **MCP**: programas que dan acceso a incidencias, documentación, una base de datos…
+Se ponen en la opción **Agente: servidores MCP**, en JSON:
+
+```json
+{
+  "incidencias": { "command": "npx", "args": ["-y", "el-servidor-mcp"], "env": { "TOKEN": "${env:MI_TOKEN}" } },
+  "documentacion": { "url": "https://mcp.miempresa.com/docs" }
+}
+```
+
+Puedes poner el que quieras. Arranca con cada tarea del agente y, con *Pedir permiso*, antes de usar cada herramienta te
+avisa de que es de otro programa y te pregunta. Con *Sin preguntar* las usa directamente. Si tu empresa ha limitado
+cuáles se pueden usar, el chat dice cuál se queda fuera y el agente sigue sin él. Lo que devuelven va al modelo. No escribas contraseñas en los ajustes: usa `${env:NOMBRE}`.
 
 ## 5. Qué se envía con tu mensaje
 
@@ -136,9 +215,9 @@ Con cada mensaje (salvo en *Revisar cambios* y *Tarea completa*) se envía:
   sigue ahí. Un archivo añadido de otro repositorio sale tachado y no se envía.
 - **Los archivos que añadas**:
   - el botón **+** abre un buscador con los archivos abiertos y los del proyecto (Espacio marca varios);
-  - clic derecho en una pestaña o en el **Explorador de soluciones** → **DevFactory: añadir al contexto**
+  - clic derecho en una pestaña o en el **Explorador de soluciones** → **Patogramer: añadir al contexto**
     (admite varios);
-  - **Extensiones → DevFactory → Añadir los archivos abiertos al contexto** añade todas las pestañas;
+  - **Extensiones → Patogramer → Añadir los archivos abiertos al contexto** añade todas las pestañas;
   - la ✕ de cada chip lo quita.
 - **Archivos relacionados** (chip «archivos relacionados»): hasta 4 archivos que usa el código cerca del
   cursor, encontrados por las definiciones (C# y Visual Basic) y por los `import` (Python, JavaScript y
@@ -147,8 +226,15 @@ Con cada mensaje (salvo en *Revisar cambios* y *Tarea completa*) se envía:
 - **La última compilación que falló**: si compilas en Visual Studio y falla, aparece un chip rojo «falló:
   Compilación». Su salida va con tu siguiente mensaje (una sola vez). Pulsa el chip para no enviarla. Una
   compilación correcta lo quita.
+- **Lo hablado antes en el mismo chat**, para que puedas seguir con «¿y por qué?»: los últimos mensajes, hasta
+  unos 10.000 caracteres. Para otro tema, empieza una **conversación nueva** (**+**).
 
-Tu mensaje en el chat muestra qué archivos se enviaron. Límites: 60 archivos y 380.000 caracteres.
+Bajo cada respuesta a una pregunta, **Hazlo en el archivo** la convierte en un cambio propuesto, en el
+archivo por el que preguntaste. Si un mensaje falla o lo cancelas, **Reintentar** lo vuelve a enviar sin
+reescribirlo; el **lápiz** bajo cualquier mensaje tuyo lo devuelve a la caja para editarlo.
+
+El **clip** bajo tu mensaje en el chat muestra qué archivos se enviaron: pulsa uno para abrirlo. Los archivos
+que nombran las respuestas (`src/Calc.cs:12`) también son enlaces y se abren en esa línea. Límites: 60 archivos y 380.000 caracteres.
 
 ### Añadir archivos escribiendo @ o arrastrándolos
 
@@ -168,17 +254,67 @@ aproximados (un token son unos 4 caracteres) y el límite de 380.000 caracteres.
 - **Rojo** (más del 100 %): no cabe. Quita algún archivo con su ✕ antes de enviar.
 
 Los archivos relacionados se buscan al enviar y solo se añaden si caben, por eso no cuentan en el medidor.
+Tampoco la guía del proyecto, que son unos 4.500 tokens como mucho.
+
+### Que busque en el proyecto por su cuenta
+
+Si lo que envías no basta, el modelo puede **mirar en tu proyecto** antes de responder o de proponer un cambio.
+Lo hace en tu PC a través de la extensión: el servidor nunca entra en tu equipo. Puede:
+
+- listar los archivos, buscar un texto y leer un archivo entero o unas líneas;
+- preguntar a Visual Studio dónde se define algo, dónde se usa (C# y Visual Basic) y qué hay en la lista de errores;
+- ver los últimos commits, lo que cambió uno y lo que aún no tiene commit.
+
+Así puedes pedir *«busca dónde se calcula el IVA y corrígelo»* sin abrir ni añadir nada. Mientras trabaja ves qué
+está mirando, y con la respuesta queda **Lo que ha consultado en el proyecto**: pulsa para ver la lista.
+
+**Solo lee.** No ejecuta nada, y los cambios los sigues decidiendo tú. No puede leer nada de fuera del
+repositorio, ni lo que ignora Git, ni los archivos que pueden tener secretos; esos solo se envían si los añades
+tú y lo confirmas. Lo que lee va a tu servidor y a su modelo, igual que los archivos que envías.
+
+Cada consulta es otra petición al modelo, así que gasta más tiempo y tokens. Hace 15 como mucho por mensaje. El
+chip **explorar el proyecto** lo apaga, y **Dejar que el modelo explore el proyecto** lo deja apagado siempre.
+
+Si el chip no aparece, el servidor es antiguo o lo tiene desactivado. Con un modelo local que no sepa usar
+herramientas, Patogramer responde solo con lo que envías.
+
+### Que conozca el proyecto entero
+
+Patogramer puede leer el repositorio completo y escribir una **guía del proyecto**: notas sobre qué hace cada
+parte, cómo encajan y qué convenciones siguen. Después, cada mensaje lleva el resumen general y las notas que
+tengan que ver con lo que pides. Así puedes preguntar *«¿dónde se validan los pedidos?»* incluso sin ningún
+archivo abierto.
+
+1. En un chat nuevo, pulsa **Leer el repositorio entero** (también está en **Extensiones → Patogramer**).
+2. **Antes de empezar** ves cuántos archivos leerá, cuánto tardará, cuántos tokens usará y qué se queda fuera.
+   Hasta que no pulsas **Leerlo** no se envía nada.
+3. Mientras lee, el centro de estado de tareas (abajo a la izquierda) dice por dónde va y cuánto queda. Puedes seguir trabajando o cancelar: lo
+   leído se guarda y la próxima vez sigue desde ahí.
+
+La **primera estimación** con un servidor es un margen amplio, porque aún no se sabe lo rápido que es. Al
+terminar se guarda lo que tardó y gastó de verdad, y las siguientes parten de eso.
+
+La guía se guarda en la carpeta `.patogramer` del repositorio: `overview.md` (el resumen), `areas/` (las notas
+de cada carpeta) e `index.json`. Son archivos de texto en inglés. Si los subes a Git, tu equipo los aprovecha
+sin volver a pagar la lectura. No los edites a mano: se reescriben.
+
+Cuando el código cambie, pulsa **Actualizar la guía del proyecto**: solo se leen las zonas que han cambiado. No
+se actualiza sola, para no gastar tokens sin que lo sepas. El chip **guía del proyecto** la quita de tus
+mensajes, y **Enviar la guía del proyecto** la quita siempre.
+
+**No se leen** los archivos que ignora Git, los que pueden tener secretos (aquí no se pregunta uno a uno: se
+quedan fuera), los generados o de datos, los binarios y los de más de 400 KB.
 
 ## 6. Revisar los cambios propuestos
 
-Con el interruptor en **Revisar uno a uno** (lo normal), la propuesta se escribe en el editor, **sin
+Con **HITL · Human in the loop** (lo normal), la propuesta se escribe en el editor, **sin
 guardar**, y cada cambio se marca:
 
 | Color | Marca en el margen | Significa |
 |---|---|---|
 | Fondo **verde** | **+** | Líneas que se añaden |
 | Fondo **rojo**, texto tachado | **−** | Líneas que se quitan (siguen ahí hasta que decidas) |
-| Fondo **amarillo** | **~** | Líneas que cambian. Al final de la primera se ve «antes: …» |
+| Fondo **amarillo** | **~** | Líneas que cambian. Las palabras exactas que cambian salen resaltadas y subrayadas, y al final de cada línea se ve «antes: …» |
 
 En la barra de desplazamiento de la derecha también hay marcas de color, para ver de un vistazo dónde hay
 cambios en archivos largos.
@@ -210,27 +346,36 @@ Qué pasa al decidir:
 Los archivos quedan **sin guardar**: guárdalos con Ctrl+S (o activa **Guardar después de aplicar**). Ctrl+Z
 deshace como cualquier otra edición.
 
-> **Importante:** si guardas un archivo con cambios sin decidir, se guarda tal cual, incluidas las líneas
-> rojas. Decide antes de guardar.
+> **Guardar a medias:** con cambios sin decidir, Ctrl+S pregunta antes de escribir nada: **Quedármelo todo y
+> guardar**, **Descartar todo y guardar**, o Cancelar para seguir revisando. Si guardas de otra forma (Guardar todo, o al
+> compilar), el archivo se escribe con líneas viejas y nuevas mezcladas; un aviso lo dice y
+> ofrece las mismas dos salidas.
+
+### Varios archivos
+
+Al decidir el último cambio de un archivo se abre solo el siguiente archivo con cambios. En la primera línea
+del archivo, **Siguiente archivo** te lleva en cualquier momento y dice cuántos llevas («1 de 3 archivos
+decididos»).
 
 ### Archivos sensibles
 
-Los archivos de CI, configuración, dependencias o los que pueden tener secretos no se abren
-solos: el panel muestra **Ver en el archivo** y pide confirmación.
+Los archivos de CI (como `.github/workflows/tests.yml`), configuración, dependencias o los que pueden tener secretos
+muestran sus cambios en el archivo como cualquier otro, con un **aviso** junto al primer cambio y la etiqueta
+**sensible** en el panel. **Quedarme con todo**, en el panel, pide confirmar cada uno.
 
-## 7. Aceptarlo todo o solo ver el diff
+## 7. Human in the loop, Auto o solo el diff
 
-El interruptor **Cambios** encima de la caja de mensaje (o el ajuste **Cambios propuestos**) decide qué
-pasa con cada propuesta:
+En los modos que cambian código, la lista a la derecha del modo (o la opción **Cambios propuestos**)
+decide qué pasa con cada propuesta:
 
-- **Revisar uno a uno** (`review`): lo descrito en la sección anterior.
-- **Aceptar todo** (`auto`): los cambios se escriben directamente en los archivos al llegar, sin colores.
-  Ctrl+Z los deshace en cada archivo. Los archivos sensibles siguen preguntando y los borrados de archivos
-  se quedan en el panel para que decidas tú.
+- **HITL · Human in the loop** (`review`): tú decides cada cambio, como se describe en la sección anterior.
+- **Auto** (`auto`): los cambios se escriben directamente en los archivos al llegar, sin colores. Ctrl+Z los
+  deshace en cada archivo. Los archivos sensibles nunca se aceptan por ti: te esperan en el archivo, en
+  colores. Los borrados de archivos se quedan en el panel para que decidas tú.
 - **Solo el diff** (`diff`, solo desde los ajustes): la propuesta se lista en el panel; **Diff** abre el
   comparador de Visual Studio y **Aplicar** escribe el archivo entero.
 
-**Extensiones → DevFactory → Cambiar entre revisar cada cambio y aceptarlo todo** cambia entre los dos primeros.
+**Extensiones → Patogramer → Cambiar entre revisar cada cambio y aceptarlo todo** cambia entre los dos primeros.
 
 ## 8. Refinar una propuesta y deshacer una ronda
 
@@ -245,13 +390,13 @@ pasa con cada propuesta:
 
 Cuando Visual Studio subraya un error o un aviso, la **bombilla** (Ctrl+.) ofrece:
 
-- **DevFactory: corregir «…»**: selecciona las líneas del error y pide la corrección en modo *Corregir*.
-- **DevFactory: explicar «…»**: pregunta qué significa el error y cómo arreglarlo, sin cambiar nada.
+- **Patogramer: corregir «…»**: selecciona las líneas del error y pide la corrección en modo *Corregir*.
+- **Patogramer: explicar «…»**: pregunta qué significa el error y cómo arreglarlo, sin cambiar nada.
 
 ## 10. Preguntar desde el editor (Alt+I)
 
 Sin ir al panel: selecciona unas líneas (o deja el cursor en una) y pulsa **Alt+I**, o clic derecho →
-**DevFactory → Preguntar aquí, en el editor**. Se abre un cuadro bajo esas líneas:
+**Patogramer → Preguntar aquí, en el editor**. Se abre un cuadro bajo esas líneas:
 
 - Escribe y pulsa **Preguntar** (Ctrl+Enter): la respuesta aparece en el propio cuadro, mientras se escribe.
 - Escribe y pulsa **Proponer un cambio** (Enter): el cambio aparece en el archivo en colores, como desde el
@@ -262,7 +407,7 @@ Todo queda también en la conversación del panel.
 
 ## 11. Comprobar el proyecto (tests o compilación)
 
-**Extensiones → DevFactory → Ejecutar la comprobación del proyecto**, o el botón **Comprobar
+**Extensiones → Patogramer → Ejecutar la comprobación del proyecto**, o el botón **Comprobar
 (…)** que aparece bajo una propuesta ya decidida:
 
 1. Guarda los archivos que cambió la conversación.
@@ -289,13 +434,13 @@ cambios de una ronda y te quedaste con alguno.
 - **⇩ Exportar** abre la conversación como un documento Markdown, para guardarla o pegarla donde quieras.
 - **Borrar este chat**: el botón de la **papelera**, arriba en el panel. Retira también sus cambios sin decidir.
   El aviso que sale permite **Deshacer** el borrado, pero no vuelve a poner esos cambios.
-- **Borrar todas las conversaciones** (menú **Extensiones → DevFactory** o al final de la lista) las elimina tras confirmar.
+- **Borrar todas las conversaciones** (menú **Extensiones → Patogramer** o al final de la lista) las elimina tras confirmar.
 
 Solo la última ronda de la conversación actual tiene botones activos; las anteriores quedan como registro.
 
 ## 13. Mensajes de commit y descripciones de pull request
 
-- **Mensaje de commit**: **Extensiones → DevFactory → Escribir el mensaje de commit**. Usa los cambios
+- **Mensaje de commit**: **Extensiones → Patogramer → Escribir el mensaje de commit**. Usa los cambios
   preparados (*staged*); si no hay, todos los cambios sin confirmar. El mensaje **se copia al portapapeles** y
   se abre **Cambios de GIT**: pégalo ahí, revísalo y confirma tú.
 - **Descripción de la pull request**: *Escribir la descripción de la pull request* compara tu rama con su
@@ -315,7 +460,7 @@ al terminar, **Descargar el resultado** (un zip). **Mis tareas** lista las tuyas
 ## 15. Modo demo
 
 Sirve para probar la extensión sin servidor ni modelo. Se activa con **Probar el modo demo** en el panel,
-con **Extensiones → DevFactory → Activar o desactivar el modo demo** o en las opciones.
+con **Extensiones → Patogramer → Activar o desactivar el modo demo** o en las opciones.
 
 En modo demo:
 
@@ -323,6 +468,12 @@ En modo demo:
 - Los modos que cambian código añaden un comentario en el archivo abierto, encima de la selección.
 - *Revisar cambios* da un hallazgo de ejemplo; *Tarea completa* simula el progreso y da un zip pequeño.
 - El mensaje de commit y la descripción de PR se escriben a partir del diff, sin modelo.
+- *Explorar el proyecto* busca de verdad la palabra más larga de tu pregunta, para que veas cómo se muestra. No
+  sale nada de tu PC.
+- *Agente* hace un plan, escribe un comentario de ejemplo en la copia y lanza `git status`, para que veas cómo pide
+  permiso.
+- *Leer el repositorio entero* dice lo que costaría con un modelo de verdad y escribe una guía de ejemplo, que
+  nunca se envía a un modelo.
 
 Para salir: **Salir del modo demo** arriba del panel.
 
@@ -334,30 +485,37 @@ Para salir: **Salir del modo demo** arriba del panel.
 | Mayús+Enter | Salto de línea | En la caja de mensaje |
 | Alt+Y | Quedarme con el cambio del cursor | Con cambios propuestos en el archivo |
 | Alt+N | Descartar el cambio del cursor | Con cambios propuestos en el archivo |
+| Ctrl+S | Decidir los cambios y guardar | Con cambios propuestos en el archivo |
 | Alt+] | Ir al siguiente cambio | Con cambios propuestos en el archivo |
 | Alt+[ | Ir al cambio anterior | Con cambios propuestos en el archivo |
 | Alt+I | Preguntar o pedir un cambio aquí, en el editor | En un archivo |
 | @ | Añadir un archivo o símbolo al contexto | En la caja de mensaje |
-| Ctrl+. | Bombilla: DevFactory corregir / explicar | Sobre un error o aviso |
+| Ctrl+. | Bombilla: Patogramer corregir / explicar | Sobre un error o aviso |
 
 En los teclados donde los corchetes necesitan AltGr, asigna otro atajo a los comandos de ir al cambio
 siguiente o anterior. Todos los comandos se pueden asignar en **Herramientas → Opciones → Entorno →
-Teclado**, buscando «DevFactory».
+Teclado**, buscando «Patogramer».
 
 ## 17. Ajustes
 
-En **Herramientas → Opciones → DevFactory**, o **Extensiones → DevFactory → Opciones…**
+En **Herramientas → Opciones → Patogramer**, o **Extensiones → Patogramer → Opciones…**
 
 | Ajuste | Por defecto | Qué hace |
 |---|---|---|
 | **Dirección del servidor** | `http://localhost:8080` | Dirección del servidor de DevFactory |
 | **Modo demo** | No | Modo demo, sin servidor ni modelo |
-| **Recordar el inicio de sesión** | Sí | Recordar la sesión de Foundry entre reinicios (cifrada) |
+| **Recordar el inicio de sesión** | Sí | Recordar la sesión entre reinicios (cifrada) |
 | **Idiomas de la documentación** | `en` | Idiomas de la documentación de las tareas completas |
-| **Cambios propuestos** | `review` | `review` (revisar en el archivo), `auto` (aceptar todo) o `diff` (solo listar) |
+| **Cambios propuestos** | `review` | `review` (revisar en el archivo), `auto` (escribir al momento) o `diff` (solo listar) |
 | **Guardar después de aplicar** | No | Guardar los archivos al quedarte con un cambio |
 | **Enviar la lista de errores** | Sí | Enviar los errores y avisos de los archivos |
 | **Incluir archivos relacionados** | Sí | Enviar los archivos relacionados (hasta 4) |
+| **Dejar que el modelo explore el proyecto** | Sí | Dejar que el modelo busque y lea en el proyecto por su cuenta |
+| **Enviar la guía del proyecto** | Sí | Enviar la guía del proyecto, si la hay |
+| **Agente: permisos** | `ask` | `ask` (el agente pide permiso) o `auto` (sin preguntar) |
+| **Agente: máximo de pasos** | `60` | Pasos como máximo en una tarea del agente |
+| **Agente: máximo de tokens** | `2000000` | Tokens como máximo en una tarea del agente |
+| **Agente: servidores MCP** | *(vacío)* | Servidores MCP que puede usar el agente, en JSON |
 | **Comando de comprobación** | *(vacío)* | Comando de comprobación; vacío = se deduce |
 | **Comprobar después de aplicar** | No | Comprobar solo al terminar una ronda |
 | **Idioma** | `auto` | Idioma del panel y los menús: `auto`, `en` o `es` |
@@ -368,10 +526,10 @@ Dónde se guarda cada cosa:
 |---|---|
 | Los ajustes | `%APPDATA%\DevFactory\settings.json` |
 | Las conversaciones, por solución | `%LOCALAPPDATA%\DevFactory\history` |
-| Tu sesión de Foundry, cifrada para tu usuario de Windows | `%LOCALAPPDATA%\DevFactory` |
+| Tu sesión, cifrada para tu usuario de Windows | `%LOCALAPPDATA%\DevFactory` |
 
-**Colores:** en **Herramientas → Opciones → Entorno → Fuentes y colores**, los elementos **DevFactory: added
-lines** (añadidas), **DevFactory: removed lines** (quitadas) y **DevFactory: changed lines** (cambiadas). El
+**Colores:** en **Herramientas → Opciones → Entorno → Fuentes y colores**, los elementos **Patogramer: added
+lines** (añadidas), **Patogramer: removed lines** (quitadas) y **Patogramer: changed lines** (cambiadas). El
 primer plano es el de la barra y las marcas; el fondo, el de las líneas.
 
 ## 18. Accesibilidad y temas
@@ -390,17 +548,27 @@ mensajes de estado se anuncian.
 **Alto contraste y menos movimiento.** En alto contraste el panel usa bordes en vez de fondos suaves. Si en
 Windows están desactivadas las animaciones, el panel no anima nada.
 
-**Probado hasta ahora** en Visual Studio 2022 17.13 con el tema oscuro.
+**Probado hasta ahora:** la versión 2.1, en Visual Studio 2022 17.13 con el tema oscuro. Lo nuevo de la 3.0 tiene pruebas
+automáticas, pero aún no se ha probado a mano dentro de Visual Studio.
 
 ## 19. Seguridad y privacidad
 
-- En tu PC **no hay ninguna clave de los modelos**: solo tu sesión de Foundry o el token de la API, cifrados para tu usuario de Windows.
-- Lo que envías va a **tu servidor de DevFactory** y de ahí al modelo: el vuestro en vLLM o el de Foundry. No se envía nada a otros
+- En tu PC **no hay credenciales de los modelos**: solo tu sesión o el token de la API, cifrados para tu usuario de
+  Windows.
+- Lo que envías va a **tu servidor de DevFactory** y de ahí a su modelo (el de Palantir o uno local). No se envía nada a otros
   servicios.
 - Los archivos que pueden tener secretos (`.env*`, `*secret*`, claves, certificados,
   `appsettings.<entorno>.json`) **no se envían sin tu confirmación**.
-- Los cambios en archivos sensibles (CI, configuración, dependencias) piden confirmación antes
-  de escribirse, también en *Aceptar todo*.
+- **Leer el repositorio entero** envía todo su código a ese servidor y a su modelo, menos los archivos con posibles
+  secretos. Se reconocen por el nombre, y las claves privadas también por el contenido; una contraseña escrita
+  dentro del código sí se enviaría.
+- Con **explorar el proyecto**, lo mismo vale para lo que el modelo busca y lee por su cuenta: esos archivos no los
+  ve, pero una contraseña escrita dentro del código sí la vería. Todo lo que consulta sale en el chat.
+- El **Agente** ejecuta comandos en tu PC, con tu usuario. Con *Pedir permiso* no lanza ninguno sin tu sí. Con *Sin
+  preguntar* rechaza los que parecen peligrosos, pero no puede reconocerlos todos. Trabaja en una copia que se borra al
+  terminar.
+- Los cambios en archivos sensibles (CI, configuración, dependencias) nunca se aceptan por ti,
+  tampoco en *Auto*.
 - Nunca se escribe fuera del repositorio, dentro de `.git` ni a través de enlaces simbólicos.
 - Con un servidor que no sea de este mismo PC, solo se acepta `https://`.
 
@@ -415,15 +583,25 @@ equipo. Si ya lo habías puesto, lo habrán cambiado en el servidor.
 **«The request does not fit in the model's context».** Quita archivos del contexto o selecciona solo el fragmento
 que importa: los modelos propios suelen admitir menos texto.
 
-**Me pide iniciar sesión otra vez.** La sesión de Foundry caducó o se revocó. Pulsa **Iniciar sesión en
-Foundry**.
+**Me pide iniciar sesión otra vez.** La sesión caducó o se revocó. Pulsa **Iniciar sesión con tu cuenta de
+empresa**.
 
-**No veo los colores.** Comprueba que el interruptor está en **Revisar uno a uno** y que el archivo no es
-sensible (entonces pulsa **Ver en el archivo** en el panel). Si los colores son flojos para tu tema,
-cámbialos (ver [Accesibilidad y temas](#18-accesibilidad-y-temas)).
+**No veo los colores.** Comprueba que al lado del modo está elegido **HITL · Human in the loop**. Si los colores son
+flojos para tu tema, cámbialos (ver [Accesibilidad y temas](#18-accesibilidad-y-temas)).
 
 **Las respuestas no aparecen poco a poco.** Tu servidor es anterior y no lo admite; la respuesta llega
 entera al final. Pide que lo actualicen.
+
+**La lectura del repositorio falla con un modelo local.** Lo más probable es que cada trozo de código no quepa en su
+contexto. Pide que bajen `DEVFACTORY_GUIDE_CHARS` en el servidor; lo ya leído no se pierde.
+
+**El agente dice «Sin probar».** No ha encontrado tests ni compilación, o dijiste que no a lanzarlos. Pon el comando en
+**Comando de comprobación**.
+
+**Los tests pasan en mi proyecto y fallan con el agente.** Suele faltar en la copia algo que Git ignora: un `.env`, un
+archivo generado. Dile en el mensaje cómo generarlo.
+
+**«Este servidor no ofrece el modo agente».** Es una versión antigua o está apagado (`DEVFACTORY_AGENT`).
 
 **El panel dice que necesita WebView2.** Es el componente de Microsoft Edge que dibuja el panel; Windows 11 lo
 trae. Instálalo desde [la página de WebView2](https://developer.microsoft.com/microsoft-edge/webview2) y vuelve a abrir el panel.
@@ -433,8 +611,8 @@ trae. Instálalo desde [la página de WebView2](https://developer.microsoft.com/
 **Alt+I o Alt+Y no hacen nada.** Otra extensión puede usar esos atajos. Usa los botones o el clic derecho, o
 asígnales otra combinación en **Opciones → Entorno → Teclado**.
 
-**Guardé con cambios sin decidir.** Se guardaron también las líneas rojas. Usa Ctrl+Z o **Deshacer esta
-ronda** desde el historial.
+**Guardé con cambios sin decidir.** En el aviso que sale, elige **Quedármelo todo y guardar** o **Descartar
+todo y guardar**. Si ya lo cerraste, decide los cambios y vuelve a guardar.
 
 ---
 

@@ -14,6 +14,11 @@ public sealed record FailedCommand(string Command, int ExitCode, string Output, 
 public static class ContextText
 {
     public const int MaxProblems = 40;
+
+    /// <summary>The longest question or instruction sent: the server refuses more than 20,000 characters.</summary>
+    public const int MaxText = 19_000;
+    private const int MaxConversation = 10_000;
+    private const int MaxTurn = 3000;
     private const string Separator = "\n\n---\n";
 
     private static readonly HashSet<string> Keywords = new((
@@ -48,6 +53,68 @@ public static class ContextText
     /// <summary>Which of the files is open, so the model does not go on about the one of an earlier message.</summary>
     public static string OpenFile(string? relative) =>
         relative is null ? "" : $"The developer has `{relative}` open: this message is about that file unless it names another one.";
+
+    private static string Clip(string? text, int max) => text is null ? "" : text.Length > max ? text.Substring(0, max) + "…" : text;
+
+    /// <summary>
+    /// What was said before in the chat, so "and why?" makes sense: the newest messages that fit in
+    /// <paramref name="room"/>, oldest first. With <paramref name="talkOnly"/>, without the changes asked for (a
+    /// proposal already gets its earlier rounds, and one that was discarded must not come back).
+    /// </summary>
+    public static string Conversation(IReadOnlyList<Entry> entries, int room, bool talkOnly = false)
+    {
+        const string Head = "Earlier in this conversation, oldest first (the files sent are as they are now):";
+        var turns = new List<string>();
+        var asked = "";
+        foreach (var entry in entries)
+        {
+            if (entry.IsUser)
+            {
+                asked = entry.Mode ?? "";
+                if (asked == "ask" || (!talkOnly && asked is not ("commit" or "pr" or "check" or "job")))
+                {
+                    turns.Add($"Developer: {Clip(entry.Text, MaxTurn)}");
+                }
+                continue;
+            }
+            switch (entry.Kind)
+            {
+                case "answer" when asked == "ask":
+                    turns.Add($"You: {Clip(entry.Text, MaxTurn)}");
+                    break;
+                case "agent":
+                    turns.Add($"You worked on it and said: {Clip(entry.Text, MaxTurn)}");
+                    break;
+                case "proposal" when !talkOnly:
+                    var files = string.Join(", ", entry.FileChanges.Select(f => f.Path));
+                    turns.Add($"You proposed changes to {(files.Length > 0 ? files : "no file")}: {Clip(entry.Summary, 1000)}");
+                    break;
+                case "review":
+                    var findings = (entry.Findings ?? []).Select(f => $"- {f.Path}:{f.Line} {f.Message}");
+                    turns.Add($"Your review: {Clip(string.Join("\n", new[] { entry.Summary ?? "" }.Concat(findings)), MaxTurn)}");
+                    break;
+            }
+        }
+        var left = Math.Min(room, MaxConversation) - Head.Length;
+        var kept = new List<string>();
+        foreach (var turn in Enumerable.Reverse(turns))
+        {
+            left -= turn.Length + 2;
+            if (left < 0)
+            {
+                break;
+            }
+            kept.Insert(0, turn);
+        }
+        return kept.Count > 0 ? string.Join("\n\n", new[] { Head }.Concat(kept)) : "";
+    }
+
+    /// <summary>An earlier question and its answer, to make the change it describes.</summary>
+    public static string FromAnswer(string question, string answer)
+    {
+        static string Cut(string text, int max) => text.Length > max ? text.Substring(0, max) : text;
+        return $"The developer asked:\n{Cut(question, 2000)}\n\nYou answered:\n{Cut(answer, 8000)}\n\nMake the change that answer describes. If it describes none, change nothing and say so in the summary.";
+    }
 
     /// <summary>The instruction or question, then the extra context, separated so the model tells them apart.</summary>
     public static string With(string text, IEnumerable<string> extras)

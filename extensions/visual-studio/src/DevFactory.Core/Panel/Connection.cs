@@ -1,10 +1,10 @@
 namespace DevFactory.Core;
 
-/// <summary>The connection to the DevFactory server (or the demo): who we are, the Foundry sign-in and the API token.</summary>
+/// <summary>The connection to the DevFactory server (or the demo): who we are, the company sign-in and the API token.</summary>
 public sealed class Connection(Controller host)
 {
-    private FoundrySession? session;
-    private FoundrySignIn? helper;
+    private SignInSession? session;
+    private CompanySignIn? helper;
     private int attempt;
 
     public IDevFactoryApi? Client { get; private set; }
@@ -17,7 +17,7 @@ public sealed class Connection(Controller host)
 
     public bool Demo => Client is DemoClient;
 
-    public bool Streams => Info?.Features?.Contains("ask_stream") == true;
+    public bool Streams => Info?.Can("ask_stream") == true;
 
     /// <summary>Makes the clients; the tests give their own.</summary>
     public Func<ClientSettings, TokenProvider, IDevFactoryApi> Create { get; set; } =
@@ -34,14 +34,9 @@ public sealed class Connection(Controller host)
         Error = "";
     }
 
-    private async Task<string?> TokenAsync(bool forceRefresh, CancellationToken ct)
-    {
-        if (session is not null && helper is not null && await session.GetAccessTokenAsync(helper, forceRefresh, ct) is { } token)
-        {
-            return token;
-        }
-        return Info?.Auth == "user" ? null : ApiToken();
-    }
+    /// <summary>With a sign-in, never the shared token.</summary>
+    private async Task<string?> TokenAsync(bool forceRefresh, CancellationToken ct) =>
+        session is not null && helper is not null ? await session.GetTokenAsync(helper, forceRefresh, ct) : ApiToken();
 
     private string? ApiToken() => host.Tokens.Read() ?? Environment.GetEnvironmentVariable("DEVFACTORY_API_TOKEN");
 
@@ -60,10 +55,10 @@ public sealed class Connection(Controller host)
             }
             Client = client;
             Info = info;
-            if (info.Foundry is { } foundry)
+            if (info.SignIn is { } signIn)
             {
-                helper = new FoundrySignIn(foundry);
-                session = new FoundrySession(host.SessionPath(foundry.Url)) { Remember = host.Settings.RememberSignIn };
+                helper = new CompanySignIn(signIn);
+                session = new SignInSession(host.SessionPath(signIn.Issuer)) { Remember = host.Settings.RememberSignIn };
             }
             await RefreshWhoAsync();
             return true;
@@ -85,7 +80,7 @@ public sealed class Connection(Controller host)
 
     private async void OfferDemo()
     {
-        if (await host.Ide.NoticeAsync($"DevFactory: {Error}", T("Try demo mode"), warning: true))
+        if (await host.Ide.NoticeAsync($"Patogramer: {Error}", T("Try demo mode"), warning: true))
         {
             host.SetDemo(true);
         }
@@ -94,10 +89,9 @@ public sealed class Connection(Controller host)
     private async Task RefreshWhoAsync()
     {
         Who = null;
-        var canSend = session?.IsSignedIn == true || (Info?.Auth != "user" && !string.IsNullOrEmpty(ApiToken()));
-        if (Client is null || (!canSend && Info?.Foundry is not null))
+        if (Client is null || session?.IsSignedIn == false)
         {
-            return; // nothing to send yet: the panel offers the Foundry sign-in
+            return; // the panel offers the sign-in
         }
         try
         {
@@ -125,14 +119,22 @@ public sealed class Connection(Controller host)
         {
             _ = host.Ide.NoticeAsync(Demo
                 ? T("Demo mode does not need a sign-in.")
-                : T("This server does not use the Foundry sign-in: use the API token (DevFactory: Save the API token)."));
+                : T("This server has no company sign-in: use the API token (Patogramer: Save the API token)."));
             return;
         }
         await host.WithBusyAsync(T("Waiting for the sign-in in the browser…"), async ct =>
         {
             await current.SignInAsync(signIn, host.Ide.OpenBrowser, ct);
-            await RefreshWhoAsync();
-            host.Say(Who is null ? T("Signed in.") : T("Signed in as {0}.", Who.User));
+            try
+            {
+                Who = await Client!.WhoAmIAsync(ct);
+            }
+            catch (ApiException ex) when (ex.NeedsSignIn)
+            {
+                current.SignOut(); // the server does not take this account: the error says why
+                throw;
+            }
+            host.Say(T("Signed in as {0}.", Who.User));
         });
     }
 
@@ -143,7 +145,7 @@ public sealed class Connection(Controller host)
         {
             Who = null;
         }
-        host.Say(T("Signed out of Foundry."));
+        host.Say(T("Signed out."));
         host.Notify();
     }
 
@@ -155,7 +157,7 @@ public sealed class Connection(Controller host)
             return;
         }
         Who = null;
-        if (await host.Ide.NoticeAsync($"DevFactory: {message}", T("Sign in to Foundry"), warning: true))
+        if (await host.Ide.NoticeAsync($"Patogramer: {message}", T("Sign in"), warning: true))
         {
             await host.GuardAsync(SignInAsync);
         }
@@ -165,7 +167,7 @@ public sealed class Connection(Controller host)
     {
         var token = await host.Ide.InputAsync(
             T("DevFactory API token"),
-            T("Only for servers in service or mixed mode. It is kept in the system's secure store. Leave it empty to delete it."), "", password: true);
+            T("Only for servers without the company sign-in. It is kept in the system's secure store. Leave it empty to delete it."), "", password: true);
         if (token is not null)
         {
             host.Tokens.Save(token);
@@ -173,9 +175,9 @@ public sealed class Connection(Controller host)
         }
     }
 
-    /// <summary>The model's name when it says something: the team's own models. Foundry's are long identifiers.</summary>
+    /// <summary>The name of a model of the company's own (Palantir's are long identifiers).</summary>
     private string ModelName =>
-        Who is { Provider: not "foundry", Models: { } models } && models.TryGetValue("strong", out var name) ? name : "";
+        Who is { Mode: "local", Models: { } models } && models.TryGetValue("strong", out var name) ? name : "";
 
     /// <summary>The panel's view of the connection.</summary>
     public object View() => new
@@ -185,7 +187,8 @@ public sealed class Connection(Controller host)
         demo = Demo,
         error = Error,
         auth = Info?.Auth ?? "",
-        foundry = Info?.Foundry is not null,
+        mode = Info?.Mode ?? "",
+        signIn = session is not null,
         user = Who?.User ?? "",
         model = ModelName,
         enabled = Info?.Enabled ?? true,

@@ -12,7 +12,7 @@ public readonly struct DiffOp(char kind, string text)
 
 public static class LineDiff
 {
-    private const long MaxCells = 6_000_000; // beyond this, the whole file is shown as replaced
+    private const long MaxCells = 6_000_000; // beyond this, the text is first split at the lines that appear once on each side
 
     private static string[] Lines(string? text)
     {
@@ -24,74 +24,149 @@ public static class LineDiff
         return (normalized.EndsWith("\n", StringComparison.Ordinal) ? normalized.Substring(0, normalized.Length - 1) : normalized).Split('\n');
     }
 
-    /// <summary>Line diff by longest common subsequence (after trimming the common head and tail).</summary>
+    /// <summary>
+    /// Line diff: the longest common subsequence, after trimming the common head and tail. Long texts are first
+    /// split at the lines they surely share (patience diff), so two small changes far apart stay two changes.
+    /// </summary>
     public static List<DiffOp> Compute(string? before, string? after)
     {
-        var a = Lines(before);
-        var b = Lines(after);
+        var ops = new List<DiffOp>();
+        Compute(ops, new ArraySegment<string>(Lines(before)), new ArraySegment<string>(Lines(after)));
+        return ops;
+    }
+
+    private static ArraySegment<string> Slice(ArraySegment<string> lines, int from, int to) => new(lines.Array!, lines.Offset + from, to - from);
+
+    private static void Compute(List<DiffOp> ops, ArraySegment<string> whole, ArraySegment<string> other)
+    {
+        IList<string> a = whole, b = other;
+        void Push(char kind, IEnumerable<string> lines) => ops.AddRange(lines.Select(l => new DiffOp(kind, l)));
         var start = 0;
-        while (start < a.Length && start < b.Length && a[start] == b[start])
+        while (start < a.Count && start < b.Count && a[start] == b[start])
         {
             start++;
         }
-        int endA = a.Length, endB = b.Length;
+        int endA = a.Count, endB = b.Count;
         while (endA > start && endB > start && a[endA - 1] == b[endB - 1])
         {
             endA--;
             endB--;
         }
-        var ops = new List<DiffOp>(a.Length + b.Length);
-        for (var k = 0; k < start; k++)
+        Push(' ', Slice(whole, 0, start));
+        var midA = Slice(whole, start, endA);
+        var midB = Slice(other, start, endB);
+        if ((midA.Count + 1L) * (midB.Count + 1L) <= MaxCells)
         {
-            ops.Add(new DiffOp(' ', a[k]));
+            LongestCommon(ops, midA, midB);
         }
-        int n = endA - start, m = endB - start, i = 0, j = 0;
-        if ((n + 1L) * (m + 1L) <= MaxCells)
+        else if (Anchors(midA, midB) is { Count: > 0 } shared)
         {
-            var width = m + 1;
-            var table = new int[(n + 1) * width];
-            for (i = n - 1; i >= 0; i--)
+            int i = 0, j = 0;
+            foreach (var (x, y) in shared)
             {
-                for (j = m - 1; j >= 0; j--)
-                {
-                    table[(i * width) + j] = a[start + i] == b[start + j]
-                        ? table[((i + 1) * width) + j + 1] + 1
-                        : Math.Max(table[((i + 1) * width) + j], table[(i * width) + j + 1]);
-                }
+                Compute(ops, Slice(midA, i, x), Slice(midB, j, y));
+                Push(' ', Slice(midA, x, x + 1));
+                i = x + 1;
+                j = y + 1;
             }
-            i = 0;
-            j = 0;
-            while (i < n && j < m)
+            Compute(ops, Slice(midA, i, midA.Count), Slice(midB, j, midB.Count));
+        }
+        else
+        {
+            Push('-', midA);
+            Push('+', midB);
+        }
+        Push(' ', Slice(whole, endA, a.Count));
+    }
+
+    /// <summary>Pairs of positions of the lines that appear exactly once in both texts, as many as keep their order.</summary>
+    private static List<(int A, int B)> Anchors(IList<string> a, IList<string> b)
+    {
+        static Dictionary<string, int> Once(IList<string> lines)
+        {
+            var at = new Dictionary<string, int>(StringComparer.Ordinal);
+            for (var i = 0; i < lines.Count; i++)
             {
-                if (a[start + i] == b[start + j])
+                at[lines[i]] = at.ContainsKey(lines[i]) ? -1 : i;
+            }
+            return at;
+        }
+        var inB = Once(b);
+        var pairs = Once(a).Where(p => p.Value >= 0 && inB.TryGetValue(p.Key, out var j) && j >= 0).Select(p => (A: p.Value, B: inB[p.Key])).OrderBy(p => p.A).ToList();
+        // Longest increasing run of positions in b: ends[k] is the pair that best ends a run of k + 1.
+        var ends = new List<int>();
+        var previous = new int[pairs.Count];
+        for (var index = 0; index < pairs.Count; index++)
+        {
+            int low = 0, high = ends.Count;
+            while (low < high)
+            {
+                var middle = (low + high) / 2;
+                if (pairs[ends[middle]].B < pairs[index].B)
                 {
-                    ops.Add(new DiffOp(' ', a[start + i]));
-                    i++;
-                    j++;
-                }
-                else if (table[((i + 1) * width) + j] >= table[(i * width) + j + 1])
-                {
-                    ops.Add(new DiffOp('-', a[start + i++]));
+                    low = middle + 1;
                 }
                 else
                 {
-                    ops.Add(new DiffOp('+', b[start + j++]));
+                    high = middle;
                 }
+            }
+            previous[index] = low > 0 ? ends[low - 1] : -1;
+            if (low == ends.Count)
+            {
+                ends.Add(index);
+            }
+            else
+            {
+                ends[low] = index;
+            }
+        }
+        var run = new List<(int A, int B)>();
+        for (var index = ends.Count > 0 ? ends[ends.Count - 1] : -1; index >= 0; index = previous[index])
+        {
+            run.Add(pairs[index]);
+        }
+        run.Reverse();
+        return run;
+    }
+
+    private static void LongestCommon(List<DiffOp> ops, IList<string> a, IList<string> b)
+    {
+        int n = a.Count, m = b.Count, width = m + 1;
+        var table = new int[(n + 1) * width];
+        for (var x = n - 1; x >= 0; x--)
+        {
+            for (var y = m - 1; y >= 0; y--)
+            {
+                table[(x * width) + y] = a[x] == b[y] ? table[((x + 1) * width) + y + 1] + 1 : Math.Max(table[((x + 1) * width) + y], table[(x * width) + y + 1]);
+            }
+        }
+        int i = 0, j = 0;
+        while (i < n && j < m)
+        {
+            if (a[i] == b[j])
+            {
+                ops.Add(new DiffOp(' ', a[i]));
+                i++;
+                j++;
+            }
+            else if (table[((i + 1) * width) + j] >= table[(i * width) + j + 1])
+            {
+                ops.Add(new DiffOp('-', a[i++]));
+            }
+            else
+            {
+                ops.Add(new DiffOp('+', b[j++]));
             }
         }
         while (i < n)
         {
-            ops.Add(new DiffOp('-', a[start + i++]));
+            ops.Add(new DiffOp('-', a[i++]));
         }
         while (j < m)
         {
-            ops.Add(new DiffOp('+', b[start + j++]));
+            ops.Add(new DiffOp('+', b[j++]));
         }
-        for (var k = endA; k < a.Length; k++)
-        {
-            ops.Add(new DiffOp(' ', a[k]));
-        }
-        return ops;
     }
 
     public static (int Added, int Removed) Count(IReadOnlyList<DiffOp> ops) => (ops.Count(o => o.Kind == '+'), ops.Count(o => o.Kind == '-'));

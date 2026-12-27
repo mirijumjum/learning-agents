@@ -7,6 +7,7 @@ public sealed record Mode(string Id, string? Kind = null, bool Optional = false)
     public static readonly IReadOnlyList<Mode> All =
     [
         new("ask"),
+        new("agent"),
         new("edit", "edit"),
         new("tests", "tests", true),
         new("fix", "fix"),
@@ -21,6 +22,7 @@ public sealed record Mode(string Id, string? Kind = null, bool Optional = false)
     public (string Label, string Placeholder, string Working) Texts => Id switch
     {
         "ask" => (T("Ask"), T("What do you want to know about this code?"), T("Thinking about the answer…")),
+        "agent" => (T("Agent"), T("Describe the task: it does it, tries it and fixes it…"), T("Working on the task…")),
         "edit" => (T("Edit"), T("Describe the change you want…"), T("Preparing the proposal…")),
         "tests" => (T("Tests"), T("(Optional) which cases to test…"), T("Writing the tests…")),
         "fix" => (T("Fix"), T("Describe the bug or paste the error…"), T("Looking for the fix…")),

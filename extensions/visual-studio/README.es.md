@@ -1,13 +1,15 @@
-# DevFactory para Visual Studio
+# Patogramer para Visual Studio
 
 *[English version](README.md)*
 
-Un asistente de programación dentro de Visual Studio 2022 (17.9+) que usa modelos propios en **vLLM** o los de
-**Palantir Foundry** a través del servidor DevFactory de tu equipo. Es la misma extensión que la de VS Code: el mismo panel, los
-mismos modos y los cambios dentro del archivo, en colores. En español y en inglés.
+Un asistente de programación dentro de Visual Studio 2022 (17.9+) que usa los modelos de **Palantir** o uno propio
+servido con **vLLM**, a través del servidor DevFactory de tu empresa. Es la misma extensión que la de VS Code: el
+mismo panel, los mismos modos y los cambios dentro del archivo, en colores. En español y en inglés.
 
 - **Pregunta** por tu código en un chat, o sin salir del editor (Alt+I).
 - **Pide cambios** y míralos dentro del archivo: quédate con cada uno o descártalo.
+- **Encarga una tarea entera al agente**: trabaja en una copia del proyecto, lanza los tests y corrige lo que falle.
+- **Que conozca tu proyecto**: busca en él por su cuenta, o lee el repositorio entero y escribe una guía.
 - **Genera tests, corrige errores, refactoriza y documenta**, desde el panel, el clic derecho o la bombilla.
 - **Revisa** tus cambios sin confirmar, y escribe mensajes de commit y descripciones de pull request.
 - **Pruébala sin servidor** en modo demo: pulsa **Probar el modo demo** en el panel.
@@ -42,7 +44,7 @@ carga de trabajo. Para depurar con F5, instala la carga **Desarrollo de extensio
 La página del panel (`panel.js` y `panel.css`) es la de `extensions/vscode/media`: un cambio allí llega a las dos
 extensiones.
 
-Un test se ejecuta contra un servidor real. Arráncalo con `.\dev.ps1 serve` y, en otra ventana:
+Dos tests se ejecutan contra un servidor real en modo demo. Arráncalo con `.\dev.ps1 serve` y, en otra ventana:
 
 ```powershell
 $env:DEVFACTORY_TEST_SERVER = "http://127.0.0.1:8080"; .\dev.ps1 test visual-studio

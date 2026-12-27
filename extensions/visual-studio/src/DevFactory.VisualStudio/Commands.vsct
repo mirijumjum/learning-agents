@@ -8,11 +8,11 @@
     <Menus>
       <Menu guid="guidCommands" id="MainMenu" priority="0x0100" type="Menu">
         <Parent guid="guidCommands" id="MainMenuGroup" />
-        <Strings><ButtonText>DevFactory</ButtonText><CommandName>DevFactory</CommandName></Strings>
+        <Strings><ButtonText>Patogramer</ButtonText><CommandName>DevFactory</CommandName></Strings>
       </Menu>
       <Menu guid="guidCommands" id="EditorMenu" priority="0x0100" type="Menu">
         <Parent guid="guidCommands" id="EditorMenuGroup" />
-        <Strings><ButtonText>DevFactory</ButtonText><CommandName>DevFactory</CommandName></Strings>
+        <Strings><ButtonText>Patogramer</ButtonText><CommandName>DevFactory</CommandName></Strings>
       </Menu>
     </Menus>
     <Groups>
@@ -55,6 +55,11 @@
         <Parent guid="guidCommands" id="MainAsk" />
         <CommandFlag>TextChanges</CommandFlag>
         <Strings><ButtonText>Explain this code</ButtonText><LocCanonicalName>.DevFactory.Explain</LocCanonicalName></Strings>
+      </Button>
+      <Button guid="guidCommands" id="Agent" priority="0x0025" type="Button">
+        <Parent guid="guidCommands" id="MainAsk" />
+        <CommandFlag>TextChanges</CommandFlag>
+        <Strings><ButtonText>Give the agent a task</ButtonText><LocCanonicalName>.DevFactory.Agent</LocCanonicalName></Strings>
       </Button>
       <Button guid="guidCommands" id="Propose" priority="0x0030" type="Button">
         <Parent guid="guidCommands" id="MainAsk" />
@@ -136,6 +141,11 @@
         <CommandFlag>TextChanges</CommandFlag>
         <Strings><ButtonText>Discard all the changes in this file</ButtonText><LocCanonicalName>.DevFactory.RejectFile</LocCanonicalName></Strings>
       </Button>
+      <Button guid="guidCommands" id="NextFile" priority="0x0065" type="Button">
+        <Parent guid="guidCommands" id="MainChanges" />
+        <CommandFlag>TextChanges</CommandFlag>
+        <Strings><ButtonText>Go to the next file with changes to decide</ButtonText><LocCanonicalName>.DevFactory.NextFile</LocCanonicalName></Strings>
+      </Button>
       <Button guid="guidCommands" id="ToggleAutoAccept" priority="0x0070" type="Button">
         <Parent guid="guidCommands" id="MainChanges" />
         <CommandFlag>TextChanges</CommandFlag>
@@ -155,6 +165,21 @@
         <Parent guid="guidCommands" id="MainWork" />
         <CommandFlag>TextChanges</CommandFlag>
         <Strings><ButtonText>Write the pull request description</ButtonText><LocCanonicalName>.DevFactory.PullRequest</LocCanonicalName></Strings>
+      </Button>
+      <Button guid="guidCommands" id="LearnProject" priority="0x0060" type="Button">
+        <Parent guid="guidCommands" id="MainWork" />
+        <CommandFlag>TextChanges</CommandFlag>
+        <Strings><ButtonText>Read the whole repository (project guide)...</ButtonText><LocCanonicalName>.DevFactory.LearnProject</LocCanonicalName></Strings>
+      </Button>
+      <Button guid="guidCommands" id="ProjectNotes" priority="0x0070" type="Button">
+        <Parent guid="guidCommands" id="MainWork" />
+        <CommandFlag>TextChanges</CommandFlag>
+        <Strings><ButtonText>Open the project notes</ButtonText><LocCanonicalName>.DevFactory.ProjectNotes</LocCanonicalName></Strings>
+      </Button>
+      <Button guid="guidCommands" id="ForgetPermissions" priority="0x0080" type="Button">
+        <Parent guid="guidCommands" id="MainWork" />
+        <CommandFlag>TextChanges</CommandFlag>
+        <Strings><ButtonText>Forget what the agent may do in this project</ButtonText><LocCanonicalName>.DevFactory.ForgetPermissions</LocCanonicalName></Strings>
       </Button>
       <Button guid="guidCommands" id="NewConversation" priority="0x0010" type="Button">
         <Parent guid="guidCommands" id="MainChats" />
@@ -199,12 +224,12 @@
       <Button guid="guidCommands" id="SignIn" priority="0x0030" type="Button">
         <Parent guid="guidCommands" id="MainAccount" />
         <CommandFlag>TextChanges</CommandFlag>
-        <Strings><ButtonText>Sign in to Foundry</ButtonText><LocCanonicalName>.DevFactory.SignIn</LocCanonicalName></Strings>
+        <Strings><ButtonText>Sign in with your company account</ButtonText><LocCanonicalName>.DevFactory.SignIn</LocCanonicalName></Strings>
       </Button>
       <Button guid="guidCommands" id="SignOut" priority="0x0040" type="Button">
         <Parent guid="guidCommands" id="MainAccount" />
         <CommandFlag>TextChanges</CommandFlag>
-        <Strings><ButtonText>Sign out of Foundry</ButtonText><LocCanonicalName>.DevFactory.SignOut</LocCanonicalName></Strings>
+        <Strings><ButtonText>Sign out</ButtonText><LocCanonicalName>.DevFactory.SignOut</LocCanonicalName></Strings>
       </Button>
       <Button guid="guidCommands" id="SetApiToken" priority="0x0050" type="Button">
         <Parent guid="guidCommands" id="MainAccount" />
@@ -219,7 +244,7 @@
       <Button guid="guidCommands" id="AddFromExplorer" priority="0x0100" type="Button">
         <Parent guid="guidCommands" id="ExplorerGroup" />
         <CommandFlag>TextChanges</CommandFlag>
-        <Strings><ButtonText>DevFactory: add to context</ButtonText><LocCanonicalName>.DevFactory.AddItemToContext</LocCanonicalName></Strings>
+        <Strings><ButtonText>Patogramer: add to context</ButtonText><LocCanonicalName>.DevFactory.AddItemToContext</LocCanonicalName></Strings>
       </Button>
     </Buttons>
   </Commands>
@@ -229,6 +254,7 @@
     <CommandPlacement guid="guidCommands" id="InlineChat" priority="0x0010"><Parent guid="guidCommands" id="EditorHere" /></CommandPlacement>
     <CommandPlacement guid="guidCommands" id="Ask" priority="0x0010"><Parent guid="guidCommands" id="EditorAsk" /></CommandPlacement>
     <CommandPlacement guid="guidCommands" id="Explain" priority="0x0020"><Parent guid="guidCommands" id="EditorAsk" /></CommandPlacement>
+    <CommandPlacement guid="guidCommands" id="Agent" priority="0x0005"><Parent guid="guidCommands" id="EditorChange" /></CommandPlacement>
     <CommandPlacement guid="guidCommands" id="Propose" priority="0x0010"><Parent guid="guidCommands" id="EditorChange" /></CommandPlacement>
     <CommandPlacement guid="guidCommands" id="Tests" priority="0x0020"><Parent guid="guidCommands" id="EditorChange" /></CommandPlacement>
     <CommandPlacement guid="guidCommands" id="Fix" priority="0x0030"><Parent guid="guidCommands" id="EditorChange" /></CommandPlacement>
@@ -279,6 +305,7 @@
       <IDSymbol name="AddFile" value="0x010B" />
       <IDSymbol name="AddOpenFiles" value="0x010C" />
       <IDSymbol name="PickFiles" value="0x010D" />
+      <IDSymbol name="Agent" value="0x010E" />
       <IDSymbol name="AcceptBlock" value="0x0110" />
       <IDSymbol name="RejectBlock" value="0x0111" />
       <IDSymbol name="NextBlock" value="0x0112" />
@@ -286,9 +313,13 @@
       <IDSymbol name="AcceptFile" value="0x0114" />
       <IDSymbol name="RejectFile" value="0x0115" />
       <IDSymbol name="ToggleAutoAccept" value="0x0116" />
+      <IDSymbol name="NextFile" value="0x0117" />
       <IDSymbol name="RunCheck" value="0x0120" />
       <IDSymbol name="CommitMessage" value="0x0121" />
       <IDSymbol name="PullRequest" value="0x0122" />
+      <IDSymbol name="LearnProject" value="0x0123" />
+      <IDSymbol name="ProjectNotes" value="0x0124" />
+      <IDSymbol name="ForgetPermissions" value="0x0125" />
       <IDSymbol name="NewConversation" value="0x0130" />
       <IDSymbol name="Conversations" value="0x0131" />
       <IDSymbol name="SearchHistory" value="0x0132" />

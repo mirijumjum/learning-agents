@@ -27,12 +27,15 @@ internal sealed partial class Ide : IIde
         components = Service<IComponentModel>(typeof(SComponentModel));
         EditorViews.Edited += (path, edits) => DocumentChanged?.Invoke(path, edits);
         EditorViews.Closed += path => DocumentClosed?.Invoke(path);
+        EditorViews.Saved += path => DocumentSaved?.Invoke(path);
         WatchErrorList();
     }
 
     public event Action<string, IReadOnlyList<TextEdit>>? DocumentChanged;
 
     public event Action<string>? DocumentClosed;
+
+    public event Action<string>? DocumentSaved;
 
     public ActiveEditor? Active => EditorViews.Active();
 
@@ -94,6 +97,8 @@ internal sealed partial class Ide : IIde
             System.Runtime.InteropServices.Marshal.Release(pointer);
         }
     }
+
+    public IReadOnlyList<SourceFile> Unsaved() => EditorViews.Unsaved();
 
     public int? OpenLength(string path) => Buffer(path)?.CurrentSnapshot.Length;
 

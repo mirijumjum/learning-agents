@@ -53,6 +53,9 @@ internal sealed class LineColors
     private readonly IWpfTextView view;
     private readonly IEditorFormatMap formats;
 
+    /// <summary>What changes inside each block: its lines never change, so it is worked out once.</summary>
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<Hunk, IReadOnlyList<LineChange>> inside = new();
+
     public LineColors(IWpfTextView view, IEditorFormatMap formats)
     {
         this.view = view;
@@ -80,6 +83,7 @@ internal sealed class LineColors
         foreach (var hunk in Proposals.Of(EditorViews.PathOf(view)))
         {
             var (bar, background) = MarkColors.Of(formats, hunk.Kind);
+            var changes = hunk.Kind == HunkKind.Modify ? inside.GetValue(hunk, h => WordDiff.Compute(h.OldLines, h.NewLines)) : [];
             for (var number = hunk.Start; number < hunk.Start + hunk.Length && number < document.LineCount; number++)
             {
                 var line = document.GetLineFromLineNumber(number);
@@ -95,13 +99,46 @@ internal sealed class LineColors
                             Rectangle(over, row.TextLeft, row.TextTop + (row.TextHeight / 2), row.TextWidth, 1, bar);
                         }
                     }
-                    if (hunk.Kind == HunkKind.Modify && number == hunk.Start && shown.Count > 0)
+                    if (number - hunk.Start < changes.Count && shown.Count > 0 && WasText(hunk, changes, number - hunk.Start) is { Length: > 0 } was)
                     {
-                        Was(over, shown[shown.Count - 1], hunk);
+                        Was(over, shown[shown.Count - 1], was);
+                    }
+                }
+                if (number - hunk.Start < changes.Count && changes[number - hunk.Start] is { Old: not null } change)
+                {
+                    foreach (var (start, end) in change.Pieces.Where(p => p.End <= line.Length))
+                    {
+                        Words(behind, new SnapshotSpan(line.Start + start, end - start), background);
                     }
                 }
             }
         }
+    }
+
+    /// <summary>The words that change, with a stronger background.</summary>
+    private void Words(IAdornmentLayer layer, SnapshotSpan words, Brush background)
+    {
+        foreach (var span in view.BufferGraph.MapUpToSnapshot(words, SpanTrackingMode.EdgeExclusive, view.TextSnapshot))
+        {
+            foreach (var bounds in view.TextViewLines.GetNormalizedTextBounds(span))
+            {
+                Rectangle(layer, bounds.Left, bounds.TextTop, bounds.Width, bounds.TextHeight, background);
+            }
+        }
+    }
+
+    /// <summary>What a line was; the first one also tells of the old lines that no new one replaces.</summary>
+    private static string WasText(Hunk hunk, IReadOnlyList<LineChange> changes, int index)
+    {
+        var own = changes[index] is { Old: { } old } change ? T("was: {0}", WordDiff.Around(old, change.OldAt)) : "";
+        var replaced = changes.Count(c => c.Old is not null);
+        var gone = hunk.OldLines.Count - replaced;
+        if (index > 0 || gone <= 0)
+        {
+            return own;
+        }
+        var more = replaced > 0 ? T("{0} more line(s) before", gone) : T("was: {0}", WordDiff.Around(hunk.OldLines[0], 0)) + (gone > 1 ? $" (+{gone - 1})" : "");
+        return own.Length > 0 ? $"{own} · {more}" : more;
     }
 
     private static void Rectangle(IAdornmentLayer layer, double left, double top, double width, double height, Brush brush)
@@ -112,14 +149,13 @@ internal sealed class LineColors
         layer.AddAdornment(AdornmentPositioningBehavior.OwnerControlled, null, null, rectangle, null);
     }
 
-    /// <summary>"was: …", after the first changed line.</summary>
-    private void Was(IAdornmentLayer layer, ITextViewLine row, Hunk hunk)
+    /// <summary>A note after a changed line.</summary>
+    private void Was(IAdornmentLayer layer, ITextViewLine row, string note)
     {
-        var first = hunk.OldLines[0].Trim();
         var text = view.FormattedLineSource.DefaultTextProperties;
         var block = new TextBlock
         {
-            Text = T("was: {0}", first.Length > 60 ? first.Substring(0, 60) + "…" : first) + (hunk.OldLines.Count > 1 ? $" (+{hunk.OldLines.Count - 1})" : ""),
+            Text = note,
             FontFamily = text.Typeface.FontFamily,
             FontSize = text.FontRenderingEmSize,
             FontStyle = FontStyles.Italic,

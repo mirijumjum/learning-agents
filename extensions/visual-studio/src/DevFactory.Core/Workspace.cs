@@ -13,6 +13,9 @@ public static class Workspace
     public const int MaxFileBytes = 400_000;
     public const int MaxContextChars = 380_000;
 
+    /// <summary>Where the project guide is kept, in the repository (see ProjectGuide).</summary>
+    public const string GuideFolder = ".patogramer";
+
     private static readonly string[] SkippedFolders =
         ["node_modules", ".git", "bin", "obj", "out", "dist", "build", "target", ".vs", ".vscode-test", ".venv", "venv", "__pycache__", ".idea"];
 
@@ -137,10 +140,10 @@ public static class Workspace
     }
 
     /// <summary>Gives <paramref name="text"/> (always '\n' from the server) the line endings of <paramref name="like"/>.</summary>
-    public static string MatchLineEndings(string text, string? like)
+    public static string MatchLineEndings(string text, string? like, string otherwise = "\r\n")
     {
         var normalized = Normalize(text);
-        return like is null || like.Contains("\r\n") ? normalized.Replace("\n", "\r\n") : normalized;
+        return like is null ? normalized.Replace("\n", otherwise) : like.Contains("\r\n") ? normalized.Replace("\n", "\r\n") : normalized;
     }
 
     /// <summary>Looks like a text file worth sending (not a binary or a huge generated file).</summary>

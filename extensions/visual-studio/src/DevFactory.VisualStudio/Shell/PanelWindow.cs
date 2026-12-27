@@ -18,7 +18,7 @@ public sealed class PanelWindow : ToolWindowPane
 {
     public PanelWindow() : base(null)
     {
-        Caption = "DevFactory";
+        Caption = "Patogramer";
         Content = Panel = new PanelControl();
     }
 

@@ -6,6 +6,9 @@ using Newtonsoft.Json.Linq;
 
 namespace DevFactory.Core;
 
+/// <summary>A step of the agent's plan. <paramref name="Status"/>: pending, doing or done.</summary>
+public sealed record PlanStep(string Text, string Status);
+
 public sealed record FileChange(string Path, string Action, int Added, int Removed);
 
 /// <summary>One message of the chat, as the panel draws it and as it is saved. Each kind uses some of the fields.</summary>
@@ -19,7 +22,7 @@ public sealed class Entry
     /// <summary>user or assistant</summary>
     public string Role { get; set; } = "";
 
-    /// <summary>Of the assistant's: answer, proposal, review, job, check, error or note.</summary>
+    /// <summary>Of the assistant's: answer, agent, proposal, review, job, check, error or note.</summary>
     public string? Kind { get; set; }
 
     public string? Mode { get; set; }
@@ -42,6 +45,7 @@ public sealed class Entry
 
     public IReadOnlyList<Finding>? Findings { get; set; }
 
+    /// <summary>The repository of the files.</summary>
     public string? Root { get; set; }
 
     public string? Job { get; set; }
@@ -54,6 +58,12 @@ public sealed class Entry
 
     public string? Output { get; set; }
 
+    /// <summary>What the model looked at, or what the agent did.</summary>
+    public IReadOnlyList<string>? Looked { get; set; }
+
+    /// <summary>The agent's plan.</summary>
+    public IReadOnlyList<PlanStep>? Plan { get; set; }
+
     [JsonIgnore]
     public bool IsUser => Role == "user";
 
@@ -63,8 +73,8 @@ public sealed class Entry
     [JsonIgnore]
     public IReadOnlyList<FileChange> FileChanges => IsUser ? [] : Files?.Select(f => f.ToObject<FileChange>()!).ToList() ?? [];
 
-    public static Entry User(string mode, string text, IEnumerable<string>? files = null) =>
-        new() { Role = "user", Mode = mode, Text = text, Files = Names(files ?? []) };
+    public static Entry User(string mode, string text, IEnumerable<string>? files = null, string? root = null) =>
+        new() { Role = "user", Mode = mode, Text = text, Files = Names(files ?? []), Root = root };
 
     public static Entry Assistant(string kind, string? text = null) => new() { Role = "assistant", Kind = kind, Text = text };
 
@@ -152,9 +162,10 @@ public sealed class ChatHistory
     /// <summary>Newest first.</summary>
     public IReadOnlyList<ChatThread> List => threads.OrderByDescending(t => t.Updated, StringComparer.Ordinal).ToList();
 
-    public Entry Add(Entry entry)
+    /// <summary>Adds a message to a conversation: the current one, unless <paramref name="threadId"/> names another that still exists.</summary>
+    public Entry Add(Entry entry, string? threadId = null)
     {
-        var thread = Current;
+        var thread = threads.Find(t => t.Id == threadId) ?? Current;
         entry.Id = NewId();
         entry.Time = Now();
         thread.Entries.Add(entry);
@@ -174,6 +185,17 @@ public sealed class ChatHistory
     {
         threads.ForEach(t => t.Entries.RemoveAll(e => e.Id == id));
         Persist();
+    }
+
+    /// <summary>Drops a message of the open conversation and all that follows (it is going to be sent again).</summary>
+    public void RemoveFrom(string id)
+    {
+        var entries = Current.Entries;
+        if (entries.FindIndex(e => e.Id == id) is >= 0 and var at)
+        {
+            entries.RemoveRange(at, entries.Count - at);
+            Persist();
+        }
     }
 
     public Entry? Find(string id) => threads.SelectMany(t => t.Entries).FirstOrDefault(e => e.Id == id);
@@ -276,10 +298,10 @@ public sealed class ChatHistory
     /// <summary>A conversation as Markdown, to keep it or paste it in a pull request.</summary>
     public static string ToMarkdown(ChatThread thread)
     {
-        var lines = new List<string> { $"# {(thread.Title.Length > 0 ? thread.Title : T("DevFactory conversation"))}", "" };
+        var lines = new List<string> { $"# {(thread.Title.Length > 0 ? thread.Title : T("Patogramer conversation"))}", "" };
         foreach (var entry in thread.Entries)
         {
-            lines.AddRange([$"## {(entry.IsUser ? T("You") : "DevFactory")} · {LocalTime(entry.Time)}", ""]);
+            lines.AddRange([$"## {(entry.IsUser ? T("You") : "Patogramer")} · {LocalTime(entry.Time)}", ""]);
             switch (entry.Kind)
             {
                 case null:

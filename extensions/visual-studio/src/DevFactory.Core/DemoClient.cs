@@ -12,7 +12,7 @@ namespace DevFactory.Core;
 public sealed class DemoClient(int delayMs = 600, int stepMs = 1500) : IDevFactoryApi
 {
     /// <summary>Marks the comment the demo adds, so a refinement replaces it instead of adding another.</summary>
-    public const string Marker = "DevFactory demo";
+    public const string Marker = "Patogramer demo";
 
     private static readonly (string Start, string End, string Extensions)[] Comments =
     [
@@ -33,7 +33,8 @@ public sealed class DemoClient(int delayMs = 600, int stepMs = 1500) : IDevFacto
     public string BaseUrl => "demo://devfactory/";
 
     public Task<ServerInfo> InfoAsync(CancellationToken ct) =>
-        Task.FromResult(new ServerInfo("DevFactory", "demo", "demo", true, Kinds.All, null, ["ask_stream"]));
+        Task.FromResult(new ServerInfo(
+            "DevFactory", "demo", "demo", "demo", true, Kinds.All, Features: ["ask_stream", "project_guide", "tools", "agent"], McpAllowed: ["*"]));
 
     public Task<WhoAmI> WhoAmIAsync(CancellationToken ct) => Task.FromResult(new WhoAmI(T("demo"), "demo", "demo", null));
 
@@ -52,12 +53,20 @@ public sealed class DemoClient(int delayMs = 600, int stepMs = 1500) : IDevFacto
                 return new AskResponse(Git.DemoPullRequest(diff, File(Git.CommitsFile) ?? ""), 0);
             }
         }
-        return new AskResponse(T("**Demo mode.** This answer is always the same: DevFactory is not connected to a server, so no model has read your code.\n\nWhat you can try:\n\n- **Edit**, **Tests**, **Fix**, **Refactor** and **Document** propose a comment in the open file (above the selection, if there is one). It appears in the file as a green line, with Keep and Discard above it; or write another message to refine it.\n- **Review changes** gives an example finding on your first uncommitted change.\n- **Full task** shows simulated progress and gives you a small zip.\n\nTo use the real agents, turn off demo mode and connect to your DevFactory server."), 0);
+        return new AskResponse(T("**Demo mode.** This answer is always the same: Patogramer is not connected to a server, so no model has read your code.\n\nWhat you can try:\n\n- **Edit**, **Tests**, **Fix**, **Refactor** and **Document** propose a comment in the open file (above the selection, if there is one). It appears in the file as a green line, with Keep and Discard above it; or write another message to refine it.\n- **Review changes** gives an example finding on your first uncommitted change.\n- **Full task** shows simulated progress and gives you a small zip.\n\nTo use the real agents, turn off demo mode and connect to your DevFactory server."), 0);
     }
 
     /// <summary>The same answer as AskAsync, a few words at a time, as a model would write it.</summary>
     public async Task<AskResponse> AskStreamAsync(AskRequest request, Action<string> onText, CancellationToken ct)
     {
+        if (request.Tools?.Contains("search_code") == true && request.Steps is not { Count: > 0 })
+        {
+            // A real search, of the longest word, to show what the model can do by itself.
+            await Task.Delay(delayMs / 2, ct);
+            var words = Regex.Matches(ContextText.Without(request.Question), @"[\p{L}\p{N}_]+").Cast<Match>().Select(m => m.Value).ToList();
+            var query = words.OrderByDescending(w => w.Length).FirstOrDefault() ?? "TODO";
+            return new AskResponse("", 0, [new ToolCall("demo-1", "search_code", new JObject { ["query"] = query })]);
+        }
         var response = await AskAsync(request, ct);
         foreach (Match piece in Regex.Matches(response.Answer, @"\S+\s*|\s+"))
         {
@@ -68,6 +77,45 @@ public sealed class DemoClient(int delayMs = 600, int stepMs = 1500) : IDevFacto
             onText(piece.Value);
         }
         return response;
+    }
+
+    /// <summary>A small task: a plan, a change and a command, all of them real, to see how the agent works and asks.</summary>
+    public async Task<AskResponse> AgentStreamAsync(AgentRequest request, Action<string> onText, CancellationToken ct)
+    {
+        await Task.Delay(delayMs, ct);
+        var done = request.Steps?.Count ?? 0;
+        string[] steps = [T("Look at the project"), T("Change a file"), T("Try it")];
+        (string, JObject) Plan(int doing) => ("update_plan", new JObject
+        {
+            ["steps"] = new JArray(steps.Select((text, i) => new JObject { ["text"] = text, ["status"] = i < doing ? "done" : i == doing ? "doing" : "pending" })),
+        });
+        var file = request.Files.FirstOrDefault(f => CommentSyntax(f.Path) is not null);
+        var path = file?.Path ?? "patogramer-demo.md";
+        var content = file is null
+            ? $"# {Marker}\n\n{T("example proposal, no model was used")}\n"
+            : AddComment(path, file.Content, ContextText.Without(request.Question), "edit");
+        (string Name, JObject Arguments)[][] script =
+        [
+            [Plan(0), ("list_files", new JObject())],
+            [Plan(1), ("write_file", new JObject { ["path"] = path, ["content"] = content })],
+            [Plan(2), ("run_command", new JObject { ["command"] = "git status --short", ["reason"] = T("To see what changed") })],
+            [Plan(3)],
+        ];
+        if (request.Last != true && done < script.Length)
+        {
+            return new AskResponse("", 0, script[done].Select((c, i) => new ToolCall($"demo-{done}-{i}", c.Name, c.Arguments)).ToList());
+        }
+        var answer = T("**Demo mode**: no model was used. I made a plan, wrote an example comment in `{0}` and ran a command, all in a separate copy of your project. With a real model, this is where it works until your task is done.", path);
+        onText(answer);
+        return new AskResponse(answer, 0);
+    }
+
+    /// <summary>What the notes look like, with the names of the files and nothing else.</summary>
+    public async Task<GuidePart> WriteGuideAsync(GuideRequest request, CancellationToken ct)
+    {
+        await Task.Delay(delayMs / 2, ct);
+        var files = string.Join("\n", request.Files.Select(f => $"- `{f.Path}`"));
+        return new GuidePart($"{T("**Demo mode**: no model read these files. The real notes explain what each one does and how they work together.")}\n\n## Files\n\n{files}", 0);
     }
 
     public async Task<Proposal> ProposeAsync(ProposeRequest request, CancellationToken ct)
@@ -137,7 +185,7 @@ public sealed class DemoClient(int delayMs = 600, int stepMs = 1500) : IDevFacto
         using (var zip = new ZipArchive(bytes, ZipArchiveMode.Create, leaveOpen: true))
         {
             using var writer = new StreamWriter(zip.CreateEntry("README.txt").Open(), new UTF8Encoding(false));
-            writer.Write(T("DevFactory demo mode\n\nThis is an example result: no code was generated.\nTask: {0}\n", jobs.TryGetValue(id, out var job) ? job.Prompt : id));
+            writer.Write(T("Patogramer demo mode\n\nThis is an example result: no code was generated.\nTask: {0}\n", jobs.TryGetValue(id, out var job) ? job.Prompt : id));
         }
         return Task.FromResult(bytes.ToArray());
     }

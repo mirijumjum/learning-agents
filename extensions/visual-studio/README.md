@@ -1,14 +1,15 @@
-# DevFactory for Visual Studio
+# Patogramer for Visual Studio
 
 *[Versión en español](README.es.md)*
 
-A coding assistant inside Visual Studio 2022 (17.9+) that uses your own models on **vLLM**, or
-**Palantir Foundry**'s, through your team's
-DevFactory server. It is the same extension as the VS Code one: the same panel, the same modes, and the changes
-inside the file, in colors. In English and Spanish.
+A coding assistant inside Visual Studio 2022 (17.9+) that uses **Palantir**'s models, or your own served with
+**vLLM**, through your company's DevFactory server. It is the same extension as the VS Code one: the same panel, the
+same modes, and the changes inside the file, in colors. In English and Spanish.
 
 - **Ask** about your code in a chat, or without leaving the editor (Alt+I).
 - **Ask for changes** and see them inside the file: keep or discard each one.
+- **Give the agent a whole task**: it works on a copy of the project, runs the tests and fixes what fails.
+- **Let it know your project**: it searches it by itself, or reads the whole repository and writes a guide.
 - **Generate tests, fix bugs, refactor and document**, from the panel, the right click or the lightbulb.
 - **Review** your uncommitted changes, and write commit messages and pull request descriptions.
 - **Try it without a server** in demo mode: click **Try demo mode** in the panel.
@@ -42,7 +43,7 @@ with F5, install the **Visual Studio extension development** workload and open `
 The panel's page (`panel.js` and `panel.css`) is the one in `extensions/vscode/media`: a change there reaches both
 extensions.
 
-One test runs against a real server. Start it with `.\dev.ps1 serve` and, in another window:
+Two tests run against a real server in demo mode. Start it with `.\dev.ps1 serve` and, in another window:
 
 ```powershell
 $env:DEVFACTORY_TEST_SERVER = "http://127.0.0.1:8080"; .\dev.ps1 test visual-studio

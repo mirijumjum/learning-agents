@@ -47,6 +47,7 @@ internal static class Commands
         Add(0x101, () => T("Ask here, in the editor"), Do(() => InlineChat.Open(package)));
         Add(0x102, () => T("Ask about this code"), Open("ask"));
         Add(0x103, () => T("Explain this code"), Open("ask", true, () => T("Explain what this code does, step by step, and point out possible problems.")));
+        Add(0x10E, () => T("Give the agent a task"), Open("agent"));
         Add(0x104, () => T("Propose a change"), Open("edit"));
         Add(0x105, () => T("Generate tests"), Open("tests", true));
         Add(0x106, () => T("Fix a bug"), Open("fix"));
@@ -71,6 +72,7 @@ internal static class Commands
         Add(0x113, () => T("Go to the previous proposed change"), () => previews.MoveAsync(-1), Blocks);
         Add(0x114, () => T("Keep all the changes in this file"), () => Whole(true), Blocks);
         Add(0x115, () => T("Discard all the changes in this file"), () => Whole(false), Blocks);
+        Add(0x117, () => T("Go to the next file with changes to decide"), () => previews.NextFileAsync(), Blocks);
         Add(0x116, () => T("Switch between reviewing every change and accepting everything"), Do(controller.ToggleAutoAccept));
         Add(0x120, () => T("Run the project check (tests or build)"), async () =>
         {
@@ -87,6 +89,9 @@ internal static class Commands
             await package.ShowPanelAsync();
             await controller.PullRequestAsync();
         });
+        Add(0x123, () => T("Read the whole repository (project guide)…"), controller.LearnProjectAsync);
+        Add(0x124, () => T("Open the project notes"), controller.OpenNotesAsync);
+        Add(0x125, () => T("Forget what the agent may do in this project"), Do(controller.ForgetPermissions));
         Add(0x130, () => T("New conversation"), () => Then(controller.NewConversationAsync));
         Add(0x131, () => T("Conversations…"), controller.PickConversationAsync);
         Add(0x132, () => T("Search the conversations…"), controller.SearchHistoryAsync);
@@ -95,11 +100,11 @@ internal static class Commands
         Add(0x135, () => T("Delete every conversation"), controller.ClearHistoryAsync);
         Add(0x140, () => T("Connect to the server"), () => Then(() => controller.Connection.ConnectAsync()));
         Add(0x141, () => T("Turn demo mode on or off"), Do(controller.ToggleDemo));
-        Add(0x142, () => T("Sign in to Foundry"), () => controller.GuardAsync(controller.Connection.SignInAsync));
-        Add(0x143, () => T("Sign out of Foundry"), Do(controller.Connection.SignOut));
+        Add(0x142, () => T("Sign in with your company account"), () => controller.GuardAsync(controller.Connection.SignInAsync));
+        Add(0x143, () => T("Sign out"), Do(controller.Connection.SignOut));
         Add(0x144, () => T("Save the API token (service mode)"), () => controller.GuardAsync(controller.Connection.SetApiTokenAsync));
         Add(0x145, () => T("Settings…"), Do(package.Ide.OpenSettings));
-        Add(0x150, () => T("DevFactory: add to context"), () => Then(Do(() => controller.Context.Add(SelectedFiles(package)))));
+        Add(0x150, () => T("Patogramer: add to context"), () => Then(Do(() => controller.Context.Add(SelectedFiles(package)))));
     }
 
     /// <summary>The files selected in the Solution Explorer (or the one of the document tab).</summary>

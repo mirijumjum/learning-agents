@@ -24,7 +24,7 @@ public sealed class GitWriter(Controller host)
             }
             var client = await host.Connection.EnsureAsync();
             var message = Git.CleanAnswer((await client.AskAsync(new AskRequest(Git.CommitPrompt, [new SourceFile(Git.DiffFile, diff)]), ct)).Answer);
-            host.History.Add(Entry.Assistant("answer", $"{(staged ? T("For the staged changes:") : T("For all the uncommitted changes:"))}\n\n```\n{message}\n```"));
+            host.Reply(Entry.Assistant("answer", $"{(staged ? T("For the staged changes:") : T("For all the uncommitted changes:"))}\n\n```\n{message}\n```"));
             host.Ide.Copy(message);
             host.Ide.ShowGitChanges();
             host.Say(T("The message is copied: paste it in Git Changes, review it and commit."));
@@ -44,7 +44,7 @@ public sealed class GitWriter(Controller host)
             }
             var client = await host.Connection.EnsureAsync();
             var description = Git.CleanAnswer((await client.AskAsync(new AskRequest(Git.PullRequestPrompt, files), ct)).Answer);
-            host.History.Add(Entry.Assistant("answer", description));
+            host.Reply(Entry.Assistant("answer", description));
             await host.Ide.OpenMarkdownAsync("pull-request", description + "\n");
             host.Say(T("Description against {0}, in a new document: copy it into the pull request.", target));
         });

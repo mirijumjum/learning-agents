@@ -1,11 +1,13 @@
 using System.ComponentModel;
+using System.ComponentModel.Design;
+using System.Drawing.Design;
 using System.Runtime.InteropServices;
 using DevFactory.Core;
 using Microsoft.VisualStudio.Shell;
 
 namespace DevFactory.VisualStudio;
 
-/// <summary>Tools > Options > DevFactory: the same settings as in VS Code, kept in one file per Windows user.</summary>
+/// <summary>Tools > Options > Patogramer: the same settings as in VS Code, kept in one file per Windows user.</summary>
 [Guid("e1f6d6c2-7b7c-4c36-8f7e-9a40b1d53f18")]
 public sealed class OptionsPage : DialogPage
 {
@@ -19,7 +21,7 @@ public sealed class OptionsPage : DialogPage
     [TSection("Server"), TName("Demo mode"), TText("Works without a server or a model. The chat always gives the same answer and proposals add a comment to the open file. To try the extension.")]
     public bool DemoMode { get; set; }
 
-    [TSection("Server"), TName("Remember the sign-in"), TText("Remember the Foundry sign-in across restarts (kept encrypted for your Windows user).")]
+    [TSection("Server"), TName("Remember the sign-in"), TText("Remember the sign-in with your company account across restarts (kept encrypted for your Windows user).")]
     public bool RememberSignIn { get; set; }
 
     [TSection("Server"), TName("Documentation languages"), TText("Languages the documentation of full tasks is translated into, separated by commas.")]
@@ -38,13 +40,33 @@ public sealed class OptionsPage : DialogPage
     [TSection("Context"), TName("Include related files"), TText("Also send the files the code around the cursor uses, up to 4.")]
     public bool IncludeRelatedFiles { get; set; }
 
+    [TSection("Context"), TName("Send the project guide"), TText("Send with each message what Patogramer knows about the whole project, once it has read the repository (its .patogramer folder).")]
+    public bool IncludeProjectGuide { get; set; }
+
+    [TSection("Context"), TName("Let the model explore the project"), TText("The model may search and read the project's files by itself. Files that may hold secrets are never read.")]
+    public bool ExploreProject { get; set; }
+
+    [TSection("Agent"), TName("Agent: permissions"), TText("ask: you say yes or no to each change, command and external tool. auto: it works on its own in a separate copy of the project, refuses commands that look risky and writes the result into your files if the check passes. Commands run with your user: use it only with projects you trust.")]
+    [TypeConverter(typeof(AutonomyConverter))]
+    public string AgentPermissions { get; set; } = "";
+
+    [TSection("Agent"), TName("Agent: most steps"), TText("The most steps the agent may take in one task.")]
+    public int AgentMaxRounds { get; set; }
+
+    [TSection("Agent"), TName("Agent: most tokens"), TText("The most tokens the agent may use in one task. It is stopped after the step that goes over it.")]
+    public int AgentMaxTokens { get; set; }
+
+    [TSection("Agent"), TName("Agent: MCP servers"), TText("MCP servers whose tools the agent may use, by name, as JSON: {\"issues\": {\"command\": \"npx\", \"args\": [\"-y\", \"some-server\"], \"env\": {\"TOKEN\": \"${env:MY_TOKEN}\"}}, \"docs\": {\"url\": \"https://...\"}}. Write secrets as ${env:NAME}, not here.")]
+    [Editor(typeof(MultilineStringEditor), typeof(UITypeEditor))]
+    public string McpServers { get; set; } = "";
+
     [TSection("Check"), TName("Check command"), TText("Command that checks the project after a change (for example dotnet test or npm test). Empty: found from the repository.")]
     public string CheckCommand { get; set; } = "";
 
     [TSection("Check"), TName("Check after applying"), TText("Run the check by itself once every change of a round is decided and something was accepted.")]
     public bool CheckAfterApply { get; set; }
 
-    [TSection("Panel"), TName("Language"), TText("Language of the DevFactory panel, menus and messages: en, es, or auto (Visual Studio's language).")]
+    [TSection("Panel"), TName("Language"), TText("Language of the Patogramer panel, menus and messages: en, es, or auto (Visual Studio's language).")]
     [TypeConverter(typeof(LanguageConverter))]
     public string Language { get; set; } = "";
 
@@ -54,6 +76,8 @@ public sealed class OptionsPage : DialogPage
         (ServerUrl, DemoMode, RememberSignIn, Languages) = (from.ServerUrl, from.DemoMode, from.RememberSignIn, from.Languages);
         (ProposalMode, SaveAfterApply, SendProblems, IncludeRelatedFiles) = (from.ProposalMode, from.SaveAfterApply, from.SendProblems, from.IncludeRelatedFiles);
         (CheckCommand, CheckAfterApply, Language) = (from.CheckCommand, from.CheckAfterApply, from.Language);
+        (IncludeProjectGuide, ExploreProject, McpServers) = (from.IncludeProjectGuide, from.ExploreProject, from.McpServers);
+        (AgentPermissions, AgentMaxRounds, AgentMaxTokens) = (from.AgentPermissions, from.AgentMaxRounds, from.AgentMaxTokens);
     }
 
     public override void SaveSettingsToStorage()
@@ -62,6 +86,8 @@ public sealed class OptionsPage : DialogPage
         (to.ServerUrl, to.DemoMode, to.RememberSignIn, to.Languages) = (ServerUrl, DemoMode, RememberSignIn, Languages);
         (to.ProposalMode, to.SaveAfterApply, to.SendProblems, to.IncludeRelatedFiles) = (ProposalMode, SaveAfterApply, SendProblems, IncludeRelatedFiles);
         (to.CheckCommand, to.CheckAfterApply, to.Language) = (CheckCommand, CheckAfterApply, Language);
+        (to.IncludeProjectGuide, to.ExploreProject, to.McpServers) = (IncludeProjectGuide, ExploreProject, McpServers);
+        (to.AgentPermissions, to.AgentMaxRounds, to.AgentMaxTokens) = (AgentPermissions, AgentMaxRounds, AgentMaxTokens);
         to.Save();
     }
 
@@ -97,6 +123,8 @@ public sealed class OptionsPage : DialogPage
     }
 
     private sealed class ModeConverter() : Choices("review", "auto", "diff");
+
+    private sealed class AutonomyConverter() : Choices("ask", "auto");
 
     private sealed class LanguageConverter() : Choices("auto", "en", "es");
 }

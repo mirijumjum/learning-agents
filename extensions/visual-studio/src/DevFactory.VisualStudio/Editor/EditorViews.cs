@@ -26,6 +26,14 @@ internal sealed class EditorViews : IWpfTextViewCreationListener
 
     public static event Action<string>? Closed;
 
+    public static event Action<string>? Saved;
+
+    /// <summary>The open files with changes that are not saved.</summary>
+    public static IReadOnlyList<SourceFile> Unsaved() => open
+        .Select(v => v.TextDataModel.DocumentBuffer).Distinct()
+        .Where(b => PathOf(b) is not null && b.Properties.GetProperty<ITextDocument>(typeof(ITextDocument)).IsDirty)
+        .Select(b => new SourceFile(PathOf(b)!, b.CurrentSnapshot.GetText())).ToList();
+
     public static IWpfTextView? Last => last;
 
     public void TextViewCreated(IWpfTextView view)
@@ -101,6 +109,13 @@ internal sealed class EditorViews : IWpfTextViewCreationListener
         };
         if (Documents.TryGetTextDocument(buffer, out var document))
         {
+            document.FileActionOccurred += (_, e) =>
+            {
+                if ((e.FileActionType & FileActionTypes.ContentSavedToDisk) != 0)
+                {
+                    Saved?.Invoke(e.FilePath);
+                }
+            };
             void OnDisposed(object sender, TextDocumentEventArgs e)
             {
                 if (e.TextDocument == document)

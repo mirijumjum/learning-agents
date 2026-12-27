@@ -9,7 +9,7 @@ using Microsoft.VisualStudio.Utilities;
 
 namespace DevFactory.VisualStudio;
 
-/// <summary>"DevFactory: fix …" and "explain …" in the lightbulb of every line with an error or a warning.</summary>
+/// <summary>"Patogramer: fix …" and "explain …" in the lightbulb of every line with an error or a warning.</summary>
 [Export(typeof(ISuggestedActionsSourceProvider))]
 [Name("DevFactory.Lightbulb")]
 [ContentType("text")]
@@ -45,7 +45,7 @@ internal sealed class LightbulbProvider : ISuggestedActionsSourceProvider
         public IEnumerable<SuggestedActionSet> GetSuggestedActions(ISuggestedActionCategorySet categories, SnapshotSpan range, CancellationToken cancellationToken)
         {
             var actions = Problems(range).SelectMany(p => new[] { new Action(p, explain: false), new Action(p, explain: true) }).ToList();
-            return actions.Count == 0 ? [] : [new SuggestedActionSet(PredefinedSuggestedActionCategoryNames.ErrorFix, actions, "DevFactory", SuggestedActionSetPriority.Low)];
+            return actions.Count == 0 ? [] : [new SuggestedActionSet(PredefinedSuggestedActionCategoryNames.ErrorFix, actions, "Patogramer", SuggestedActionSetPriority.Low)];
         }
 
         public bool TryGetTelemetryId(out Guid telemetryId)
@@ -61,7 +61,7 @@ internal sealed class LightbulbProvider : ISuggestedActionsSourceProvider
 
     private sealed class Action(Problem problem, bool explain) : ISuggestedAction
     {
-        public string DisplayText => explain ? T("DevFactory: explain “{0}”", Short(problem.Message)) : T("DevFactory: fix “{0}”", Short(problem.Message));
+        public string DisplayText => explain ? T("Patogramer: explain “{0}”", Short(problem.Message)) : T("Patogramer: fix “{0}”", Short(problem.Message));
 
         public bool HasActionSets => false;
 

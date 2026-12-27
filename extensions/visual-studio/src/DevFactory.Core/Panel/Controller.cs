@@ -3,18 +3,44 @@ using Newtonsoft.Json.Linq;
 
 namespace DevFactory.Core;
 
+public sealed record PromptOption(string Value, string Label);
+
+/// <summary>Something the developer has to answer in the chat before the work goes on. They can also write something.</summary>
+/// <param name="Kind">permission or question</param>
+/// <param name="Detail">The command or the change, exactly.</param>
+/// <param name="Diff">The detail is a diff.</param>
+public sealed record Prompt(
+    string Kind, string Title, IReadOnlyList<PromptOption> Options, string? Reason = null, string? Detail = null, bool Diff = false, string? Warning = null, bool Input = true);
+
+public sealed record PromptReply(string Value, string Text);
+
 /// <summary>
 /// Everything the panel shows, and every action it offers. The parts live in their own classes. It runs on one
 /// thread (Visual Studio's main thread): nothing here uses ConfigureAwait(false).
 /// </summary>
 public sealed class Controller : IDisposable
 {
+    private const string UnattendedKey = "unattendedAgreed";
     private readonly string dataFolder;
     private readonly RoundSnapshots snapshots;
     private readonly GitWriter git;
     private readonly Conversations conversations;
     private readonly Jobs jobs;
-    private (string Label, CancellationTokenSource Stop)? busy;
+    private readonly GuideReader guide;
+    private readonly Agent agent;
+
+    /// <summary>The messages sent since Visual Studio opened, as they were written, to send them again.</summary>
+    private readonly Dictionary<string, (string Mode, string Text, (string Text, string Label)? Extra)> sent = [];
+
+    /// <summary>The files named in each message, found once per message sent (looking for them reads the disk).</summary>
+    private readonly Dictionary<string, IReadOnlyList<string>> links = [];
+
+    /// <summary>What the running task needs to know from the developer.</summary>
+    private (string Id, Prompt Prompt, TaskCompletionSource<PromptReply> Reply)? asking;
+
+    /// <summary>The model may look at the project by itself.</summary>
+    private bool explore;
+    private Running? busy;
     private string mode = "ask";
     private string status = "";
     private string error = "";
@@ -42,17 +68,21 @@ public sealed class Controller : IDisposable
         Ide = ide;
         Settings = settings;
         this.dataFolder = dataFolder ?? Files.DataFolder;
+        Memory = new Memory(Path.Combine(this.dataFolder, "memory.json"));
         Tokens = new ApiTokenStore(Path.Combine(this.dataFolder, "api-token.bin"));
         History = LoadHistory();
         Context = new ContextFiles(this);
         Connection = new Connection(this);
-        Previews = new InlinePreviews(ide) { SaveAfter = () => Settings.SaveAfterApply };
+        Previews = new InlinePreviews(ide) { SaveAfter = () => Settings.SaveAfterApply, Progress = () => (Changes.Count(c => c.Status != ChangeStatus.Pending), Changes.Count) };
         Previews.Changed += _ => Notify();
         Previews.Settled += OnSettled;
         snapshots = new RoundSnapshots(ide);
         git = new GitWriter(this);
         conversations = new Conversations(this);
         jobs = new Jobs(this);
+        guide = new GuideReader(this);
+        agent = new Agent(this);
+        explore = settings.ExploreProject;
         connectedTo = ConnectionKey();
         settings.Saved += OnSettingsSaved;
     }
@@ -66,6 +96,8 @@ public sealed class Controller : IDisposable
 
     public ApiTokenStore Tokens { get; }
 
+    public Memory Memory { get; }
+
     public ChatHistory History { get; private set; }
 
     public ContextFiles Context { get; }
@@ -77,6 +109,9 @@ public sealed class Controller : IDisposable
     public bool IsDemo => Connection.Demo;
 
     public bool IsBusy => busy is not null;
+
+    /// <summary>The running task waits for an answer in the chat.</summary>
+    public bool IsAsking => asking is not null;
 
     public string Mode => mode;
 
@@ -101,12 +136,18 @@ public sealed class Controller : IDisposable
     /// <summary>The line under the message box.</summary>
     public void Say(string text) => status = text;
 
-    public void TellBusy() => _ = Ide.NoticeAsync(T("DevFactory is already working: wait or press Cancel."));
+    public void TellBusy() => _ = Ide.NoticeAsync(T("Patogramer is already working: wait or press Cancel."));
 
-    public string SessionPath(string foundryUrl) => Path.Combine(dataFolder, Path.GetFileName(FoundrySession.DefaultStorePath(foundryUrl)));
+    public string SessionPath(string issuer) => Path.Combine(dataFolder, Path.GetFileName(SignInSession.DefaultStorePath(issuer)));
 
-    /// <summary>Runs an action with the panel's "working" state, a Cancel button and errors shown in the chat.</summary>
-    public async Task WithBusyAsync(string label, Func<CancellationToken, Task> action)
+    /// <summary>Adds a message to the conversation the running action belongs to, even if another is open now.</summary>
+    public Entry Reply(Entry entry) => busy is { } running ? running.History.Add(entry, running.Thread) : History.Add(entry);
+
+    /// <summary>
+    /// Runs an action with the panel's "working" state, a Cancel button and errors shown in the chat. What it replies
+    /// goes to <paramref name="thread"/> (the open conversation by default), even if another is opened meanwhile.
+    /// </summary>
+    public async Task WithBusyAsync(string label, Func<CancellationToken, Task> action, string? thread = null)
     {
         if (busy is not null)
         {
@@ -114,10 +155,9 @@ public sealed class Controller : IDisposable
             return;
         }
         using var stop = new CancellationTokenSource();
-        busy = (label, stop);
+        var running = busy = new Running(label, stop, History, thread ?? History.Current.Id);
         error = "";
         status = "";
-        var history = History; // the solution may be closed meanwhile
         Notify();
         try
         {
@@ -125,20 +165,67 @@ public sealed class Controller : IDisposable
         }
         catch (Exception) when (stop.IsCancellationRequested)
         {
-            history.Add(Entry.Note(T("Cancelled.")));
+            Reply(Entry.Note(T("Cancelled.")));
         }
         catch (Exception ex)
         {
-            history.Add(Entry.Assistant("error", ex.Message));
-            if (ex is ApiException { NeedsSignIn: true })
-            {
-                Connection.SignInExpired(ex.Message);
-            }
+            TellFailure(ex);
         }
         finally
         {
             busy = null;
             Notify();
+            conversations.AnnounceReply(running.History, running.Thread);
+        }
+    }
+
+    private void TellFailure(Exception ex)
+    {
+        Reply(Entry.Assistant("error", ex.Message));
+        if (ex is ApiException { NeedsSignIn: true })
+        {
+            Connection.SignInExpired(ex.Message);
+        }
+    }
+
+    /// <summary>Asks in the chat and waits for the answer; if the panel is not on screen, a notice says so. Cancelling the task cancels it.</summary>
+    public async Task<PromptReply> PromptAsync(Prompt prompt, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        var reply = new TaskCompletionSource<PromptReply>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var cancelling = ct.Register(() => reply.TrySetCanceled());
+        asking = (Guid.NewGuid().ToString("N"), prompt, reply);
+        Notify();
+        if (!Ide.PanelVisible)
+        {
+            OfferPanel(prompt);
+        }
+        try
+        {
+            return await reply.Task;
+        }
+        finally
+        {
+            asking = null;
+            Notify();
+        }
+    }
+
+    private async void OfferPanel(Prompt prompt)
+    {
+        if (await Ide.NoticeAsync(T("Patogramer needs your answer: {0}", prompt.Title), T("Open")))
+        {
+            Ide.ShowPanel();
+        }
+    }
+
+    /// <summary>The answer to what is being asked. <paramref name="value"/>: the option chosen, if any.</summary>
+    public void Answer(string id, string value, string text)
+    {
+        if (asking is { } question && question.Id == id)
+        {
+            text = text.Trim();
+            question.Reply.TrySetResult(new PromptReply(value, text.Length > 4000 ? text.Substring(0, 4000) : text));
         }
     }
 
@@ -188,11 +275,68 @@ public sealed class Controller : IDisposable
         Settings.ProposalMode = ClientSettings.CleanMode(value);
         status = Settings.ProposalMode switch
         {
-            "auto" => T("Changes will be accepted automatically (Ctrl+Z undoes them)."),
-            "review" => T("You will review every change in the file."),
+            "auto" => T("Auto: changes are written at once (Ctrl+Z undoes them). Sensitive files wait for you."),
+            "review" => T("Human in the loop: you decide every change in the file."),
             _ => T("Changes will only be shown as a diff."),
         };
         Settings.Save();
+    }
+
+    /// <summary>Whether the agent asks for permission for each thing, or works without asking.</summary>
+    public async Task SetAgentPermissionsAsync(string value)
+    {
+        value = ClientSettings.CleanAutonomy(value);
+        if (value == "auto" && !Memory.Get<bool>(UnattendedKey))
+        {
+            if (!await Ide.ConfirmAsync(
+                T("Let the agent work without asking you?"),
+                T("The agent will change files, run commands and use your MCP servers by itself, and write the result into your files if the project's check passes.\n\nIt works in a separate copy, and commands that look risky (publishing, deleting outside the copy, downloading...) are refused. But that is a help, not a wall: a command runs with your user and can do what you can. Use it only with projects and models you trust."),
+                T("Work without asking")))
+            {
+                Notify(); // the panel goes back to what it was
+                return;
+            }
+            Memory.Set(UnattendedKey, true);
+        }
+        Settings.AgentPermissions = value;
+        status = value == "auto"
+            ? T("Without asking: the agent works on its own and writes the result if the check passes. Sensitive files wait for you.")
+            : T("Asking: the agent needs your yes for each change and command, and you decide on the result.");
+        Settings.Save();
+    }
+
+    public void ForgetPermissions()
+    {
+        if (Context.AnyRoot is { } root)
+        {
+            agent.ForgetPermissions(root);
+        }
+        _ = Ide.NoticeAsync(T("Patogramer will ask again for everything in this project."));
+    }
+
+    /// <summary>Opens what the agent wrote down about the project, to read or change it.</summary>
+    public Task OpenNotesAsync() => GuardAsync(() =>
+    {
+        var root = Context.AnyRoot ?? throw new InvalidOperationException(T("Open a folder or a file of the repository first."));
+        return Ide.ShowAsync(ProjectNotes.EnsureFile(root), null, focus: true);
+    });
+
+    /// <summary>Reads the whole repository, after saying what it takes, so every later answer knows the project.</summary>
+    public async Task LearnProjectAsync()
+    {
+        try
+        {
+            await guide.LearnAsync();
+        }
+        catch (ApiException ex) when (ex.NeedsSignIn && Connection.Info?.SignIn is not null)
+        {
+            Connection.SignInExpired(ex.Message);
+        }
+        catch (Exception ex)
+        {
+            _ = Ide.NoticeAsync($"Patogramer: {ex.Message}", warning: true);
+        }
+        Notify();
     }
 
     public void ToggleAutoAccept() => SetProposalMode(Settings.ProposalMode == "auto" ? "review" : "auto");
@@ -262,7 +406,10 @@ public sealed class Controller : IDisposable
             return;
         }
         string[] label = extra is { } attached ? [attached.Label] : [];
+        var earlier = History.All.ToList();
         var message = History.Add(Entry.User(current.Id, input.Length > 0 ? input : current.Texts.Label, current.SendsFiles ? [.. Context.Names(), .. label] : []));
+        links.Clear(); // files may have come and gone
+        sent[message.Id] = (current.Id, input, extra);
         await WithBusyAsync(current.Texts.Working, async ct =>
         {
             var client = await Connection.EnsureAsync();
@@ -276,46 +423,205 @@ public sealed class Controller : IDisposable
                 await jobs.StartAsync(client, input, ct);
                 return;
             }
-            var context = await Context.ReadAsync(ct);
+            var noneIsFine = Explores || current.Id == "agent" ? input.Length > 0 : current.Id == "ask" && guide.Ready;
+            var context = await Context.ReadAsync(ct, noneIsFine);
             ct.ThrowIfCancellationRequested();
-            message.Files = Entry.Names([.. context.Files.Select(f => f.Path), .. label]);
-            var request = ContextText.With(input, [ContextText.OpenFile(context.Active), extra?.Text ?? "", .. Context.Extras(context.Problems)]);
-            if (current.Kind is null)
+            var names = context.Files.Select(f => f.Path).ToList();
+            message.Root = context.Root;
+            message.Files = Entry.Names([.. names, .. label]);
+            List<string> extras = [ContextText.OpenFile(context.Active), extra?.Text ?? "", .. Context.Extras(context.Problems)];
+            if (extra is null)
             {
-                await AnswerAsync(client, new AskRequest(request, context.Files, context.Selection), ct);
+                // One that brings its own (the answer to apply, the output to fix) is about that and nothing else.
+                extras.Add(ContextText.Conversation(earlier, ContextText.MaxText - ContextText.With(input, extras).Length, talkOnly: current.Id != "ask"));
+            }
+            var request = ContextText.With(input, extras);
+            var known = string.Join("\n\n", new[] { ProjectNotes.Read(context.Root), await guide.TextForAsync(context.Root, input, names) }.Where(t => t.Length > 0));
+            var about = known.Length > 0 ? known : null;
+            if (current.Id == "ask")
+            {
+                await AnswerAsync(client, new AskRequest(request, context.Files, context.Selection, about), context, ct);
+            }
+            else if (current.Id == "agent")
+            {
+                await WorkAsync(client, input, request, context, about, ct);
             }
             else
             {
-                await ProposeAsync(client, current.Kind, input, request, context, ct);
+                await ProposeAsync(client, current.Kind!, input, request, context, about, ct);
             }
         });
         await FlushCheckAsync();
     }
 
+    /// <summary>The message that failed or was cancelled at the end of the chat, if it can be sent again.</summary>
+    private string? FailedMessage()
+    {
+        var all = History.All;
+        if (all.Count < 2 || all[all.Count - 1].Kind is not ("error" or "note"))
+        {
+            return null;
+        }
+        // Before it, at most the piece of the answer that had arrived.
+        var at = all[all.Count - 2].Kind == "answer" ? all.Count - 3 : all.Count - 2;
+        return at >= 0 && all[at].IsUser && sent.ContainsKey(all[at].Id) ? all[at].Id : null;
+    }
+
+    /// <summary>Sends again the message that failed or was cancelled, in place of it.</summary>
+    public async Task RetryAsync()
+    {
+        if (busy is not null || FailedMessage() is not { } id)
+        {
+            return;
+        }
+        var message = sent[id];
+        sent.Remove(id);
+        History.RemoveFrom(id);
+        SetMode(message.Mode);
+        await RunAsync(message.Text, message.Extra);
+    }
+
+    /// <summary>The repository and the attached files of the message an entry belongs to, to look up the files it names.</summary>
+    private (string Root, IReadOnlyList<string> Known, Func<string, bool> Exists)? FilesOf(Entry entry)
+    {
+        var question = History.All.TakeWhile(e => e != entry).Append(entry).LastOrDefault(e => e.IsUser);
+        if (((entry.Kind == "review" ? entry.Root : null) ?? question?.Root ?? Context.AnyRoot) is not { } root)
+        {
+            return null;
+        }
+        return (root, question?.FileNames ?? [], relative =>
+        {
+            try
+            {
+                return File.Exists(Workspace.ToFull(root, relative));
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or NotSupportedException or IOException or UnauthorizedAccessException)
+            {
+                return false; // not a file of the repository
+            }
+        });
+    }
+
+    /// <summary>The names in a message that open a file.</summary>
+    private IReadOnlyList<string> LinksOf(Entry entry)
+    {
+        if (links.TryGetValue(entry.Id, out var known))
+        {
+            return known;
+        }
+        var text = entry.Kind is "answer" or "agent" ? entry.Text : entry.Kind is "proposal" or "review" ? entry.Summary : null;
+        var names = entry.FileNames;
+        IReadOnlyList<string> found = [];
+        if ((names.Count > 0 || !string.IsNullOrEmpty(text)) && FilesOf(entry) is var (_, sentFiles, exists))
+        {
+            found = names.Count > 0 ? names.Where(exists).ToList() : Links.Find(text!, sentFiles, exists);
+        }
+        return links[entry.Id] = found;
+    }
+
+    /// <summary>Opens a file named in a message, at its line.</summary>
+    public async Task OpenLinkAsync(string entryId, string text)
+    {
+        if (History.All.FirstOrDefault(e => e.Id == entryId) is { } entry && FilesOf(entry) is var (root, known, exists))
+        {
+            await GuardAsync(() =>
+            {
+                var link = Links.Resolve(text, known, exists) ?? throw new InvalidOperationException(T("{0} is no longer there.", text));
+                return Ide.ShowAsync(Workspace.ToFull(root, link.Path), link.Line - 1, focus: true);
+            });
+        }
+    }
+
+    /// <summary>The question an answer replies to, if the answer can be turned into a change.</summary>
+    private Entry? QuestionOf(string answerId)
+    {
+        var all = History.All;
+        for (var i = 1; i < all.Count; i++)
+        {
+            if (all[i].Id == answerId)
+            {
+                return all[i - 1] is { IsUser: true, Mode: "ask" } question ? question : null;
+            }
+        }
+        return null;
+    }
+
+    /// <summary>Proposes in the file the change an answer describes.</summary>
+    public async Task DoItAsync(string answerId)
+    {
+        if (busy is not null || QuestionOf(answerId) is not { } question || History.Find(answerId) is not { Kind: "answer", Text: { } answer })
+        {
+            return;
+        }
+        // Back to the file the question was about, if another one is open now.
+        if (question.FileNames.FirstOrDefault() is { } asked && Context.ActiveFile()?.Relative != asked && FilesOf(question) is var (root, _, exists) && exists(asked))
+        {
+            await GuardAsync(() => Ide.ShowAsync(Workspace.ToFull(root, asked), null, focus: false));
+            Context.IncludeActive = true;
+        }
+        SetMode("edit");
+        await RunAsync(T("Make the change from your answer in the file."), (ContextText.FromAnswer(question.Text ?? "", answer), T("your answer")));
+    }
+
+    /// <summary>The buttons of the welcome.</summary>
+    private async Task StarterAsync(string action)
+    {
+        if (action == "explain")
+        {
+            SetMode("ask");
+            await RunAsync(T("Explain what this code does, step by step, and point out possible problems."));
+        }
+        else if (action is "tests" or "review")
+        {
+            SetMode(action);
+            await RunAsync("");
+        }
+    }
+
+    /// <summary>The server can pass on what the model wants to look at.</summary>
+    private bool CanExplore => Connection.Streams && Connection.Info?.Can("tools") == true;
+
+    /// <summary>...and the developer lets it.</summary>
+    private bool Explores => explore && CanExplore;
+
+    private ToolSet? Tools(string root, IReadOnlyList<SourceFile> known, Action<ToolCall> onCall) =>
+        Explores ? ProjectTools.Create(Ide, root, Connection.Info?.ToolChars ?? 60_000, known, onCall) : null;
+
     /// <summary>Answers a question; with a server that streams, the answer appears as it is written.</summary>
-    private async Task AnswerAsync(IDevFactoryApi client, AskRequest request, CancellationToken ct)
+    private async Task AnswerAsync(IDevFactoryApi client, AskRequest request, ReadContext context, CancellationToken ct)
     {
         if (!Connection.Streams)
         {
             var whole = await client.AskAsync(request, ct);
-            History.Add(Entry.Assistant("answer", whole.Answer));
-            status = T("{0} tokens.", whole.Tokens);
+            Reply(Entry.Assistant("answer", whole.Answer));
+            status = IsDemo ? "" : T("{0} tokens.", whole.Tokens);
             return;
         }
-        var history = History;
+        var history = busy!.History;
         var entry = Entry.Assistant("answer", "");
         entry.Streaming = true;
-        history.Add(entry);
+        Reply(entry);
         Notify();
+        var looked = new List<string>();
         try
         {
-            var response = await client.AskStreamAsync(request, piece =>
+            var tools = Tools(context.Root, context.Files, call =>
             {
-                entry.Text += piece;
+                looked.Add(ProjectTools.Describe(call));
+                entry.Looked = looked.ToList();
                 Notify();
-            }, ct);
-            entry.Text = response.Answer;
-            status = IsDemo ? "" : T("{0} tokens.", response.Tokens);
+            });
+            var (reply, tokens, _) = await ToolLoop.AskAsync(use =>
+            {
+                entry.Text = ""; // what it said before looking at something is not the answer
+                return client.AskStreamAsync(use.In(request), piece =>
+                {
+                    entry.Text += piece;
+                    Notify();
+                }, ct);
+            }, tools, ct);
+            entry.Text = reply.Answer.Length > 0 ? reply.Answer : entry.Text;
+            status = IsDemo ? "" : T("{0} tokens.", tokens);
         }
         finally
         {
@@ -331,18 +637,21 @@ public sealed class Controller : IDisposable
         }
     }
 
-    private async Task ProposeAsync(IDevFactoryApi client, string kind, string instruction, string request, ReadContext context, CancellationToken ct)
+    private async Task ProposeAsync(
+        IDevFactoryApi client, string kind, string instruction, string request, ReadContext context, string? about, CancellationToken ct)
     {
+        var (root, thread) = (context.Root, busy!.Thread);
         var earlier = conversation;
         var earlierRoot = proposalRoot;
         var shown = Changes.Where(c => Previews.BlocksLeft(c) is not null).ToList();
         await Previews.WithdrawAllAsync(); // a new round replaces what is shown in the files
         ProposalConversation next;
         Proposal proposal;
+        var looked = new List<string>();
         try
         {
-            var files = await Context.RereadAsync(context.Root, context.Files);
-            if (earlier is null || earlierRoot is null || !Workspace.SamePath(context.Root, earlierRoot) || proposalThread != History.Current.Id)
+            var files = await Context.RereadAsync(root, context.Files);
+            if (earlier is null || earlierRoot is null || !Workspace.SamePath(root, earlierRoot) || proposalThread != thread)
             {
                 next = new ProposalConversation(kind, files, context.Selection, context.Active); // another chat or repository: nothing to refine
             }
@@ -352,34 +661,111 @@ public sealed class Controller : IDisposable
                 next.Kind = kind;
                 next.Follow(files, context.Selection, context.Active);
             }
-            proposal = await client.ProposeAsync(next.Request(request), ct);
+            var asked = next.Request(request, about);
+            var tools = Tools(root, asked.Files, call =>
+            {
+                looked.Add(ProjectTools.Describe(call));
+                if (busy is { } running)
+                {
+                    running.Label = $"{looked[looked.Count - 1]}…";
+                    Notify();
+                }
+            });
+            (proposal, var tokens, var opened) = await ToolLoop.AskAsync(use => client.ProposeAsync(use.In(asked), ct), tools, ct);
             ct.ThrowIfCancellationRequested();
+            if (await OverwrittenAsync(root, proposal, [.. asked.Files, .. opened]) is { } unread)
+            {
+                throw new InvalidOperationException(T("The model wanted to replace {0} without having read it whole, so nothing was changed. Add the file to the message and try again.", unread));
+            }
+            next.Open(opened);
+            status = IsDemo ? "" : T("{0} tokens.", tokens);
         }
         catch
         {
-            // Nothing came: what was waiting for a decision goes back to the files.
-            foreach (var pending in shown)
-            {
-                await Previews.ShowAsync(earlierRoot!, pending, ask: false, focus: false, reveal: false);
-            }
+            await ShowAgainAsync(earlierRoot, shown);
             throw;
         }
-        if (next != earlier)
+        await PresentAsync(next, instruction, proposal, root, thread, context.Active, looked, Settings.ProposalMode);
+    }
+
+    /// <summary>Nothing came: what was waiting for a decision goes back to the files.</summary>
+    private async Task ShowAgainAsync(string? root, IReadOnlyList<PendingChange> shown)
+    {
+        foreach (var pending in shown)
+        {
+            await ShowQuietlyAsync(root!, pending, reveal: false);
+        }
+    }
+
+    /// <summary>Lets the agent do a task in a copy of the project, and shows what it changed as a proposal.</summary>
+    private async Task WorkAsync(IDevFactoryApi client, string task, string request, ReadContext context, string? about, CancellationToken ct)
+    {
+        if (Connection.Info?.Can("agent") != true)
+        {
+            throw new InvalidOperationException(T("This server does not offer the agent mode: it is an old version, or it is switched off there."));
+        }
+        var (root, thread) = (context.Root, busy!.Thread);
+        var goesOn = conversation is not null && proposalRoot is not null && Workspace.SamePath(root, proposalRoot) && proposalThread == thread;
+        var undecided = goesOn ? Changes.Where(c => c.Status == ChangeStatus.Pending).ToList() : [];
+        var shown = Changes.Where(c => Previews.BlocksLeft(c) is not null).ToList();
+        var shownRoot = proposalRoot;
+        await Previews.WithdrawAllAsync(); // the files as they are, without what is only proposed
+        AgentResult result;
+        try
+        {
+            result = await agent.RunAsync(client, Connection.Info, request, context, about, undecided.Select(c => new WantedFile(c.Path, c.After)).ToList(), ct);
+        }
+        catch
+        {
+            await ShowAgainAsync(shownRoot, shown);
+            throw;
+        }
+        if (result.Failure is OperationCanceledException)
+        {
+            Reply(Entry.Note(T("Cancelled.")));
+        }
+        else if (result.Failure is { } failure)
+        {
+            TellFailure(failure);
+        }
+        if (result.Changes.Count == 0 && undecided.Count == 0)
+        {
+            await ShowAgainAsync(shownRoot, shown); // of another chat: still to be decided
+            return;
+        }
+        var existing = new HashSet<string>(result.Files.Select(f => f.Path));
+        var proposal = new Proposal(
+            result.Summary,
+            result.Changes.Select(c => new Change(c.Path, c.Content is null ? "delete" : existing.Contains(c.Path) ? "modify" : "create", c.Content ?? "", "")).ToList(),
+            result.Tokens);
+        var how = Settings.AgentPermissions == "auto" && result.Sound ? "auto" : Settings.ProposalMode == "diff" ? "diff" : "review";
+        if (goesOn)
+        {
+            conversation = null; // the new proposal already has what was left to decide
+        }
+        await PresentAsync(new ProposalConversation("edit", result.Files, null, context.Active), task, proposal, root, thread, context.Active, [], how);
+    }
+
+    /// <summary>Makes a proposal the live one, and shows it: in the files, written at once or only listed.</summary>
+    private async Task PresentAsync(
+        ProposalConversation next, string instruction, Proposal proposal, string root, string thread, string? active, IReadOnlyList<string> looked, string how)
+    {
+        if (next != conversation)
         {
             var left = Changes.Where(c => c.Status == ChangeStatus.Pending).Select(c => c.Path).ToList();
             if (left.Count > 0)
             {
-                History.Add(Entry.Note(T("Withdrawn without deciding: {0} (from another chat or repository).", string.Join(", ", left))));
+                Reply(Entry.Note(T("Withdrawn without deciding: {0} (from another chat or repository).", string.Join(", ", left))));
             }
             conversationNumber++;
             round = 0;
         }
         next.Accept(instruction, proposal);
         conversation = next;
-        proposalRoot = context.Root;
-        proposalThread = History.Current.Id;
+        proposalRoot = root;
+        proposalThread = thread;
         round++;
-        proposalEntry = History.Add(new Entry
+        proposalEntry = Reply(new Entry
         {
             Role = "assistant",
             Kind = "proposal",
@@ -387,47 +773,61 @@ public sealed class Controller : IDisposable
             Conversation = conversationNumber,
             Round = round,
             Files = Entry.Changes(next.Changes.Select(c => new FileChange(c.Path, c.Action, c.Counts.Added, c.Counts.Removed))),
+            Looked = looked.Count > 0 ? looked : null,
         }).Id;
         if (next.Changes.Count == 0)
         {
             status = T("No changes proposed.");
         }
-        else if (Settings.ProposalMode == "auto")
+        else if (how == "auto")
         {
-            await AcceptEverythingAsync(next);
+            await AcceptEverythingAsync(next, root);
         }
         else
         {
-            await ShowInFilesAsync(next, proposal, context);
+            await ShowInFilesAsync(next, proposal, root, active, how);
         }
     }
 
-    private async Task AcceptEverythingAsync(ProposalConversation next)
+    private async Task AcceptEverythingAsync(ProposalConversation next, string root)
     {
+        var waiting = false;
         foreach (var pending in next.Changes.Where(c => c.Action != "delete").ToList())
         {
-            await ApplyAsync(pending.Id);
+            if (pending.Sensitive)
+            {
+                // Never written without the developer: it waits in the file, block by block.
+                waiting = await ShowQuietlyAsync(root, pending, reveal: !waiting) || waiting;
+            }
+            else
+            {
+                await ApplyAsync(pending.Id);
+            }
         }
         int applied = next.Changes.Count(c => c.Status == ChangeStatus.Applied), left = next.Changes.Count(c => c.Status == ChangeStatus.Pending);
         status = left > 0
-            ? T("Accepted automatically in {0} file(s); {1} left for you (deleted files, or ones you said no to).", applied, left)
+            ? T("Accepted automatically in {0} file(s); {1} left for you to decide (sensitive or deleted files, or ones you said no to).", applied, left)
             : T("Accepted automatically in {0} file(s). Ctrl+Z undoes it in each file.", applied);
         RoundDecided();
     }
 
-    private async Task ShowInFilesAsync(ProposalConversation next, Proposal proposal, ReadContext context)
+    private async Task ShowInFilesAsync(ProposalConversation next, Proposal proposal, string root, string? active, string how)
     {
         var visible = 0;
-        if (Settings.ProposalMode == "review")
+        if (how == "review")
         {
             // Go to the open file's change, else to one of this round; those still undecided from before come last.
-            int Rank(PendingChange c) => c.Path == context.Active ? 0 : proposal.Changes.Any(p => string.Equals(p.Path, c.Path, StringComparison.OrdinalIgnoreCase)) ? 1 : 2;
+            int Rank(PendingChange c) => c.Path == active ? 0 : proposal.Changes.Any(p => string.Equals(p.Path, c.Path, StringComparison.OrdinalIgnoreCase)) ? 1 : 2;
             foreach (var pending in next.Changes.OrderBy(Rank).ToList())
             {
-                if (await Previews.ShowAsync(context.Root, pending, ask: false, focus: false, reveal: visible == 0))
+                if (await ShowQuietlyAsync(root, pending, reveal: visible == 0))
                 {
                     visible++;
                 }
+            }
+            if (visible == 0 && next.Changes.FirstOrDefault(c => c.Status == ChangeStatus.Pending) is { } first)
+            {
+                await ShowDiffAsync(first.Id); // nothing can go in the files (deleted ones): still show something
             }
         }
         status = visible > 0
@@ -435,9 +835,45 @@ public sealed class Controller : IDisposable
             : T("{0} file(s) with changes. Check the diff and apply what you want; write another instruction to refine it.", next.Changes.Count);
     }
 
+    /// <summary>A file the model takes for new but is there, and it never saw whole: writing it would lose what it has.</summary>
+    private async Task<string?> OverwrittenAsync(string root, Proposal proposal, IReadOnlyList<SourceFile> seen)
+    {
+        foreach (var change in proposal.Changes.Where(c => c.Action == "create" && !seen.Any(f => Workspace.SamePath(f.Path, c.Path))))
+        {
+            string full;
+            try
+            {
+                full = Workspace.ToFull(root, change.Path);
+            }
+            catch (InvalidOperationException)
+            {
+                continue; // outside the repository: it says so when it is applied
+            }
+            if (await Ide.ReadAsync(full) is not null)
+            {
+                return change.Path;
+            }
+        }
+        return null;
+    }
+
+    /// <summary>Shows a change in its file without asking anything; if it cannot, the panel says why and the rest go on.</summary>
+    private async Task<bool> ShowQuietlyAsync(string root, PendingChange pending, bool reveal)
+    {
+        try
+        {
+            return await Previews.ShowAsync(root, pending, focus: false, reveal);
+        }
+        catch (Exception ex)
+        {
+            pending.Note = T("Could not be shown in the file: {0}", ex.Message);
+            return false;
+        }
+    }
+
     private async Task ReviewChangesAsync(IDevFactoryApi client, string request, CancellationToken ct)
     {
-        var root = Context.AnyRoot ?? throw new InvalidOperationException(T("Open a folder or a file of the repository so DevFactory knows what to review."));
+        var root = Context.AnyRoot ?? throw new InvalidOperationException(T("Open a folder or a file of the repository so Patogramer knows what to review."));
         if (!Workspace.IsRepository(root))
         {
             throw new InvalidOperationException(T("{0} is not a Git repository.", root));
@@ -451,7 +887,7 @@ public sealed class Controller : IDisposable
     }
 
     private void AddReview(Review review, string source, string root) =>
-        History.Add(new Entry { Role = "assistant", Kind = "review", Source = source, Summary = review.Summary, Findings = review.Findings, Root = root });
+        Reply(new Entry { Role = "assistant", Kind = "review", Source = source, Summary = review.Summary, Findings = review.Findings, Root = root });
 
     public async Task ReviewProposalAsync()
     {
@@ -521,7 +957,7 @@ public sealed class Controller : IDisposable
         if (checkSoon && busy is null)
         {
             checkSoon = false;
-            await RunCheckAsync();
+            await RunCheckAsync(proposalThread);
         }
     }
 
@@ -533,9 +969,9 @@ public sealed class Controller : IDisposable
         }
         var title = pending.Action switch
         {
-            "create" => T("{0} (new file proposed by DevFactory)", pending.Path),
-            "delete" => T("{0} (deletion proposed by DevFactory)", pending.Path),
-            _ => T("{0} (change proposed by DevFactory)", pending.Path),
+            "create" => T("{0} (new file proposed by Patogramer)", pending.Path),
+            "delete" => T("{0} (deletion proposed by Patogramer)", pending.Path),
+            _ => T("{0} (change proposed by Patogramer)", pending.Path),
         };
         await GuardAsync(async () => await Ide.ShowDiffAsync(pending.Path, await Ide.ReadAsync(Workspace.ToFull(root, pending.Path)), pending.After, title));
     }
@@ -545,7 +981,7 @@ public sealed class Controller : IDisposable
     {
         if (Pending(id) is { } pending && proposalRoot is { } root)
         {
-            await GuardAsync(() => Previews.ShowAsync(root, pending, ask: true, focus: true, reveal: true));
+            await GuardAsync(() => Previews.ShowAsync(root, pending, focus: true, reveal: true));
         }
     }
 
@@ -621,6 +1057,11 @@ public sealed class Controller : IDisposable
     {
         foreach (var pending in Changes.Where(c => c.Status == ChangeStatus.Pending).ToList())
         {
+            // Shown in its file or not, a sensitive one is never kept in bulk without a yes (WriteAsync asks for the rest).
+            if (pending.Sensitive && Previews.BlocksLeft(pending) is not null && !await InlinePreviews.ConfirmSensitiveAsync(Ide, pending))
+            {
+                break;
+            }
             await ApplyAsync(pending.Id);
             if (pending.Status == ChangeStatus.Pending)
             {
@@ -716,7 +1157,8 @@ public sealed class Controller : IDisposable
     }
 
     /// <summary>Saves the files the conversation changed, then runs the check and shows the result in the chat.</summary>
-    public async Task RunCheckAsync()
+    /// <param name="thread">The chat that shows it (the open one by default).</param>
+    public async Task RunCheckAsync(string? thread = null)
     {
         if (busy is not null)
         {
@@ -729,7 +1171,7 @@ public sealed class Controller : IDisposable
         {
             error = root is null
                 ? T("Open a folder or a file of the repository first.")
-                : T("No tests or build found to run: set the command in Tools > Options > DevFactory.");
+                : T("No tests or build found to run: set the command in Tools > Options > Patogramer.");
             Notify();
             return;
         }
@@ -741,13 +1183,13 @@ public sealed class Controller : IDisposable
                 saved.Add(change.Path);
             }
         }
-        History.Add(Entry.User("check", T("Run the check: {0}", command), saved));
+        History.Add(Entry.User("check", T("Run the check: {0}", command), saved, root), thread);
         await WithBusyAsync(T("Running {0}…", command), async ct =>
         {
             var result = await Check.RunAsync(command, root, ct);
-            History.Add(new Entry { Role = "assistant", Kind = "check", Command = result.Command, ExitCode = result.ExitCode, Output = result.Output });
+            Reply(new Entry { Role = "assistant", Kind = "check", Command = result.Command, ExitCode = result.ExitCode, Output = result.Output });
             status = result.ExitCode == 0 ? T("{0} passes.", command) : T("{0} fails: press Fix it to send the error to the assistant.", command);
-        });
+        }, thread);
     }
 
     /// <summary>Asks for a fix of what makes the check fail, with its output.</summary>
@@ -850,6 +1292,31 @@ public sealed class Controller : IDisposable
             case "settings": Ide.OpenSettings(); break;
             case "demo": SetDemo(on); break;
             case "proposalMode": SetProposalMode(message.Value<string>("value") ?? ""); break;
+            case "agentPermissions": await SetAgentPermissionsAsync(message.Value<string>("value") ?? ""); break;
+            case "answer": Answer(id, message.Value<string>("value") ?? "", message.Value<string>("text") ?? ""); break;
+            case "retry": await RetryAsync(); break;
+            case "doIt": await DoItAsync(id); break;
+            case "starter": await StarterAsync(message.Value<string>("action") ?? ""); break;
+            case "openLink": await OpenLinkAsync(id, message.Value<string>("text") ?? ""); break;
+            case "openFile":
+                if (Context.Root is { } root)
+                {
+                    await GuardAsync(() => Ide.ShowAsync(Workspace.ToFull(root, message.Value<string>("path") ?? ""), 0, focus: true));
+                }
+                break;
+            case "learnProject": await LearnProjectAsync(); break;
+            case "explore":
+                explore = on;
+                Notify();
+                break;
+            case "includeGuide":
+                guide.Include = on;
+                Notify();
+                break;
+            case "addOpenFiles": Context.Add(Ide.OpenFiles()); break;
+            case "clearHistory": await ClearHistoryAsync(); break;
+            case "commitMessage": await CommitMessageAsync(); break;
+            case "prDescription": await PullRequestAsync(); break;
             case "setApiToken": await GuardAsync(Connection.SetApiTokenAsync); break;
             case "signIn": await GuardAsync(Connection.SignInAsync); break;
             case "signOut": Connection.SignOut(); break;
@@ -902,7 +1369,7 @@ public sealed class Controller : IDisposable
             case "fixCheck": await FixCheckAsync(id); break;
             case "undoRound": await UndoRoundAsync(id); break;
             case "copy":
-                if (History.Find(id) is { Kind: "answer", Text: { } text })
+                if (History.Find(id) is { Kind: "answer" or "agent", Text: { } text })
                 {
                     Ide.Copy(text);
                     status = T("Answer copied.");
@@ -925,6 +1392,8 @@ public sealed class Controller : IDisposable
         modes = Core.Mode.All.Select(m => new { id = m.Id, label = m.Texts.Label, placeholder = m.Texts.Placeholder, optional = m.Optional }),
         mode,
         proposalMode = Settings.ProposalMode,
+        agentPermissions = Settings.AgentPermissions,
+        prompt = PromptView(),
         connection = Connection.View(),
         busy = busy?.Label ?? "",
         status,
@@ -935,7 +1404,9 @@ public sealed class Controller : IDisposable
         thread = new { title = History.Current.Title, count = History.List.Count },
         focus = conversations.TakeFocus(),
         check = CheckCommand() ?? "",
-        history = History.All.Select(EntryView),
+        guide = guide.View(),
+        explore = new { available = CanExplore, on = explore },
+        history = HistoryView(),
         proposal = conversation is null ? null : new
         {
             changes = conversation.Changes.Select(c => new
@@ -946,6 +1417,7 @@ public sealed class Controller : IDisposable
                 status = c.Status.ToString().ToLowerInvariant(),
                 sensitive = c.Sensitive,
                 error = c.Error ?? "",
+                note = c.Note ?? "",
                 blocks = Previews.BlocksLeft(c),
                 added = c.Counts.Added,
                 removed = c.Counts.Removed,
@@ -955,9 +1427,38 @@ public sealed class Controller : IDisposable
         jobs = jobs.List,
     };
 
-    private JObject EntryView(Entry entry)
+    private JObject? PromptView()
+    {
+        if (asking is not { } question)
+        {
+            return null;
+        }
+        var view = JObject.FromObject(question.Prompt, JsonSerializer.Create(Json.Panel));
+        view["id"] = question.Id;
+        return view;
+    }
+
+    private IEnumerable<JObject> HistoryView()
+    {
+        var failed = FailedMessage() is null ? null : History.All[History.All.Count - 1].Id;
+        return History.All.Select(entry => EntryView(entry, failed));
+    }
+
+    private JObject EntryView(Entry entry, string? failed)
     {
         var view = JObject.FromObject(entry, JsonSerializer.Create(Json.Panel));
+        if (entry.Streaming != true && LinksOf(entry) is { Count: > 0 } found)
+        {
+            view["links"] = new JArray(found);
+        }
+        if (entry.Id == failed)
+        {
+            view["retry"] = true;
+        }
+        if (entry.Kind == "answer" && entry.Streaming != true)
+        {
+            view["doable"] = QuestionOf(entry.Id) is not null;
+        }
         if (entry.Kind == "proposal")
         {
             view["live"] = conversation is not null && entry.Conversation == conversationNumber && entry.Round == round;
@@ -968,5 +1469,17 @@ public sealed class Controller : IDisposable
             view["live"] = jobs.Current?.Id == entry.Job;
         }
         return view;
+    }
+
+    private sealed class Running(string label, CancellationTokenSource stop, ChatHistory history, string thread)
+    {
+        public string Label { get; set; } = label;
+
+        public CancellationTokenSource Stop { get; } = stop;
+
+        public ChatHistory History { get; } = history;
+
+        /// <summary>The conversation its replies go to.</summary>
+        public string Thread { get; } = thread;
     }
 }

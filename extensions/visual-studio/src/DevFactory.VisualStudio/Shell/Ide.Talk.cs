@@ -5,6 +5,7 @@ using Microsoft.VisualStudio;
 using Microsoft.VisualStudio.Imaging;
 using Microsoft.VisualStudio.Shell;
 using Microsoft.VisualStudio.Shell.Interop;
+using Microsoft.VisualStudio.TaskStatusCenter;
 using Task = System.Threading.Tasks.Task;
 
 namespace DevFactory.VisualStudio;
@@ -15,6 +16,35 @@ internal sealed partial class Ide
     private static string TempFolder => Path.Combine(Path.GetTempPath(), "DevFactory", Path.GetRandomFileName());
 
     public Task<bool> ConfirmAsync(string message, string detail, string action) => Task.FromResult(new ConfirmDialog(message, detail, action).ShowModal() == true);
+
+    public Task<int?> ChooseAsync(string message, string detail, params string[] actions)
+    {
+        var dialog = new ConfirmDialog(message, detail, actions);
+        return Task.FromResult(dialog.ShowModal() == true ? dialog.Chosen : (int?)null);
+    }
+
+    /// <summary>In the background tasks of the status bar, where it can be cancelled; what it is doing is written there too.</summary>
+    public async Task WithProgressAsync(string title, Func<Action<string, double>, CancellationToken, Task> action)
+    {
+        var center = Service<IVsTaskStatusCenterService>(typeof(SVsTaskStatusCenterService));
+        var options = new TaskHandlerOptions { Title = $"Patogramer: {title}", ActionsAfterCompletion = CompletionActions.None };
+        var handler = center.PreRegister(options, new TaskProgressData { CanBeCanceled = true, PercentComplete = null });
+        Announce($"Patogramer: {title}");
+        var work = action((text, fraction) =>
+        {
+            handler.Progress.Report(new TaskProgressData { CanBeCanceled = true, ProgressText = text, PercentComplete = (int)(fraction * 100) });
+            Announce($"Patogramer: {title}: {text}");
+        }, handler.UserCancellation);
+        handler.RegisterTask(work);
+        try
+        {
+            await work;
+        }
+        finally
+        {
+            Announce("");
+        }
+    }
 
     public Task<string?> InputAsync(string title, string prompt, string value, bool password = false)
     {
@@ -157,7 +187,7 @@ internal sealed partial class Ide
         }
         var options = __VSDIFFSERVICEOPTIONS.VSDIFFOPT_LeftFileIsTemporary | __VSDIFFSERVICEOPTIONS.VSDIFFOPT_RightFileIsTemporary;
         Service<IVsDifferenceService>(typeof(SVsDifferenceService)).OpenComparisonWindow2(
-            Write("before", before), Write("after", after), title, title, T("Now"), T("Proposed by DevFactory"), null, null, (uint)options);
+            Write("before", before), Write("after", after), title, title, T("Now"), T("Proposed by Patogramer"), null, null, (uint)options);
         return Task.CompletedTask;
     }
 
@@ -183,6 +213,8 @@ internal sealed partial class Ide
     }
 
     public void OpenSettings() => package.ShowOptionPage(typeof(OptionsPage));
+
+    public bool PanelVisible => package.PanelVisible;
 
     public void ShowPanel() => package.Run(() => package.ShowPanelAsync());
 }

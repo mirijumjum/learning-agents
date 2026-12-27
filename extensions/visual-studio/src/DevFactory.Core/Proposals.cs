@@ -19,6 +19,9 @@ public sealed class PendingChange(Change change, string? baseline)
 
     public string? Error { get; set; }
 
+    /// <summary>Why it is not shown in its file, when it should be.</summary>
+    public string? Note { get; set; }
+
     public string Path => Change.Path;
 
     public string Action => Change.Action;
@@ -79,7 +82,17 @@ public sealed class ProposalConversation
         }
     }
 
-    public ProposeRequest Request(string instruction) => new(instruction, Kind, Files, selection, rounds.ToList());
+    public ProposeRequest Request(string instruction, string? guide = null) => new(instruction, Kind, Files, selection, rounds.ToList(), guide);
+
+    /// <summary>Files the model read by itself: it may change them, so they are now part of the conversation.</summary>
+    public void Open(IEnumerable<SourceFile> files)
+    {
+        foreach (var file in files.Where(f => baseline.Get(f.Path) is null && working.Get(f.Path) is null))
+        {
+            baseline.Set(file);
+            working.Set(file);
+        }
+    }
 
     /// <summary>Takes a proposal. Files it does not mention keep their earlier proposed content.</summary>
     public void Accept(string instruction, Proposal proposal)

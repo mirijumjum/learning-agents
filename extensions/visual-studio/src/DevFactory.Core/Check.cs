@@ -94,7 +94,7 @@ public static class Check
     }
 
     /// <summary>Runs the check in the project's folder, through the shell. Cancelling stops it.</summary>
-    public static async Task<CheckResult> RunAsync(string command, string folder, CancellationToken ct, TimeSpan? limit = null)
+    public static async Task<CheckResult> RunAsync(string command, string folder, CancellationToken ct, TimeSpan? limit = null, IReadOnlyDictionary<string, string>? extra = null, Func<string, bool>? without = null)
     {
         var time = limit ?? TimeSpan.FromMinutes(15);
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -103,9 +103,13 @@ public static class Check
         {
             ["CI"] = "1", ["FORCE_COLOR"] = "0", ["NO_COLOR"] = "1", ["DOTNET_CLI_FORCE_UTF8_ENCODING"] = "true", ["PYTHONIOENCODING"] = "utf-8",
         };
+        foreach (var pair in extra ?? new Dictionary<string, string>())
+        {
+            environment[pair.Key] = pair.Value;
+        }
         try
         {
-            var result = await Processes.RunAsync("cmd.exe", $"/d /s /c \"{command}\"", folder, stop.Token, merge: true, keep: MaxOutput * 4, environment: environment);
+            var result = await Processes.RunAsync("cmd.exe", $"/d /s /c \"{command}\"", folder, stop.Token, merge: true, keep: MaxOutput * 4, environment: environment, without: without);
             return new CheckResult(command, result.ExitCode, Workspace.Normalize(Tail(StripAnsi(result.Output)).Trim()));
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)

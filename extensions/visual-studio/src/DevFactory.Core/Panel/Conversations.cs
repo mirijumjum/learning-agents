@@ -51,10 +51,28 @@ public sealed class Conversations(Controller host)
 
     private static string Title(ChatThread thread) => thread.Title.Length > 0 ? thread.Title : T("(empty)");
 
+    /// <summary>An answer arrived in a conversation that is not open: says so, with a way to go to it.</summary>
+    public async void AnnounceReply(ChatHistory history, string id)
+    {
+        if (history != History || id == history.Current.Id || history.List.FirstOrDefault(t => t.Id == id) is not { } thread)
+        {
+            return;
+        }
+        if (await host.Ide.NoticeAsync(T("The answer is in the chat “{0}”.", Title(thread)), T("Open the chat")) && history.SwitchTo(id))
+        {
+            host.Notify();
+        }
+    }
+
     /// <summary>True if everything was deleted.</summary>
     public async Task<bool> ClearAsync()
     {
-        if (!await host.Ide.ConfirmAsync(T("Delete every DevFactory conversation of this solution?"), "", T("Clear")))
+        if (host.IsBusy)
+        {
+            host.TellBusy();
+            return false;
+        }
+        if (!await host.Ide.ConfirmAsync(T("Delete every Patogramer conversation of this workspace?"), "", T("Clear")))
         {
             return false;
         }
@@ -78,7 +96,7 @@ public sealed class Conversations(Controller host)
                 new PickItem(All, T("Delete every conversation…")),
             ];
             var chosen = await host.Ide.PickOneAsync(
-                T("DevFactory conversations"), T("Open a conversation; the buttons rename or delete it"),
+                T("Patogramer conversations"), T("Open a conversation; the buttons rename or delete it"),
                 text => items.Where(i => i.Id is New or All || i.Label.IndexOf(text, StringComparison.CurrentCultureIgnoreCase) >= 0).ToList());
             if (chosen is not var (item, action))
             {
@@ -119,7 +137,7 @@ public sealed class Conversations(Controller host)
     public async Task SearchAsync()
     {
         var found = new Dictionary<string, SearchMatch>();
-        var chosen = await host.Ide.PickOneAsync(T("Search the DevFactory conversations"), T("Words to look for"), text =>
+        var chosen = await host.Ide.PickOneAsync(T("Search the Patogramer conversations"), T("Words to look for"), text =>
         {
             found = History.Search(text).ToDictionary(m => m.Entry.Id);
             return found.Values.Select(m => new PickItem(m.Entry.Id, m.Snippet, $"{Title(m.Thread)} · {ChatHistory.LocalTime(m.Entry.Time)}")).ToList();

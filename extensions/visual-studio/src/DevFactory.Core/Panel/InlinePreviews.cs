@@ -14,12 +14,14 @@ public sealed class InlinePreviews : IDisposable
     private readonly IIde ide;
     private readonly Dictionary<string, Preview> previews = new(StringComparer.OrdinalIgnoreCase);
     private int selfEdits;
+    private long shown;
 
     public InlinePreviews(IIde ide)
     {
         this.ide = ide;
         ide.DocumentChanged += OnDocumentChanged;
         ide.DocumentClosed += OnDocumentClosed;
+        ide.DocumentSaved += OnDocumentSaved;
     }
 
     /// <summary>The blocks of a file changed (its path): draw them again.</summary>
@@ -30,23 +32,33 @@ public sealed class InlinePreviews : IDisposable
 
     public Func<bool> SaveAfter { get; set; } = () => false;
 
+    /// <summary>Files of the round, and how many are decided.</summary>
+    public Func<(int Decided, int Total)> Progress { get; set; } = () => (0, 0);
+
     public void Dispose()
     {
         ide.DocumentChanged -= OnDocumentChanged;
         ide.DocumentClosed -= OnDocumentClosed;
+        ide.DocumentSaved -= OnDocumentSaved;
     }
 
     public IReadOnlyList<Hunk> HunksOf(string path) => previews.TryGetValue(path, out var preview) ? preview.Model.Hunks : [];
+
+    /// <summary>Files with blocks to decide.</summary>
+    public int FilesShown => previews.Count;
+
+    public bool IsSensitive(string path) => previews.TryGetValue(path, out var preview) && preview.Pending.Sensitive;
 
     /// <summary>Blocks left to review for a change, or null if it is not shown in its file.</summary>
     public int? BlocksLeft(PendingChange pending) => previews.Values.FirstOrDefault(p => p.Pending == pending)?.Model.Hunks.Count;
 
     /// <summary>
-    /// Writes the proposal into the file, marked block by block. <paramref name="ask"/> confirms sensitive files
-    /// first; without it a sensitive file is not shown (the panel offers it). False if it was not shown.
+    /// Writes the proposal into the file, marked block by block, sensitive files too: nothing reaches the disk until
+    /// the developer saves. False if it was not shown (a deleted file).
     /// </summary>
-    public async Task<bool> ShowAsync(string root, PendingChange pending, bool ask, bool focus, bool reveal)
+    public async Task<bool> ShowAsync(string root, PendingChange pending, bool focus, bool reveal)
     {
+        pending.Note = null;
         if (pending.After is not { } after)
         {
             return false;
@@ -61,10 +73,6 @@ public sealed class InlinePreviews : IDisposable
             }
             await WithdrawAsync(existing);
         }
-        if (pending.Sensitive && (!ask || !await ConfirmSensitiveAsync(ide, pending)))
-        {
-            return false;
-        }
         var original = await ide.ReadAsync(path);
         var created = original is null;
         if (created)
@@ -73,7 +81,7 @@ public sealed class InlinePreviews : IDisposable
             original = "";
         }
         var model = new PreviewModel(original!, after);
-        var preview = new Preview(path, pending, model, created, original!);
+        var preview = new Preview(path, pending, model, created, original!, shown++);
         if (model.Done)
         {
             Settled?.Invoke(new Settled(pending, original!, true, created ? null : original));
@@ -102,7 +110,7 @@ public sealed class InlinePreviews : IDisposable
     {
         if (previews.Values.FirstOrDefault(p => p.Pending == pending) is { } preview)
         {
-            await DecideAllAsync(preview.Path, accept);
+            await DecideFileAsync(preview, accept);
         }
     }
 
@@ -125,14 +133,89 @@ public sealed class InlinePreviews : IDisposable
         await AfterDecisionAsync(preview);
         var left = preview.Model.Hunks.Count;
         ide.Announce($"{(accept ? T("Kept") : T("Discarded"))}: {Describe(hunk)}. {(left > 0 ? T("{0} change(s) left in this file.", left) : T("No changes left in this file."))}");
+        await NextIfDecidedAsync(path);
     }
 
     public async Task DecideAllAsync(string path, bool accept)
     {
+        if (previews.TryGetValue(path, out var preview))
+        {
+            await DecideFileAsync(preview, accept);
+            await NextIfDecidedAsync(path);
+        }
+    }
+
+    private Task NextIfDecidedAsync(string path) => previews.ContainsKey(path) ? Task.CompletedTask : NextFileAsync(path);
+
+    /// <summary>Opens the next file with changes to decide, after this one (the open one by default).</summary>
+    public async Task NextFileAsync(string? path = null)
+    {
+        path ??= ide.Active?.Path ?? "";
+        var order = previews.TryGetValue(path, out var here) ? here.Order : -1;
+        var others = previews.Values.Where(p => p != here).OrderBy(p => p.Order).ToList();
+        if ((others.FirstOrDefault(p => p.Order > order) ?? others.FirstOrDefault()) is { } next)
+        {
+            await RevealAsync(next, true);
+            ide.Announce(T("Next file: {0}", next.Pending.Path));
+        }
+    }
+
+    /// <summary>Ctrl+S in a file with undecided changes: decides first, so a mix of old and new lines is not saved.</summary>
+    public async Task SaveReviewedAsync(string path)
+    {
         if (!previews.TryGetValue(path, out var preview))
         {
+            await ide.SaveAsync(path);
             return;
         }
+        var chosen = await ide.ChooseAsync(
+            T("{0} still has {1} change(s) to decide.", preview.Pending.Path, preview.Model.Hunks.Count),
+            T("Saving now would write a mix of the old and the new lines. Cancel goes back to the review without saving."),
+            T("Keep all and save"), T("Discard all and save"));
+        if (chosen is { } answer)
+        {
+            await DecideAndSaveAsync(preview, answer == 0);
+        }
+    }
+
+    private async Task DecideAndSaveAsync(Preview preview, bool accept)
+    {
+        if (!previews.TryGetValue(preview.Path, out var now) || now != preview)
+        {
+            return; // decided meanwhile
+        }
+        await DecideFileAsync(preview, accept);
+        if (accept || !preview.Created)
+        {
+            await ide.SaveAsync(preview.Path);
+        }
+        await NextIfDecidedAsync(preview.Path);
+    }
+
+    /// <summary>It was saved some other way (Save All, a build): says so and offers to put it right.</summary>
+    private async void OnDocumentSaved(string path)
+    {
+        try
+        {
+            if (selfEdits == 0 && previews.TryGetValue(path, out var preview) && !preview.Warned)
+            {
+                preview.Warned = true;
+                if (await ide.NoticeAsync(
+                    T("{0} was saved with {1} change(s) to decide: on disk it mixes the old and the new lines.", preview.Pending.Path, preview.Model.Hunks.Count),
+                    T("Keep all and save"), warning: true))
+                {
+                    await DecideAndSaveAsync(preview, true);
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            ide.Announce(ex.Message); // nobody awaits this: it must not end Visual Studio
+        }
+    }
+
+    private async Task DecideFileAsync(Preview preview, bool accept)
+    {
         await DecideEveryAsync(preview, accept);
         await AfterDecisionAsync(preview);
         ide.Announce(accept ? T("Kept every change in the file.") : T("Discarded every change in the file."));
@@ -298,5 +381,9 @@ public sealed class InlinePreviews : IDisposable
     }
 
     /// <param name="Created">The file did not exist: rejecting everything removes it again.</param>
-    private sealed record Preview(string Path, PendingChange Pending, PreviewModel Model, bool Created, string Original);
+    private sealed record Preview(string Path, PendingChange Pending, PreviewModel Model, bool Created, string Original, long Order)
+    {
+        /// <summary>The developer knows it was saved half decided.</summary>
+        public bool Warned { get; set; }
+    }
 }

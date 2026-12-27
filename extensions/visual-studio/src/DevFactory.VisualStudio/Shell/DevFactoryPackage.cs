@@ -10,10 +10,10 @@ using Task = System.Threading.Tasks.Task;
 namespace DevFactory.VisualStudio;
 
 [PackageRegistration(UseManagedResourcesOnly = true, AllowsBackgroundLoading = true)]
-[InstalledProductRegistration("#110", "#112", "2.1.0")]
+[InstalledProductRegistration("#110", "#112", "3.0.0")]
 [ProvideMenuResource("Menus.ctmenu", 1)]
 [ProvideToolWindow(typeof(PanelWindow), Style = VsDockStyle.Tabbed, Window = ToolWindowGuids.SolutionExplorer)]
-[ProvideOptionPage(typeof(OptionsPage), "DevFactory", "General", 0, 0, true)]
+[ProvideOptionPage(typeof(OptionsPage), "Patogramer", "General", 0, 0, true)]
 [ProvideAutoLoad(VSConstants.UICONTEXT.ShellInitialized_string, PackageAutoLoadFlags.BackgroundLoad)]
 [Guid("6b0f7c0e-3f0a-4a6d-9a53-7f1d5b0e2c41")]
 public sealed class DevFactoryPackage : AsyncPackage, IVsUpdateSolutionEvents
@@ -94,9 +94,13 @@ public sealed class DevFactoryPackage : AsyncPackage, IVsUpdateSolutionEvents
         {
             await JoinableTaskFactory.SwitchToMainThreadAsync();
             ActivityLog.TryLogError("DevFactory", ex.ToString());
-            Ide.Announce($"DevFactory: {ex.Message}");
+            Ide.Announce($"Patogramer: {ex.Message}");
         }
     }).Task.Forget();
+
+    /// <summary>The panel is open and not behind another tab.</summary>
+    internal bool PanelVisible =>
+        FindToolWindow(typeof(PanelWindow), 0, false)?.Frame is IVsWindowFrame frame && frame.IsOnScreen(out var shown) == VSConstants.S_OK && shown != 0;
 
     /// <summary>Shows the panel; optionally changes the mode and fills the message box (and sends it).</summary>
     internal async Task ShowPanelAsync(string? mode = null, string? text = null, bool send = false)

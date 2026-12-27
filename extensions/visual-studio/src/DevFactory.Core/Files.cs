@@ -1,5 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 
 namespace DevFactory.Core;
 
@@ -24,7 +26,49 @@ public static class Files
     }
 }
 
-/// <summary>The API token of a server in service or mixed mode, encrypted for this Windows user (DPAPI).</summary>
+/// <summary>Small things to remember between sessions (what the agent may do, how fast a server reads), in one JSON file.</summary>
+public sealed class Memory(string path)
+{
+    private JObject? values;
+
+    private JObject Values
+    {
+        get
+        {
+            if (values is null)
+            {
+                try
+                {
+                    values = File.Exists(path) ? JObject.Parse(File.ReadAllText(path)) : [];
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+                {
+                    values = []; // damaged: start again
+                }
+            }
+            return values;
+        }
+    }
+
+    public T? Get<T>(string key) => Values[key] is { } value ? value.ToObject<T>() : default;
+
+    /// <summary>Null forgets it.</summary>
+    public void Set(string key, object? value)
+    {
+        values = null; // another Visual Studio may have written meanwhile
+        if (value is null)
+        {
+            Values.Remove(key);
+        }
+        else
+        {
+            Values[key] = JToken.FromObject(value);
+        }
+        Files.WriteAtomic(path, Encoding.UTF8.GetBytes(Values.ToString()));
+    }
+}
+
+/// <summary>The API token of a server without the company sign-in, encrypted for this Windows user (DPAPI).</summary>
 public sealed class ApiTokenStore(string path)
 {
     private static readonly byte[] Entropy = Encoding.UTF8.GetBytes("DevFactory.ApiToken.v1");
