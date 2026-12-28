@@ -20,6 +20,9 @@ public sealed class Connection(Controller host)
     public bool Streams => Info?.Can("ask_stream") == true;
 
     /// <summary>The server has two models, and the developer says which.</summary>
+    /// <summary>Somebody can already ask something.</summary>
+    public bool IsReady => Client is not null && (Demo || Who is not null);
+
     public bool ChoosesModel => Info?.Can("model_choice") == true;
 
     /// <summary>Makes the clients; the tests give their own.</summary>

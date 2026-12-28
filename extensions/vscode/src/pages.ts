@@ -5,13 +5,14 @@ import * as vscode from "vscode";
 import type { Connection } from "./connection";
 import type { ContextFiles } from "./contextFiles";
 import { t } from "./core/i18n";
-import type { TeamItem, UsageReport } from "./core/models";
+import type { TeamItem, UsageReport, WeekSummary } from "./core/models";
 import { cleanName, commandsFor, expandCommand } from "./core/team";
-import { dayRange, thisMonth, usageCsv } from "./core/usage";
+import { dayRange, thisMonth, usageCsv, weekEnd } from "./core/usage";
 import { projectName } from "./core/workspace";
 import { Host, describe } from "./host";
 
-export type PageId = "team" | "usage";
+export type PageId = "team" | "usage" | "summary";
+const PAGES: readonly string[] = ["team", "usage", "summary"] satisfies PageId[];
 
 /** What others may have changed on the server is read again after this. */
 const FRESH_MS = 60_000;
@@ -27,13 +28,16 @@ export class Pages {
   /** The managers see everybody's first. */
   private everybody = true;
   private report: UsageReport | undefined;
+  /** How many weeks ago is the one of the summary. */
+  private weeksAgo = 0;
+  private week: WeekSummary | undefined;
   /** The last question to the server: an answer to an earlier one is not shown. */
   private asked = 0;
 
   constructor(private readonly host: Host, private readonly connection: Connection, private readonly context: ContextFiles) {}
 
   private has(feature: PageId): boolean {
-    return Boolean(this.connection.info?.features?.includes(feature));
+    return Boolean(this.connection.info?.features?.includes(feature)) && (feature !== "summary" || this.isManager);
   }
 
   private get isManager(): boolean {
@@ -45,6 +49,7 @@ export class Pages {
     this.items = [];
     this.readAt = 0;
     this.report = undefined;
+    this.week = undefined;
     this.asked++;
     this.loading = false;
     if (this.open && this.connection.client && this.has(this.open)) {
@@ -56,13 +61,17 @@ export class Pages {
   }
 
   async show(page: string): Promise<void> {
-    this.open = page === "team" || page === "usage" ? page : undefined;
+    this.open = PAGES.includes(page) ? (page as PageId) : undefined;
     this.error = "";
     if (this.open) {
-      await this.load(this.open === "team" ? () => this.readTeam() : () => this.readUsage());
+      await this.load(() => this.read());
     } else {
       this.host.notify();
     }
+  }
+
+  private read(): Promise<void> {
+    return this.open === "team" ? this.readTeam() : this.open === "summary" ? this.readWeek() : this.readUsage();
   }
 
   /** Runs something of the open page: what goes wrong is said there. */
@@ -154,6 +163,20 @@ export class Pages {
     await this.load(() => this.readUsage());
   }
 
+  private async readWeek(): Promise<void> {
+    const asked = ++this.asked;
+    const week = await (await this.host.ensureConnected()).weekSummary(weekEnd(this.weeksAgo));
+    if (asked === this.asked) {
+      this.week = week;
+    }
+  }
+
+  /** The week of the summary, by how many weeks ago it is. */
+  async setWeek(weeksAgo: number): Promise<void> {
+    this.weeksAgo = Number.isInteger(weeksAgo) ? Math.min(100, Math.max(0, weeksAgo)) : 0;
+    await this.load(() => this.readWeek());
+  }
+
   /** The tokens a month of a person, or of everybody without a name. Null takes the limit away. */
   async setLimit(user: string, tokens: number | null): Promise<void> {
     await this.load(async () => {
@@ -185,10 +208,11 @@ export class Pages {
   view() {
     const page = this.open && { id: this.open, loading: this.loading, error: this.error };
     return {
-      pages: { team: this.has("team"), usage: this.has("usage") },
+      pages: { team: this.has("team"), usage: this.has("usage"), summary: this.has("summary") },
       commands: commandsFor(this.items, this.project).map(({ name, text, mode }) => ({ name, mode, hint: text.split("\n")[0].slice(0, 120) })),
       page: this.open === "team" ? { ...page, items: this.items, project: this.project }
         : this.open === "usage" ? { ...page, ...this.range, manager: this.isManager, everybody: this.everybody && this.isManager, limits: this.isManager && Boolean(this.connection.info?.features?.includes("limits")), report: this.report }
+        : this.open === "summary" ? { ...page, weeksAgo: this.weeksAgo, week: this.week }
         : undefined,
     };
   }

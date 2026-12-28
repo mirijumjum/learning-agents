@@ -1,6 +1,6 @@
 # Manual de usuario de Patogramer para VS Code
 
-*Versión 0.16.0 · [English version](manual.en.md)*
+*Versión 0.17.0 · [English version](manual.en.md)*
 
 Patogramer es un asistente de programación dentro de VS Code. Le preguntas por tu código o le pides un
 cambio, y él te propone las modificaciones **dentro del propio archivo**, en colores, para que te quedes con
@@ -90,6 +90,9 @@ los cambios son ejemplos (ver [Modo demo](#15-modo-demo)).
 
 ### Tu primer cambio
 
+La primera vez, el panel enseña **tres primeros pasos**: conectar, preguntar algo y aceptar un cambio. Cada uno lleva su botón y se
+marca al hacerlo; desaparecen al terminar, o con **Saltar**.
+
 En un chat nuevo, los botones **Explícame este archivo**, **Genera tests** y **Revisa mis cambios** empiezan
 con un clic. Para pedir tu propio cambio:
 
@@ -121,7 +124,6 @@ En el chat:
   - Debajo, el desplegable de **modo** y el botón de enviar (■ para cancelar mientras trabaja).
   - **Potente** o **Rápido**, si tu servidor tiene dos modelos: el potente para trabajo difícil y el rápido para preguntas y
     cambios sencillos. También lo usa el agente.
-
   - En los modos que cambian código, al lado del modo: **HITL · Human in the loop** o **Auto** (ver
     [sección 7](#7-human-in-the-loop-auto-o-solo-el-diff)).
 
@@ -308,6 +310,10 @@ Si eres **gestor**, esa página se llama **Gasto de tokens del equipo**: cuánto
 que inicia sesión, y en qué tareas sobre todo. Ahí mismo pones el límite
 al mes de todos y, si quieres, otro a cada persona. **Guardar como CSV** lo abre en Excel. Quién es gestor lo decide quien
 lleva el servidor. Lo que se guarda son números: nunca tus preguntas ni tu código.
+
+**Resumen de la semana** (botón **⋯**, solo gestores): tokens, mensajes y personas de los últimos siete días comparados con los
+siete anteriores, quién está cerca del límite de este mes, qué piensa la gente de las respuestas y para qué se ha usado. **‹** y
+**›** cambian de semana.
 
 ## 5. Qué se envía con tu mensaje
 
@@ -510,6 +516,13 @@ Cuando VS Code subraya un error o un aviso, la **bombilla** (Ctrl+.) ofrece:
 - **Patogramer: corregir «…»**: selecciona las líneas del error y pide la corrección en modo *Corregir*.
 - **Patogramer: explicar «…»**: pregunta qué significa el error y cómo arreglarlo, sin cambiar nada.
 
+### Botones encima de las funciones
+
+Encima de la función donde está el cursor hay botones: **Explicar**, **Tests**, **Corregir** y **Más…** (Refactorizar, Documentar y
+Dárselo al agente). Trabajan sobre esa función entera, sin que tengas que seleccionarla. Salen en los lenguajes cuya extensión le dice a VS Code dónde están las funciones.
+
+Con `devfactory.functionButtons` eliges: `cursor` (solo en esa función), `all` (en todas) u `off` (sin botones).
+
 ## 10. Preguntar desde el editor (Ctrl+I)
 
 Sin ir al panel: selecciona unas líneas (o deja el cursor en una) y pulsa **Ctrl+I**, o clic derecho →
@@ -547,6 +560,15 @@ intentarlo cinco minutos.
 
 Con `devfactory.checkAfterApply` activado, la comprobación se lanza sola cuando has decidido todos los
 cambios de una ronda y te quedaste con alguno.
+
+### Cuando falla un comando en el terminal
+
+Si falla un comando en el terminal de VS Code, el panel ofrece **Explícalo** y **Corrígelo**: envían el comando y el final de lo que
+escribió. No se envía nada hasta que pulsas uno. Parar un comando con Ctrl+C no cuenta.
+
+También puedes hacer clic derecho en el terminal → **Explicar el último error del terminal**. Hace falta la integración del shell de
+VS Code, que viene activada en los shells habituales. Con `devfactory.failureHelp` eliges: `panel` (solo los botones), `notice`
+(además, un aviso si el panel no está a la vista) u `off` (nada).
 
 ## 12. Conversaciones: historial, búsqueda y exportación
 
@@ -632,6 +654,9 @@ Puedes cambiarlos en **Archivo → Preferencias → Métodos abreviados de tecla
 | `devfactory.model` | `strong` | Qué modelo responde, si el servidor tiene dos: `strong` (el potente) o `fast` (el rápido) |
 | `devfactory.proposalMode` | `review` | `review` (revisar en el archivo), `auto` (escribir al momento) o `diff` (solo listar) |
 | `devfactory.language` | `auto` | Idioma del panel: `auto`, `en` o `es` |
+| `devfactory.firstSteps` | `true` | Enseñar los tres primeros pasos a quien acaba de instalarla |
+| `devfactory.functionButtons` | `cursor` | Botones encima de las funciones: `cursor`, `all` u `off` |
+| `devfactory.failureHelp` | `panel` | Qué ofrecer cuando falla un comando en el terminal: `panel`, `notice` u `off` |
 | `devfactory.rememberSignIn` | `true` | Recordar la sesión entre reinicios (cifrada) |
 | `devfactory.saveAfterApply` | `false` | Guardar los archivos al quedarte con un cambio |
 | `devfactory.sendProblems` | `true` | Enviar los errores y avisos de los archivos |

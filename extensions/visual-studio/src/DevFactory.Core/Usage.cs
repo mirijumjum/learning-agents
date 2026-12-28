@@ -30,6 +30,13 @@ public static class Usage
 
     private static bool IsDay(string text) => DateTime.TryParseExact(text, Day, CultureInfo.InvariantCulture, DateTimeStyles.None, out _);
 
+    /// <summary>A day some days later, or earlier.</summary>
+    public static string AddDays(string from, int days) =>
+        DateTime.ParseExact(from, Day, CultureInfo.InvariantCulture).AddDays(days).ToString(Day, CultureInfo.InvariantCulture);
+
+    /// <summary>The last day of the week that is shown: today, or whole weeks before.</summary>
+    public static string WeekEnd(int weeksAgo, DateTime today) => today.AddDays(-7 * weeksAgo).ToString(Day, CultureInfo.InvariantCulture);
+
     /// <summary>From the first of the month until today.</summary>
     public static (string From, string To) MonthOf(DateTime today) =>
         (new DateTime(today.Year, today.Month, 1).ToString(Day, CultureInfo.InvariantCulture), today.ToString(Day, CultureInfo.InvariantCulture));

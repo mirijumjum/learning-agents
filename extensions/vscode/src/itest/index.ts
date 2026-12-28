@@ -58,6 +58,10 @@ export async function run(): Promise<void> {
       await waitFor(() => state().connection.demo && state().connection.connected, "the demo connection");
     });
 
+    await step("the first steps show until they are done", async () => {
+      assert.deepEqual(state().firstSteps, { connected: true, asked: false, kept: false });
+    });
+
     const document = await vscode.workspace.openTextDocument(calc);
     const editor = await vscode.window.showTextDocument(document);
     editor.selection = new vscode.Selection(4, 4, 4, 20);
@@ -101,6 +105,7 @@ export async function run(): Promise<void> {
       assert.match(lf(document), /\(Try again\)/);
       assert.equal(lf(document).split("Patogramer demo").length - 1, 1);
       assert.equal(state().proposal.changes[0].status, "applied");
+      assert.equal(state().firstSteps, undefined, "asked and kept: done");
     });
 
     await step("with Accept everything, the change is written at once, with no blocks", async () => {
@@ -693,6 +698,71 @@ export async function run(): Promise<void> {
       await controller.handle({ type: "starter", action: "tests" });
       assert.equal(entries().at(-1)!.kind, "proposal");
       await controller.discardAll();
+    });
+
+    await step("the function with the cursor has its buttons, and they send only it", async () => {
+      await controller.newConversation();
+      const uri = vscode.Uri.file(path.join(folder, "src", "ducks.ts"));
+      fs.writeFileSync(uri.fsPath, "export function quack(times: number) {\n  return times;\n}\n\nexport function swim() {\n  return 1;\n}\n\nconst pond = 3;\n");
+      const shown = await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
+      const found = async () => (await lenses(uri)).filter((l) => l.command?.command.startsWith("devfactory.function"));
+      const configuration = () => vscode.workspace.getConfiguration("devfactory");
+      const at = async (line: number, count: number) => {
+        shown.selection = new vscode.Selection(line, 0, line, 0);
+        for (let i = 0; i < 100 && (await found()).length !== count; i++) {
+          await new Promise((r) => setTimeout(r, 200)); // the TypeScript extension is starting
+        }
+        return (await found()).map((l) => l.range.start.line);
+      };
+      assert.deepEqual(await at(5, 4), [4, 4, 4, 4]);
+      assert.deepEqual(await at(8, 0), []);
+      await configuration().update("functionButtons", "all", vscode.ConfigurationTarget.Global);
+      assert.deepEqual(new Set(await at(8, 8)), new Set([0, 4]));
+      const explain = (await found())[0].command!;
+      await vscode.commands.executeCommand(explain.command, ...explain.arguments!);
+      assert.match(entries()[0].text!, /^Explain what this code does/);
+      assert.deepEqual([shown.selection.start.line, shown.selection.end.line], [0, 2]);
+      const fix = (await found())[2].command!;
+      await vscode.commands.executeCommand(fix.command, ...fix.arguments!);
+      assert.equal(entries().filter((e) => e.role === "user").at(-1)!.text, "Look for bugs in quack and fix them.");
+      assert.deepEqual(await at(5, 0), [], "while there are changes to decide, only their buttons");
+      await controller.discardAll();
+      await configuration().update("functionButtons", "off", vscode.ConfigurationTarget.Global);
+      assert.deepEqual(await at(5, 0), []);
+      await configuration().update("functionButtons", undefined, vscode.ConfigurationTarget.Global);
+      await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
+      fs.rmSync(uri.fsPath);
+      await vscode.window.showTextDocument(document);
+    });
+
+    await step("a command that fails is explained or fixed with a click, once", async () => {
+      await controller.newConversation();
+      const terminal = controller.context.terminal;
+      const fail = () => (terminal.last = { command: "npm test", exitCode: 1, output: "Error: no ducks", time: Date.now() });
+      fail();
+      assert.deepEqual([state().failure.command, state().failure.help], ["npm test", true]);
+      await controller.handle({ type: "explainFailure" });
+      assert.deepEqual([entries()[0].mode, entries()[0].text], ["ask", "Explain why npm test fails and how to fix it."]);
+      assert.equal(state().failure, undefined);
+      await new Promise((r) => setTimeout(r, 5));
+      fail();
+      await controller.handle({ type: "fixFailure" });
+      assert.equal(entries().at(-1)!.kind, "proposal");
+      await controller.discardAll();
+      await new Promise((r) => setTimeout(r, 5));
+      fail();
+      await controller.handle({ type: "dismissFailure" });
+      assert.equal(state().failure, undefined);
+      terminal.forget();
+    });
+
+    await step("the managers see the summary of the week, and go back to the one before", async () => {
+      await controller.handle({ type: "page", page: "summary" });
+      const { week, weeksAgo } = state().page;
+      assert.deepEqual([weeksAgo, week.near.length, week.before.people], [0, 1, 2]);
+      await controller.handle({ type: "week", weeks: 1 });
+      assert.ok(state().page.week.to < week.from);
+      await controller.handle({ type: "page", page: "" });
     });
 
     await step("deciding the last change of a file goes on to the next one", async () => {

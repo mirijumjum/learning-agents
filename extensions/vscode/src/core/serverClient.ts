@@ -1,6 +1,6 @@
 import { t } from "./i18n";
 import type {
-  About, AgentRequest, AskRequest, AskResponse, CompleteRequest, Completion, GuidePart, GuideRequest, Job, JobRequest, JobSummary, ModelTier, Proposal, ProposeRequest, Rating, Review, ReviewRequest, ServerInfo, TeamItem, ToolCall, UsageReport, WhoAmI,
+  About, AgentRequest, AskRequest, AskResponse, CompleteRequest, Completion, GuidePart, GuideRequest, Job, JobRequest, JobSummary, ModelTier, Proposal, ProposeRequest, Rating, Review, ReviewRequest, ServerInfo, TeamItem, ToolCall, UsageReport, WeekSummary, WhoAmI,
 } from "./models";
 
 export class ApiError extends Error {
@@ -38,6 +38,8 @@ export interface DevFactoryApi {
   writeGuide(request: GuideRequest, signal?: AbortSignal): Promise<GuidePart>;
   /** The tokens used between two days (2026-01-31): one's own, or everybody's for the managers (servers with "usage"). */
   usage(from: string, to: string, everybody: boolean, signal?: AbortSignal): Promise<UsageReport>;
+  /** The week that ends on a day, for the managers (servers with "summary"). */
+  weekSummary(to: string): Promise<WeekSummary>;
   /** The tokens a month of somebody, or of everybody without `user` (servers with "limits"). Null takes the limit away. */
   setLimit(user: string | undefined, tokens: number | null): Promise<unknown>;
   /** Says whether an answer was good (servers with "feedback"). */
@@ -185,6 +187,10 @@ export class ServerClient implements DevFactoryApi {
 
   writeGuide(request: GuideRequest, signal?: AbortSignal): Promise<GuidePart> {
     return this.json("POST", "v1/assist/guide", request, signal);
+  }
+
+  weekSummary(to: string): Promise<WeekSummary> {
+    return this.json("GET", `v1/usage/summary?to=${encodeURIComponent(to)}`, undefined, undefined);
   }
 
   usage(from: string, to: string, everybody: boolean, signal?: AbortSignal): Promise<UsageReport> {

@@ -73,6 +73,10 @@ public sealed class OptionsPage : DialogPage
     [Editor(typeof(MultilineStringEditor), typeof(UITypeEditor))]
     public string McpServers { get; set; } = "";
 
+    [TSection("Editor"), TName("Buttons above the functions"), TText("Explain, Tests, Fix and more, above the functions of C# and Visual Basic. cursor: only at the one with the caret. all: at every one. off: no buttons.")]
+    [TypeConverter(typeof(FunctionButtonsConverter))]
+    public string FunctionButtons { get; set; } = "";
+
     [TSection("Editor"), TName("Suggest code while typing"), TText("Suggests code in grey while you type (Tab accepts it). It asks the model very often: it needs a fast model and uses many more tokens.")]
     public bool Completions { get; set; }
 
@@ -81,6 +85,13 @@ public sealed class OptionsPage : DialogPage
 
     [TSection("Check"), TName("Check after applying"), TText("Run the check by itself once every change of a round is decided and something was accepted.")]
     public bool CheckAfterApply { get; set; }
+
+    [TSection("Check"), TName("When the build fails"), TText("panel: buttons in the panel to explain it or fix it. notice: also a notice, if the panel is not on screen. off: nothing.")]
+    [TypeConverter(typeof(FailureHelpConverter))]
+    public string FailureHelp { get; set; } = "";
+
+    [TSection("Panel"), TName("First steps"), TText("Show the first steps to who has just installed Patogramer.")]
+    public bool FirstSteps { get; set; }
 
     [TSection("Panel"), TName("Language"), TText("Language of the Patogramer panel, menus and messages: en, es, or auto (Visual Studio's language).")]
     [TypeConverter(typeof(LanguageConverter))]
@@ -94,6 +105,7 @@ public sealed class OptionsPage : DialogPage
         (CheckCommand, CheckAfterApply, Language) = (from.CheckCommand, from.CheckAfterApply, from.Language);
         (IncludeProjectGuide, ExploreProject, McpServers) = (from.IncludeProjectGuide, from.ExploreProject, from.McpServers);
         (AgentPermissions, AgentPlan, AgentMaxRounds, AgentMaxTokens) = (from.AgentPermissions, from.AgentPlan, from.AgentMaxRounds, from.AgentMaxTokens);
+        (FirstSteps, FunctionButtons, FailureHelp) = (from.FirstSteps, from.FunctionButtons, from.FailureHelp);
         (AgentReview, AgentsAtOnce, Completions, Model) = (from.AgentReview, from.AgentsAtOnce, from.Completions, from.Model);
     }
 
@@ -105,6 +117,7 @@ public sealed class OptionsPage : DialogPage
         (to.CheckCommand, to.CheckAfterApply, to.Language) = (CheckCommand, CheckAfterApply, Language);
         (to.IncludeProjectGuide, to.ExploreProject, to.McpServers) = (IncludeProjectGuide, ExploreProject, McpServers);
         (to.AgentPermissions, to.AgentPlan, to.AgentMaxRounds, to.AgentMaxTokens) = (AgentPermissions, AgentPlan, AgentMaxRounds, AgentMaxTokens);
+        (to.FirstSteps, to.FunctionButtons, to.FailureHelp) = (FirstSteps, FunctionButtons, FailureHelp);
         (to.AgentReview, to.AgentsAtOnce, to.Completions, to.Model) = (AgentReview, AgentsAtOnce, Completions, Model);
         to.Save();
     }
@@ -145,6 +158,10 @@ public sealed class OptionsPage : DialogPage
     private sealed class AutonomyConverter() : Choices("ask", "auto");
 
     private sealed class ModelConverter() : Choices("strong", "fast");
+
+    private sealed class FunctionButtonsConverter() : Choices("cursor", "all", "off");
+
+    private sealed class FailureHelpConverter() : Choices("panel", "notice", "off");
 
     private sealed class LanguageConverter() : Choices("auto", "en", "es");
 }

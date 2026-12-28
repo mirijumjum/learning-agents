@@ -41,6 +41,9 @@ public interface IDevFactoryApi : IDisposable
     /// <summary>The tokens used between two days (2026-01-31): one's own, or everybody's for the managers (servers with "usage").</summary>
     Task<UsageReport> UsageAsync(string from, string to, bool everybody, CancellationToken ct);
 
+    /// <summary>The week that ends on a day, for the managers (servers with "summary").</summary>
+    Task<WeekSummary> WeekSummaryAsync(string to, CancellationToken ct);
+
     /// <summary>The tokens a month of somebody, or of everybody (null) (servers with "limits"). Null tokens take the limit away.</summary>
     Task SetLimitAsync(string? user, long? tokens, CancellationToken ct);
 
@@ -123,6 +126,9 @@ public sealed class ServerClient : IDevFactoryApi
 
     public Task<UsageReport> UsageAsync(string from, string to, bool everybody, CancellationToken ct) =>
         SendAsync<UsageReport>(HttpMethod.Get, $"v1/usage{(everybody ? "/team" : "")}?from={Uri.EscapeDataString(from)}&to={Uri.EscapeDataString(to)}", null, ct);
+
+    public Task<WeekSummary> WeekSummaryAsync(string to, CancellationToken ct) =>
+        SendAsync<WeekSummary>(HttpMethod.Get, $"v1/usage/summary?to={Uri.EscapeDataString(to)}", null, ct);
 
     /// <summary>A JObject, so the nulls are sent: they mean something.</summary>
     public Task SetLimitAsync(string? user, long? tokens, CancellationToken ct) =>

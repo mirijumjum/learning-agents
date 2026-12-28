@@ -21,6 +21,7 @@ quedan en el servidor. En español y en inglés.
 - **Comparte con el equipo** normas y comandos (`/nuevo-endpoint`), y mira cuántos tokens gastas.
 - **Elige el modelo**, potente o rápido, y valora las respuestas con 👍 y 👎.
 - **Tareas ya preparadas** para el agente, que también puede leer páginas web si se lo permites.
+- **Botones encima de cada función**, y **Explícalo** o **Corrígelo** cuando falla un comando en el terminal. Los dos se pueden quitar.
 - **Pruébala sin servidor** en modo demo: pulsa **Probar el modo demo** en el panel.
 
 **Manual de usuario:** `docs/manual.es.md`.

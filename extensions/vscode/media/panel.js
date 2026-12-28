@@ -327,6 +327,7 @@
     return el("ul", { id: "menu", class: "menu", "aria-label": t("More options"), onkeydown: (e) => e.key === "Escape" && toggleMenu(false) },
       s.pages.team ? item("team", t("Rules and commands of the team")) : null,
       s.pages.usage ? item("usage", s.connection.manager ? t("Token usage of the team") : t("My token usage")) : null,
+      s.pages.summary ? item("summary", t("Summary of the week")) : null,
       s.completions.available ? el("li", {}, button(s.completions.on ? t("Stop suggesting code while I type") : t("Suggest code while I type"), () => {
         menuOpen = false;
         post("toggleCompletions");
@@ -347,6 +348,40 @@
     tokens ? el("span", { class: "time" }, `· ${tokensOf(tokens)}`) : null);
 
   // --- Chat --------------------------------------------------------------------------------------
+  /** The first three steps, until they are done or skipped. The next one has its buttons. */
+  function firstSteps(s) {
+    const { connected, asked, kept } = s.firstSteps;
+    const file = s.context.active && s.context.active.path;
+    const starter = (action, label) => (file
+      ? button(label, () => post("starter", { action }), { class: "small", disabled: Boolean(s.busy) })
+      : el("span", { class: "hint" }, t("Open a file of your project first.")));
+    const steps = [
+      [connected, t("Connect"), t("To your team's server, or to the demo: it needs nothing."), () => (s.connection.signIn ? [button(t("Sign in with your company account"), () => post("signIn"), { class: "small" })] : [
+        button(t("Connect"), () => post("connect"), { class: "small" }),
+        button(t("Server…"), () => post("settings"), { class: "secondary small" }),
+        button(t("Try demo mode"), () => post("demo", { value: true }), { class: "secondary small" })])],
+      [asked, t("Ask something"), t("About the open file, or anything of your project. Write it below, or try this:"), () => [starter("explain", t("Explain this file"))]],
+      [kept, t("Keep a change"), t("Patogramer proposes it in the file, in colors. Nothing stays until you press Keep."), () => [starter("document", t("Document this file"))]],
+    ];
+    const next = steps.findIndex(([done]) => !done);
+    return el("section", { class: "first-steps", "aria-label": t("First steps") },
+      el("div", { class: "row" }, el("h3", {}, t("First steps")), el("span", { class: "grow" }), link(t("Skip"), () => post("skipFirstSteps"))),
+      el("ol", {}, steps.map(([done, title, hint, actions], i) => el("li", { class: done ? "done" : i === next ? "next" : "" },
+        el("strong", {}, title, done ? el("span", { class: "sr-only" }, ` (${t("done")})`) : null),
+        i === next ? el("p", { class: "hint" }, hint) : null,
+        i === next ? el("div", { class: "row" }, actions()) : null))));
+  }
+
+  /** A command of the terminal, or the build, has just failed. */
+  function failureHelp(s) {
+    return el("aside", { class: "failure-help", "aria-label": t("Something failed") },
+      el("span", { class: "label", title: s.failure.command }, t("{0} failed.", s.failure.command)),
+      el("div", { class: "row" },
+        button(t("Explain it"), () => post("explainFailure"), { class: "small" }),
+        button(t("Fix it"), () => post("fixFailure"), { class: "secondary small" }),
+        button("✕", () => post("dismissFailure"), { class: "icon", title: t("Dismiss"), "aria-label": t("Dismiss") })));
+  }
+
   function welcome(s) {
     const file = s.context.active && s.context.active.path;
     const start = (action, label, hint, needsFile) => el("button", {
@@ -358,13 +393,13 @@
     return el("div", { class: "welcome" },
       duck("big"),
       el("h2", {}, t("Hi! What are we doing?")),
-      el("div", { class: "starters" },
+      s.firstSteps ? firstSteps(s) : el("div", { class: "starters" },
         start("explain", t("Explain this file"), file ? file.split("/").pop() : "", true),
         start("tests", t("Generate tests"), file ? file.split("/").pop() : "", true),
         start("review", t("Review my changes"), t("What you have not committed yet"), false),
         learnStarter(s)),
       el("p", { class: "hint" }, t("Or write below what you want. Changes appear in the file, in colors, and you decide.")),
-      s.connection.connected ? null : el("p", { class: "hint" }, t("Without a server, try demo mode.")));
+      s.connection.connected || s.firstSteps ? null : el("p", { class: "hint" }, t("Without a server, try demo mode.")));
   }
 
   /** Reading the whole repository: it says how long it takes before starting. */
@@ -705,10 +740,13 @@
   function chatList(s) {
     const list = [];
     if (!s.history.length && !s.busy) {
-      list.push(keep("welcome", [s.context.active && s.context.active.path, s.connection.connected, s.guide], () => welcome(s)));
+      list.push(keep("welcome", [s.context.active && s.context.active.path, s.connection.connected, s.connection.signIn, s.firstSteps, s.guide], () => welcome(s)));
     }
     for (const e of s.history) list.push(drawn(s, e));
     list.push(...atTheEnd(s));
+    if (s.history.length && s.firstSteps && !s.busy) {
+      list.push(keep("first steps", [s.firstSteps, s.context.active && s.context.active.path, s.connection.signIn], () => firstSteps(s)));
+    }
     return list;
   }
 
@@ -1242,16 +1280,16 @@
   const pageBox = el("main", { class: "page" });
   function page(s) {
     const p = s.page;
-    const title = p.id === "team" ? t("Rules and commands of the team") : p.everybody ? t("Token usage of the team") : t("My token usage");
+    const title = p.id === "team" ? t("Rules and commands of the team") : p.id === "summary" ? t("Summary of the week") : p.everybody ? t("Token usage of the team") : t("My token usage");
     place(pageBox, [
       keep("page head", [p.id, title], () => el("div", { class: "row page-head" },
         button("←", () => {
           writing = null;
           post("page", { page: "" });
         }, { class: "icon", title: t("Back"), "aria-label": t("Back") }), el("h2", {}, title))),
-      s.connection.demo ? keep("page demo", p.id, () => el("p", { class: "hint" }, p.id === "usage" ? t("Demo mode: these people and numbers are invented.") : t("Demo mode: what you add here is forgotten when you close the editor."))) : null,
+      s.connection.demo ? keep("page demo", p.id, () => el("p", { class: "hint" }, p.id !== "team" ? t("Demo mode: these people and numbers are invented.") : t("Demo mode: what you add here is forgotten when you close the editor."))) : null,
       p.error ? keep("page error", p.error, () => el("p", { class: "error", role: "alert" }, p.error)) : null,
-      ...(p.id === "team" ? teamPage(s, p) : usagePage(s, p)),
+      ...(p.id === "team" ? teamPage(s, p) : p.id === "summary" ? summaryPage(s, p) : usagePage(s, p)),
       p.loading ? keep("page loading", 0, () => el("p", { class: "muted", role: "status" }, t("Loading…"))) : null,
     ]);
     return pageBox;
@@ -1341,6 +1379,33 @@
     ];
   }
 
+  /** The week at a glance, for the managers: what was used, what fails and who is about to run out. */
+  function summaryPage(s, p) {
+    const week = p.week;
+    const go = (weeks, label, sign, disabled) => button(sign, () => post("week", { weeks }), { class: "icon", title: label, "aria-label": label, disabled });
+    const day = (text) => new Intl.DateTimeFormat(s.language || "en", { day: "numeric", month: "long" }).format(new Date(`${text}T00:00:00`));
+    const figure = (now, before, label) => el("li", {}, el("strong", {}, compact(now)), el("span", {}, label), el("span", { class: "muted small-text" }, before ? trend(now, before) : t("nothing the week before")));
+    return [
+      week ? keep("summary week", [p.weeksAgo, week.from, week.to], () => el("div", { class: "row week" },
+        go(p.weeksAgo + 1, t("The week before"), "‹"), el("strong", {}, t("{0} to {1}", day(week.from), day(week.to))), go(p.weeksAgo - 1, t("The week after"), "›", p.weeksAgo === 0))) : null,
+      week ? keep("summary", [week, s.modes], () => el("div", {},
+        el("ul", { class: "figures" },
+          figure(week.tokens, week.before.tokens, t("tokens")), figure(week.messages, week.before.messages, t("messages")), figure(week.people, week.before.people, t("people"))),
+        el("section", {}, el("h4", {}, t("Near their limit of this month")), week.near.length
+          ? el("ul", { class: "near" }, week.near.map((n) => el("li", {}, el("strong", {}, n.user), allowanceBar(n))))
+          : el("p", { class: "muted" }, t("Nobody is near it."))),
+        ratingBars(s, week.ratings),
+        el("section", {}, el("h4", {}, t("What it was used for")), week.kinds.length ? kindBars(s, week) : el("p", { class: "muted" }, t("Nothing was used in these days."))),
+        button(t("See each person"), () => post("page", { page: "usage" }), { class: "secondary small" }))) : null,
+    ];
+  }
+
+  /** "+20 %" from one week to the next. */
+  function trend(now, before) {
+    const change = (now - before) / before;
+    return t("{0} from the week before", numbers(change, { style: "percent", signDisplay: "exceptZero", maximumFractionDigits: 0 }));
+  }
+
   /** What is used of this month's limit. */
   function allowanceBar({ tokens, used }) {
     const part = Math.min(1, used / tokens);
@@ -1421,7 +1486,10 @@
       menuOpen ? keep("menu", [state.pages, state.connection.manager, state.completions], () => menu(state)) : null,
       state.page || state.listing ? null : keep("thread", [state.thread, state.tab, Boolean(state.history.length), Boolean(state.busy)], () => threadBar(state)),
       state.elsewhere.length ? keep("elsewhere", state.elsewhere, () => elsewhere(state)) : null,
-      ...(state.page ? [page(state)] : [chat(state), composer(state)]),
+      ...(state.page ? [page(state)] : [
+        chat(state),
+        state.failure && state.failure.help && !state.busy ? keep("failure help", state.failure.command, () => failureHelp(state)) : null,
+        composer(state)]),
     ]);
     for (const name of [...pieces.keys()]) {
       if (!shown.has(name)) pieces.delete(name);

@@ -17,6 +17,7 @@
     GET  /v1/jobs/{id}/artifacts.zip  task.txt, report.txt and the project
     GET  /v1/usage                    the tokens you have used
     GET  /v1/usage/team               those of everybody: only managers
+    GET  /v1/usage/summary            a week next to the one before, and who is near their limit: only managers
     POST /v1/feedback                 whether an answer was good: counted by kind of work, not by person
     PUT  /v1/usage/limits             the tokens a month of a person, or of everybody: only managers
     GET  /v1/team                     the rules and commands the team shares
@@ -48,7 +49,7 @@ from devfactory.files import AssistError
 from devfactory.jobs import FINISHED, JobQueue, JobStore, zip_job
 from devfactory.signin import CompanySignIn, SignInUnavailable
 from devfactory.team import NotYours, TeamLibrary
-from devfactory.usage import ACTIVITIES, EVERYBODY, UsageLog, as_csv, parse_limit, parse_range, parse_rating
+from devfactory.usage import ACTIVITIES, EVERYBODY, UsageLog, as_csv, parse_limit, parse_range, parse_rating, parse_week
 
 log = logging.getLogger("devfactory")
 
@@ -74,7 +75,7 @@ def features(settings: Settings) -> list[str]:
     """What this server can do, for the IDEs."""
     models = settings.models
     optional = {"model_choice": models.strong != models.fast, "tools": settings.tools, "agent": settings.tools and settings.agent, "complete": settings.completions}
-    return ["ask_stream", "project_guide", "usage", "limits", "team", "agent_plan", "feedback", *(name for name, on in optional.items() if on)]
+    return ["ask_stream", "project_guide", "usage", "limits", "summary", "team", "agent_plan", "feedback", *(name for name, on in optional.items() if on)]
 
 
 def latest_extensions(settings: Settings) -> dict:
@@ -292,6 +293,7 @@ class UsageApi:
         return [
             web.get("/v1/usage", self.mine),
             web.get("/v1/usage/team", self.everybody),
+            web.get("/v1/usage/summary", self.summary),
             web.put("/v1/usage/limits", self.set_limit),
             web.post("/v1/feedback", self.rate),
         ]
@@ -321,6 +323,14 @@ class UsageApi:
         if not is_manager(self.settings, request[CALLER]):
             return json_error(403, "Only the managers of this server can see what the team uses.")
         return self._report(request, None)
+
+    async def summary(self, request: web.Request) -> web.Response:
+        if not is_manager(self.settings, request[CALLER]):
+            return json_error(403, "Only the managers of this server can see what the team uses.")
+        try:
+            return web.json_response(self.usage.summary(parse_week(request.query)))
+        except AssistError as exc:
+            return json_error(400, str(exc))
 
     def _report(self, request: web.Request, user: str | None) -> web.Response:
         try:

@@ -183,6 +183,14 @@ public sealed record UsageReport(
     string From, string To, int Messages, long Tokens, IReadOnlyList<KindUsage> Kinds, IReadOnlyList<DayUsage> Days, IReadOnlyList<PersonUsage>? Users = null,
     Allowance? Allowance = null, long? Limit = null, IReadOnlyList<PersonLimit>? Limits = null, IReadOnlyList<KindRatings>? Ratings = null);
 
+public sealed record WeekTotals(int Messages, long Tokens, int People);
+
+/// <summary>A week next to the one before, for the managers (servers with "summary").</summary>
+/// <param name="Near">Who has used most of their limit of this month.</param>
+public sealed record WeekSummary(
+    string From, string To, int Messages, long Tokens, int People, IReadOnlyList<KindUsage> Kinds, WeekTotals Before,
+    IReadOnlyList<KindRatings> Ratings, IReadOnlyList<PersonLimit> Near);
+
 /// <summary>Asks for the text at the cursor (servers with "complete").</summary>
 public sealed record CompleteRequest(string Path, string Before, string After);
 

@@ -1,4 +1,5 @@
 using DevFactory.Core;
+using System.Text;
 using Microsoft.VisualBasic.FileIO;
 using Microsoft.VisualStudio;
 using Microsoft.VisualStudio.ComponentModelHost;
@@ -182,6 +183,7 @@ internal sealed partial class Ide : IIde
 
     private static void Edit(string path, ITextBuffer buffer, EditOptions options, Action<ITextEdit> change)
     {
+        KeepUtf8(buffer);
         using var edit = buffer.CreateEdit(options, null, null);
         change(edit);
         if (!edit.HasFailedChanges)
@@ -191,6 +193,19 @@ internal sealed partial class Ide : IIde
         if (edit.HasFailedChanges || edit.Canceled)
         {
             throw Failed(path); // read only, or not checked out
+        }
+    }
+
+    /// <summary>
+    /// Visual Studio takes a file with only plain letters for one in the system's old encoding, and would save the first accent
+    /// in it: git, the compilers of other languages and the agent could not read it. Such a file is just as valid as UTF-8.
+    /// </summary>
+    private static void KeepUtf8(ITextBuffer buffer)
+    {
+        if (buffer.Properties.TryGetProperty(typeof(ITextDocument), out ITextDocument document)
+            && document.Encoding.IsSingleByte && buffer.CurrentSnapshot.GetText().All(c => c < 128))
+        {
+            document.Encoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
         }
     }
 

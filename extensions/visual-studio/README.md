@@ -18,6 +18,7 @@ same modes, and the changes inside the file, in colors. In English and Spanish.
 - **Share with the team** rules and commands (`/new-endpoint`), and see how many tokens you use.
 - **Choose the model**, powerful or fast, and rate the answers with 👍 and 👎.
 - **Ready-made tasks** for the agent, which can also read web pages if you allow it.
+- **Buttons above each function**, and **Explain it** or **Fix it** when the build fails. Both can be turned off.
 - **Try it without a server** in demo mode: click **Try demo mode** in the panel.
 
 **User manual:** `docs/manual.en.md`.

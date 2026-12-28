@@ -2,7 +2,7 @@
   "name": "devfactory",
   "displayName": "%displayName%",
   "description": "%description%",
-  "version": "0.16.0",
+  "version": "0.17.0",
   "publisher": "devfactory-local",
   "private": true,
   "license": "UNLICENSED",
@@ -49,6 +49,11 @@
       {
         "command": "devfactory.explain",
         "title": "%command.explain%",
+        "category": "Patogramer"
+      },
+      {
+        "command": "devfactory.explainFailure",
+        "title": "%command.explainFailure%",
         "category": "Patogramer"
       },
       {
@@ -554,6 +559,12 @@
           "group": "inline",
           "when": "commentController == devfactory-inline"
         }
+      ],
+      "terminal/context": [
+        {
+          "command": "devfactory.explainFailure",
+          "group": "9_devfactory"
+        }
       ]
     },
     "configuration": {
@@ -667,6 +678,41 @@
           "maximum": 4,
           "scope": "application",
           "description": "%config.agentsAtOnce%"
+        },
+        "devfactory.firstSteps": {
+          "type": "boolean",
+          "default": true,
+          "description": "%config.firstSteps%"
+        },
+        "devfactory.functionButtons": {
+          "type": "string",
+          "enum": [
+            "cursor",
+            "all",
+            "off"
+          ],
+          "default": "cursor",
+          "description": "%config.functionButtons%",
+          "enumDescriptions": [
+            "%config.functionButtons.cursor%",
+            "%config.functionButtons.all%",
+            "%config.functionButtons.off%"
+          ]
+        },
+        "devfactory.failureHelp": {
+          "type": "string",
+          "enum": [
+            "panel",
+            "notice",
+            "off"
+          ],
+          "default": "panel",
+          "description": "%config.failureHelp%",
+          "enumDescriptions": [
+            "%config.failureHelp.panel%",
+            "%config.failureHelp.notice%",
+            "%config.failureHelp.off%"
+          ]
         },
         "devfactory.completions": {
           "type": "boolean",

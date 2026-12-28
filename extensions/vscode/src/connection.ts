@@ -43,6 +43,11 @@ export class Connection {
     return Boolean(this.info?.features?.includes("ask_stream"));
   }
 
+  /** Somebody can already ask something. */
+  get ready(): boolean {
+    return Boolean(this.client && (this.demo || this.who));
+  }
+
   /** The server has two models, and the developer says which. */
   get choosesModel(): boolean {
     return Boolean(this.info?.features?.includes("model_choice"));

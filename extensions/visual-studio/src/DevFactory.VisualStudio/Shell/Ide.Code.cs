@@ -119,6 +119,45 @@ internal sealed partial class Ide
             .ToList();
     }, ct));
 
+    /// <summary>The functions, methods and classes of a file, in the order they are written.</summary>
+    public Task<IReadOnlyList<CodeBlock>> BlocksAsync(string path, CancellationToken ct) => RoslynAsync<CodeBlock>(workspace => System.Threading.Tasks.Task.Run<IReadOnlyList<CodeBlock>>(async () =>
+    {
+        var solution = workspace.CurrentSolution;
+        if (solution.GetDocumentIdsWithFilePath(path).FirstOrDefault() is not { } id || solution.GetDocument(id) is not { SupportsSemanticModel: true } document
+            || await document.GetSemanticModelAsync(ct) is not { } model || await document.GetSyntaxRootAsync(ct) is not { } root)
+        {
+            return [];
+        }
+        var lines = (await document.GetTextAsync(ct)).Lines;
+        var blocks = new Dictionary<int, CodeBlock>();
+        var inside = new HashSet<SyntaxNode>(); // functions: what they have inside is not looked at
+        foreach (var node in root.DescendantNodes(n => !inside.Contains(n)))
+        {
+            ct.ThrowIfCancellationRequested();
+            var symbol = model.GetDeclaredSymbol(node, ct);
+            var isMethod = symbol is IMethodSymbol { MethodKind: MethodKind.Ordinary or MethodKind.Constructor or MethodKind.StaticConstructor or MethodKind.Destructor or MethodKind.UserDefinedOperator or MethodKind.Conversion };
+            if (!isMethod && symbol is not INamedTypeSymbol { TypeKind: TypeKind.Class or TypeKind.Struct or TypeKind.Module })
+            {
+                continue;
+            }
+            if (isMethod)
+            {
+                inside.Add(node);
+            }
+            if (symbol!.Locations.FirstOrDefault(l => l.SourceTree == root.SyntaxTree && node.Span.Contains(l.SourceSpan)) is { } place)
+            {
+                int LineOf(int position) => lines.GetLineFromPosition(position).LineNumber;
+                var block = new CodeBlock(symbol is IMethodSymbol { MethodKind: not MethodKind.Ordinary } ? symbol.ContainingType.Name : symbol.Name, LineOf(place.SourceSpan.Start), LineOf(node.SpanStart), LineOf(node.Span.End));
+                // Visual Basic has a node for the first line and another for the whole of it, the outer one first.
+                if (block.End > block.Start && !blocks.ContainsKey(block.Line))
+                {
+                    blocks[block.Line] = block;
+                }
+            }
+        }
+        return blocks.Values.ToList();
+    }, ct));
+
     private static IReadOnlyList<CodePlace> Places(IEnumerable<Location> locations) => locations
         .Where(l => l.IsInSource && File.Exists(l.SourceTree!.FilePath))
         .Select(l => new CodePlace(l.SourceTree!.FilePath, l.GetLineSpan().StartLinePosition.Line + 1)).Distinct().ToList();

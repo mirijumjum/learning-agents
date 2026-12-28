@@ -199,6 +199,7 @@ public sealed class ContextFiles(Controller host)
         failure = latest = failed;
         IncludeFailure = true;
         host.Notify();
+        _ = host.BuildFailedAsync();
     }
 
     public void BuildPassed(FailedCommand? passed = null)
@@ -211,7 +212,15 @@ public sealed class ContextFiles(Controller host)
         }
     }
 
-    private FailedCommand? PendingFailure() => failure is not null && DateTime.UtcNow - failure.Time < FailureLife ? failure : null;
+    /// <summary>The failed build, to ask about it or to forget it: it does not go with the next message.</summary>
+    public FailedCommand? TakeFailure()
+    {
+        var pending = PendingFailure();
+        failure = null;
+        return pending;
+    }
+
+    public FailedCommand? PendingFailure() => failure is not null && DateTime.UtcNow - failure.Time < FailureLife ? failure : null;
 
     /// <summary>The extra context for a message: problems and the last failed build (sent once).</summary>
     public IEnumerable<string> Extras(IReadOnlyList<Problem> problems)
@@ -465,7 +474,7 @@ public sealed class ContextFiles(Controller host)
         };
     }
 
-    public object? FailureView() => PendingFailure() is { } failed ? new { command = failed.Command, exitCode = failed.ExitCode, include = IncludeFailure } : null;
+    public object? FailureView() => PendingFailure() is { } failed ? new { command = failed.Command, exitCode = failed.ExitCode, include = IncludeFailure, help = host.Settings.FailureHelp != "off" } : null;
 
     private static int DiskLength(string path)
     {

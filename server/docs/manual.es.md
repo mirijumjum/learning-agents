@@ -1,6 +1,6 @@
 # Servidor DevFactory: manual de instalación y operación
 
-*Versión 0.10.0 · [English version](manual.en.md)*
+*Versión 0.11.0 · [English version](manual.en.md)*
 
 El servidor DevFactory ejecuta los agentes que usan las extensiones de VS Code y Visual Studio. Recibe una
 pregunta o una instrucción junto con unos archivos, llama a un modelo de lenguaje y devuelve una respuesta, una
@@ -276,6 +276,9 @@ Avisa al equipo de que ese dato se recoge con su correo.
 **Qué piensan de las respuestas.** En esa misma página el gestor ve cuántos 👍 y 👎 tiene cada tipo de tarea, primero los que tienen más
 👎. El servidor solo guarda la suma por día y tipo de tarea: ni quién, ni qué se preguntó.
 
+**Resumen de la semana.** Otra página para gestores: los últimos siete días comparados con los siete anteriores, quién ha gastado el 80 %
+o más del límite de este mes, las valoraciones y para qué se ha usado.
+
 **El límite de tokens.** En esa misma página, el gestor pone cuántos tokens al mes puede gastar cada persona: uno para todos y,
 si hace falta, otro distinto para alguien (`0`: sin límite). Sin nada puesto, no hay límite. Quien llega recibe un aviso y no puede
 usar los modelos hasta el día 1. El token del runner no tiene límite. Una petición ya empezada termina, así que alguien puede
@@ -451,6 +454,7 @@ Todas las rutas, salvo `/healthz` y `/v1/info`, necesitan `Authorization: Bearer
 | `POST /v1/feedback` | `kind`, `good` (`true`, `false` o `null`), `before` | Cuenta una valoración, o quita la de `before` |
 | `GET /v1/usage?from=…&to=…` | Días como `2026-01-31` | Tus tokens, por día y tipo de tarea |
 | `GET /v1/usage/team?from=…&to=…` | Lo mismo; `format=csv` para una hoja de cálculo | Los de cada persona. Solo gestores |
+| `GET /v1/usage/summary?to=…` | El último día de los siete; sin él, hoy | El resumen de la semana. Solo gestores |
 | `PUT /v1/usage/limits` | `user` (vacío: todos), `tokens` (`0`: sin límite; `null`: lo quita) | Pone el límite al mes. Solo gestores |
 | `GET /v1/team` | | Las normas y comandos del equipo |
 | `PUT /v1/team/{kind}/{name}` | `text`, `project`, `mode`, `new` | Guarda una norma (`rule`) o un comando (`command`) |

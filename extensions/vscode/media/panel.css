@@ -738,6 +738,7 @@ textarea::placeholder {
 
 .bar {
   display: flex;
+  flex-wrap: wrap; /* a narrow panel */
   align-items: center;
   gap: 6px;
   margin-top: 4px;
@@ -750,6 +751,7 @@ textarea::placeholder {
 }
 
 button.send {
+  margin-left: auto;
   width: 30px;
   height: 26px;
   padding: 0;
@@ -761,7 +763,7 @@ button.send {
 /* The mode and who decides on its changes, side by side; both shrink in a narrow panel. */
 .bar select {
   flex: 0 1 auto;
-  min-width: 0;
+  min-width: 5.5em;
   max-width: none;
   text-overflow: ellipsis;
 }
@@ -1181,6 +1183,36 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) .page input[type="dat
   background: var(--mode, var(--vscode-progressBar-background, #0e70c0));
 }
 
+/* A narrow panel, as Visual Studio opens it: the bar goes under its name and numbers. */
+@media (max-width: 320px) {
+  .kinds {
+    display: block;
+  }
+  .kinds li {
+    display: grid;
+    grid-template: "label counts" auto "track track" auto / 1fr auto;
+    gap: 2px 8px;
+    margin-bottom: 8px;
+  }
+  .kinds .label {
+    grid-area: label;
+  }
+  .kinds .counts {
+    grid-area: counts;
+  }
+  .kinds .track {
+    grid-area: track;
+  }
+}
+
+.row.week {
+  flex-wrap: nowrap;
+}
+.row.week strong {
+  flex: 1;
+  text-align: center;
+}
+
 /* --- Agent ------------------------------------------------------------------------------------- */
 .plan {
   list-style: none;
@@ -1321,6 +1353,7 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) .page input[type="dat
   margin: 8px 0 0;
   padding: 0;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 6px;
 }
 .task {
@@ -1528,4 +1561,106 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) .page input[type="dat
 .ideas summary {
   cursor: pointer;
   margin-bottom: 6px;
+}
+
+/* The first steps, and what to do with something that failed. */
+.first-steps {
+  max-width: 340px;
+  margin: 12px auto;
+  padding: 10px 12px;
+  text-align: left;
+  border: 1px solid var(--vscode-widget-border, var(--vscode-contrastBorder, color-mix(in srgb, var(--vscode-foreground) 20%, transparent)));
+  border-radius: 8px;
+}
+.first-steps h3 {
+  margin: 0;
+}
+.first-steps ol {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+}
+.first-steps li {
+  position: relative;
+  padding: 3px 0 5px 28px;
+  color: var(--vscode-descriptionForeground);
+  counter-increment: step;
+}
+.first-steps li.next {
+  color: var(--vscode-foreground);
+}
+.first-steps li::before {
+  position: absolute;
+  left: 0;
+  width: 19px;
+  height: 19px;
+  font-size: 0.85em;
+  line-height: 19px;
+  text-align: center;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--vscode-foreground) 14%, transparent);
+  content: counter(step);
+}
+.first-steps li.next::before {
+  color: var(--vscode-button-foreground);
+  background: var(--vscode-button-background);
+}
+.first-steps li.done::before {
+  content: "✓";
+}
+.first-steps .row {
+  flex-wrap: wrap;
+}
+.first-steps .hint {
+  margin: 2px 0 6px;
+}
+.failure-help {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 10px;
+  padding: 6px 12px;
+  border-left: 3px solid var(--vscode-editorError-foreground, #d33);
+  background: color-mix(in srgb, var(--vscode-editorError-foreground, #d33) 9%, transparent);
+}
+.failure-help .label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.failure-help .icon {
+  padding: 2px 6px;
+  color: var(--vscode-foreground);
+  background: none;
+  border: none;
+}
+.failure-help .icon:hover {
+  background: var(--vscode-toolbar-hoverBackground);
+}
+.figures {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(90px, 1fr));
+  gap: 8px;
+  margin: 10px 0;
+  padding: 0;
+  list-style: none;
+}
+.figures li {
+  display: flex;
+  flex-direction: column;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--vscode-foreground) 7%, transparent);
+}
+.figures strong {
+  font-size: 1.5em;
+}
+.near {
+  display: grid;
+  gap: 10px;
+  padding: 0;
+  list-style: none;
 }

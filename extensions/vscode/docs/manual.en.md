@@ -1,6 +1,6 @@
 # Patogramer for VS Code — User manual
 
-*Version 0.16.0 · [Versión en español](manual.es.md)*
+*Version 0.17.0 · [Versión en español](manual.es.md)*
 
 Patogramer is a coding assistant inside VS Code. You ask about your code or ask for a change, and it
 proposes the edits **inside the file itself**, in colors, so you keep what you want and discard the rest.
@@ -89,6 +89,9 @@ Click **Try demo mode**. Everything works the same, but the answers and changes 
 
 ### Your first change
 
+The first time, the panel shows **three first steps**: connect, ask something and accept a change. Each one has its button and is
+ticked when you do it; they go away at the end, or with **Skip**.
+
 In a new chat, the buttons **Explain this file**, **Generate tests** and **Review my changes** start with one
 click. To ask for your own change:
 
@@ -119,7 +122,6 @@ In the chat:
   - Below it, the **mode** list and the send button (■ cancels while it works).
   - **Powerful** or **Fast**, if your server has two models: the powerful one for difficult work, the fast one for simple
     questions and changes. It is also used by the agent.
-
   - In the modes that change code, next to the mode: **HITL · Human in the loop** or **Auto** (see
     [section 7](#7-human-in-the-loop-auto-or-only-the-diff)).
 
@@ -309,6 +311,9 @@ If you are a **manager**, that page is called **Token usage of the team**: how m
 they sign in with, and mostly on which tasks. You also set there
 everybody's limit a month and, if you want, another one for each person. **Save as CSV** opens it in Excel. Whoever runs the server decides who is a
 manager. Only numbers are kept: never your questions or your code.
+
+**Summary of the week** (**⋯** button, managers only): tokens, messages and people of the last seven days compared with the seven
+before, who is near this month's limit, what people think of the answers and what it was used for. **‹** and **›** change the week.
 
 ## 5. What is sent with your message
 
@@ -506,6 +511,13 @@ When VS Code underlines an error or a warning, the **lightbulb** (Ctrl+.) offers
 - **Patogramer: fix "…"**: selects the error's lines and asks for the fix in *Fix* mode.
 - **Patogramer: explain "…"**: asks what the error means and how to fix it, without changing anything.
 
+### Buttons above the functions
+
+Above the function where the cursor is there are buttons: **Explain**, **Tests**, **Fix** and **More…** (Refactor, Document and
+Give it to the agent). They work on that whole function, with no need to select it. They appear in the languages whose extension tells VS Code where the functions are.
+
+With `devfactory.functionButtons` you choose: `cursor` (only that function), `all` (every one) or `off` (none).
+
 ## 10. Asking from the editor (Ctrl+I)
 
 Without going to the panel: select some lines (or leave the cursor on one) and press **Ctrl+I**, or right
@@ -543,6 +555,15 @@ five minutes.
 
 With `devfactory.checkAfterApply` on, the check runs by itself once you have decided every change of a
 round and kept at least one.
+
+### When a command fails in the terminal
+
+If a command fails in VS Code's terminal, the panel offers **Explain it** and **Fix it**: they send the command and the end of what it
+wrote. Nothing is sent until you press one. Stopping a command with Ctrl+C does not count.
+
+You can also right-click the terminal → **Explain the last error of the terminal**. It needs VS Code's shell integration, which is
+on by default in the usual shells. With `devfactory.failureHelp` you choose: `panel` (only the buttons), `notice` (also a notice
+if the panel is not in sight) or `off` (nothing).
 
 ## 12. Conversations: history, search and export
 
@@ -627,6 +648,9 @@ Change them in **File → Preferences → Keyboard Shortcuts** by searching for 
 | `devfactory.model` | `strong` | Which model answers, if the server has two: `strong` (powerful) or `fast` |
 | `devfactory.proposalMode` | `review` | `review` (in the file), `auto` (write at once) or `diff` (list only) |
 | `devfactory.language` | `auto` | Panel language: `auto`, `en` or `es` |
+| `devfactory.firstSteps` | `true` | Show the three first steps to who has just installed it |
+| `devfactory.functionButtons` | `cursor` | Buttons above the functions: `cursor`, `all` or `off` |
+| `devfactory.failureHelp` | `panel` | What to offer when a command fails in the terminal: `panel`, `notice` or `off` |
 | `devfactory.rememberSignIn` | `true` | Remember the sign-in across restarts (encrypted) |
 | `devfactory.saveAfterApply` | `false` | Save the files when you keep a change |
 | `devfactory.sendProblems` | `true` | Send the files' errors and warnings |

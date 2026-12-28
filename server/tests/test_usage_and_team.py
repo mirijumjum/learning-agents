@@ -13,7 +13,7 @@ from devfactory import assist
 from devfactory.config import ConfigError, Settings, SignInSettings
 from devfactory.files import AssistError
 from devfactory.team import TeamLibrary
-from devfactory.usage import UsageLog, as_csv, parse_range
+from devfactory.usage import EVERYBODY, UsageLog, as_csv, parse_range
 
 ASK = {"question": "What does it do?"}
 AGENT = {"question": "Do it", "tools": ["list_files", "write_file"]}
@@ -65,6 +65,39 @@ def test_each_one_sees_their_usage_and_the_manager_everybodys(tmp_path):
     assert users["luis@company.com"]["messages"] == 1  # one task, however many requests it takes
     assert '"ana@company.com",tests,1,' in got["csv"][1]
     assert got["whoami"] == [False, True]
+
+
+def test_the_summary_compares_two_weeks_and_says_who_is_near_the_limit(tmp_path):
+    usage, today = UsageLog(tmp_path), date.today()
+    usage.add("ana@company.com", "ask", 900, day=today)
+    usage.add("luis@company.com", "agent", 100, day=today)
+    usage.add("api", "review", 5000, day=today)
+    usage.add("ana@company.com", "ask", 40, day=today - timedelta(days=7))
+    usage.add("ana@company.com", "ask", 7, day=today - timedelta(days=14))
+    usage.rate("agent", False)
+    assert usage.summary(today)["near"] == []
+    usage.set_limit(EVERYBODY, 1000)
+    got = usage.summary(today)
+    assert (got["tokens"], got["messages"], got["people"]) == (6000, 3, 3)
+    assert (got["from"], got["to"]) == ((today - timedelta(days=6)).isoformat(), today.isoformat())
+    assert got["before"] == {"tokens": 40, "messages": 1, "people": 1}
+    assert got["ratings"] == [{"kind": "agent", "good": 0, "bad": 1}]
+    assert [person["user"] for person in got["near"]] == ["ana@company.com"]  # not the automations
+    usage.set_limit("ana@company.com", 0)
+    usage.set_limit("luis@company.com", 50)
+    assert usage.summary(today)["near"] == [{"user": "luis@company.com", "tokens": 50, "used": 100}]
+    usage.close()
+
+
+def test_only_managers_see_the_summary(tmp_path):
+    async def scenario(client, identity):
+        ana, boss = people(client, identity, "ana", "boss")
+        return [await who.call("GET", path) for who, path in (
+            (ana, "/v1/usage/summary"), (boss, "/v1/usage/summary?to=2026-01-31"), (boss, "/v1/usage/summary?to=soon"))]
+
+    refused, seen, wrong = run(tmp_path, scenario, managers=("boss@company.com",))
+    assert (refused[0], seen[0], wrong[0]) == (403, 200, 400)
+    assert (seen[1]["from"], seen[1]["to"]) == ("2026-01-25", "2026-01-31")
 
 
 def test_the_api_token_is_no_manager(tmp_path):

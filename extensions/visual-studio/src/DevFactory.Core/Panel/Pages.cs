@@ -8,7 +8,7 @@ namespace DevFactory.Core;
 /// </summary>
 public sealed class Pages(Controller host)
 {
-    private const string TeamPage = "team", UsagePage = "usage";
+    private const string TeamPage = "team", UsagePage = "usage", SummaryPage = "summary";
     private const int MaxHint = 120;
 
     /// <summary>What others may have changed on the server is read again after this.</summary>
@@ -26,12 +26,16 @@ public sealed class Pages(Controller host)
     private bool everybody = true;
     private UsageReport? report;
 
+    /// <summary>How many weeks ago is the one of the summary.</summary>
+    private int weeksAgo;
+    private WeekSummary? week;
+
     /// <summary>The last question to the server: an answer to an earlier one is not shown.</summary>
     private int asked;
 
     private bool IsManager => host.Connection.Who?.Manager == true;
 
-    private bool Has(string page) => host.Connection.Info?.Can(page) == true;
+    private bool Has(string page) => host.Connection.Info?.Can(page) == true && (page != SummaryPage || IsManager);
 
     /// <summary>Another server or another person: nothing of the one before is kept.</summary>
     public void Reset()
@@ -39,6 +43,7 @@ public sealed class Pages(Controller host)
         items = [];
         readAt = default;
         report = null;
+        week = null;
         asked++;
         loading = false;
         if (open is not null && host.Connection.Client is not null && Has(open))
@@ -54,14 +59,14 @@ public sealed class Pages(Controller host)
 
     public async Task ShowAsync(string page)
     {
-        open = page is TeamPage or UsagePage ? page : null;
+        open = page is TeamPage or UsagePage or SummaryPage ? page : null;
         error = "";
         if (open is null)
         {
             host.Notify();
             return;
         }
-        await LoadAsync(open == TeamPage ? ReadTeamAsync : ReadUsageAsync);
+        await LoadAsync(open switch { TeamPage => ReadTeamAsync, SummaryPage => ReadWeekAsync, _ => ReadUsageAsync });
     }
 
     /// <summary>Runs something of the open page: what goes wrong is said there. True if nothing did.</summary>
@@ -177,6 +182,24 @@ public sealed class Pages(Controller host)
         return LoadAsync(ReadUsageAsync);
     }
 
+    private async Task ReadWeekAsync()
+    {
+        var mine = ++asked;
+        var client = await host.Connection.EnsureAsync();
+        var read = await client.WeekSummaryAsync(Usage.WeekEnd(weeksAgo, DateTime.Today), CancellationToken.None);
+        if (mine == asked)
+        {
+            week = read;
+        }
+    }
+
+    /// <summary>The week of the summary, by how many weeks ago it is.</summary>
+    public Task SetWeekAsync(int ago)
+    {
+        weeksAgo = Math.Min(100, Math.Max(0, ago));
+        return LoadAsync(ReadWeekAsync);
+    }
+
     /// <summary>The tokens a month of a person, or of everybody without a name. Null takes the limit away.</summary>
     public Task SetLimitAsync(string user, long? tokens) => LoadAsync(async () =>
     {
@@ -206,7 +229,7 @@ public sealed class Pages(Controller host)
     }
 
     // --- For the panel --------------------------------------------------------------------------------------
-    public object Available => new { team = Has(TeamPage), usage = Has(UsagePage) };
+    public object Available => new { team = Has(TeamPage), usage = Has(UsagePage), summary = Has(SummaryPage) };
 
     public IEnumerable<object> Commands => Team.CommandsFor(items, project).Select(c =>
     {
@@ -218,6 +241,7 @@ public sealed class Pages(Controller host)
     {
         TeamPage => new { id = open, loading, error, items, project },
         UsagePage => new { id = open, loading, error, from = range.From, to = range.To, manager = IsManager, everybody = everybody && IsManager, limits = IsManager && Has("limits"), report },
+        SummaryPage => new { id = open, loading, error, weeksAgo, week },
         _ => null,
     };
 }

@@ -5,6 +5,7 @@ import { Controller, ModeId } from "./controller";
 import { Language, pickLanguage, setLanguage } from "./core/i18n";
 import { ProposalContentProvider } from "./editorOps";
 import { Completions } from "./completions";
+import { FunctionButtonsProvider } from "./functionButtons";
 import { explainText } from "./host";
 import { InlineChat } from "./inlineChat";
 import { PanelView } from "./panelView";
@@ -48,6 +49,11 @@ export function activate(context: vscode.ExtensionContext): DevFactoryExtension 
   context.subscriptions.push(
     controller,
     new Completions(controller.connection),
+    new FunctionButtonsProvider(controller, (text) => panel.reveal(text === undefined ? undefined : { text, send: false })),
+    vscode.commands.registerCommand("devfactory.explainFailure", async () => {
+      await panel.reveal();
+      await controller.helpWithFailure(false);
+    }),
     vscode.commands.registerCommand("devfactory.toggleCompletions", () => controller.toggleCompletions()),
     vscode.commands.registerCommand("devfactory.handToAgent", async () => {
       await controller.toAgent("");

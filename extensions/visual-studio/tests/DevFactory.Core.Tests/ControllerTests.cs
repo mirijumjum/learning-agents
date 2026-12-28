@@ -920,6 +920,73 @@ public sealed class ControllerTests : IDisposable
     }
 
     [Fact]
+    public async Task Only_managers_see_the_summary_of_the_week()
+    {
+        server.Features = ["ask_stream", "usage", "summary"];
+        await Send(new { type = "connect" });
+        Assert.False(State()["pages"]!.Value<bool>("summary"));
+        server.Who = () => new WhoAmI("boss", "company", "palantir", null, Manager: true);
+        await Send(new { type = "connect" });
+        Assert.True(State()["pages"]!.Value<bool>("summary"));
+        await Send(new { type = "page", page = "summary" });
+        await Send(new { type = "week", weeks = 2 });
+        Assert.Equal(Usage.WeekEnd(2, DateTime.Today), server.Week);
+        Assert.Equal((2, "ana"), (State()["page"]!.Value<int>("weeksAgo"), State()["page"]!["week"]!["near"]![0]!.Value<string>("user")));
+    }
+
+    [Fact]
+    public async Task The_first_steps_show_until_they_are_done()
+    {
+        JToken? Steps() => State()["firstSteps"] is JObject steps ? steps : null;
+        Assert.False(Steps()!.Value<bool>("connected"));
+        await Send(new { type = "connect" });
+        Assert.True(Steps()!.Value<bool>("connected"));
+        await Send(new { type = "send", text = "Hello" });
+        Assert.Equal((true, false), (Steps()!.Value<bool>("asked"), Steps()!.Value<bool>("kept")));
+        Panel.Settings.FirstSteps = false;
+        Assert.Null(Steps());
+        Panel.Settings.FirstSteps = true;
+        await Send(new { type = "skipFirstSteps" });
+        Assert.Null(Steps());
+    }
+
+    [Fact]
+    public async Task A_build_that_fails_is_explained_or_fixed_once()
+    {
+        await Send(new { type = "connect" });
+        void Fail() => Panel.Context.BuildFailed(new FailedCommand("Build", 1, "error CS0000", DateTime.UtcNow));
+        Fail();
+        Assert.True(State()["failure"]!.Value<bool>("help"));
+        await Send(new { type = "explainFailure" });
+        Assert.Equal(("ask", "Explain why Build fails and how to fix it."), (Panel.History.All[0].Mode, Panel.History.All[0].Text));
+        Assert.Contains("error CS0000", server.Asked.Last().Question);
+        Assert.Null(State()["failure"]);
+        Fail();
+        Panel.Settings.FailureHelp = "off";
+        Assert.False(State()["failure"]!.Value<bool>("help"));
+        await Send(new { type = "dismissFailure" });
+        Assert.Null(State()["failure"]);
+    }
+
+    [Fact]
+    public async Task The_buttons_of_a_function_send_only_it()
+    {
+        await Send(new { type = "connect" });
+        var block = new CodeBlock("Add", 1, 1, 2);
+        await Panel.RunOnFunctionAsync(calc, block, "ask");
+        Assert.Equal((1, 2), (ide.Active!.StartLine, ide.Active.EndLine));
+        Assert.StartsWith("Explain what this code does", Panel.History.All[0].Text);
+        ide.Problems.Add(new Problem(calc, 3, true, "wrong", null, null));
+        await Panel.RunOnFunctionAsync(calc, block, "fix");
+        Assert.Equal("Fix the errors marked in Add.", Panel.History.All.Last(e => e.Role == "user").Text);
+        ide.Problems.Clear();
+        await Panel.RunOnFunctionAsync(calc, block, "fix");
+        Assert.Equal("Look for bugs in Add and fix them.", Panel.History.All.Last(e => e.Role == "user").Text);
+        Assert.Equal("Add", CodeBlock.At([new CodeBlock("Calc", 0, 0, 9), block], 2)!.Name);
+        Assert.Null(CodeBlock.At([block], 5));
+    }
+
+    [Fact]
     public void The_tasks_of_older_versions_go_to_the_agent_tab()
     {
         var history = new ChatHistory("""
@@ -1017,6 +1084,14 @@ public sealed class ControllerTests : IDisposable
             Everybody = everybody;
             IReadOnlyList<KindUsage> kinds = [new("ask", 2, 30)];
             return Task.FromResult(new UsageReport(from, to, 2, 30, kinds, [], everybody ? [new PersonUsage("=ana", from, 2, 30, kinds, [])] : null));
+        }
+
+        public string Week { get; private set; } = "";
+
+        public Task<WeekSummary> WeekSummaryAsync(string to, CancellationToken ct)
+        {
+            Week = to;
+            return Task.FromResult(new WeekSummary(Usage.AddDays(to, -6), to, 2, 30, 1, [new("ask", 2, 30)], new WeekTotals(0, 0, 0), [], [new PersonLimit("ana", 100, 90)]));
         }
 
         public Task<TeamItems> TeamAsync(CancellationToken ct) => Task.FromResult(new TeamItems(Items.ToList()));

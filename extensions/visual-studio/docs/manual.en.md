@@ -1,6 +1,6 @@
 # Patogramer for Visual Studio — User manual
 
-*Version 3.3.0 · [Versión en español](manual.es.md)*
+*Version 3.4.0 · [Versión en español](manual.es.md)*
 
 Patogramer is a coding assistant inside Visual Studio. You ask about your code or ask for a change, and it
 proposes the edits **inside the file itself**, in colors, so you keep what you want and discard the rest.
@@ -80,6 +80,9 @@ Click **Try demo mode**. Everything works the same, but the answers and changes 
 
 ### Your first change
 
+The first time, the panel shows **three first steps**: connect, ask something and accept a change. Each one has its button and is
+ticked when you do it; they go away at the end, or with **Skip**.
+
 In a new chat, the buttons **Explain this file**, **Generate tests** and **Review my changes** start with one
 click. To ask for your own change:
 
@@ -110,7 +113,6 @@ In the chat:
   - Below it, the **mode** list and the send button (■ cancels while it works).
   - **Powerful** or **Fast**, if your server has two models: the powerful one for difficult work, the fast one for simple
     questions and changes. It is also used by the agent.
-
   - In the modes that change code, next to the mode: **HITL · Human in the loop** or **Auto** (see
     [section 7](#7-human-in-the-loop-auto-or-only-the-diff)).
 
@@ -300,6 +302,9 @@ If you are a **manager**, that page is called **Token usage of the team**: how m
 they sign in with, and mostly on which tasks. You also set there
 everybody's limit a month and, if you want, another one for each person. **Save as CSV** opens it in Excel. Whoever runs the server decides who is a
 manager. Only numbers are kept: never your questions or your code.
+
+**Summary of the week** (**⋯** button, managers only): tokens, messages and people of the last seven days compared with the seven
+before, who is near this month's limit, what people think of the answers and what it was used for. **‹** and **›** change the week.
 
 ## 5. What is sent with your message
 
@@ -493,6 +498,13 @@ When Visual Studio underlines an error or a warning, the **lightbulb** (Ctrl+.) 
 - **Patogramer: fix "…"**: selects the error's lines and asks for the fix in *Fix* mode.
 - **Patogramer: explain "…"**: asks what the error means and how to fix it, without changing anything.
 
+### Buttons above the functions
+
+Above the function where the cursor is there are buttons: **Explain**, **Tests**, **Fix** and **More…** (Refactor, Document and
+Give it to the agent). They work on that whole function, with no need to select it. They appear in C# and Visual Basic.
+
+With **Buttons above the functions** you choose: `cursor` (only that function), `all` (every one) or `off` (none).
+
 ## 10. Asking from the editor (Alt+I)
 
 Without going to the panel: select some lines (or leave the cursor on one) and press **Alt+I**, or right
@@ -529,6 +541,14 @@ five minutes.
 
 With **Check after applying** on, the check runs by itself once you have decided every change of a
 round and kept at least one.
+
+### When the build fails
+
+If the build of the solution fails, the panel offers **Explain it** and **Fix it**: they send the end of the build's output. Nothing
+is sent until you press one.
+
+With the **When the build fails** setting you choose: `panel` (only the buttons), `notice` (also a notice if the panel is not in
+sight) or `off` (nothing).
 
 ## 12. Conversations: history, search and export
 
@@ -633,6 +653,9 @@ In **Tools → Options → Patogramer**, or **Extensions → Patogramer → Sett
 | **Check command** | *(empty)* | The check command; empty = found from the repository |
 | **Check after applying** | No | Run the check by itself at the end of a round |
 | **Language** | `auto` | Language of the panel and menus: `auto`, `en` or `es` |
+| **First steps** | Yes | Show the three first steps to who has just installed it |
+| **Buttons above the functions** | `cursor` | Buttons above the functions: `cursor`, `all` or `off` |
+| **When the build fails** | `panel` | What to offer when the build fails: `panel`, `notice` or `off` |
 
 Where everything is kept:
 
@@ -661,8 +684,9 @@ are announced.
 **High contrast and less motion.** In high contrast the panel uses borders instead of subtle backgrounds. If
 animations are off in Windows, the panel does not animate anything.
 
-**Tested so far:** version 2.1, in Visual Studio 2022 17.13 with the dark theme. What is new in 3.0 has automatic tests, but
-has not been tried by hand inside Visual Studio yet.
+**Tested so far:** version 3.4, in Visual Studio 2022 17.13 with the dark theme and demo mode: the panel, the first steps, the buttons above
+the functions, keeping and discarding changes, a whole task of the Agent, a build that fails, the summary of the week and the
+settings. The rest has automatic tests, and has not been tried by hand inside Visual Studio.
 
 ## 19. Security and privacy
 
@@ -714,6 +738,10 @@ Ask for `DEVFACTORY_GUIDE_CHARS` to be lowered on the server; what was read is n
 
 **The agent says "Not tried".** It found no tests or build, or you said no to running them. Set the command in
 **Check command**.
+
+**The agent says a file "is not a UTF-8 text file".** It is saved in the old Windows encoding, and the agent leaves it alone so as not
+to spoil its accents. In Visual Studio, **File → Save As → arrow of Save → Save with Encoding…** and choose UTF-8. The chat's
+modes do work with those files.
 
 **The tests pass in my project and fail with the agent.** The copy usually lacks something Git ignores: a `.env`, a
 generated file. Say in the message how to make it.

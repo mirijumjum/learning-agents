@@ -1,6 +1,6 @@
 # DevFactory server — Installation and operation manual
 
-*Version 0.10.0 · [Versión en español](manual.es.md)*
+*Version 0.11.0 · [Versión en español](manual.es.md)*
 
 The DevFactory server runs the agents that the VS Code and Visual Studio extensions use. It receives a
 question or an instruction together with some files, calls a language model and returns an answer, a proposal
@@ -273,6 +273,9 @@ Tell the team that this is recorded with their e-mail.
 **What people think of the answers.** On that same page the manager sees how many 👍 and 👎 each kind of work has, those with most 👎
 first. The server only keeps the sum per day and kind of work: not who, nor what was asked.
 
+**Summary of the week.** Another page for managers: the last seven days compared with the seven before, who has used 80% or more of this
+month's limit, the ratings and what it was used for.
+
 **The token limit.** On that same page, the manager sets how many tokens a month each person may use: one limit for everybody
 and, if needed, a different one for somebody (`0`: no limit). With nothing set, there is no limit. Whoever reaches it is told, and cannot use
 the models until the first of the month. The runner's token has no limit. A request already started finishes, so somebody
@@ -447,6 +450,7 @@ All routes except `/healthz` and `/v1/info` need `Authorization: Bearer <token>`
 | `POST /v1/feedback` | `kind`, `good` (`true`, `false` or `null`), `before` | Counts a rating, or takes back the one of `before` |
 | `GET /v1/usage?from=…&to=…` | Days like `2026-01-31` | Your tokens, by day and kind of task |
 | `GET /v1/usage/team?from=…&to=…` | The same; `format=csv` for a spreadsheet | Each person's. Managers only |
+| `GET /v1/usage/summary?to=…` | The last day of the seven; without it, today | The summary of the week. Managers only |
 | `PUT /v1/usage/limits` | `user` (empty: everybody), `tokens` (`0`: no limit; `null`: removes it) | Sets the limit a month. Managers only |
 | `GET /v1/team` | | The rules and commands of the team |
 | `PUT /v1/team/{kind}/{name}` | `text`, `project`, `mode`, `new` | Saves a rule (`rule`) or a command (`command`) |

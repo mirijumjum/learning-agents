@@ -1,6 +1,6 @@
 # Manual de usuario de Patogramer para Visual Studio
 
-*Versión 3.3.0 · [English version](manual.en.md)*
+*Versión 3.4.0 · [English version](manual.en.md)*
 
 Patogramer es un asistente de programación dentro de Visual Studio. Le preguntas por tu código o le pides un
 cambio, y él te propone las modificaciones **dentro del propio archivo**, en colores, para que te quedes con
@@ -81,6 +81,9 @@ los cambios son ejemplos (ver [Modo demo](#15-modo-demo)).
 
 ### Tu primer cambio
 
+La primera vez, el panel enseña **tres primeros pasos**: conectar, preguntar algo y aceptar un cambio. Cada uno lleva su botón y se
+marca al hacerlo; desaparecen al terminar, o con **Saltar**.
+
 En un chat nuevo, los botones **Explícame este archivo**, **Genera tests** y **Revisa mis cambios** empiezan
 con un clic. Para pedir tu propio cambio:
 
@@ -112,7 +115,6 @@ En el chat:
   - Debajo, el desplegable de **modo** y el botón de enviar (■ para cancelar mientras trabaja).
   - **Potente** o **Rápido**, si tu servidor tiene dos modelos: el potente para trabajo difícil y el rápido para preguntas y
     cambios sencillos. También lo usa el agente.
-
   - En los modos que cambian código, al lado del modo: **HITL · Human in the loop** o **Auto** (ver
     [sección 7](#7-human-in-the-loop-auto-o-solo-el-diff)).
 
@@ -301,6 +303,10 @@ Si eres **gestor**, esa página se llama **Gasto de tokens del equipo**: cuánto
 que inicia sesión, y en qué tareas sobre todo. Ahí mismo pones el límite
 al mes de todos y, si quieres, otro a cada persona. **Guardar como CSV** lo abre en Excel. Quién es gestor lo decide quien
 lleva el servidor. Lo que se guarda son números: nunca tus preguntas ni tu código.
+
+**Resumen de la semana** (botón **⋯**, solo gestores): tokens, mensajes y personas de los últimos siete días comparados con los
+siete anteriores, quién está cerca del límite de este mes, qué piensa la gente de las respuestas y para qué se ha usado. **‹** y
+**›** cambian de semana.
 
 ## 5. Qué se envía con tu mensaje
 
@@ -497,6 +503,13 @@ Cuando Visual Studio subraya un error o un aviso, la **bombilla** (Ctrl+.) ofrec
 - **Patogramer: corregir «…»**: selecciona las líneas del error y pide la corrección en modo *Corregir*.
 - **Patogramer: explicar «…»**: pregunta qué significa el error y cómo arreglarlo, sin cambiar nada.
 
+### Botones encima de las funciones
+
+Encima de la función donde está el cursor hay botones: **Explicar**, **Tests**, **Corregir** y **Más…** (Refactorizar, Documentar y
+Dárselo al agente). Trabajan sobre esa función entera, sin que tengas que seleccionarla. Salen en C# y Visual Basic.
+
+Con **Botones encima de las funciones** eliges: `cursor` (solo en esa función), `all` (en todas) u `off` (sin botones).
+
 ## 10. Preguntar desde el editor (Alt+I)
 
 Sin ir al panel: selecciona unas líneas (o deja el cursor en una) y pulsa **Alt+I**, o clic derecho →
@@ -533,6 +546,14 @@ intentarlo cinco minutos.
 
 Con **Comprobar después de aplicar** activado, la comprobación se lanza sola cuando has decidido todos los
 cambios de una ronda y te quedaste con alguno.
+
+### Cuando falla la compilación
+
+Si falla la compilación de la solución, el panel ofrece **Explícalo** y **Corrígelo**: envían el final de la salida de la
+compilación. No se envía nada hasta que pulsas uno.
+
+Con el ajuste **Cuando falla la compilación** eliges: `panel` (solo los botones), `notice` (además, un aviso si el panel no está a la
+vista) u `off` (nada).
 
 ## 12. Conversaciones: historial, búsqueda y exportación
 
@@ -638,6 +659,9 @@ En **Herramientas → Opciones → Patogramer**, o **Extensiones → Patogramer 
 | **Comando de comprobación** | *(vacío)* | Comando de comprobación; vacío = se deduce |
 | **Comprobar después de aplicar** | No | Comprobar solo al terminar una ronda |
 | **Idioma** | `auto` | Idioma del panel y los menús: `auto`, `en` o `es` |
+| **Primeros pasos** | Sí | Enseñar los tres primeros pasos a quien acaba de instalarla |
+| **Botones encima de las funciones** | `cursor` | Botones encima de las funciones: `cursor`, `all` u `off` |
+| **Cuando falla la compilación** | `panel` | Qué ofrecer cuando falla la compilación: `panel`, `notice` u `off` |
 
 Dónde se guarda cada cosa:
 
@@ -667,8 +691,9 @@ mensajes de estado se anuncian.
 **Alto contraste y menos movimiento.** En alto contraste el panel usa bordes en vez de fondos suaves. Si en
 Windows están desactivadas las animaciones, el panel no anima nada.
 
-**Probado hasta ahora:** la versión 2.1, en Visual Studio 2022 17.13 con el tema oscuro. Lo nuevo de la 3.0 tiene pruebas
-automáticas, pero aún no se ha probado a mano dentro de Visual Studio.
+**Probado hasta ahora:** la versión 3.4, en Visual Studio 2022 17.13 con el tema oscuro y en modo demo: el panel, los primeros pasos, los
+botones encima de las funciones, quedarse con cambios y descartarlos, una tarea entera del Agente, una compilación que falla, el
+resumen de la semana y los ajustes. El resto tiene pruebas automáticas, y no se ha probado a mano dentro de Visual Studio.
 
 ## 19. Seguridad y privacidad
 
@@ -721,6 +746,10 @@ contexto. Pide que bajen `DEVFACTORY_GUIDE_CHARS` en el servidor; lo ya leído n
 
 **El agente dice «Sin probar».** No ha encontrado tests ni compilación, o dijiste que no a lanzarlos. Pon el comando en
 **Comando de comprobación**.
+
+**El agente dice que un archivo «no es un fichero de texto UTF-8».** Está guardado en la codificación antigua de Windows, y el agente
+no lo cambia para no estropear las tildes. En Visual Studio, **Archivo → Guardar como → flecha de Guardar → Guardar con
+codificación…** y elige UTF-8. Los modos del chat sí funcionan con esos archivos.
 
 **Los tests pasan en mi proyecto y fallan con el agente.** Suele faltar en la copia algo que Git ignora: un `.env`, un
 archivo generado. Dile en el mensaje cómo generarlo.

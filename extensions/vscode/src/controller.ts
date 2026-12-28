@@ -8,7 +8,8 @@ import { DiagnosticRequest, diagnosticMessage } from "./codeActions";
 import { ContextFiles } from "./contextFiles";
 import { Connection } from "./connection";
 import { Conversations } from "./conversations";
-import { MAX_TEXT, answerText, checkFailedText, conversationText, findingsText, fitExtras, openFileText, withContext } from "./core/context";
+import { MAX_TEXT, answerText, checkFailedText, conversationText, failedCommandText, findingsText, fitExtras, openFileText, withContext } from "./core/context";
+import { FirstSteps, FirstStepsRecord } from "./core/firstSteps";
 import { ChatHistory, Entry, Thread, WaitingTask } from "./core/history";
 import { getLanguage, t } from "./core/i18n";
 import { notesFile, readProjectNotes } from "./core/notes";
@@ -39,6 +40,9 @@ const SOON_MS = 60;
 const UNATTENDED_KEY = "devfactory.unattendedAgreed";
 /** The new version that the developer does not want to hear about again. */
 const DISMISSED_KEY = "devfactory.dismissedVersion";
+
+/** How far the developer is in the first steps. */
+const FIRST_STEPS_KEY = "devfactory.firstSteps";
 
 /** What the panel can change with `setSetting`, and what it is. */
 const PANEL_SETTINGS: Record<string, string> = { agentReview: "boolean", agentMaxTokens: "number", completions: "boolean", model: "string" };
@@ -88,10 +92,16 @@ export class Controller implements Host, vscode.Disposable {
   isPanelVisible: () => boolean = () => true;
   /** The chats whose changes are all decided: their check runs as soon as nothing else does there. */
   private readonly checkSoon = new Set<string>();
+  private readonly firstSteps: FirstSteps;
 
   constructor(private readonly extension: vscode.ExtensionContext) {
     const storage = (extension.storageUri ?? extension.globalStorageUri).fsPath;
     this.history = new ChatHistory(extension.workspaceState.get(HISTORY_KEY), (data) => void extension.workspaceState.update(HISTORY_KEY, data));
+    this.firstSteps = new FirstSteps(
+      () => extension.globalState.get<FirstStepsRecord>(FIRST_STEPS_KEY),
+      (record) => void extension.globalState.update(FIRST_STEPS_KEY, record),
+      this.history.all.length > 0 || this.history.list.length > 1,
+    );
     this.tasks = new Tasks({
       history: () => this.history,
       notify: () => this.notify(),
@@ -102,7 +112,7 @@ export class Controller implements Host, vscode.Disposable {
       spent: (tokens) => this.connection.spent(tokens),
     });
     this.queue = new TaskQueue(() => this.history, this.tasks, (thread, waiting) => this.startTask(thread, waiting));
-    this.context = new ContextFiles(this);
+    this.context = new ContextFiles(this, () => void this.commandFailed());
     this.links = new ChatLinks(this.history, this.context);
     this.connection = new Connection(this, extension.secrets, () => this.jobs?.stop(), () => this.pages?.reset());
     this.proposals = new Proposals({
@@ -453,6 +463,7 @@ export class Controller implements Host, vscode.Disposable {
       } else {
         await this.assistant.propose(client, task, mode.kind!, request);
       }
+      this.firstSteps.mark({ asked: true });
     });
     if (waiting) {
       const started = this.queue.add(thread, waiting);
@@ -659,8 +670,46 @@ export class Controller implements Host, vscode.Disposable {
   async starter(action: string): Promise<void> {
     if (action === "explain") {
       await this.run(explainText(), undefined, "ask");
-    } else if (action === "tests" || action === "review") {
+    } else if (action === "tests" || action === "review" || action === "document") {
       await this.run("", undefined, action);
+    }
+  }
+
+  skipFirstSteps(): void {
+    this.firstSteps.mark({ over: true });
+    this.notify();
+  }
+
+  /** Asks why the last command of the terminal failed, or for a fix. */
+  async helpWithFailure(fix: boolean): Promise<void> {
+    if (!this.tasks.canStart()) {
+      return;
+    }
+    const failure = this.context.takeFailure();
+    if (!failure) {
+      void vscode.window.showInformationMessage(t("No command has failed in the terminal lately. VS Code's shell integration has to be on for Patogramer to see it."));
+      return;
+    }
+    const text = fix ? t("Fix what makes {0} fail.", failure.command) : t("Explain why {0} fails and how to fix it.", failure.command);
+    await this.run(text, { extra: failedCommandText(failure), label: t("output of {0}", failure.command) }, fix ? this.fixMode : "ask");
+  }
+
+  dismissFailure(): void {
+    this.context.takeFailure();
+    this.notify();
+  }
+
+  /** Somebody who is not looking at the panel is told, only if they asked for it. */
+  private async commandFailed(): Promise<void> {
+    const failure = this.context.pendingFailure();
+    if (settings().failureHelp !== "notice" || this.isPanelVisible() || !failure) {
+      return;
+    }
+    const [explain, fix] = [t("Explain it"), t("Fix it")];
+    const chosen = await vscode.window.showInformationMessage(t("{0} failed.", failure.command), explain, fix);
+    if (chosen) {
+      await vscode.commands.executeCommand("devfactory.openPanel");
+      await this.helpWithFailure(chosen === fix);
     }
   }
 
@@ -716,6 +765,7 @@ export class Controller implements Host, vscode.Disposable {
   // --- The project check -------------------------------------------------------------------------
   /** Every change of the round of a chat is decided: maybe run the check. */
   private decided(thread: string): void {
+    this.firstSteps.mark({ kept: true });
     if (settings().checkAfterApply) {
       this.checkSoon.add(thread);
       void this.flushCheck(thread);
@@ -827,12 +877,17 @@ export class Controller implements Host, vscode.Disposable {
   // --- From the editor ---------------------------------------------------------------------------
   /** Sends a message about some lines of a file: the lightbulb and the chat in the editor use it. */
   async runOn(editor: vscode.TextEditor, range: vscode.Range, mode: ModeId, text: string): Promise<void> {
+    this.select(editor, range);
+    await this.run(text, undefined, mode);
+  }
+
+  /** Selects whole lines, that go with the next message. */
+  select(editor: vscode.TextEditor, range: vscode.Range): void {
     const document = editor.document;
     const end = document.lineAt(Math.min(document.lineCount - 1, range.end.line)).range.end;
     editor.selection = new vscode.Selection(new vscode.Position(range.start.line, 0), end);
     this.context.lastEditor = editor;
     this.context.includeActive = true;
-    await this.run(text, undefined, mode);
   }
 
   /** The lightbulb: selects the error's lines and asks for a fix (or an explanation). */
@@ -876,7 +931,7 @@ export class Controller implements Host, vscode.Disposable {
 
   /** What the webview draws. Only data: no tokens. */
   state(): unknown {
-    const { agentPermissions, agentPlan, agentReview, agentMaxTokens, completions, model, proposalMode: decides } = settings();
+    const { agentPermissions, agentPlan, agentReview, agentMaxTokens, completions, model, firstSteps, proposalMode: decides } = settings();
     const features = this.connection.info?.features ?? [];
     const { current, chats } = this.history;
     return {
@@ -896,6 +951,7 @@ export class Controller implements Host, vscode.Disposable {
       model: { available: this.connection.choosesModel, chosen: model, names: this.connection.who?.models ?? {} },
       rates: features.includes("feedback"),
       update: this.newVersion(),
+      firstSteps: firstSteps ? this.firstSteps.view(this.connection.ready) : undefined,
       connection: this.connection.view(),
       ...this.tasks.view(),
       ...this.context.view(),

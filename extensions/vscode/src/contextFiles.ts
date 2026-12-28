@@ -76,12 +76,13 @@ export class ContextFiles implements vscode.Disposable {
   private workspaceFiles: vscode.Uri[] | undefined;
   private readonly disposables: vscode.Disposable[] = [];
 
-  constructor(private readonly host: Host) {
+  constructor(private readonly host: Host, private readonly commandFailed: () => void) {
     this.includeRelated = vscode.workspace.getConfiguration("devfactory").get<boolean>("includeRelatedFiles", true);
     this.lastEditor = vscode.window.activeTextEditor;
     this.terminal = new TerminalWatcher(() => {
       this.includeTerminal = true;
       host.notify();
+      this.commandFailed();
     });
     const forget = () => (this.workspaceFiles = undefined);
     const watcher = vscode.workspace.createFileSystemWatcher("**/*", false, true, false);
@@ -414,6 +415,13 @@ export class ContextFiles implements vscode.Disposable {
     return failure && failure.time !== this.terminalSentAt ? failure : undefined;
   }
 
+  /** The failed command, to ask about it or to forget it: it does not go with the next message. */
+  takeFailure() {
+    const failure = this.pendingFailure();
+    this.terminalSentAt = failure?.time ?? this.terminalSentAt;
+    return failure;
+  }
+
   /** The extra context for a message: problems and the last failed command (sent once). */
   extras(problems: Problem[]): string[] {
     const extras = [problemsText(problems)];
@@ -471,7 +479,7 @@ export class ContextFiles implements vscode.Disposable {
         })),
         size: this.size(),
       },
-      failure: failure ? { command: failure.command, exitCode: failure.exitCode, include: this.includeTerminal } : undefined,
+      failure: failure ? { command: failure.command, exitCode: failure.exitCode, include: this.includeTerminal, help: settings().failureHelp !== "off" } : undefined,
       related: this.includeRelated,
     };
   }

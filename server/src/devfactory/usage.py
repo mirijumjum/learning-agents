@@ -19,6 +19,7 @@ from devfactory.files import AssistError
 DEFAULT_DAYS = 30
 MAX_DAYS = 800
 MAX_LIMIT = 10**12
+NEAR_LIMIT = 0.8  # of the limit of the month: worth telling the managers
 EVERYBODY = "*"  # the limit of whoever has none of their own
 
 # What a request can say it is for, when its route does not tell: what is counted, and whether it is a message of its own.
@@ -88,6 +89,28 @@ class UsageLog:
         # Below zero: somebody took back, in these days, what they had said before them.
         counts = [{"kind": kind, "good": max(0, good), "bad": max(0, bad)} for kind, good, bad in rows]
         return sorted((c for c in counts if c["good"] or c["bad"]), key=lambda c: (-c["bad"], -c["good"]))
+
+    def summary(self, last: date) -> dict:
+        """The week that ends on `last` next to the one before, and who is about to run out of tokens this month."""
+        def week(end: date) -> dict:
+            report = self.report(end - timedelta(days=6), end)
+            return {key: report[key] for key in ("from", "to", "messages", "tokens", "kinds")} | {"people": len(report["users"])}
+
+        now, before = week(last), week(last - timedelta(days=7))
+        ratings = self.ratings(last - timedelta(days=6), last)
+        return now | {"before": {key: before[key] for key in ("messages", "tokens", "people")}, "ratings": ratings, "near": self.near_limit()}
+
+    def near_limit(self) -> list[dict]:
+        """Who has used most of their limit of this month, or all of it, first."""
+        limits = self.limits()
+        first = date.today().replace(day=1).isoformat()
+        near = []
+        for user, used in self._db.execute("SELECT user, SUM(tokens) FROM usage WHERE day >= ? GROUP BY user", (first,)):
+            # A server token has no @: everybody's limit is not for it (see limit_of).
+            limit = limits.get(user.lower(), limits.get(EVERYBODY, 0) if "@" in user else 0)
+            if limit and used >= NEAR_LIMIT * limit:
+                near.append({"user": user, "tokens": limit, "used": used})
+        return sorted(near, key=lambda person: -person["used"] / person["tokens"])
 
     def month(self, user: str) -> int:
         """The tokens this person has used since the first of this month."""
@@ -167,6 +190,14 @@ def parse_range(query: dict[str, str]) -> tuple[date, date]:
     if not 0 <= (last - first).days <= MAX_DAYS:
         raise AssistError(f"'from' must come before 'to', by {MAX_DAYS} days at most.")
     return first, last
+
+
+def parse_week(query: dict[str, str]) -> date:
+    """?to=2026-01-31: the last day of the week; today if it is left out."""
+    try:
+        return date.fromisoformat(query["to"]) if query.get("to") else date.today()
+    except ValueError as exc:
+        raise AssistError("'to' must be a date like 2026-01-31.") from exc
 
 
 def as_csv(report: dict) -> str:

@@ -21,6 +21,17 @@ export function dayRange(from: string, to: string): { from: string; to: string }
   return from <= to ? { from, to } : { from: to, to: from };
 }
 
+/** A day some days later, or earlier. */
+export function addDays(from: string, days: number): string {
+  const [year, month, date] = from.split("-").map(Number);
+  return day(new Date(year, month - 1, date + days));
+}
+
+/** The last day of the week that is shown: today, or whole weeks before. */
+export function weekEnd(weeksAgo: number, now = new Date()): string {
+  return addDays(day(now), -7 * weeksAgo);
+}
+
 const day = (date: Date) => [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((n) => String(n).padStart(2, "0")).join("-");
 
 /** From the first of this month until today. */

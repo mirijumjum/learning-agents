@@ -103,6 +103,8 @@ public class ServerEndToEndTests
         if ((await client.WhoAmIAsync(default)).Manager)
         {
             Assert.NotEmpty((await client.UsageAsync(Day(-1), Day(1), true, default)).Users!);
+            var week = await client.WeekSummaryAsync(Day(0), default);
+            Assert.True(week is { Tokens: > 0, People: > 0, Kinds.Count: > 0, Before: not null, Near: not null, Ratings: not null });
         }
 
         client.ChosenModel = () => "fast";

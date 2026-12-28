@@ -52,7 +52,7 @@ public sealed class DemoClient(int delayMs = 600, int stepMs = 1500) : IDevFacto
 
     public Task<ServerInfo> InfoAsync(CancellationToken ct) =>
         Task.FromResult(new ServerInfo(
-            "DevFactory", "demo", "demo", "demo", true, Kinds.All, Features: ["ask_stream", "project_guide", "tools", "agent", "agent_plan", "usage", "limits", "team", "complete", "model_choice", "feedback"], McpAllowed: ["*"]));
+            "DevFactory", "demo", "demo", "demo", true, Kinds.All, Features: ["ask_stream", "project_guide", "tools", "agent", "agent_plan", "usage", "limits", "summary", "team", "complete", "model_choice", "feedback"], McpAllowed: ["*"]));
 
     public Task<WhoAmI> WhoAmIAsync(CancellationToken ct) => Task.FromResult(new WhoAmI(T("demo"), "demo", "demo", null, Manager: true));
 
@@ -239,6 +239,15 @@ public sealed class DemoClient(int delayMs = 600, int stepMs = 1500) : IDevFacto
             Limit: limits.TryGetValue("", out var everybodys) ? everybodys : null,
             Limits: limits.Where(l => l.Key.Length > 0).Select(l => new PersonLimit(l.Key, l.Value, users.FirstOrDefault(u => string.Equals(u.User, l.Key, StringComparison.OrdinalIgnoreCase))?.Tokens ?? 0)).ToList(),
             Ratings: ratings.Values.Where(r => r.Good + r.Bad > 0).OrderByDescending(r => r.Bad).ToList()));
+    }
+
+    public async Task<WeekSummary> WeekSummaryAsync(string to, CancellationToken ct)
+    {
+        var week = await UsageAsync(Usage.AddDays(to, -6), to, true, ct);
+        var people = week.Users!.Count;
+        return new WeekSummary(
+            week.From, week.To, week.Messages, week.Tokens, people, week.Kinds, new WeekTotals((int)(week.Messages * 0.8), (long)(week.Tokens * 0.8), people - 1),
+            week.Ratings!, [new PersonLimit("luis@example.com", 2_000_000, 1_840_000)]);
     }
 
     public Task<TeamItems> TeamAsync(CancellationToken ct) => Task.FromResult(new TeamItems(items.ToList()));

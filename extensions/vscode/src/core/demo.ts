@@ -1,10 +1,11 @@
 import { withoutContext } from "./context";
 import { t } from "./i18n";
 import {
-  AgentRequest, AskRequest, AskResponse, CompleteRequest, Completion, GuidePart, GuideRequest, Job, JobRequest, JobSummary, KINDS, Proposal, ProposeRequest, Rating, Review, ReviewRequest, ServerInfo, TeamItem, ToolStep, UsageReport, WhoAmI,
+  AgentRequest, AskRequest, AskResponse, CompleteRequest, Completion, GuidePart, GuideRequest, Job, JobRequest, JobSummary, KINDS, Proposal, ProposeRequest, Rating, Review, ReviewRequest, ServerInfo, TeamItem, ToolStep, UsageReport, WeekSummary, WhoAmI,
 } from "./models";
 import { CancelledError, DevFactoryApi } from "./serverClient";
 import { COMMITS_FILE, COMMIT_PROMPT, DIFF_FILE, PR_PROMPT, demoCommitMessage, demoPrDescription } from "./gitText";
+import { addDays } from "./usage";
 import { zip } from "./zip";
 
 /** Marks the comment the demo adds, so a refinement replaces it instead of adding another. */
@@ -185,7 +186,7 @@ export class DemoClient implements DevFactoryApi {
   ) {}
 
   async info(): Promise<ServerInfo> {
-    return { name: "DevFactory", version: "demo", mode: "demo", auth: "demo", enabled: true, kinds: [...KINDS], languages: ["en"], features: ["ask_stream", "project_guide", "tools", "agent", "agent_plan", "usage", "limits", "team", "complete", "model_choice", "feedback"], mcp_allowed: ["*"] };
+    return { name: "DevFactory", version: "demo", mode: "demo", auth: "demo", enabled: true, kinds: [...KINDS], languages: ["en"], features: ["ask_stream", "project_guide", "tools", "agent", "agent_plan", "usage", "limits", "summary", "team", "complete", "model_choice", "feedback"], mcp_allowed: ["*"] };
   }
 
   async whoami(): Promise<WhoAmI> {
@@ -319,6 +320,16 @@ export class DemoClient implements DevFactoryApi {
   }
 
   /** Invented people and numbers, to see what the page looks like. */
+  async weekSummary(to: string): Promise<WeekSummary> {
+    const { from, days, messages, tokens, kinds, ratings, users } = await this.usage(addDays(to, -6), to, true);
+    const people = users!.length;
+    return {
+      from, to, messages, tokens, kinds, people, ratings: ratings!,
+      before: { messages: Math.round(messages * 0.8), tokens: Math.round(tokens * 0.8), people: people - 1 },
+      near: days.length ? [{ user: "luis@example.com", tokens: 2_000_000, used: 1_840_000 }] : [],
+    };
+  }
+
   async usage(from: string, to: string, everybody: boolean): Promise<UsageReport> {
     const days: string[] = [];
     for (let day = new Date(`${from}T00:00:00Z`); day <= new Date(`${to}T00:00:00Z`) && days.length < 800; day = new Date(day.getTime() + 24 * 3600_000)) {

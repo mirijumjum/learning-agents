@@ -227,6 +227,20 @@ export interface Usage {
 }
 
 /** The tokens used between two days. */
+/** A week next to the one before, for the managers (servers with "summary"). */
+export interface WeekSummary {
+  from: string;
+  to: string;
+  messages: number;
+  tokens: number;
+  people: number;
+  kinds: Usage["kinds"];
+  before: { messages: number; tokens: number; people: number };
+  ratings: NonNullable<UsageReport["ratings"]>;
+  /** Who has used most of their limit of this month. */
+  near: Array<{ user: string } & Allowance>;
+}
+
 export interface UsageReport extends Usage {
   from: string;
   to: string;

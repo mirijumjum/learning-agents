@@ -90,5 +90,15 @@
   "config.model.strong": "The powerful one: for difficult work. It takes longer.",
   "config.model.fast": "The fast one: for simple questions and changes.",
   "config.agentMaxTokens": "The most tokens the agent may use in one task. It is stopped after the step that goes over it.",
-  "config.mcpServers": "MCP servers whose tools the agent may use, by name: `{\"issues\": {\"command\": \"npx\", \"args\": [\"-y\", \"some-server\"], \"env\": {\"TOKEN\": \"${env:MY_TOKEN}\"}}, \"docs\": {\"url\": \"https://…\", \"headers\": {}}}`. The agent warns you and asks before using them, unless it works without asking. Write secrets as `${env:NAME}`, not here."
+  "config.mcpServers": "MCP servers whose tools the agent may use, by name: `{\"issues\": {\"command\": \"npx\", \"args\": [\"-y\", \"some-server\"], \"env\": {\"TOKEN\": \"${env:MY_TOKEN}\"}}, \"docs\": {\"url\": \"https://…\", \"headers\": {}}}`. The agent warns you and asks before using them, unless it works without asking. Write secrets as `${env:NAME}`, not here.",
+  "command.explainFailure": "Explain the last terminal error",
+  "config.firstSteps": "Show the first steps to who has just installed Patogramer.",
+  "config.functionButtons": "Buttons above the functions: Explain, Tests, Fix and more. The extension of each language says where they are.",
+  "config.functionButtons.cursor": "Only at the function with the cursor.",
+  "config.functionButtons.all": "At every function, method and class.",
+  "config.functionButtons.off": "No buttons.",
+  "config.failureHelp": "What to offer when a command fails in the terminal.",
+  "config.failureHelp.panel": "Buttons in the panel to explain it or fix it.",
+  "config.failureHelp.notice": "Also a notice, if the panel is not on screen.",
+  "config.failureHelp.off": "Nothing."
 }

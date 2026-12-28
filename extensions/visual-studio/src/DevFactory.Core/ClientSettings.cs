@@ -47,6 +47,15 @@ public sealed class ClientSettings
     /// <summary>How many tasks of the agent run at the same time; the others wait in a queue.</summary>
     public int AgentsAtOnce { get; set; } = 1;
 
+    /// <summary>Show the first steps to who has just installed the extension.</summary>
+    public bool FirstSteps { get; set; } = true;
+
+    /// <summary>Buttons above the functions: cursor (only the one with the caret), all or off.</summary>
+    public string FunctionButtons { get; set; } = "cursor";
+
+    /// <summary>What to offer when the build fails: panel (buttons in it), notice (also a notice) or off.</summary>
+    public string FailureHelp { get; set; } = "panel";
+
     /// <summary>Suggest code while typing. It asks the model very often.</summary>
     public bool Completions { get; set; }
 
@@ -108,6 +117,10 @@ public sealed class ClientSettings
 
     public static string CleanModel(string? value) => value == "fast" ? "fast" : "strong";
 
+    public static string CleanFunctionButtons(string? value) => value is "all" or "off" ? value : "cursor";
+
+    public static string CleanFailureHelp(string? value) => value is "notice" or "off" ? value : "panel";
+
     /// <summary>The MCP servers; throws if they are not written properly.</summary>
     public IReadOnlyDictionary<string, McpSettings> McpServerList()
     {
@@ -130,6 +143,8 @@ public sealed class ClientSettings
         CheckCommand = (CheckCommand ?? "").Trim();
         AgentPermissions = CleanAutonomy(AgentPermissions);
         Model = CleanModel(Model);
+        FunctionButtons = CleanFunctionButtons(FunctionButtons);
+        FailureHelp = CleanFailureHelp(FailureHelp);
         AgentMaxRounds = Math.Max(1, AgentMaxRounds);
         AgentMaxTokens = Math.Max(1000, AgentMaxTokens);
         AgentsAtOnce = Math.Min(4, Math.Max(1, AgentsAtOnce));

@@ -1,39 +1,39 @@
 {
   "vscode": {
-    "version": "0.16.0",
+    "version": "0.17.0",
     "notes": {
       "en": [
-        "Choose between the powerful model and the fast one.",
-        "The agent can read web pages, always with your permission.",
-        "Ready-made tasks in the Agent tab.",
-        "Rate the answers with 👍 and 👎.",
-        "This notice, when there is a new version."
+        "First steps for who starts: connect, ask and keep a change.",
+        "Buttons above the functions: Explain, Tests, Fix and more.",
+        "When a command fails in the terminal, a click explains it or fixes it.",
+        "A summary of the week for the managers.",
+        "What may bother you is switched off in the settings."
       ],
       "es": [
-        "Elige entre el modelo potente y el rápido.",
-        "El agente puede leer páginas web, siempre con tu permiso.",
-        "Tareas ya preparadas en la pestaña Agente.",
-        "Valora las respuestas con 👍 y 👎.",
-        "Este aviso, cuando hay una versión nueva."
+        "Primeros pasos para quien empieza: conectar, preguntar y aceptar un cambio.",
+        "Botones encima de las funciones: Explicar, Tests, Corregir y más.",
+        "Cuando falla un comando en el terminal, un clic lo explica o lo corrige.",
+        "Un resumen de la semana para los gestores.",
+        "Lo que te moleste se quita en la configuración."
       ]
     }
   },
   "visual_studio": {
-    "version": "3.3.0",
+    "version": "3.4.0",
     "notes": {
       "en": [
-        "Choose between the powerful model and the fast one.",
-        "The agent can read web pages, always with your permission.",
-        "Ready-made tasks in the Agent tab.",
-        "Rate the answers with 👍 and 👎.",
-        "This notice, when there is a new version."
+        "First steps for who starts: connect, ask and keep a change.",
+        "Buttons above the functions: Explain, Tests, Fix and more.",
+        "When the build fails, a click explains it or fixes it.",
+        "A summary of the week for the managers.",
+        "What may bother you is switched off in the settings."
       ],
       "es": [
-        "Elige entre el modelo potente y el rápido.",
-        "El agente puede leer páginas web, siempre con tu permiso.",
-        "Tareas ya preparadas en la pestaña Agente.",
-        "Valora las respuestas con 👍 y 👎.",
-        "Este aviso, cuando hay una versión nueva."
+        "Primeros pasos para quien empieza: conectar, preguntar y aceptar un cambio.",
+        "Botones encima de las funciones: Explicar, Tests, Corregir y más.",
+        "Cuando falla la compilación, un clic la explica o la corrige.",
+        "Un resumen de la semana para los gestores.",
+        "Lo que te moleste se quita en la configuración."
       ]
     }
   }

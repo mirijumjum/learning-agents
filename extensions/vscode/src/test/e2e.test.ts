@@ -130,6 +130,8 @@ describe("against a DevFactory server", { skip: server ? false : "DEVFACTORY_TES
     const everybody = client.usage(day(-1), day(1), true);
     if ((await client.whoami()).manager) {
       assert.ok((await everybody).users!.length > 0);
+      const week = await client.weekSummary(day(0));
+      assert.ok(week.tokens > 0 && week.people > 0 && week.kinds.length > 0 && week.before.tokens >= 0, JSON.stringify(week));
     } else {
       await assert.rejects(everybody, /managers/);
     }

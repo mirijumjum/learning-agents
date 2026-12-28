@@ -23,6 +23,7 @@ public sealed class Controller : IDisposable
     private readonly Agent agent;
     private readonly Assistant assistant;
     private readonly ProjectCheck check;
+    private readonly FirstSteps firstSteps;
 
     /// <summary>The messages sent since Visual Studio opened, as they were written, to send them again.</summary>
     private readonly Dictionary<string, (string Mode, string Text, Attachment? Extra)> sent = [];
@@ -48,6 +49,7 @@ public sealed class Controller : IDisposable
         Memory = new Memory(Path.Combine(this.dataFolder, "memory.json"));
         Tokens = new ApiTokenStore(Path.Combine(this.dataFolder, "api-token.bin"));
         History = LoadHistory();
+        firstSteps = new FirstSteps(Memory, experienced: History.All.Any() || History.Chats.Count > 1);
         Tasks = new Tasks(this);
         Queue = new TaskQueue(this, StartTaskAsync);
         Completions = new Completions(this);
@@ -517,6 +519,7 @@ public sealed class Controller : IDisposable
             }
             var question = new Question(input, full, context, await GuideForAsync(context.Root, input, names));
             await (current.Id == "ask" ? assistant.AnswerAsync(client, task, question) : assistant.ProposeAsync(client, task, current.Kind!, question));
+            firstSteps.Mark(s => s with { Asked = true });
         });
         if (waiting is not null)
         {
@@ -707,16 +710,52 @@ public sealed class Controller : IDisposable
         await RunAsync(T("Make the change from your answer in the file."), new Attachment(ContextText.FromAnswer(question.Text ?? "", answer), T("your answer")));
     }
 
+    private static string ExplainText => T("Explain what this code does, step by step, and point out possible problems.");
+
     /// <summary>The buttons of the welcome.</summary>
     public async Task StarterAsync(string action)
     {
         if (action == "explain")
         {
-            await RunAsync(T("Explain what this code does, step by step, and point out possible problems."), mode: "ask");
+            await RunAsync(ExplainText, mode: "ask");
         }
-        else if (action is "tests" or "review")
+        else if (action is "tests" or "review" or "document")
         {
             await RunAsync("", mode: action);
+        }
+    }
+
+    public void SkipFirstSteps()
+    {
+        firstSteps.Mark(s => s with { Over = true });
+        Notify();
+    }
+
+    /// <summary>Asks why the last build failed, or for a fix.</summary>
+    public async Task HelpWithFailureAsync(bool fix)
+    {
+        if (Tasks.CanStart() && Context.TakeFailure() is { } failure)
+        {
+            await RunAsync(
+                fix ? T("Fix what makes {0} fail.", failure.Command) : T("Explain why {0} fails and how to fix it.", failure.Command),
+                new Attachment(ContextText.BuildFailed(failure), T("output of {0}", failure.Command)), fix ? FixMode : "ask");
+        }
+    }
+
+    public void DismissFailure()
+    {
+        Context.TakeFailure();
+        Notify();
+    }
+
+    /// <summary>Somebody who is not looking at the panel is told, only if they asked for it.</summary>
+    internal async Task BuildFailedAsync()
+    {
+        if (Settings.FailureHelp == "notice" && !Ide.PanelVisible && Context.PendingFailure() is { } failure
+            && await Ide.NoticeAsync(T("{0} failed.", failure.Command), T("Explain it")))
+        {
+            Ide.ShowPanel();
+            await HelpWithFailureAsync(fix: false);
         }
     }
 
@@ -783,6 +822,7 @@ public sealed class Controller : IDisposable
     /// <summary>Every change of the round of a chat is decided: maybe run the check.</summary>
     internal void Decided(string thread)
     {
+        firstSteps.Mark(s => s with { Kept = true });
         if (Settings.CheckAfterApply)
         {
             checkSoon.Add(thread);
@@ -851,6 +891,19 @@ public sealed class Controller : IDisposable
         await RunAsync(text);
     }
 
+    /// <summary>The buttons above a function.</summary>
+    public async Task RunOnFunctionAsync(string path, CodeBlock block, string mode)
+    {
+        var problems = mode == "fix" ? await Ide.ProblemsAsync([path]) : [];
+        await RunOnAsync(path, block.Start, block.End, mode, mode switch
+        {
+            "ask" => ExplainText,
+            "fix" when problems.Any(p => p.IsError && p.Line - 1 >= block.Start && p.Line - 1 <= block.End) => T("Fix the errors marked in {0}.", block.Name),
+            "fix" => T("Look for bugs in {0} and fix them.", block.Name),
+            _ => "",
+        });
+    }
+
     /// <summary>The lightbulb: selects the error's line and asks for a fix (or an explanation).</summary>
     public Task FixProblemAsync(Problem problem, bool explain)
     {
@@ -883,6 +936,7 @@ public sealed class Controller : IDisposable
         model = new { available = Connection.ChoosesModel, chosen = Settings.Model, names = Connection.Who?.Models ?? new Dictionary<string, string>() },
         rates = Connection.Info?.Can("feedback") == true,
         update = NewVersion(),
+        firstSteps = Settings.FirstSteps ? firstSteps.View(Connection.IsReady) : null,
         prompt = PromptView(),
         connection = Connection.View(),
         busy = Tasks.Busy,

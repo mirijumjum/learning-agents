@@ -41,6 +41,7 @@ const ACTIONS: Record<string, (c: Controller, m: PanelMessage) => unknown> = {
 
   downloadUpdate: (c) => c.downloadUpdate(),
   dismissUpdate: (c) => c.dismissUpdate(),
+  skipFirstSteps: (c) => c.skipFirstSteps(),
 
   // The message box
   mode: (c, m) => c.setMode(text(m.mode) as ModeId),
@@ -100,6 +101,9 @@ const ACTIONS: Record<string, (c: Controller, m: PanelMessage) => unknown> = {
     }
   },
   rate: (c, m) => c.rate(text(m.id), Boolean(m.good)),
+  explainFailure: (c) => c.helpWithFailure(false),
+  fixFailure: (c) => c.helpWithFailure(true),
+  dismissFailure: (c) => c.dismissFailure(),
   runCheck: (c) => c.runCheck(),
   fixCheck: (c, m) => c.fixCheck(text(m.id)),
   learnProject: (c) => c.learnProject(),
@@ -154,6 +158,7 @@ const ACTIONS: Record<string, (c: Controller, m: PanelMessage) => unknown> = {
   },
   deleteTeam: (c, m) => c.pages.remove(text(m.kind), text(m.name)),
   usage: (c, m) => c.pages.setUsage(text(m.from), text(m.to), Boolean(m.everybody)),
+  week: (c, m) => c.pages.setWeek(Number(m.weeks)),
   setLimit: (c, m) => c.pages.setLimit(text(m.user), m.tokens === null ? null : Number(m.tokens)),
   saveUsage: (c) => c.pages.saveUsage(),
 };

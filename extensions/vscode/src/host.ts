@@ -1,6 +1,7 @@
 // What the parts of the panel need from the controller, so each part can live in its own module.
 import * as vscode from "vscode";
 import type { ChatHistory, Entry, NewEntry } from "./core/history";
+import { functionButtons } from "./core/functions";
 import { t } from "./core/i18n";
 import type { McpSettings } from "./core/mcp";
 import type { Autonomy } from "./core/permissions";
@@ -71,6 +72,13 @@ export function autonomy(value: string | undefined): Autonomy {
   return value === "auto" ? "auto" : "ask";
 }
 
+/** What to offer when a command fails in the terminal: buttons in the panel, a notice too, or nothing. */
+export type FailureHelp = "panel" | "notice" | "off";
+
+export function failureHelp(value: string | undefined): FailureHelp {
+  return value === "notice" || value === "off" ? value : "panel";
+}
+
 /** The extension's settings, read fresh every time (they can change at any moment). */
 export function settings() {
   const config = vscode.workspace.getConfiguration("devfactory");
@@ -88,6 +96,9 @@ export function settings() {
     agentReview: config.get<boolean>("agentReview", true),
     agentsAtOnce: Math.min(4, Math.max(1, config.get<number>("agentsAtOnce", 1))),
     model: config.get<string>("model") === "fast" ? "fast" as const : "strong" as const,
+    firstSteps: config.get<boolean>("firstSteps", true),
+    functionButtons: functionButtons(config.get<string>("functionButtons")),
+    failureHelp: failureHelp(config.get<string>("failureHelp")),
     completions: config.get<boolean>("completions", false),
     agentMaxRounds: Math.max(1, config.get<number>("agentMaxRounds", 60)),
     agentMaxTokens: Math.max(1000, config.get<number>("agentMaxTokens", 2_000_000)),

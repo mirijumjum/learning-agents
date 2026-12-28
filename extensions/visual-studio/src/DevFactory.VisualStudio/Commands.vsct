@@ -8,11 +8,11 @@
     <Menus>
       <Menu guid="guidCommands" id="MainMenu" priority="0x0100" type="Menu">
         <Parent guid="guidCommands" id="MainMenuGroup" />
-        <Strings><ButtonText>Patogramer</ButtonText><CommandName>DevFactory</CommandName></Strings>
+        <Strings><ButtonText>Patogramer</ButtonText><CommandName>Patogramer</CommandName></Strings>
       </Menu>
       <Menu guid="guidCommands" id="EditorMenu" priority="0x0100" type="Menu">
         <Parent guid="guidCommands" id="EditorMenuGroup" />
-        <Strings><ButtonText>Patogramer</ButtonText><CommandName>DevFactory</CommandName></Strings>
+        <Strings><ButtonText>Patogramer</ButtonText><CommandName>Patogramer</CommandName></Strings>
       </Menu>
     </Menus>
     <Groups>

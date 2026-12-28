@@ -15,6 +15,9 @@ interface ShellEvents {
   onDidEndTerminalShellExecution?: vscode.Event<EndEvent>;
 }
 
+/** Stopped with Ctrl+C (Linux and macOS, Windows): the developer wanted it. */
+const STOPPED = [130, -1073741510, 3221225786];
+
 /** Remembers the last command that failed in a terminal (needs the terminal's shell integration). */
 export class TerminalWatcher implements vscode.Disposable {
   private readonly outputs = new Map<Execution, string>();
@@ -70,7 +73,7 @@ export class TerminalWatcher implements vscode.Disposable {
         return;
       }
       this.latest = { command, exitCode: event.exitCode, output: tail(stripAnsi(output), 6000).trim() };
-      if (event.exitCode !== 0) {
+      if (event.exitCode !== 0 && !STOPPED.includes(event.exitCode)) {
         this.last = { ...this.latest, time: Date.now() };
         this.onFailure();
       }

@@ -29,6 +29,7 @@ internal static class PanelMessages
 
         ["downloadUpdate"] = Do((c, _) => c.DownloadUpdate()),
         ["dismissUpdate"] = Do((c, _) => c.DismissUpdate()),
+        ["skipFirstSteps"] = Do((c, _) => c.SkipFirstSteps()),
 
         // The message box
         ["setting"] = Do((c, m) => c.SetSetting(Text(m, "name"), m["value"])),
@@ -72,6 +73,9 @@ internal static class PanelMessages
                 c.Notify();
             }
         }),
+        ["explainFailure"] = (c, _) => c.HelpWithFailureAsync(fix: false),
+        ["fixFailure"] = (c, _) => c.HelpWithFailureAsync(fix: true),
+        ["dismissFailure"] = Do((c, _) => c.DismissFailure()),
         ["runCheck"] = (c, _) => c.RunCheckAsync(),
         ["fixCheck"] = (c, m) => c.FixCheckAsync(Id(m)),
         ["learnProject"] = (c, _) => c.LearnProjectAsync(),
@@ -121,6 +125,7 @@ internal static class PanelMessages
         ["page"] = (c, m) => c.Pages.ShowAsync(Text(m, "page")),
         ["deleteTeam"] = (c, m) => c.Pages.DeleteAsync(Text(m, "kind"), Text(m, "name")),
         ["usage"] = (c, m) => c.Pages.SetUsageAsync(Text(m, "from"), Text(m, "to"), On(m, "everybody")),
+        ["week"] = (c, m) => c.Pages.SetWeekAsync(m.Value<int?>("weeks") ?? 0),
         ["setLimit"] = (c, m) => c.Pages.SetLimitAsync(Text(m, "user"), m.Value<long?>("tokens")),
         ["saveUsage"] = (c, _) => c.Pages.SaveUsageAsync(),
     };
