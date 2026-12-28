@@ -29,18 +29,41 @@ public static class Git
     public static Task<string> RunAsync(string root, CancellationToken ct, params string[] arguments) => RunAsync(root, ct, 0, arguments);
 
     /// <param name="fine">The highest exit code that is not a failure.</param>
-    public static async Task<string> RunAsync(string root, CancellationToken ct, int fine, params string[] arguments)
+    public static Task<string> RunAsync(string root, CancellationToken ct, int fine, params string[] arguments) => RunAsync(root, ct, fine, null, arguments);
+
+    /// <summary>What Git answers, as it is: the content of files that may not be in UTF-8.</summary>
+    public static async Task<byte[]> BytesAsync(string root, CancellationToken ct, int fine, params string[] arguments)
+    {
+        using var raw = new MemoryStream();
+        await RunAsync(root, ct, fine, raw, arguments);
+        return raw.ToArray();
+    }
+
+    private static async Task<string> RunAsync(string root, CancellationToken ct, int fine, Stream? raw, string[] arguments)
     {
         ProcessResult result;
         try
         {
-            result = await Processes.RunAsync("git", string.Join(" ", new[] { "-c", "core.quotepath=off" }.Concat(arguments).Select(Processes.Quote)), root, ct);
+            result = await Processes.RunAsync("git", string.Join(" ", new[] { "-c", "core.quotepath=off" }.Concat(arguments).Select(Processes.Quote)), root, ct, raw: raw);
         }
         catch (Win32Exception)
         {
             throw new InvalidOperationException(T("Git is not installed or not on the PATH."));
         }
         return result.ExitCode >= 0 && result.ExitCode <= fine ? result.Output : throw new InvalidOperationException($"git {arguments[0]}: {result.Error.Trim()}");
+    }
+
+    /// <summary>The same as text, whatever its encoding, or null if Git says no.</summary>
+    public static async Task<string?> TryTextAsync(string root, CancellationToken ct, params string[] arguments)
+    {
+        try
+        {
+            return OldEncoding.ToText(await BytesAsync(root, ct, 0, arguments)).Text;
+        }
+        catch (InvalidOperationException)
+        {
+            return null;
+        }
     }
 
     private static async Task<string?> TryAsync(string root, CancellationToken ct, params string[] arguments)
@@ -65,7 +88,7 @@ public static class Git
             var full = Path.Combine(root, relative);
             if (diff.Length < maxChars && !relative.StartsWith(Workspace.GuideFolder + "/", StringComparison.Ordinal) && !Workspace.MayHoldSecrets(relative) && Workspace.IsText(full))
             {
-                diff.Append(NewFileDiff(relative, File.ReadAllText(full)));
+                diff.Append(NewFileDiff(relative, OldEncoding.ReadFile(full) ?? ""));
             }
         }
         return diff.Length <= maxChars

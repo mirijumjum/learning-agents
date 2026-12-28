@@ -50,6 +50,8 @@ export function safeEnvironment(environment: NodeJS.ProcessEnv): NodeJS.ProcessE
 
 export class Permissions {
   private editsAllowed = false;
+  /** Helpers work at the same time, but the developer is asked for one thing at a time. */
+  private asking: Promise<unknown> = Promise.resolve();
 
   constructor(
     readonly autonomy: Autonomy,
@@ -59,7 +61,13 @@ export class Permissions {
   ) {}
 
   /** Undefined if it may go on, or what to tell the model. */
-  async refusal(request: PermissionRequest): Promise<string | undefined> {
+  refusal(request: PermissionRequest): Promise<string | undefined> {
+    const answer = this.asking.then(() => this.decide(request));
+    this.asking = answer.catch(() => undefined);
+    return answer;
+  }
+
+  private async decide(request: PermissionRequest): Promise<string | undefined> {
     const risk = request.kind === "command" && !request.chosen ? riskOf(request.detail) : request.risk;
     if (this.autonomy === "auto") {
       if (request.kind === "page") {

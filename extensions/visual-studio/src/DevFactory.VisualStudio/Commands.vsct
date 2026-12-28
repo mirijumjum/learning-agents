@@ -56,6 +56,16 @@
         <CommandFlag>TextChanges</CommandFlag>
         <Strings><ButtonText>Explain this code</ButtonText><LocCanonicalName>.DevFactory.Explain</LocCanonicalName></Strings>
       </Button>
+      <Button guid="guidCommands" id="Why" priority="0x0022" type="Button">
+        <Parent guid="guidCommands" id="MainAsk" />
+        <CommandFlag>TextChanges</CommandFlag>
+        <Strings><ButtonText>Why is this like this? (Git)</ButtonText><LocCanonicalName>.DevFactory.Why</LocCanonicalName></Strings>
+      </Button>
+      <Button guid="guidCommands" id="ResolveConflicts" priority="0x0015" type="Button">
+        <Parent guid="guidCommands" id="MainWork" />
+        <CommandFlag>TextChanges</CommandFlag>
+        <Strings><ButtonText>Resolve the Git conflicts</ButtonText><LocCanonicalName>.DevFactory.ResolveConflicts</LocCanonicalName></Strings>
+      </Button>
       <Button guid="guidCommands" id="Agent" priority="0x0025" type="Button">
         <Parent guid="guidCommands" id="MainAsk" />
         <CommandFlag>TextChanges</CommandFlag>
@@ -274,6 +284,8 @@
     <CommandPlacement guid="guidCommands" id="InlineChat" priority="0x0010"><Parent guid="guidCommands" id="EditorHere" /></CommandPlacement>
     <CommandPlacement guid="guidCommands" id="Ask" priority="0x0010"><Parent guid="guidCommands" id="EditorAsk" /></CommandPlacement>
     <CommandPlacement guid="guidCommands" id="Explain" priority="0x0020"><Parent guid="guidCommands" id="EditorAsk" /></CommandPlacement>
+    <CommandPlacement guid="guidCommands" id="Why" priority="0x0030"><Parent guid="guidCommands" id="EditorAsk" /></CommandPlacement>
+    <CommandPlacement guid="guidCommands" id="ResolveConflicts" priority="0x0015"><Parent guid="guidCommands" id="EditorWork" /></CommandPlacement>
     <CommandPlacement guid="guidCommands" id="Agent" priority="0x0005"><Parent guid="guidCommands" id="EditorChange" /></CommandPlacement>
     <CommandPlacement guid="guidCommands" id="Propose" priority="0x0010"><Parent guid="guidCommands" id="EditorChange" /></CommandPlacement>
     <CommandPlacement guid="guidCommands" id="Tests" priority="0x0020"><Parent guid="guidCommands" id="EditorChange" /></CommandPlacement>
@@ -335,6 +347,8 @@
       <IDSymbol name="RejectFile" value="0x0115" />
       <IDSymbol name="ToggleAutoAccept" value="0x0116" />
       <IDSymbol name="NextFile" value="0x0117" />
+      <IDSymbol name="Why" value="0x0118" />
+      <IDSymbol name="ResolveConflicts" value="0x0119" />
       <IDSymbol name="RunCheck" value="0x0120" />
       <IDSymbol name="CommitMessage" value="0x0121" />
       <IDSymbol name="PullRequest" value="0x0122" />

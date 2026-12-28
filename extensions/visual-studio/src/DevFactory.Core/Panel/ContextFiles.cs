@@ -463,6 +463,7 @@ public sealed class ContextFiles(Controller host)
             {
                 path = active.Relative,
                 selection = editor is { HasSelection: true } ? $"{editor.StartLine + 1}–{editor.EndLine + 1}" : "",
+                conflicts = Conflicts.In(Ide.OpenText(active.Full) ?? "").Count,
             },
             files = files.Select(f => new
             {

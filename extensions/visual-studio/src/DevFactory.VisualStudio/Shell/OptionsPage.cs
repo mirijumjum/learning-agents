@@ -60,6 +60,19 @@ public sealed class OptionsPage : DialogPage
     [TSection("Agent"), TName("Agent: review its own changes"), TText("Before it finishes, the agent reviews its own changes and fixes what it finds. It uses more tokens.")]
     public bool AgentReview { get; set; }
 
+    [TSection("Agent"), TName("Agent: test first"), TText("To fix a bug, the agent first writes a test that fails because of it, and Patogramer checks that it fails without the fix and passes with it. It takes longer.")]
+    public bool AgentTestFirst { get; set; }
+
+    [TSection("Agent"), TName("Agent: helpers that write"), TText("In large changes, the agent may give parts to helpers that write at the same time, each in its own copy. It uses more tokens.")]
+    public bool AgentHelpers { get; set; }
+
+    [TSection("Agent"), TName("Agent: each model its part"), TText("If the server has two models, the powerful one plans and reviews, the fast one searches and does what is simple, and the one you choose does the rest. If you turn it off, the one you choose does everything.")]
+    public bool AgentMixModels { get; set; }
+
+    [TSection("Agent"), TName("Agent: model"), TText("Which model works for the agent, when the server has two. The chat has its own.")]
+    [TypeConverter(typeof(ModelConverter))]
+    public string AgentModel { get; set; } = "";
+
     [TSection("Agent"), TName("Agent: tasks at once"), TText("How many tasks of the agent run at the same time (1 to 4). The others wait in a queue.")]
     public int AgentsAtOnce { get; set; }
 
@@ -106,6 +119,7 @@ public sealed class OptionsPage : DialogPage
         (IncludeProjectGuide, ExploreProject, McpServers) = (from.IncludeProjectGuide, from.ExploreProject, from.McpServers);
         (AgentPermissions, AgentPlan, AgentMaxRounds, AgentMaxTokens) = (from.AgentPermissions, from.AgentPlan, from.AgentMaxRounds, from.AgentMaxTokens);
         (FirstSteps, FunctionButtons, FailureHelp) = (from.FirstSteps, from.FunctionButtons, from.FailureHelp);
+        (AgentTestFirst, AgentHelpers, AgentMixModels, AgentModel) = (from.AgentTestFirst, from.AgentHelpers, from.AgentMixModels, from.AgentModel);
         (AgentReview, AgentsAtOnce, Completions, Model) = (from.AgentReview, from.AgentsAtOnce, from.Completions, from.Model);
     }
 
@@ -118,6 +132,7 @@ public sealed class OptionsPage : DialogPage
         (to.IncludeProjectGuide, to.ExploreProject, to.McpServers) = (IncludeProjectGuide, ExploreProject, McpServers);
         (to.AgentPermissions, to.AgentPlan, to.AgentMaxRounds, to.AgentMaxTokens) = (AgentPermissions, AgentPlan, AgentMaxRounds, AgentMaxTokens);
         (to.FirstSteps, to.FunctionButtons, to.FailureHelp) = (FirstSteps, FunctionButtons, FailureHelp);
+        (to.AgentTestFirst, to.AgentHelpers, to.AgentMixModels, to.AgentModel) = (AgentTestFirst, AgentHelpers, AgentMixModels, AgentModel);
         (to.AgentReview, to.AgentsAtOnce, to.Completions, to.Model) = (AgentReview, AgentsAtOnce, Completions, Model);
         to.Save();
     }

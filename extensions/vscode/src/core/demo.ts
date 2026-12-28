@@ -1,7 +1,8 @@
+import { conflictsIn, keepBoth } from "./conflicts";
 import { withoutContext } from "./context";
 import { t } from "./i18n";
 import {
-  AgentRequest, AskRequest, AskResponse, CompleteRequest, Completion, GuidePart, GuideRequest, Job, JobRequest, JobSummary, KINDS, Proposal, ProposeRequest, Rating, Review, ReviewRequest, ServerInfo, TeamItem, ToolStep, UsageReport, WeekSummary, WhoAmI,
+  AgentRequest, AskRequest, AskResponse, CompleteRequest, Completion, GuidePart, GuideRequest, Job, JobRequest, JobSummary, KINDS, Proposal, ProposeRequest, Rating, Review, ReviewRequest, ServerInfo, Summary, SummaryRequest, TeamItem, ToolStep, UsageReport, WeekSummary, WhoAmI,
 } from "./models";
 import { CancelledError, DevFactoryApi } from "./serverClient";
 import { COMMITS_FILE, COMMIT_PROMPT, DIFF_FILE, PR_PROMPT, demoCommitMessage, demoPrDescription } from "./gitText";
@@ -262,12 +263,25 @@ export class DemoClient implements DevFactoryApi {
     return { answer, tokens: 0 };
   }
 
+  async summarize(request: SummaryRequest, signal?: AbortSignal): Promise<Summary> {
+    await pause(this.delayMs, signal);
+    return { text: `${t("**Demo mode**: no model was used.")} (${request.steps.length})`, tokens: 0 };
+  }
+
   async propose(request: ProposeRequest, signal?: AbortSignal): Promise<Proposal> {
     await pause(this.delayMs, signal);
     const selected = request.selection && request.files.find((f) => f.path === request.selection?.path);
     const file = selected ?? request.files[0];
     if (!file) {
       throw new Error(t("Open a file first."));
+    }
+    const conflicted = request.files.filter((f) => conflictsIn(f.content).length);
+    if (conflicted.length) {
+      return {
+        summary: t("**Demo mode**: no model was used. I kept both sides of each conflict, one after the other: a model would join them."),
+        changes: conflicted.map((f) => ({ path: f.path, action: "modify", content: keepBoth(f.content), diff: "" })),
+        tokens: 0,
+      };
     }
     const content = addDemoComment(file.path, file.content, withoutContext(request.instruction), request.kind, selected ? request.selection?.start_line : undefined);
     if (content === undefined) {

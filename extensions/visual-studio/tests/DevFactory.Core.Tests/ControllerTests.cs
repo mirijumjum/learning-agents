@@ -57,6 +57,60 @@ public sealed class ControllerTests : IDisposable
     }
 
     [Fact]
+    public async Task Resolves_a_conflict_and_says_why_some_lines_are_so()
+    {
+        settings.DemoMode = true;
+        Directory.Delete(temp.Full(".git"));
+        await temp.CommitAsync(("src/Vat.cs", "// VAT\nint vat = 21;\n"));
+        var path = temp.Write("src/Vat.cs", "// VAT\n<<<<<<< HEAD\nint vat = 10;\n=======\nint vat = 4;\n>>>>>>> other\n");
+        ide.OpenFile(path);
+        Assert.Equal(1, State()["context"]!["active"]!.Value<int>("conflicts"));
+        await Send(new { type = "resolveConflicts" });
+        var history = (JArray)State()["history"]!;
+        Assert.Equal(["user", "proposal", "note"], history.Select(e => e.Value<string>("kind") ?? "user"));
+        Assert.Contains("git add", history[2].Value<string>("text"));
+        await Send(new { type = "applyAll" });
+        Assert.Equal("// VAT\nint vat = 10;\nint vat = 4;\n", Workspace.Normalize(ide.Open[path]));
+
+        await Send(new { type = "newConversation" });
+        ide.Active = new ActiveEditor(path, 0, 0, 0, 0, 0, "");
+        await Panel.WhyAsync();
+        history = (JArray)State()["history"]!;
+        Assert.Contains("src/Vat.cs:1)", history[0].Value<string>("text"));
+        Assert.Equal("answer", history[1].Value<string>("kind"));
+        await Panel.WhyAsync(path, 1, 1);
+        Assert.Equal(2, ((JArray)State()["history"]!).Count);
+        Assert.Contains("No commit has these lines", State().Value<string>("error"));
+    }
+
+    [Fact]
+    public async Task A_conflict_left_half_resolved_is_never_written_without_asking()
+    {
+        settings.ProposalMode = "auto";
+        var marked = "<<<<<<< HEAD\na\n=======\nb\n>>>>>>> other\n";
+        var path = temp.Write("src/Calc.cs", marked);
+        ide.OpenFile(path);
+        server.Propose = _ => new Proposal("Half", [new Change("src/Calc.cs", "modify", "a\n>>>>>>> other\n", "")], 1);
+        await Send(new { type = "resolveConflicts" });
+        Assert.Contains("still conflict marks", ((JArray)State()["history"]!).Last!.Value<string>("text"));
+        Assert.Equal("pending", State()["proposal"]!["changes"]![0]!.Value<string>("status"));
+    }
+
+    [Fact]
+    public async Task One_choice_sets_how_much_the_agent_puts_into_a_task()
+    {
+        Assert.Equal("balanced", State().Value<string>("agentLevel"));
+        await Send(new { type = "agentLevel", value = "thorough" });
+        Assert.Equal(("thorough", true, 5_000_000), (State().Value<string>("agentLevel"), settings.AgentHelpers, settings.AgentMaxTokens));
+        await Send(new { type = "setting", name = "agentReview", value = false });
+        Assert.Equal("custom", State().Value<string>("agentLevel"));
+        await Send(new { type = "agentLevel", value = "quick" });
+        Assert.Equal(("quick", "fast", "strong"), (Effort.LevelOf(settings), settings.AgentModel, settings.Model));
+        settings.AgentModel = "strong";
+        Assert.Equal(("custom", "quick"), (Effort.LevelOf(settings), Effort.LevelOf(settings, choosesModel: false)));
+    }
+
+    [Fact]
     public async Task Asks_with_the_open_file_and_streams_the_answer()
     {
         ide.Problems.Add(new Problem(calc, 3, true, "Bad  thing", "C#", "CS1"));
@@ -821,6 +875,73 @@ public sealed class ControllerTests : IDisposable
     }
 
     [Fact]
+    public async Task The_agent_hears_the_developer_shares_the_work_and_proves_its_fix()
+    {
+        await AgentReadyAsync();
+        settings.AgentHelpers = true;
+        server.Features = [.. server.Features, "model_choice", "agent_summary"];
+        server.Findings = [];
+        var models = new List<string>();
+        server.Work = request =>
+        {
+            if (request.Activity == "helper")
+            {
+                lock (models)
+                {
+                    models.Add($"{request.Question}: {request.Model}");
+                }
+                return request.Steps is { Count: > 0 } ? new AskResponse("Written.", 1)
+                    : new AskResponse("", 1, [Call("1", "write_file", new { path = $"src/{request.Question}.txt", content = "x\n" })]);
+            }
+            switch (request.Steps?.Count ?? 0)
+            {
+                case 0:
+                    return new AskResponse("", 1, [
+                        Call("1", "edit_file", new { path = "src/Calc.cs", old_text = "a - b", new_text = "a + b" }),
+                        Call("2", "write_file", new { path = "test.cmd", content = "@findstr /c:\"a + b\" src\\Calc.cs\n" })]);
+                case 1:
+                    Assert.True(State().Value<bool>("listens"));
+                    Send(new { type = "tell", text = " Do not touch README.md " }).Wait();
+                    Assert.Equal((false, "Do not touch README.md"), Said());
+                    return new AskResponse("", 1, [Call("3", "share_work", JObject.Parse("{ parts: [{ title: 'One', task: 'one', simple: true }, { title: 'Two', task: 'two' }] }"))]);
+                case 3:
+                    return new AskResponse("", 1, [Call("4", "prove_fix", new { tests = new[] { "test.cmd" }, command = ".\\test.cmd" })]);
+                default:
+                    return new AskResponse("Fixed", 1);
+            }
+        };
+        (bool, string?) Said() => State()["history"]!.Single(e => e.Value<string>("kind") == "agent")["said"]!.Select(s => (s.Value<bool>("read"), s.Value<string>("text"))).Single();
+        await Send(new { type = "mode", mode = "agent" });
+        await Send(new { type = "send", text = "Fix Add" });
+        Assert.Equal((true, "Do not touch README.md"), Said());
+        Assert.False(State().Value<bool>("listens"));
+        var steps = server.Worked.Last(r => r.Activity != "helper").Steps!;
+        Assert.Contains("Changed: src/one.txt", steps[1].Results.Single().Text);
+        Assert.Contains("Changed: src/two.txt", steps[1].Results.Single().Text);
+        Assert.Equal("developer_says", steps[2].Calls.Single().Name);
+        Assert.StartsWith("The test fails without your fix", steps[3].Results.Single().Text);
+        Assert.Equal(["one: fast", "two: strong"], models.Distinct().OrderBy(m => m));
+        Assert.Contains("Proven with a test: `.\\test.cmd`", State()["history"]!.Last!.Value<string>("summary"));
+        Assert.Equal(["src/Calc.cs", "src/one.txt", "src/two.txt", "test.cmd"], State()["proposal"]!["changes"]!.Select(c => c.Value<string>("path")).OrderBy(p => p, StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public async Task What_helps_the_agent_can_be_turned_off()
+    {
+        await AgentReadyAsync();
+        server.Features = [.. server.Features, "model_choice"];
+        (settings.AgentHelpers, settings.AgentTestFirst) = (false, false);
+        await Send(new { type = "setting", name = "agentMixModels", value = false });
+        await Send(new { type = "mode", mode = "agent" });
+        await Send(new { type = "send", text = "Hi" });
+        var request = server.Worked.Single();
+        Assert.Equal("strong", request.Model);
+        Assert.DoesNotContain("share_work", request.Tools!);
+        Assert.DoesNotContain("prove_fix", request.Tools!);
+        Assert.Contains("start_app", request.Tools!);
+    }
+
+    [Fact]
     public async Task A_message_already_sent_can_be_changed_and_sent_again()
     {
         await Send(new { type = "send", text = "One" });
@@ -1133,6 +1254,14 @@ public sealed class ControllerTests : IDisposable
             var reply = Work(request);
             onText(reply.Answer);
             return Task.FromResult(reply);
+        }
+
+        public List<SummaryRequest> Summarized { get; } = [];
+
+        public Task<Summary> SummarizeAsync(SummaryRequest request, CancellationToken ct)
+        {
+            Summarized.Add(request);
+            return Task.FromResult(new Summary("It listed the files.", 7));
         }
 
         public Task<GuidePart> WriteGuideAsync(GuideRequest request, CancellationToken ct) => Task.FromResult(new GuidePart($"About {request.Name}", 10));

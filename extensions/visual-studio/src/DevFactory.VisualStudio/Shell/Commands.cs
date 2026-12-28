@@ -47,6 +47,16 @@ internal static class Commands
         Add(0x101, () => T("Ask here, in the editor"), Do(() => InlineChat.Open(package)));
         Add(0x102, () => T("Ask about this code"), Open("ask"));
         Add(0x103, () => T("Explain this code"), Open("ask", true, () => T("Explain what this code does, step by step, and point out possible problems.")));
+        Add(0x118, () => T("Why is this like this? (Git)"), async () =>
+        {
+            await package.ShowPanelAsync();
+            await controller.WhyAsync();
+        });
+        Add(0x119, () => T("Resolve the Git conflicts"), async () =>
+        {
+            await package.ShowPanelAsync();
+            await controller.ResolveConflictsAsync([]);
+        });
         Add(0x10E, () => T("Give the agent a task"), Open("agent"));
         Add(0x10F, () => T("Give the agent what the chat has talked about"), async () =>
         {

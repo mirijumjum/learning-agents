@@ -20,6 +20,9 @@ quedan en el servidor. En español y en inglés.
 - **Código sugerido** en gris mientras escribes, si lo enciendes.
 - **Comparte con el equipo** normas y comandos (`/nuevo-endpoint`), y mira cuántos tokens gastas.
 - **Elige el modelo**, potente o rápido, y valora las respuestas con 👍 y 👎.
+- **Fíate de sus arreglos**: los demuestra con un test que falla sin el arreglo y pasa con él, y arranca tu aplicación para probarla.
+- **Háblale mientras trabaja** y dale tareas largas: resume lo que lleva hecho y reparte los cambios grandes entre ayudantes.
+- **Git**: resuelve conflictos diciendo qué quería cada lado, y explica por qué unas líneas están así con sus commits.
 - **Tareas ya preparadas** para el agente, que también puede leer páginas web si se lo permites.
 - **Botones encima de cada función**, y **Explícalo** o **Corrígelo** cuando falla un comando en el terminal. Los dos se pueden quitar.
 - **Pruébala sin servidor** en modo demo: pulsa **Probar el modo demo** en el panel.
@@ -66,6 +69,8 @@ carpeta:
 | `src/inlinePreview.ts`, `src/inlineChat.ts` | Los cambios dentro del archivo y Ctrl+I |
 | `src/connection.ts`, `contextFiles.ts`, `conversations.ts`, `rounds.ts`, `projectCheck.ts`, `projectGuide.ts`, `projectTools.ts`, `gitWriter.ts`, `jobs.ts` | Una responsabilidad cada uno |
 | `src/agent.ts`, `src/core/agentLoop.ts`, `agentTools.ts`, `workCopy.ts`, `permissions.ts`, `mcp.ts` | El modo Agente: el bucle, sus herramientas, la copia aparte, los permisos y los servidores MCP |
+| `src/core/apps.ts`, `sharedWork.ts`, `modelParts.ts`, `encoding.ts` | Lo que arranca el agente, sus ayudantes que escriben, qué modelo hace qué y la codificación antigua de Windows |
+| `src/core/effort.ts`, `conflicts.ts`, `lineHistory.ts` | Los niveles del agente, y lo que sabe Git de un conflicto y de unas líneas |
 | `media/` | La página del panel, sus estilos e iconos |
 | `l10n/`, `package.nls*.json` | Los textos en español. Un test comprueba que no falte ninguno |
 | `src/test/`, `src/itest/` | Tests del núcleo y dentro de VS Code |

@@ -236,6 +236,7 @@ internal sealed class FunctionBars : ITagger<InterLineAdornmentTag>
             {
                 row.Children.Add(Action(Label(mode), $"Patogramer: {Label(mode)}", mode));
             }
+            row.Children.Add(Action(T("Why is it like this? (Git)"), T("Why is it like this? (Git)"), "why"));
             row.Children.Add(Action(T("Give it to the agent"), T("Give it to the agent"), "agent"));
         };
         row.Children.Add(more);
@@ -257,6 +258,11 @@ internal sealed class FunctionBars : ITagger<InterLineAdornmentTag>
                 return;
             }
             await package.ShowPanelAsync();
+            if (action == "why")
+            {
+                await package.Controller.WhyAsync(path, block.Start, block.End);
+                return;
+            }
             await package.Controller.RunOnFunctionAsync(path, block, action);
         });
     }

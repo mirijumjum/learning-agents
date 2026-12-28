@@ -14,6 +14,21 @@ public sealed record AgentResult(string Summary, IReadOnlyList<SourceFile> Files
 /// <param name="Proposed">Changes it goes on from: of this chat, still to be decided, or its own of an earlier time.</param>
 internal sealed record AgentStart(SavedRun Run, IReadOnlyList<SourceFile> Files, IReadOnlyList<WantedFile> Proposed);
 
+/// <summary>What the parts of one task share.</summary>
+/// <param name="Check">The command that checks the project.</param>
+/// <param name="Mixes">Each of the server's two models does what suits it.</param>
+/// <param name="Did">Shows what is being done.</param>
+/// <param name="Used">Tokens of the whole task, with those of its helpers.</param>
+internal sealed record AgentJob(
+    IDevFactoryApi Client, ServerInfo Info, ChatTask Task, string Root, string Project, string? Guide, string? Check, string Autonomy, Permissions Permissions,
+    bool Chooses, bool Mixes, string Chosen, Action<string> Did, Action<int> Spent, Func<int> Used)
+{
+    public int ToolChars => Info.ToolChars ?? Agent.DefaultToolChars;
+
+    /// <summary>The model for a part of the work. Null: the server has only one.</summary>
+    public string? Model(Part part) => !Chooses ? null : Mixes ? ModelParts.For(part, Chosen) : Chosen;
+}
+
 /// <summary>
 /// The agent mode inside Visual Studio: it gives the model a copy of the project and the tools to work in it, asks the
 /// developer for permission, and returns what changed. The controller shows it as any other proposal.
@@ -38,9 +53,15 @@ public sealed class Agent(Controller host, string folder)
     private const int MaxHelpers = 4;
     private const int HelpersAtOnce = 2;
     private const int MaxActivity = 200;
-    private const int DefaultToolChars = 60_000;
+    internal const int DefaultToolChars = 60_000;
+
+    /// <summary>The tools of a helper that writes.</summary>
+    private static readonly string[] HelperTools = ["list_files", "search_code", "read_file", "git_history", "git_changes", "edit_file", "write_file", "delete_file", "run_check"];
 
     private static readonly Regex Bullet = new(@"^\s*(\d+[.)]|[-*])\s+");
+
+    /// <summary>How to say something to the tasks that are being done, by their chat.</summary>
+    private readonly Dictionary<string, Action<string>> listening = [];
 
     /// <summary>What each run was doing, to go on if it stops.</summary>
     private FileStore<SavedRun> runs = new(folder, KeepRuns, RunLife);
@@ -54,6 +75,18 @@ public sealed class Agent(Controller host, string folder)
     public event Action<string>? Copied;
 
     private IIde Ide => host.Ide;
+
+    /// <summary>Whether the task of a chat can be told something while it is done.</summary>
+    public bool Listens(string thread) => listening.ContainsKey(thread);
+
+    /// <summary>The developer says something to the agent while it works: it reads it before its next step.</summary>
+    public void Tell(string thread, string text)
+    {
+        if (listening.TryGetValue(thread, out var tell))
+        {
+            tell(text);
+        }
+    }
 
     /// <summary>Another solution: its own runs.</summary>
     public void Use(string otherFolder)
@@ -142,13 +175,34 @@ public sealed class Agent(Controller host, string folder)
         var settings = host.Settings;
         var autonomy = settings.AgentPermissions;
         var configured = settings.McpServerList();
-        var entry = task.Reply(new Entry { Role = "assistant", Kind = "agent", Text = "", Streaming = true, Looked = [T("Copying the project…")], Plan = state.Plan });
+        var said = (state.Unread ?? []).Select(text => new SaidMeanwhile(text, false)).ToList();
+        var entry = task.Reply(new Entry { Role = "assistant", Kind = "agent", Text = "", Streaming = true, Looked = [T("Copying the project…")], Plan = state.Plan, Said = said.ToList() });
         var activity = new List<string>();
         void Did(string what)
         {
-            activity.Add(what);
-            entry.Looked = activity.Skip(activity.Count - MaxActivity).ToList();
+            lock (activity) // helpers work at the same time
+            {
+                activity.Add(what);
+                entry.Looked = activity.Skip(activity.Count - MaxActivity).ToList();
+            }
             host.Notify();
+        }
+        List<string> Unread() => said.Where(s => !s.Read).Select(s => s.Text).ToList();
+        void ShowSaid()
+        {
+            state = state with { Unread = Unread() };
+            entry.Said = said.ToList();
+            host.Notify();
+        }
+        string? News()
+        {
+            if (Unread() is not { Count: > 0 } texts)
+            {
+                return null;
+            }
+            said = said.Select(s => s with { Read = true }).ToList();
+            ShowSaid();
+            return $"The developer writes to you while you work:\n{string.Join("\n\n", texts)}";
         }
         void End(string text)
         {
@@ -161,9 +215,12 @@ public sealed class Agent(Controller host, string folder)
         var tokens = 0;
         void Spent(int more)
         {
-            tokens += more;
-            task.Spent(more);
-            entry.Tokens = tokens > 0 ? tokens : null;
+            lock (activity)
+            {
+                tokens += more;
+                task.Spent(more);
+                entry.Tokens = tokens > 0 ? tokens : null;
+            }
             host.Notify();
         }
         void SetPlan(IReadOnlyList<PlanStep> plan)
@@ -176,7 +233,17 @@ public sealed class Agent(Controller host, string folder)
         {
             store.Save(entry.Id, state); // it can go on again even if it stops at once
         }
+        listening[task.Thread] = text =>
+        {
+            said.Add(new SaidMeanwhile(text, false));
+            ShowSaid();
+            if (store.Has(entry.Id))
+            {
+                store.Save(entry.Id, state);
+            }
+        };
         WorkCopy? copy = null;
+        AgentTools? tools = null;
         IReadOnlyList<McpServer> servers = [];
         var reviewed = "";
         try
@@ -187,7 +254,10 @@ public sealed class Agent(Controller host, string folder)
             servers = await ConnectAsync(configured, info.McpAllowed ?? ["*"], Did, ct);
             var external = McpServer.NameAll(servers);
             var box = MakeToolbox(root, copy);
-            var tools = await AgentTools.CreateAsync(copy, box, MakePermissions(root, autonomy, task), new AgentToolsOptions(
+            var job = new AgentJob(
+                client, info, task, root, await Git.ProjectNameAsync(root), state.Guide, check, autonomy, MakePermissions(root, autonomy, task),
+                info.Can("model_choice"), settings.AgentMixModels, settings.AgentModel, Did, Spent, () => tokens);
+            var acting = tools = await AgentTools.CreateAsync(copy, box, job.Permissions, new AgentToolsOptions(
                 check, start.Proposed.Count > 0, SetPlan,
                 (command, output) =>
                 {
@@ -199,17 +269,20 @@ public sealed class Agent(Controller host, string folder)
                     var reply = await ApprovePlanAsync(task, steps, notes);
                     state = state with { Approved = reply.Approved };
                     return reply;
-                }));
-            AddIdeTools(box, tools, copy, root);
-            var project = await Git.ProjectNameAsync(root);
-            AddTalkingTools(box, tools, client, info, task, root, project, autonomy, Did, Spent);
+                }, Proves: settings.AgentTestFirst));
+            AddIdeTools(box, acting, copy, root);
+            AddTalkingTools(box, acting, job);
+            if (settings.AgentHelpers)
+            {
+                box.Tools["share_work"] = async (args, _, _) => await ShareAsync(acting, box, copy, args, job, settings.AgentMaxRounds, settings.AgentMaxTokens);
+            }
             var own = box.Tools.Keys.ToList();
             foreach (var pair in external)
             {
                 var (server, tool, _) = pair.Value;
                 box.Tools[pair.Key] = async (args, _, stop) =>
                 {
-                    await tools.AllowAsync(new PermissionRequest("external", T("Use {0} of {1}", tool, server.Name), args.ToString(Formatting.Indented), $"{server.Name}/{tool}"));
+                    await acting.AllowAsync(new PermissionRequest("external", T("Use {0} of {1}", tool, server.Name), args.ToString(Formatting.Indented), $"{server.Name}/{tool}"));
                     return await server.CallAsync(tool, args, stop);
                 };
             }
@@ -222,13 +295,13 @@ public sealed class Agent(Controller host, string folder)
                 return box.RunAsync(call, limit, ct);
             }
             var request = new AgentRequest(
-                state.Question, start.Files, state.Selection, state.Guide, Environment(check, autonomy), external.Values.Select(e => e.Described).ToList()) { Project = project };
-            async Task KeepAsync(IReadOnlyList<ToolStep> steps)
+                state.Question, start.Files, state.Selection, state.Guide, Environment(check, autonomy), external.Values.Select(e => e.Described).ToList()) { Project = job.Project };
+            async Task KeepAsync(IReadOnlyList<ToolStep> steps, WorkSummary? memory)
             {
-                state = state with { Steps = steps };
-                if (tools.Touched || (start.Proposed.Count > 0 && state.Changes.Count == 0))
+                state = state with { Steps = steps, Memory = memory };
+                if (acting.Touched || (start.Proposed.Count > 0 && state.Changes.Count == 0))
                 {
-                    tools.Touched = false;
+                    acting.Touched = false;
                     var changes = (await copy!.ChangesAsync()).Changes;
                     if (back.Points.Count == 0 && changes.Count > 0)
                     {
@@ -245,7 +318,7 @@ public sealed class Agent(Controller host, string folder)
                 {
                     return null;
                 }
-                var findings = await ReviewOwnAsync(client, copy!, state.Task, project, Did, Spent, ct);
+                var findings = await ReviewOwnAsync(copy!, state.Task, job);
                 state = state with { Reviewed = true };
                 if (findings is null)
                 {
@@ -256,32 +329,47 @@ public sealed class Agent(Controller host, string folder)
                     : T("It reviewed its own changes and found nothing wrong.");
                 return findings.Count > 0 ? (new ToolCall($"review-{activity.Count}", "review_changes", []), ContextText.SelfReview(findings)) : null;
             }
+            async Task<(ToolCall, string)?> VerifyAsync()
+            {
+                if (await acting.NeedsCheckAsync())
+                {
+                    var call = new ToolCall($"check-{activity.Count}", "run_check", []);
+                    var found = await Run(call, 12_000);
+                    if (acting.Checked?.ExitCode != 0 && !acting.CheckRefused)
+                    {
+                        return (call, found.Text);
+                    } // It passes, or the developer does not want it to run: nothing to go on from.
+                }
+                if (await acting.NeedsProofAsync())
+                {
+                    Did(T("Trying again the test of the fix"));
+                    var found = await acting.ProveAgainAsync(12_000, ct);
+                    var (tests, command, _, proven) = acting.Proof!;
+                    return proven ? null : (new ToolCall($"proof-{activity.Count}", "prove_fix", new JObject { ["tests"] = new JArray(tests), ["command"] = command }), found);
+                }
+                return null;
+            }
+            Task<Summary> SummarizeAsync(IReadOnlyList<ToolStep> steps)
+            {
+                Did(T("Summing up what it has done, to make room"));
+                return client.SummarizeAsync(new SummaryRequest(state.Question, steps) { Project = job.Project }, ct);
+            }
             var done = await AgentLoop.RunAsync(new AgentWork(
                 use =>
                 {
                     entry.Text = "";
                     host.Notify();
-                    return client.AgentStreamAsync(use.In(request), piece =>
+                    return client.AgentStreamAsync(use.In(request with { Model = job.Model(acting.IsPlanning ? Part.Plan : Part.Work) }), piece =>
                     {
                         entry.Text += piece;
                         host.Notify();
                     }, ct);
                 },
-                Run,
-                async () =>
-                {
-                    if (!await tools.NeedsCheckAsync())
-                    {
-                        return null;
-                    }
-                    var call = new ToolCall($"check-{activity.Count}", "run_check", []);
-                    var found = await Run(call, 12_000);
-                    // It passes, or the developer does not want it to run: nothing to go on from.
-                    return tools.Checked?.ExitCode == 0 || tools.CheckRefused ? null : (call, found.Text);
-                },
-                own, info.ToolChars ?? DefaultToolChars, settings.AgentMaxRounds, settings.AgentMaxTokens, Spent, state.Steps, KeepAsync, ReviewAsync), ct);
-            var sound = done.Stopped is null && (check is null || (tools.Checked?.ExitCode == 0 && !await tools.NeedsCheckAsync()));
-            var result = await CollectAsync(root, copy, $"{CheckText(check, tools)} {reviewed}".TrimEnd(), sound, tokens, null);
+                Run, VerifyAsync, own, job.ToolChars, settings.AgentMaxRounds, settings.AgentMaxTokens, Spent, state.Steps, KeepAsync, ReviewAsync,
+                state.Memory, News, info.Can("agent_summary") ? SummarizeAsync : null, job.Used), ct);
+            var sound = done.Stopped is null && (check is null || (tools.Checked?.ExitCode == 0 && !await tools.NeedsCheckAsync())) && tools.Proof?.Proven != false;
+            var summary = string.Join(" ", new[] { CheckText(check, tools), ProofText(tools.Proof), reviewed }.Where(t => t.Length > 0));
+            var result = await CollectAsync(root, copy, summary, sound, tokens, null);
             if (done.Stopped is null)
             {
                 store.Remove(entry.Id); // finished: nothing to go on with
@@ -322,6 +410,8 @@ public sealed class Agent(Controller host, string folder)
         }
         finally
         {
+            listening.Remove(task.Thread);
+            tools?.Dispose();
             foreach (var server in servers)
             {
                 server.Dispose();
@@ -332,15 +422,15 @@ public sealed class Agent(Controller host, string folder)
     }
 
     /// <summary>Another model reads what the agent changed. Null: there is nothing to review, or it could not be.</summary>
-    private static async Task<IReadOnlyList<Finding>?> ReviewOwnAsync(
-        IDevFactoryApi client, WorkCopy copy, string request, string project, Action<string> did, Action<int> spent, CancellationToken ct)
+    private static async Task<IReadOnlyList<Finding>?> ReviewOwnAsync(WorkCopy copy, string request, AgentJob job)
     {
+        var ct = job.Task.Ct;
         var diff = string.Concat((await copy.ChangesAsync()).Changes.Select(c => LineDiff.Unified(c.Path, c.Before, c.After)));
         if (diff.Length == 0)
         {
             return null;
         }
-        did(T("Reviewing its own changes"));
+        job.Did(T("Reviewing its own changes"));
         try
         {
             if (diff.Length > MaxReviewChars)
@@ -348,13 +438,13 @@ public sealed class Agent(Controller host, string folder)
                 throw new InvalidOperationException(T("there are too many"));
             }
             var what = request.Length > 10_000 ? request.Substring(0, 10_000) : request;
-            var review = await client.ReviewAsync(new ReviewRequest(diff, what, []) { Project = project, Activity = "helper" }, ct);
-            spent(review.Tokens);
+            var review = await job.Client.ReviewAsync(new ReviewRequest(diff, what, []) { Project = job.Project, Activity = "helper", Model = job.Model(Part.Review) }, ct);
+            job.Spent(review.Tokens);
             return review.Findings.Where(f => f.Severity != "info").ToList();
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
-            did(T("It could not review its changes: {0}", ex.Message));
+            job.Did(T("It could not review its changes: {0}", ex.Message));
             return null;
         }
     }
@@ -496,32 +586,31 @@ public sealed class Agent(Controller host, string folder)
         };
     }
 
-    private void AddTalkingTools(
-        Toolbox box, AgentTools tools, IDevFactoryApi client, ServerInfo info, ChatTask task, string root, string project, string autonomy, Action<string> did, Action<int> spent)
+    private void AddTalkingTools(Toolbox box, AgentTools tools, AgentJob job)
     {
         box.Tools["remember"] = async (args, _, _) =>
         {
             var note = args.Required("note");
             await tools.AllowAsync(new PermissionRequest("note", T("Remember this about the project, in every chat"), note));
-            ProjectNotes.Add(root, note);
+            ProjectNotes.Add(job.Root, note);
             return "Written down.";
         };
-        box.Tools["ask_helpers"] = async (args, _, ct) => await AskHelpersAsync(client, info, root, project, args.Texts("questions").Take(MaxHelpers).ToList(), did, spent, ct);
-        if (autonomy == "ask")
+        box.Tools["ask_helpers"] = async (args, _, _) => await AskHelpersAsync(args.Texts("questions").Take(MaxHelpers).ToList(), job);
+        if (job.Autonomy == "ask")
         {
             box.Tools["ask_developer"] = async (args, _, _) =>
             {
                 var options = args.Texts("options").Take(4).Select(o => new PromptOption(o, o)).ToList();
-                var reply = await task.PromptAsync(new Prompt("question", args.Required("question"), options));
+                var reply = await job.Task.PromptAsync(new Prompt("question", args.Required("question"), options));
                 return $"The developer answers: {(reply.Text.Length > 0 ? reply.Text : reply.Value.Length > 0 ? reply.Value : "(nothing)")}";
             };
         }
     }
 
     /// <summary>Several questions about the code at once, each with its own conversation that only reads.</summary>
-    private async Task<string> AskHelpersAsync(
-        IDevFactoryApi client, ServerInfo info, string root, string project, IReadOnlyList<string> questions, Action<string> did, Action<int> spent, CancellationToken ct)
+    private async Task<string> AskHelpersAsync(IReadOnlyList<string> questions, AgentJob job)
     {
+        var ct = job.Task.Ct;
         if (questions.Count == 0)
         {
             throw new ToolException("\"questions\" is missing.");
@@ -533,12 +622,12 @@ public sealed class Agent(Controller host, string folder)
             for (var i = Interlocked.Increment(ref next); i < questions.Count; i = Interlocked.Increment(ref next))
             {
                 var mine = i;
-                var tools = ProjectTools.Create(Ide, host.Previews, root, (info.ToolChars ?? DefaultToolChars) / 2, [], call => did($"{T("Helper {0}", mine + 1)}: {ProjectTools.Describe(call)}"));
+                var tools = ProjectTools.Create(Ide, host.Previews, job.Root, job.ToolChars / 2, [], call => job.Did($"{T("Helper {0}", mine + 1)}: {ProjectTools.Describe(call)}"));
                 try
                 {
-                    var request = new AskRequest(questions[mine], []) { Project = project, Activity = "helper" };
-                    var (reply, tokens, _) = await ToolLoop.AskAsync(use => client.AskStreamAsync(use.In(request), _ => { }, ct), tools, ct);
-                    spent(tokens);
+                    var request = new AskRequest(questions[mine], []) { Project = job.Project, Activity = "helper", Model = job.Model(Part.Search) };
+                    var (reply, tokens, _) = await ToolLoop.AskAsync(use => job.Client.AskStreamAsync(use.In(request), _ => { }, ct), tools, ct);
+                    job.Spent(tokens);
                     answers[i] = reply.Answer;
                 }
                 catch (Exception ex) when (!ct.IsCancellationRequested)
@@ -549,6 +638,44 @@ public sealed class Agent(Controller host, string folder)
         }
         await Task.WhenAll(Enumerable.Range(0, HelpersAtOnce).Select(_ => Help()));
         return string.Join("\n\n", questions.Select((q, i) => $"## {q}\n\n{answers[i]}"));
+    }
+
+    /// <summary>Several parts of the changes at once, each done by a helper in a copy of its own.</summary>
+    private static async Task<string> ShareAsync(AgentTools tools, Toolbox box, WorkCopy copy, JObject arguments, AgentJob job, int maxRounds, int maxTokens)
+    {
+        var parts = SharedWork.PartsOf(arguments);
+        if (tools.IsPlanning)
+        {
+            throw new ToolException("Not yet: the developer has to approve your plan first.");
+        }
+        var ct = job.Task.Ct;
+        try
+        {
+            return await SharedWork.ShareAsync(copy, parts, async (part, own) =>
+            {
+                var mine = MakeToolbox(job.Root, own);
+                using var acting = await AgentTools.CreateAsync(own, mine, job.Permissions, new AgentToolsOptions(job.Check, false, _ => { }, (_, _) => { }));
+                var request = new AgentRequest(part.Task, [], null, job.Guide, Environment(job.Check, job.Autonomy), [])
+                {
+                    Project = job.Project, Activity = "helper", Model = job.Model(part.Simple ? Part.Simple : Part.Work),
+                };
+                var done = await AgentLoop.RunAsync(new AgentWork(
+                    use => job.Client.AgentStreamAsync(use.In(request), _ => { }, ct),
+                    (call, limit) =>
+                    {
+                        job.Did($"{part.Title}: {ProjectTools.Describe(call)}");
+                        return mine.RunAsync(call, limit, ct);
+                    },
+                    () => Task.FromResult<(ToolCall, string)?>(null), // the whole is checked, once it is together
+                    HelperTools.Where(mine.Tools.ContainsKey).ToList(), job.ToolChars / 2, maxRounds, maxTokens, job.Spent, Used: job.Used), ct);
+                return done.Stopped is null ? done.Text : $"{done.Text}\n(It stopped before finishing: it reached the limit of {done.Stopped}.)";
+            }, ct);
+        }
+        finally
+        {
+            tools.Touched = true;
+            box.Forget();
+        }
     }
 
     /// <summary>The developer's MCP servers that the company allows. One that fails does not stop the task.</summary>
@@ -610,6 +737,12 @@ public sealed class Agent(Controller host, string folder)
         : tools.Checked is not { } result || tools.CheckRefused ? T("Not tried: `{0}` has not run.", command)
         : result.ExitCode == 0 ? T("Tried with `{0}`: it passes.", command)
         : T("Careful: `{0}` still fails with these changes.", command);
+
+    /// <summary>Whether a test shows that the bug is fixed: it was tried here, whatever the model says.</summary>
+    private static string ProofText(Proof? proof) =>
+        proof is null ? ""
+        : proof.Proven ? T("Proven with a test: `{0}` fails without the fix and passes with it.", proof.Command)
+        : T("Careful: the test `{0}` does not show that the bug is fixed.", proof.Command);
 
     private static string EndText(AgentFinished done)
     {

@@ -1010,6 +1010,31 @@ body.vscode-high-contrast-light .meter .track {
   }
 }
 
+/* What the developer said to the agent while it worked. */
+.said {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 6px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.said li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 4px 8px;
+  border-left: 3px solid var(--vscode-focusBorder);
+  overflow-wrap: anywhere;
+}
+
+.said li > span:first-child {
+  flex: 1;
+  min-width: 0;
+  white-space: pre-wrap;
+}
+
 /* What the model looked at in the project by itself. */
 .looked {
   margin: 0 0 6px;
@@ -1468,6 +1493,18 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) .page input[type="dat
   align-items: center;
   gap: 4px 6px;
   margin-bottom: 6px;
+}
+.chip.tune.off {
+  opacity: 1;
+}
+.agent-details {
+  display: flex;
+  flex-wrap: wrap;
+  flex-basis: 100%;
+  gap: 4px 6px;
+}
+.quick-button.urgent {
+  border: 1px solid var(--vscode-editorWarning-foreground);
 }
 .quick .grow {
   flex: 1;

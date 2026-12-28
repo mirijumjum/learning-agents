@@ -1,39 +1,43 @@
 {
   "vscode": {
-    "version": "0.17.0",
+    "version": "0.18.0",
     "notes": {
       "en": [
-        "First steps for who starts: connect, ask and keep a change.",
-        "Buttons above the functions: Explain, Tests, Fix and more.",
-        "When a command fails in the terminal, a click explains it or fixes it.",
-        "A summary of the week for the managers.",
-        "What may bother you is switched off in the settings."
+        "One choice for the agent: Quick, Balanced or Thorough. It now has its own model, apart from the chat's.",
+        "Resolve Git conflicts, and ask why some lines are as they are.",
+        "Talk to the agent while it works: it reads it before its next step.",
+        "It proves its fixes with a test, and starts your application to try it.",
+        "Long tasks: it sums up what it has done, and shares large changes among helpers.",
+        "Files in the old Windows encoding are changed as they are."
       ],
       "es": [
-        "Primeros pasos para quien empieza: conectar, preguntar y aceptar un cambio.",
-        "Botones encima de las funciones: Explicar, Tests, Corregir y más.",
-        "Cuando falla un comando en el terminal, un clic lo explica o lo corrige.",
-        "Un resumen de la semana para los gestores.",
-        "Lo que te moleste se quita en la configuración."
+        "Una sola elección para el agente: Rápido, Equilibrado o A fondo. Ahora tiene su propio modelo, aparte del chat.",
+        "Resuelve conflictos de Git, y pregunta por qué unas líneas están así.",
+        "Háblale al agente mientras trabaja: lo lee antes de su siguiente paso.",
+        "Demuestra sus arreglos con un test, y arranca tu aplicación para probarla.",
+        "Tareas largas: resume lo que lleva hecho y reparte los cambios grandes entre ayudantes.",
+        "Los archivos en la codificación antigua de Windows se cambian tal como están."
       ]
     }
   },
   "visual_studio": {
-    "version": "3.4.0",
+    "version": "3.5.0",
     "notes": {
       "en": [
-        "First steps for who starts: connect, ask and keep a change.",
-        "Buttons above the functions: Explain, Tests, Fix and more.",
-        "When the build fails, a click explains it or fixes it.",
-        "A summary of the week for the managers.",
-        "What may bother you is switched off in the settings."
+        "One choice for the agent: Quick, Balanced or Thorough. It now has its own model, apart from the chat's.",
+        "Resolve Git conflicts, and ask why some lines are as they are.",
+        "Talk to the agent while it works: it reads it before its next step.",
+        "It proves its fixes with a test, and starts your application to try it.",
+        "Long tasks: it sums up what it has done, and shares large changes among helpers.",
+        "Files in the old Windows encoding are changed as they are."
       ],
       "es": [
-        "Primeros pasos para quien empieza: conectar, preguntar y aceptar un cambio.",
-        "Botones encima de las funciones: Explicar, Tests, Corregir y más.",
-        "Cuando falla la compilación, un clic la explica o la corrige.",
-        "Un resumen de la semana para los gestores.",
-        "Lo que te moleste se quita en la configuración."
+        "Una sola elección para el agente: Rápido, Equilibrado o A fondo. Ahora tiene su propio modelo, aparte del chat.",
+        "Resuelve conflictos de Git, y pregunta por qué unas líneas están así.",
+        "Háblale al agente mientras trabaja: lo lee antes de su siguiente paso.",
+        "Demuestra sus arreglos con un test, y arranca tu aplicación para probarla.",
+        "Tareas largas: resume lo que lleva hecho y reparte los cambios grandes entre ayudantes.",
+        "Los archivos en la codificación antigua de Windows se cambian tal como están."
       ]
     }
   }

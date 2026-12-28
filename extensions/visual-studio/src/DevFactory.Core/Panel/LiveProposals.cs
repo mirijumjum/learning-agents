@@ -216,17 +216,27 @@ public sealed class LiveProposals : IDisposable
             Tokens = what.Tokens is > 0 ? what.Tokens : null,
         }).Id;
         live[task.Thread] = one;
+        var conflicted = one.Changes.Where(c => c.Baseline is not null && Conflicts.In(c.Baseline).Count > 0).ToList();
+        var unresolved = conflicted.Where(c => Conflicts.HasMarks(c.After ?? "")).Select(c => c.Path).ToList();
+        if (unresolved.Count > 0)
+        {
+            task.Reply(Entry.Note(T("Careful: there are still conflict marks in {0}. Write another message to finish it, or do it by hand.", string.Join(", ", unresolved))));
+        }
+        else if (conflicted.Count > 0 && one.Round == 1)
+        {
+            task.Reply(Entry.Note(T("When you have decided, save {0} and stage it (git add): that is how Git knows the conflict is resolved.", string.Join(", ", conflicted.Select(c => c.Path)))));
+        }
         if (one.Changes.Count == 0)
         {
             task.Say(T("No changes proposed."));
         }
-        else if (what.How == "auto")
+        else if (what.How == "auto" && unresolved.Count == 0)
         {
             await WriteAtOnceAsync(task, one);
         }
         else
         {
-            await InOrderAsync(() => ShowNewAsync(task, one, what));
+            await InOrderAsync(() => ShowNewAsync(task, one, what.How == "auto" ? what with { How = "review" } : what));
         }
     }
 

@@ -142,6 +142,12 @@ public sealed class DemoClient(int delayMs = 600, int stepMs = 1500) : IDevFacto
         return new AskResponse(answer, 0);
     }
 
+    public async Task<Summary> SummarizeAsync(SummaryRequest request, CancellationToken ct)
+    {
+        await Task.Delay(delayMs, ct);
+        return new Summary($"{T("**Demo mode**: no model was used.")} ({request.Steps.Count})", 0);
+    }
+
     /// <summary>What the notes look like, with the names of the files and nothing else.</summary>
     public async Task<GuidePart> WriteGuideAsync(GuideRequest request, CancellationToken ct)
     {
@@ -155,6 +161,13 @@ public sealed class DemoClient(int delayMs = 600, int stepMs = 1500) : IDevFacto
         await Task.Delay(delayMs, ct);
         var selected = request.Selection is null ? null : request.Files.FirstOrDefault(f => f.Path == request.Selection.Path);
         var file = selected ?? request.Files.FirstOrDefault() ?? throw new InvalidOperationException(T("Open a file first."));
+        var conflicted = request.Files.Where(f => Conflicts.In(f.Content).Count > 0).ToList();
+        if (conflicted.Count > 0)
+        {
+            return new Proposal(
+                T("**Demo mode**: no model was used. I kept both sides of each conflict, one after the other: a model would join them."),
+                conflicted.Select(f => new Change(f.Path, "modify", Conflicts.KeepBoth(f.Content), "")).ToList(), 0);
+        }
         var content = AddComment(file.Path, file.Content, ContextText.Without(request.Instruction), request.Kind, selected is null ? null : request.Selection!.StartLine);
         return content is null
             ? new Proposal(T("Demo mode: {0} has no comment syntax (JSON), so there is nothing to propose. Try a code file.", file.Path), [], 0)

@@ -6,7 +6,7 @@ import { t } from "./core/i18n";
 import { FileStore } from "./core/savedRuns";
 import { mergeChanges } from "./core/workCopy";
 import { matchLineEndings, normalize } from "./core/workspace";
-import { defaultEol, readCurrent } from "./editorOps";
+import { defaultEol, openDocument, readCurrent } from "./editorOps";
 
 const KEEP = 60;
 const KEEP_MS = 30 * 24 * 3600_000;
@@ -98,7 +98,7 @@ export class RoundSnapshots {
         edit.createFile(uri, { ignoreIfExists: true });
         edit.insert(uri, new vscode.Position(0, 0), wanted);
       } else {
-        const document = await vscode.workspace.openTextDocument(uri);
+        const document = await openDocument(uri);
         const all = new vscode.Range(document.positionAt(0), document.positionAt(document.getText().length));
         edit.replace(uri, all, matchLineEndings(wanted, document.getText(), defaultEol()));
       }

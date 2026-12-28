@@ -4,7 +4,7 @@ import { Hunk, LineEdit, PreviewModel, hunkLength } from "./core/previewModel";
 import type { PendingChange } from "./core/proposal";
 import { LineChange, around, changedWords } from "./core/wordDiff";
 import { normalize, samePath, toFull } from "./core/workspace";
-import { autoSaves, confirm, defaultEol, onReadingDocuments, readCurrent } from "./editorOps";
+import { autoSaves, confirm, defaultEol, onReadingDocuments, openDocument, readCurrent } from "./editorOps";
 
 interface Preview {
   uri: vscode.Uri;
@@ -227,7 +227,7 @@ export class InlinePreviews implements vscode.CodeLensProvider, vscode.Disposabl
       make.createFile(target, { ignoreIfExists: true });
       await this.edit(make);
     }
-    const document = await vscode.workspace.openTextDocument(target);
+    const document = await openDocument(target);
     const uri = document.uri; // as VS Code knows it: the proposal may write the path in another case
     const original = document.getText();
     const model = new PreviewModel(original, pending.after);
@@ -417,7 +417,7 @@ export class InlinePreviews implements vscode.CodeLensProvider, vscode.Disposabl
     if (!change) {
       return;
     }
-    const document = await vscode.workspace.openTextDocument(preview.uri);
+    const document = await openDocument(preview.uri);
     const eol = document.eol === vscode.EndOfLine.CRLF ? "\r\n" : "\n";
     const edit = new vscode.WorkspaceEdit();
     if (change.end < document.lineCount) {
@@ -533,7 +533,7 @@ export class InlinePreviews implements vscode.CodeLensProvider, vscode.Disposabl
   }
 
   private async reveal(preview: Preview, focus: boolean): Promise<void> {
-    const document = await vscode.workspace.openTextDocument(preview.uri);
+    const document = await openDocument(preview.uri);
     const first = preview.model.hunks[0]?.start ?? 0;
     const at = new vscode.Range(first, 0, first, 0);
     await vscode.window.showTextDocument(document, { preview: false, preserveFocus: !focus, selection: at });

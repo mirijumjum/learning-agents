@@ -146,6 +146,42 @@ ACTING = {tool.name: tool for tool in (
         minutes=_number("Longest time it may take. 5 if left out, 15 at most."),
     ),
     _tool(
+        "prove_fix",
+        "Show that a bug is fixed: runs the command on the project as it was before your changes, with only the test files "
+        "added, where it must fail, and then on your work, where it must pass. The developer sees the result.",
+        required=("tests", "command"),
+        tests=_list("The test files you wrote or changed for this bug, relative to the project root.", {"type": "string"}),
+        command=_text("The command that runs only those tests, for the shell named in ENVIRONMENT."),
+    ),
+    _tool(
+        "start_app",
+        "Start the application, or another program that keeps running, and leave it on while you try it. With a port, it "
+        "waits until the application listens there. It is stopped when the task ends.",
+        required=("command", "reason"),
+        command=_text("The command, for the shell named in ENVIRONMENT."),
+        reason=_text("Why it is needed, in a few words, in the language of the task: the developer reads it."),
+        port=_number("The port it listens on, if it does. It must be free: choose another if the usual one is taken."),
+    ),
+    _tool(
+        "call_app",
+        "Send an HTTP request to an application you have started, and get its status, headers and body.",
+        required=("url",),
+        url=_text("The address: http://localhost:PORT/... with the port you gave to start_app."),
+        method={"type": "string", "enum": ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"], "description": "GET if left out."},
+        headers={"type": "object", "description": "Extra headers.", "additionalProperties": {"type": "string"}},
+        body=_text("The body. It goes as application/json unless the headers say otherwise."),
+    ),
+    _tool(
+        "app_output",
+        "What the application you started has written since you last looked, and whether it is still running.",
+        id=_text("Which one, as start_app named it. Leave it out for the last one."),
+    ),
+    _tool(
+        "stop_app",
+        "Stop an application you started, for example to start it again with your changes.",
+        id=_text("Which one, as start_app named it. Leave it out for the last one."),
+    ),
+    _tool(
         "read_page",
         "Read a web page, such as the documentation of a library. Gives its text, with its links. The developer has to allow it.",
         required=("url", "reason"),
@@ -193,6 +229,22 @@ ACTING = {tool.name: tool for tool in (
         "see the project as it was before your changes, and know nothing of this conversation.",
         required=("questions",),
         questions=_list("Up to 4 complete questions, each with everything the helper needs to know.", {"type": "string"}),
+    ),
+    _tool(
+        "share_work",
+        "Give independent parts of the changes to helpers that work at the same time, each in its own copy of your work as it "
+        "is now. Their changes are then put together with yours. They know nothing of this conversation, so say it all. No two "
+        "parts may touch the same files.",
+        required=("parts",),
+        parts=_list("From 2 to 4 parts.", {
+            "type": "object",
+            "properties": {
+                "title": _text("The part, in a few words, in the language of the task."),
+                "task": _text("Everything the helper needs: what to change, in which files, the names to use and what must stay as it is."),
+                "simple": {"type": "boolean", "description": "True if it is routine work: a quicker model does it, if there is one."},
+            },
+            "required": ["title", "task"],
+        }),
     ),
 )}
 
@@ -244,16 +296,22 @@ def parse_tool_use(body: dict, settings: Settings, *, acting: bool = False) -> T
     known = tuple(tool for name, tool in catalog.items() if name in names) if settings.tools else ()
     if acting and known:
         known += _parse_external(body.get("external", []))
+    steps = parse_steps(body, settings)
+    if steps and not known:
+        raise AssistError("'steps' needs 'tools'.")
+    return ToolUse(known, steps, body.get("last") is True)
+
+
+def parse_steps(body: dict, settings: Settings) -> list[Step]:
+    """What was done so far, as the IDE tells it."""
     steps = body.get("steps", [])
     if not isinstance(steps, list) or len(steps) > MAX_STEPS:
         raise AssistError(f"'steps' must be a list of at most {MAX_STEPS} steps.")
-    if steps and not known:
-        raise AssistError("'steps' needs 'tools'.")
     parsed = [_parse_step(step) for step in steps]
     size = sum(len(text) for step in parsed for text in step.results.values())
     if size > settings.max_context_chars:
         raise AssistError(f"The results add up to {size} characters; the limit is {settings.max_context_chars}.")
-    return ToolUse(known, parsed, body.get("last") is True)
+    return parsed
 
 
 def _parse_external(raw: object) -> tuple[FunctionTool, ...]:

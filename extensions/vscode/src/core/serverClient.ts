@@ -1,6 +1,6 @@
 import { t } from "./i18n";
 import type {
-  About, AgentRequest, AskRequest, AskResponse, CompleteRequest, Completion, GuidePart, GuideRequest, Job, JobRequest, JobSummary, ModelTier, Proposal, ProposeRequest, Rating, Review, ReviewRequest, ServerInfo, TeamItem, ToolCall, UsageReport, WeekSummary, WhoAmI,
+  About, AgentRequest, AskRequest, AskResponse, CompleteRequest, Completion, GuidePart, GuideRequest, Job, JobRequest, JobSummary, ModelTier, Proposal, ProposeRequest, Rating, Review, ReviewRequest, ServerInfo, Summary, SummaryRequest, TeamItem, ToolCall, UsageReport, WeekSummary, WhoAmI,
 } from "./models";
 
 export class ApiError extends Error {
@@ -32,6 +32,7 @@ export interface DevFactoryApi {
   askStream(request: AskRequest, onText: (piece: string) => void, signal?: AbortSignal): Promise<AskResponse>;
   /** One turn of the agent mode: what it says, or what it wants to do (servers with "agent"). */
   agentStream(request: AgentRequest, onText: (piece: string) => void, signal?: AbortSignal): Promise<AskResponse>;
+  summarize(request: SummaryRequest, signal?: AbortSignal): Promise<Summary>;
   propose(request: ProposeRequest, signal?: AbortSignal): Promise<Proposal>;
   review(request: ReviewRequest, signal?: AbortSignal): Promise<Review>;
   /** Writes a part of the project guide (servers with "project_guide"). */
@@ -123,8 +124,12 @@ export class ServerClient implements DevFactoryApi {
     return this.stream("v1/assist/agent/stream", this.withModel(request), onText, signal);
   }
 
+  summarize(request: SummaryRequest, signal?: AbortSignal): Promise<Summary> {
+    return this.json("POST", "v1/assist/agent/summary", this.withModel(request), signal);
+  }
+
   private withModel<T extends About>(request: T): T {
-    return { ...request, model: this.chosenModel() };
+    return { ...request, model: request.model ?? this.chosenModel() };
   }
 
   private async stream(path: string, request: unknown, onText: (piece: string) => void, signal?: AbortSignal): Promise<AskResponse> {

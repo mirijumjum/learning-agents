@@ -4,24 +4,26 @@ import * as path from "node:path";
 import * as vscode from "vscode";
 import type { ReadContext } from "./contextFiles";
 import { detectCheckCommand } from "./core/check";
-import { AgentTools, PlanReply, PlanStep, applyTextEdits } from "./core/agentTools";
-import { Finished, runAgent } from "./core/agentLoop";
+import { AgentTools, PlanReply, Proof, PlanStep, applyTextEdits } from "./core/agentTools";
+import { Finished, Memory, runAgent } from "./core/agentLoop";
 import { addPoint, runAt } from "./core/checkpoints";
 import { selfReviewText } from "./core/context";
 import type { Entry } from "./core/history";
 import { t } from "./core/i18n";
 import { unifiedDiff } from "./core/lineDiff";
 import { ExternalTool, McpServer, McpSettings, describeMcp, externalTools, isAllowed } from "./core/mcp";
-import type { Finding, ServerInfo, SourceFile, ToolCall, ToolStep } from "./core/models";
+import { Part, modelFor } from "./core/modelParts";
+import type { Finding, ModelTier, ServerInfo, SourceFile, ToolCall, ToolStep } from "./core/models";
 import { addProjectNote } from "./core/notes";
 import { Autonomy, PermissionRequest, Permissions } from "./core/permissions";
 import type { FileStore, SavedRun } from "./core/savedRuns";
 import { CancelledError, DevFactoryApi } from "./core/serverClient";
+import { partsOf, shareWork } from "./core/sharedWork";
 import { Tool, ToolError, Toolbox, numberArg, required, textArg } from "./core/toolbox";
 import { askWithTools } from "./core/toolLoop";
 import { WorkChange, WorkCopy, mergeChanges } from "./core/workCopy";
 import { git, projectName, toFull } from "./core/workspace";
-import { readProject } from "./editorOps";
+import { openDocument, readProject } from "./editorOps";
 import { Host, Prompt, Task, describe, settings } from "./host";
 import { describeCall, projectTools, unsavedFiles } from "./projectTools";
 
@@ -72,6 +74,8 @@ interface Start {
   plan: PlanStep[];
   approved: boolean;
   back?: SavedRun["back"];
+  memory?: Memory;
+  unread?: string[];
 }
 
 /** A file as somebody wants it; undefined deletes it. */
@@ -79,6 +83,30 @@ interface Wanted {
   path: string;
   content: string | undefined;
 }
+
+/** What the parts of one task share. */
+interface Job {
+  client: DevFactoryApi;
+  info: ServerInfo;
+  root: string;
+  project: string;
+  guide: string | undefined;
+  /** The command that checks the project. */
+  check: string | undefined;
+  autonomy: Autonomy;
+  permissions: Permissions;
+  task: Task;
+  /** The model for a part of the work. Undefined: the one the developer chose. */
+  model(part: Part): ModelTier | undefined;
+  /** Shows what is being done. */
+  did(what: string): void;
+  spent(tokens: number): void;
+  /** Tokens of the whole task, with those of its helpers. */
+  used(): number;
+}
+
+/** The tools of a helper that writes. */
+const HELPER_TOOLS = ["list_files", "search_code", "read_file", "git_history", "git_changes", "edit_file", "write_file", "delete_file", "run_check"];
 
 type AgentEntry = Extract<Entry, { kind: "agent" }>;
 
@@ -91,6 +119,19 @@ export class Agent {
     /** Those that finished, to go back to one of their steps. */
     private readonly finished: FileStore<SavedRun>,
   ) {}
+
+  /** How to say something to the tasks that are being done, by their chat. */
+  private readonly listening = new Map<string, (text: string) => void>();
+
+  /** Whether the task of a chat can be told something while it is done. */
+  listens(thread: string): boolean {
+    return this.listening.has(thread);
+  }
+
+  /** The developer says something to the agent while it works: it reads it before its next step. */
+  tell(thread: string, text: string): void {
+    this.listening.get(thread)?.(text);
+  }
 
   /** Told when a task has its copy of the project: the developer's files are free again. */
   copied: (thread: string) => void = () => undefined;
@@ -136,7 +177,7 @@ export class Agent {
    * those it had saved are used.
    */
   async resume(client: DevFactoryApi, info: ServerInfo, task: Task, saved: SavedRun, undecided: Wanted[] | undefined, other?: string): Promise<AgentResult> {
-    const { root, steps, plan, approved, selection, guide, active, back } = saved;
+    const { root, steps, plan, approved, selection, guide, active, back, memory, unread } = saved;
     const read = await Promise.all(saved.files.map(async (name) => ({ path: name, content: await readProject(vscode.Uri.file(toFull(root, name))) })));
     const files = read.filter((f): f is SourceFile => f.content !== undefined);
     const proposed = undecided ?? await Promise.all(saved.changes.map(async (change) => {
@@ -144,7 +185,7 @@ export class Agent {
       return { path: change.path, content: (await mergeWith(current, change)).content };
     }));
     const question = `${saved.question.replace(GOES_ON, "").trimEnd()}\n\n${other === undefined ? GOES_ON : goesBack(other)}`;
-    return this.run(client, info, task, { root, task: saved.task, question, files, selection, guide, active, proposed, steps, changes: saved.changes, plan, approved, back });
+    return this.run(client, info, task, { root, task: saved.task, question, files, selection, guide, active, proposed, steps, changes: saved.changes, plan, approved, back, memory, unread });
   }
 
   /** It went on in another message. */
@@ -155,8 +196,9 @@ export class Agent {
   private async run(client: DevFactoryApi, info: ServerInfo, task: Task, start: Start): Promise<AgentResult> {
     const { root } = start;
     const { signal } = task;
-    const { agentPermissions: autonomy, checkCommand, agentMaxRounds, agentMaxTokens, agentPlan, agentReview } = settings();
-    const entry = task.reply({ role: "assistant", kind: "agent", text: "", streaming: true, looked: [t("Copying the project…")], plan: start.plan });
+    const { agentPermissions: autonomy, checkCommand, agentMaxRounds, agentMaxTokens, agentPlan, agentReview, agentTestFirst, agentHelpers, agentMixModels, agentModel } = settings();
+    const said = (start.unread ?? []).map((what) => ({ text: what, read: false }));
+    const entry = task.reply({ role: "assistant", kind: "agent", text: "", streaming: true, looked: [t("Copying the project…")], plan: start.plan, said });
     const show = (change: Partial<AgentEntry>) => {
       this.host.history.update(entry.id, change as Partial<Entry>, false);
       this.host.notifySoon();
@@ -170,12 +212,23 @@ export class Agent {
     const state: SavedRun = {
       root, task: start.task, question: start.question, files: start.files.map((f) => f.path), selection: start.selection, guide: start.guide, active: start.active,
       steps: start.steps, changes: start.changes, plan: start.plan, approved: start.approved, back: start.back ?? { points: [], texts: {} },
+      memory: start.memory, unread: start.unread,
     };
+    const unread = () => said.filter((s) => !s.read).map((s) => s.text);
+    this.listening.set(task.thread, (what) => {
+      said.push({ text: what, read: false });
+      state.unread = unread();
+      if (this.runs.has(entry.id)) {
+        this.runs.save(entry.id, state);
+      }
+      show({ said });
+    });
     const points = () => state.back!.points.map((p) => p.label);
     if (start.steps.length) {
       this.runs.save(entry.id, state); // it can go on again even if it stops at once
     }
     let copy: WorkCopy | undefined;
+    let tools: AgentTools | undefined;
     let servers: McpServer[] = [];
     let text = "";
     let tokens = 0;
@@ -192,12 +245,18 @@ export class Agent {
       servers = await this.connect(info.mcp_allowed ?? ["*"], did, signal);
       const external = externalTools(servers);
       const box = this.toolbox(root, copy);
+      const project = await projectName(root);
+      const chooses = info.features?.includes("model_choice");
+      const job: Job = {
+        client, info, root, project, guide: start.guide, check, autonomy, permissions: this.permissions(autonomy, task), task, did, spent,
+        model: (part) => (!chooses ? undefined : agentMixModels ? modelFor(part, agentModel) : agentModel), used: () => tokens,
+      };
       const setPlan = (plan: PlanStep[]) => {
         state.plan = plan;
         show({ plan });
       };
-      const tools = new AgentTools(copy, box, this.permissions(autonomy, task), {
-        check, changed: start.proposed.length > 0, onPlan: setPlan,
+      const acting = tools = new AgentTools(copy, box, job.permissions, {
+        check, proves: agentTestFirst, changed: start.proposed.length > 0, onPlan: setPlan,
         onOutput: (command, output) => show({ live: output === undefined ? undefined : { command, output } }),
         ...(agentPlan && autonomy === "ask" && !start.approved && info.features?.includes("agent_plan") && {
           approvePlan: async (steps, notes) => {
@@ -207,14 +266,16 @@ export class Agent {
           },
         }),
       });
-      this.addEditorTools(box, tools, copy, { client, info, root, autonomy, task, did, spent });
+      this.addEditorTools(box, tools, copy, job);
+      if (agentHelpers) {
+        box.tools.share_work = (args) => this.share(acting, box, copy!, args, job, agentMaxRounds, agentMaxTokens);
+      }
       for (const [name, { server, tool }] of external) {
         box.tools[name] = async (args) => {
-          await tools.allow({ kind: "external", key: `${server.name}/${tool}`, title: t("Use {0} of {1}", tool, server.name), detail: JSON.stringify(args, null, 2) });
+          await acting.allow({ kind: "external", key: `${server.name}/${tool}`, title: t("Use {0} of {1}", tool, server.name), detail: JSON.stringify(args, null, 2) });
           return server.call(tool, args, signal);
         };
       }
-      const project = await projectName(root);
       const request = {
         question: start.question, files: start.files, selection: start.selection, guide: start.guide, project,
         environment: environmentText(check, autonomy), external: [...external.values()].map((e): ExternalTool => e.described),
@@ -229,26 +290,49 @@ export class Agent {
         send: (use) => {
           text = "";
           show({ text });
-          return client.agentStream({ ...request, ...use }, (piece) => {
+          return client.agentStream({ ...request, model: job.model(acting.planning ? "plan" : "work"), ...use }, (piece) => {
             text += piece;
             show({ text });
           }, signal);
         },
         run,
         verify: async () => {
-          if (!(await tools.needsCheck())) {
+          if (await acting.needsCheck()) {
+            const call: ToolCall = { id: `check-${activity.length}`, name: "run_check", arguments: {} };
+            const { text: found } = await run(call, 12_000);
+            if (acting.checked?.result.exitCode !== 0 && !acting.checkRefused) {
+              return { call, text: found };
+            } // It passes, or the developer does not want it to run: nothing to go on from.
+          }
+          if (await acting.needsProof()) {
+            did(t("Trying again the test of the fix"));
+            const found = await acting.proveAgain(12_000, signal);
+            const { tests, command, proven } = acting.proof!;
+            return proven ? undefined : { call: { id: `proof-${activity.length}`, name: "prove_fix", arguments: { tests, command } }, text: found };
+          }
+          return undefined;
+        },
+        news: () => {
+          const texts = unread();
+          if (!texts.length) {
             return undefined;
           }
-          const call: ToolCall = { id: `check-${activity.length}`, name: "run_check", arguments: {} };
-          const { text: found } = await run(call, 12_000);
-          // It passes, or the developer does not want it to run: nothing to go on from.
-          return tools.checked?.result.exitCode === 0 || tools.checkRefused ? undefined : { call, text: found };
+          said.forEach((s) => (s.read = true));
+          state.unread = [];
+          show({ said });
+          return `The developer writes to you while you work:\n${texts.join("\n\n")}`;
         },
+        ...(info.features?.includes("agent_summary") && {
+          summarize: (steps) => {
+            did(t("Summing up what it has done, to make room"));
+            return client.summarize({ question: start.question, steps, project }, signal);
+          },
+        }),
         review: async () => {
           if (!agentReview || state.reviewed) {
             return undefined;
           }
-          const findings = await this.review(client, copy!, start.task, project, { did, spent, signal });
+          const findings = await this.review(copy!, start.task, job);
           state.reviewed = true;
           if (!findings) {
             return undefined;
@@ -258,11 +342,12 @@ export class Agent {
         },
         names: Object.keys(box.tools).filter((name) => !external.has(name)),
         limit: info.tool_chars ?? 60_000, maxRounds: agentMaxRounds, maxTokens: agentMaxTokens, signal,
-        steps: start.steps,
-        onStep: async (steps) => {
+        steps: start.steps, memory: start.memory, used: job.used,
+        onStep: async (steps, memory) => {
           state.steps = [...steps];
-          if (tools.touched || (start.proposed.length && !state.changes.length)) {
-            tools.touched = false;
+          state.memory = memory;
+          if (acting.touched || (start.proposed.length && !state.changes.length)) {
+            acting.touched = false;
             const { changes } = await copy!.changes();
             if (!state.back!.points.length && changes.length) {
               addPoint(state.back!, t("Before changing anything"), steps.length - 1, start.plan.length ? start.plan : state.plan, state.changes);
@@ -274,8 +359,8 @@ export class Agent {
         },
         onTokens: spent,
       });
-      const sound = !check || (tools.checked?.result.exitCode === 0 && !(await tools.needsCheck()));
-      const result = await this.collect(root, copy, { summary: [checkText(check, tools), reviewed].filter(Boolean).join(" "), sound: sound && !done.stopped, tokens, failure: undefined });
+      const sound = (!check || (tools.checked?.result.exitCode === 0 && !(await tools.needsCheck()))) && tools.proof?.proven !== false;
+      const result = await this.collect(root, copy, { summary: [checkText(check, tools), proofText(tools.proof), reviewed].filter(Boolean).join(" "), sound: sound && !done.stopped, tokens, failure: undefined });
       if (!done.stopped) {
         this.runs.remove(entry.id); // finished: nothing to go on with
         if (points().length) {
@@ -294,6 +379,8 @@ export class Agent {
       }
       return left;
     } finally {
+      this.listening.delete(task.thread);
+      tools?.dispose();
       servers.forEach((server) => server.close());
       copy?.dispose();
       task.say(this.host.isDemo ? "" : t("{0} tokens.", tokens));
@@ -301,7 +388,7 @@ export class Agent {
   }
 
   /** Another look at what it changed, by a model that has not seen the work. Undefined: there was nothing to look at, or it could not. */
-  private async review(client: DevFactoryApi, copy: WorkCopy, request: string, project: string, { did, spent, signal }: { did: (what: string) => void; spent: (tokens: number) => void; signal: AbortSignal }): Promise<Finding[] | undefined> {
+  private async review(copy: WorkCopy, request: string, { client, project, model, did, spent, task: { signal } }: Job): Promise<Finding[] | undefined> {
     const diff = (await copy.changes()).changes.map((c) => unifiedDiff(c.path, c.before, c.after)).join("");
     if (!diff) {
       return undefined;
@@ -311,7 +398,7 @@ export class Agent {
       if (diff.length > MAX_REVIEW_CHARS) {
         throw new Error(t("there are too many"));
       }
-      const { findings, tokens } = await client.review({ diff, request: request.slice(0, 10_000), files: [], project, activity: "helper" }, signal);
+      const { findings, tokens } = await client.review({ diff, request: request.slice(0, 10_000), files: [], project, activity: "helper", model: model("review") }, signal);
       spent(tokens);
       return findings.filter((f) => f.severity !== "info");
     } catch (error) {
@@ -378,7 +465,8 @@ export class Agent {
     return box;
   }
 
-  private addEditorTools(box: Toolbox, tools: AgentTools, copy: WorkCopy, { client, info, root, autonomy, task, did, spent }: { client: DevFactoryApi; info: ServerInfo; root: string; autonomy: Autonomy; task: Task; did: (what: string) => void; spent: (tokens: number) => void }): void {
+  private addEditorTools(box: Toolbox, tools: AgentTools, copy: WorkCopy, job: Job): void {
+    const { root, autonomy, task } = job;
     const { signal } = task;
     const project = projectTools(root, 60_000, [], () => undefined);
     const asItWas = (name: string): Tool => async (args, limit) => {
@@ -396,7 +484,7 @@ export class Agent {
         addProjectNote(root, note);
         return "Written down.";
       },
-      ask_helpers: (args) => this.helpers(client, info, root, args, signal, did, spent),
+      ask_helpers: (args) => this.helpers(args, job),
     } satisfies Record<string, Tool>);
     if (autonomy === "ask") {
       box.tools.ask_developer = async (args) => {
@@ -408,19 +496,18 @@ export class Agent {
   }
 
   /** Several questions about the code at once, each with its own conversation that only reads. */
-  private async helpers(client: DevFactoryApi, info: ServerInfo, root: string, args: Record<string, unknown>, signal: AbortSignal, did: (what: string) => void, spent: (tokens: number) => void): Promise<string> {
+  private async helpers(args: Record<string, unknown>, { client, info, root, project, model, did, spent, task: { signal } }: Job): Promise<string> {
     const questions = (Array.isArray(args.questions) ? args.questions : []).map(String).filter((q) => q.trim()).slice(0, MAX_HELPERS);
     if (!questions.length) {
       throw new ToolError('"questions" is missing.');
     }
-    const project = await projectName(root);
     const answers: string[] = [];
     let next = 0;
     const helper = async () => {
       for (let i = next++; i < questions.length; i = next++) {
         const tools = projectTools(root, Math.floor((info.tool_chars ?? 60_000) / 2), [], (call) => did(`${t("Helper {0}", i + 1)}: ${describeCall(call)}`));
         try {
-          const { reply, tokens } = await askWithTools((use) => client.askStream({ question: questions[i], files: [], activity: "helper", project, ...use }, () => undefined, signal), tools, signal);
+          const { reply, tokens } = await askWithTools((use) => client.askStream({ question: questions[i], files: [], activity: "helper", model: model("search"), project, ...use }, () => undefined, signal), tools, signal);
           spent(tokens);
           answers[i] = reply.answer;
         } catch (error) {
@@ -431,6 +518,40 @@ export class Agent {
     };
     await Promise.all(Array.from({ length: HELPERS_AT_ONCE }, helper));
     return questions.map((question, i) => `## ${question}\n\n${answers[i]}`).join("\n\n");
+  }
+
+  /** Several parts of the changes at once, each done by a helper in a copy of its own. */
+  private async share(tools: AgentTools, box: Toolbox, copy: WorkCopy, args: Record<string, unknown>, job: Job, maxRounds: number, maxTokens: number): Promise<string> {
+    const parts = partsOf(args);
+    if (tools.planning) {
+      throw new ToolError("Not yet: the developer has to approve your plan first.");
+    }
+    const { client, info, root, project, guide, check, autonomy, permissions, did, spent, used, task: { signal } } = job;
+    try {
+      return await shareWork(copy, parts, async (part, own) => {
+        const mine = this.toolbox(root, own);
+        const acting = new AgentTools(own, mine, permissions, { check, changed: false, onPlan: () => undefined, onOutput: () => undefined });
+        const request = { question: part.task, files: [], guide, project, environment: environmentText(check, autonomy), external: [], activity: "helper", model: job.model(part.simple ? "simple" : "work") };
+        try {
+          const { text, stopped } = await runAgent({
+            send: (use) => client.agentStream({ ...request, ...use }, () => undefined, signal),
+            run: (call, limit) => {
+              did(`${part.title}: ${describeCall(call)}`);
+              return mine.run(call, limit, signal);
+            },
+            verify: async () => undefined, // the whole is checked, once it is together
+            names: HELPER_TOOLS.filter((name) => name in mine.tools), limit: Math.floor((info.tool_chars ?? 60_000) / 2),
+            maxRounds, maxTokens, signal, onStep: async () => undefined, onTokens: spent, used,
+          });
+          return stopped ? `${text}\n(It stopped before finishing: it reached the limit of ${stopped}.)` : text;
+        } finally {
+          acting.dispose();
+        }
+      }, signal);
+    } finally {
+      tools.touched = true;
+      box.forget();
+    }
   }
 
   /** The developer's MCP servers that the company allows. One that fails does not stop the task. */
@@ -490,6 +611,16 @@ function checkText(command: string | undefined, { checked, checkRefused }: Agent
   return checked.result.exitCode === 0 ? t("Tried with `{0}`: it passes.", command) : t("Careful: `{0}` still fails with these changes.", command);
 }
 
+/** Whether a test shows that the bug is fixed: it was tried here, whatever the model says. */
+function proofText(proof: Proof | undefined): string {
+  if (!proof) {
+    return "";
+  }
+  return proof.proven
+    ? t("Proven with a test: `{0}` fails without the fix and passes with it.", proof.command)
+    : t("Careful: the test `{0}` does not show that the bug is fixed.", proof.command);
+}
+
 function endText({ text, stopped }: Finished): string {
   const why = stopped === "rounds"
     ? t("Stopped: it reached the most steps a task may take (setting devfactory.agentMaxRounds).")
@@ -534,7 +665,7 @@ async function problemsIn(copy: WorkCopy, files: string[]): Promise<string> {
 
 /** A file of the copy as it is on the disk, also when VS Code had read it before a change. */
 async function openFresh(copy: WorkCopy, relative: string): Promise<vscode.TextDocument> {
-  const document = await vscode.workspace.openTextDocument(vscode.Uri.file(copy.full(relative)));
+  const document = await openDocument(vscode.Uri.file(copy.full(relative)));
   const wanted = (copy.read(relative) ?? "").replace(/^\uFEFF/, "");
   if (document.getText() !== wanted) {
     const edit = new vscode.WorkspaceEdit();

@@ -96,6 +96,23 @@ public static class Check
         return "…\n" + (newline is >= 0 and < 200 ? cut.Substring(newline + 1) : cut);
     }
 
+    private static string InShell(string command) => $"/d /s /c \"{command}\"";
+
+    /// <summary>So that what it writes can be read, with <paramref name="extra"/>.</summary>
+    private static Dictionary<string, string> Environment(IReadOnlyDictionary<string, string>? extra)
+    {
+        var environment = new Dictionary<string, string> { ["FORCE_COLOR"] = "0", ["NO_COLOR"] = "1", ["DOTNET_CLI_FORCE_UTF8_ENCODING"] = "true", ["PYTHONIOENCODING"] = "utf-8" };
+        foreach (var pair in extra ?? new Dictionary<string, string>())
+        {
+            environment[pair.Key] = pair.Value;
+        }
+        return environment;
+    }
+
+    /// <summary>Starts a program through the shell, and leaves it running.</summary>
+    public static RunningProgram StartProgram(string command, string folder, IReadOnlyDictionary<string, string>? extra = null, Func<string, bool>? without = null) =>
+        Processes.Start("cmd.exe", InShell(command), folder, merge: true, keep: MaxOutput * 4, environment: Environment(extra), without: without);
+
     /// <summary>Runs the check in the project's folder, through the shell. Cancelling stops it.</summary>
     /// <param name="onOutput">Gets the last lines while it runs.</param>
     public static async Task<CheckResult> RunAsync(
@@ -105,17 +122,11 @@ public static class Check
         var time = limit ?? TimeSpan.FromMinutes(15);
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
         stop.CancelAfter(time);
-        var environment = new Dictionary<string, string>
-        {
-            ["CI"] = "1", ["FORCE_COLOR"] = "0", ["NO_COLOR"] = "1", ["DOTNET_CLI_FORCE_UTF8_ENCODING"] = "true", ["PYTHONIOENCODING"] = "utf-8",
-        };
-        foreach (var pair in extra ?? new Dictionary<string, string>())
-        {
-            environment[pair.Key] = pair.Value;
-        }
+        var environment = Environment(extra);
+        environment["CI"] = "1";
         try
         {
-            var result = await Processes.RunAsync("cmd.exe", $"/d /s /c \"{command}\"", folder, stop.Token, merge: true, keep: MaxOutput * 4, environment: environment, without: without,
+            var result = await Processes.RunAsync("cmd.exe", InShell(command), folder, stop.Token, merge: true, keep: MaxOutput * 4, environment: environment, without: without,
                 onOutput: onOutput is null ? null : output => onOutput(Workspace.Normalize(Tail(StripAnsi(output), MaxLive)).Trim()));
             return new CheckResult(command, result.ExitCode, Workspace.Normalize(Tail(StripAnsi(result.Output)).Trim()));
         }

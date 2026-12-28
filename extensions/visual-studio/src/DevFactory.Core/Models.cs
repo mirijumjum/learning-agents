@@ -137,6 +137,11 @@ public sealed record AgentRequest(
     string Question, IReadOnlyList<SourceFile> Files, Selection? Selection, string? Guide, string Environment, IReadOnlyList<ExternalTool> External)
     : AskRequest(Question, Files, Selection, Guide);
 
+/// <summary>Asks to sum up the first steps of a task, that no longer fit (servers with "agent_summary").</summary>
+public sealed record SummaryRequest(string Question, IReadOnlyList<ToolStep> Steps) : ModelRequest;
+
+public sealed record Summary(string Text, int Tokens);
+
 public sealed record AskResponse(string Answer, int Tokens, IReadOnlyList<ToolCall>? Calls = null) : IToolReply;
 
 public sealed record ProposeRequest(

@@ -334,3 +334,28 @@ def test_every_tool_is_only_declared_and_says_what_it_needs():
         assert tool.declaration_only and tool.description
         schema = tool.parameters()
         assert set(schema["required"]) <= set(schema["properties"])
+
+
+def test_the_first_steps_become_a_summary(tmp_path):
+    fake = FakeModel()
+    said = {**STEP, "calls": [{"id": "d", "name": "developer_says", "arguments": {}}], "results": [{"id": "d", "text": "Leave Calc.cs alone"}]}
+
+    async def scenario(settings):
+        body = {"question": "Fix it", "steps": [STEP, said]}
+        return [await post(settings, "/v1/assist/agent/summary", b) for b in (body, {"question": "Fix it", "steps": []})]
+
+    (status, answer), (empty, _) = with_model(scenario, fake, tmp_path)
+    assert status == 200 and answer["text"] == "Done"
+    assert empty == 400
+    prompt = json.dumps(fake.requests[0]["messages"])
+    assert "Leave Calc.cs alone" in prompt and "search_code" in prompt and not fake.requests[0].get("tools")
+    off = Settings(data_dir=tmp_path, agent=False)
+    assert asyncio.run(post(off, "/v1/assist/agent/summary", {"question": "x", "steps": [STEP]}))[0] == 403
+
+
+def test_the_agent_knows_the_tools_it_is_told_about():
+    text = load_instructions("assist_agent")
+    for name in ("prove_fix", "start_app", "call_app", "app_output", "stop_app", "share_work"):
+        assert name in ACTING and f"`{name}`" in text
+    for name in ("developer_says", "summary_of_your_work"):  # the IDE writes them in the steps: they are not offered
+        assert name not in ACTING and f"`{name}`" in text

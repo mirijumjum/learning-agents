@@ -8,6 +8,7 @@ the IDE what to apply.
 from __future__ import annotations
 
 import difflib
+import json
 import re
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
@@ -15,7 +16,7 @@ from dataclasses import dataclass, field
 from devfactory.agents import ClientFactory, Meter, ask_agent, make_agent, parse_tier
 from devfactory.config import Settings
 from devfactory.files import AssistError, FileProtocolError
-from devfactory.tools import Call, ToolAgent, parse_tool_use
+from devfactory.tools import Call, Step, ToolAgent, parse_steps, parse_tool_use
 
 KINDS = {
     "edit": "Make the change the instruction describes.",
@@ -330,6 +331,34 @@ async def ask(settings: Settings, factory: ClientFactory, body: dict, meter: Met
     meter = meter or Meter(settings.max_tokens_per_job)
     answer = await ask_agent(make_agent(settings, factory, "assist_ask", tier=parse_tier(body)), prompt, meter)
     return clean_text(answer), meter.used
+
+
+@dataclass
+class Summary:
+    text: str
+    tokens: int = 0
+
+
+def summary_prompt(task: str, steps: list[Step]) -> str:
+    rounds = []
+    for number, step in enumerate(steps, 1):
+        lines = [f"--- Step {number} ---", *([step.text] if step.text else [])]
+        lines += [f"{call.name}({json.dumps(call.arguments, ensure_ascii=False)})\n<<<\n{step.results[call.id]}\n>>>" for call in step.calls]
+        rounds.append("\n".join(lines))
+    return f"TASK:\n{task}\n\nWORK SO FAR:\n" + "\n\n".join(rounds)
+
+
+async def summarize(settings: Settings, factory: ClientFactory, body: dict, meter: Meter | None = None) -> Summary:
+    """What the agent has found, decided and done in its first steps, so it can go on without them when they no longer fit."""
+    task, steps = parse_text(body, "question"), parse_steps(body, settings)
+    if not steps:
+        raise AssistError("'steps' is required.")
+    meter = meter or Meter(settings.max_tokens_per_job)
+    agent = make_agent(settings, factory, "assist_summary", tier=parse_tier(body))
+    text = clean_text(await ask_agent(agent, summary_prompt(task, steps), meter))
+    if not text:
+        raise AssistError("The model wrote no summary.")
+    return Summary(text, meter.used)
 
 
 class AskStream:

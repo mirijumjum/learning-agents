@@ -1,0 +1,1 @@
+send(to, text) in mail.py must also take the subject, as its second argument and always required: send(to, subject, text). Update every place that uses it: the subject is "Welcome" when somebody signs up, "Your order" for orders and "Reminder" for reminders.

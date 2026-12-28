@@ -40,6 +40,9 @@ public interface IIde
     /// <summary>The characters of a file open in an editor (unsaved edits included); null if it is not open.</summary>
     int? OpenLength(string path);
 
+    /// <summary>The text of a file open in an editor (unsaved edits included); null if it is not open.</summary>
+    string? OpenText(string path);
+
     /// <summary>The text as the editor has it, or the file on disk; null if it does not exist.</summary>
     Task<string?> ReadAsync(string path);
 

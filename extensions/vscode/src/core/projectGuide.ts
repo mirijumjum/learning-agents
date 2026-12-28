@@ -9,7 +9,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import type { GuidePart, GuideRequest, SourceFile } from "./models";
 import { hasPrivateKey, isGenerated, isSecret, repositoryFiles } from "./repository";
-import { GUIDE_FOLDER, MAX_FILES, MAX_FILE_BYTES, hash, isTextFile, normalize, toFull } from "./workspace";
+import { GUIDE_FOLDER, MAX_FILES, MAX_FILE_BYTES, hash, isTextFile, normalize, readText, toFull } from "./workspace";
 
 export const OVERVIEW = `${GUIDE_FOLDER}/overview.md`;
 const INDEX = `${GUIDE_FOLDER}/index.json`;
@@ -139,23 +139,13 @@ export function packReads(files: SourceFile[], limit: number): SourceFile[][] {
   return current.length ? [...reads, current] : reads;
 }
 
-/** Not text after all: more than one character in a hundred cannot be read (an old encoding has only a few). */
-function isGarbled(content: string): boolean {
-  return (content.match(/\uFFFD/g)?.length ?? 0) > content.length / 100;
-}
-
 /** The files of an area as they are on disk now, and their fingerprint. One with a private key, or that is not text, is left out. */
 export function readArea(root: string, area: Area): { files: SourceFile[]; fingerprint: string } {
   const files: SourceFile[] = [];
   for (const relative of area.paths) {
-    let content: string;
-    try {
-      content = normalize(fs.readFileSync(path.join(root, relative), "utf8"));
-    } catch {
-      continue; // gone meanwhile
-    }
-    if (!hasPrivateKey(content) && !isGarbled(content)) {
-      files.push({ path: relative, content });
+    const content = readText(path.join(root, relative));
+    if (content !== undefined && !hasPrivateKey(content)) { // undefined: gone meanwhile, or not text
+      files.push({ path: relative, content: normalize(content) });
     }
   }
   return { files, fingerprint: hash(files.map((f) => `${f.path}\0${hash(f.content)}`).join("\n")) };
@@ -357,7 +347,7 @@ function overviewFiles(root: string, areas: Area[], readLimit: number): SourceFi
   const notes = areas.map((a) => `# ${a.folder || "(root)"}\n\n${clip(readNotes(root, areaFile(a.folder)) ?? "", Math.max(share, 100))}`).join("\n\n");
   const files = [{ path: "NOTES-OF-EACH-AREA.md", content: clip(notes, readLimit * 0.65) }];
   for (const relative of about) {
-    files.push({ path: relative, content: clip(normalize(fs.readFileSync(path.join(root, relative), "utf8")), (readLimit * 0.2) / about.length) });
+    files.push({ path: relative, content: clip(normalize(readText(path.join(root, relative)) ?? ""), (readLimit * 0.2) / about.length) });
   }
   return [...files, { path: "LIST-OF-FILES.txt", content: clip(paths.join("\n"), readLimit * 0.12) }];
 }

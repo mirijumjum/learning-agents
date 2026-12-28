@@ -135,6 +135,18 @@ public static class ProjectTools
                 return T("Running the project's check");
             case "run_command":
                 return T("Running {0}", Named("command"));
+            case "prove_fix":
+                return T("Trying the test of the fix, without it and with it");
+            case "start_app":
+                return T("Starting {0}", Named("command"));
+            case "call_app":
+                return T("Called {0}", $"{args.Text("method") ?? "GET"} {Named("url")}");
+            case "app_output":
+                return T("Looked at what the application writes");
+            case "stop_app":
+                return T("Stopped the application");
+            case "share_work":
+                return T("Sharing the work with {0} helpers", (args["parts"] as JArray)?.Count ?? 0);
             case "read_page":
                 return T("Read the page {0}", Named("url"));
             case "ask_developer":

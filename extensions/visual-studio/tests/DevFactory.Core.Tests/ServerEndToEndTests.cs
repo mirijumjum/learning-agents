@@ -107,6 +107,10 @@ public class ServerEndToEndTests
             Assert.True(week is { Tokens: > 0, People: > 0, Kinds.Count: > 0, Before: not null, Near: not null, Ratings: not null });
         }
 
+        var step = new ToolStep("Looking", [new ToolCall("1", "list_files", [])], [new CallResult("1", "a.cs")]);
+        Assert.NotEmpty((await client.SummarizeAsync(new SummaryRequest("Fix it", [step]), default)).Text);
+        Assert.True(info.Can("agent_summary"));
+
         client.ChosenModel = () => "fast";
         Assert.StartsWith("Demo answer of the fast model", (await client.AskAsync(new AskRequest("What is Calc?", [file]), default)).Answer);
         client.ChosenModel = () => null;

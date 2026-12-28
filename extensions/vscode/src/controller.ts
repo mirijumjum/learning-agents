@@ -9,16 +9,19 @@ import { ContextFiles } from "./contextFiles";
 import { Connection } from "./connection";
 import { Conversations } from "./conversations";
 import { MAX_TEXT, answerText, checkFailedText, conversationText, failedCommandText, findingsText, fitExtras, openFileText, withContext } from "./core/context";
+import { conflictText, conflictedFiles, conflictsIn } from "./core/conflicts";
+import { LEVELS, isLevel, levelOf } from "./core/effort";
 import { FirstSteps, FirstStepsRecord } from "./core/firstSteps";
 import { ChatHistory, Entry, Thread, WaitingTask } from "./core/history";
 import { getLanguage, t } from "./core/i18n";
+import { lineHistory } from "./core/lineHistory";
 import { notesFile, readProjectNotes } from "./core/notes";
 import { FileStore, SavedRun } from "./core/savedRuns";
 import { ratedKind } from "./core/ratings";
 import { newVersion } from "./core/releases";
 import { ApiError, DevFactoryApi } from "./core/serverClient";
-import { toFull } from "./core/workspace";
-import { openAtLine } from "./editorOps";
+import { mayHoldSecrets, samePath, toFull, toRelative } from "./core/workspace";
+import { openAtLine, readCurrent } from "./editorOps";
 import { GitWriter } from "./gitWriter";
 import { AGENT_MODES, Host, MODES, ModeId, QUICK_MODES, Task, autonomy, describe, explainText, modeText, proposalMode, settings } from "./host";
 import { Jobs } from "./jobs";
@@ -44,8 +47,11 @@ const DISMISSED_KEY = "devfactory.dismissedVersion";
 /** How far the developer is in the first steps. */
 const FIRST_STEPS_KEY = "devfactory.firstSteps";
 
+/** Of what is known from Git about a conflict or some lines, the most characters that go with the message. */
+const MAX_FROM_GIT = 13_000;
+
 /** What the panel can change with `setSetting`, and what it is. */
-const PANEL_SETTINGS: Record<string, string> = { agentReview: "boolean", agentMaxTokens: "number", completions: "boolean", model: "string" };
+const PANEL_SETTINGS: Record<string, string> = { agentReview: "boolean", agentTestFirst: "boolean", agentHelpers: "boolean", agentMixModels: "boolean", agentModel: "string", agentMaxTokens: "number", completions: "boolean", model: "string" };
 
 /** Extra context for one message, and how the chat names it. */
 interface Attachment {
@@ -247,6 +253,18 @@ export class Controller implements Host, vscode.Disposable {
       void this.queue.next();
       this.notify();
     }
+  }
+
+  /** How much the agent puts into its tasks: a value for each of its settings. */
+  async setAgentLevel(level: string): Promise<void> {
+    if (!isLevel(level)) {
+      return;
+    }
+    const config = vscode.workspace.getConfiguration("devfactory");
+    for (const [name, value] of Object.entries(LEVELS[level])) {
+      await config.update(name, value, vscode.ConfigurationTarget.Global);
+    }
+    this.notify();
   }
 
   /** Says whether an answer was good, or takes it back. Only the kind of work goes to the server. */
@@ -475,6 +493,13 @@ export class Controller implements Host, vscode.Disposable {
       await started;
     }
     await this.flushCheck(thread);
+  }
+
+  /** Says something to the agent while it works in the open chat. */
+  tell(text: string): void {
+    if (text.trim()) {
+      this.agent.tell(this.history.current.id, text.trim());
+    }
   }
 
   private guideFor(root: string, text: string, files: string[]): string | undefined {
@@ -762,6 +787,64 @@ export class Controller implements Host, vscode.Disposable {
     return this.history.current.agent ? "agent" : "fix";
   }
 
+  // --- From Git (see core/conflicts and core/lineHistory) --------------------------------------------
+  /** Proposes how to join both sides of the conflicts of these files, or of the open one, or of all of them. */
+  async resolveConflicts(wanted: string[] = []): Promise<void> {
+    if (!this.tasks.canStart()) {
+      return;
+    }
+    await this.guard(async () => {
+      const active = this.context.activeFile();
+      const root = wanted.length ? this.context.rootFor(wanted[0]) : this.context.anyRoot;
+      if (!root) {
+        throw new Error(t("Open a folder or a file of the repository first."));
+      }
+      const read = async (relative: string) => (await readCurrent(vscode.Uri.file(toFull(root, relative)))) ?? "";
+      const inConflict = async (names: string[]) => {
+        const texts = await Promise.all(names.map(read));
+        return names.filter((_, i) => conflictsIn(texts[i]).length);
+      };
+      const asked = wanted.length ? wanted.map((full) => toRelative(root, full)) : active && samePath(active.root, root) ? [active.relative] : [];
+      let files = await inConflict(asked);
+      if (!files.length && !wanted.length) {
+        files = await inConflict(await conflictedFiles(root));
+      }
+      if (!files.length) {
+        throw new Error(t("There are no conflict marks to resolve. If one side deleted the file and the other changed it, decide in Source Control whether it stays."));
+      }
+      const label = t("both sides in Git");
+      const text = files.length === 1 ? t("Resolve the Git conflicts of {0}.", files[0]) : t("Resolve the Git conflicts of {0} files.", files.length);
+      await this.run(text, { extra: await conflictText(root, files, MAX_FROM_GIT), label, about: { root, files } }, "edit");
+    });
+  }
+
+  /** Asks why the selected lines, or that of the cursor, are as they are: their history in Git has the answer. */
+  async whyIsThis(editor = vscode.window.activeTextEditor, range: vscode.Range | undefined = editor?.selection): Promise<void> {
+    if (!this.tasks.canStart()) {
+      return;
+    }
+    await this.guard(async () => {
+      if (!editor || !range || editor.document.uri.scheme !== "file") {
+        throw new Error(t("Open a file of a Git repository first."));
+      }
+      const full = editor.document.uri.fsPath;
+      const root = this.context.rootFor(full);
+      const relative = toRelative(root, full);
+      if (mayHoldSecrets(relative)) {
+        throw new Error(t("{0} may hold secrets: its history is not sent.", relative));
+      }
+      const start = range.start.line + 1;
+      const end = range.end.character === 0 && range.end.line > range.start.line ? range.end.line : range.end.line + 1;
+      const history = await lineHistory(root, relative, editor.document.getText(), start, end, MAX_FROM_GIT);
+      if (!history) {
+        throw new Error(t("No commit has these lines yet, so Git does not know where they come from."));
+      }
+      const lines = start === end ? `${start}` : `${start}–${end}`;
+      this.select(editor, new vscode.Range(start - 1, 0, end - 1, 0));
+      await this.run(t("Why is this like this? ({0}:{1})", relative, lines), { extra: history, label: t("history of the lines {0}", lines) }, "ask");
+    });
+  }
+
   // --- The project check -------------------------------------------------------------------------
   /** Every change of the round of a chat is decided: maybe run the check. */
   private decided(thread: string): void {
@@ -931,7 +1014,8 @@ export class Controller implements Host, vscode.Disposable {
 
   /** What the webview draws. Only data: no tokens. */
   state(): unknown {
-    const { agentPermissions, agentPlan, agentReview, agentMaxTokens, completions, model, firstSteps, proposalMode: decides } = settings();
+    const now = settings();
+    const { agentPermissions, agentPlan, agentReview, agentTestFirst, agentHelpers, agentMixModels, agentModel, agentMaxTokens, completions, model, firstSteps, proposalMode: decides } = now;
     const features = this.connection.info?.features ?? [];
     const { current, chats } = this.history;
     return {
@@ -946,6 +1030,12 @@ export class Controller implements Host, vscode.Disposable {
       agentPermissions,
       agentPlan: { available: features.includes("agent_plan"), on: agentPlan },
       agentReview,
+      agentTestFirst,
+      agentHelpers,
+      agentMixModels,
+      agentModel,
+      agentLevel: levelOf(now, [...(this.connection.choosesModel ? [] : ["agentModel", "agentMixModels"] as const), ...(agentPermissions === "auto" || !features.includes("agent_plan") ? ["agentPlan"] as const : [])]),
+      listens: this.agent.listens(current.id),
       agentMaxTokens,
       completions: { available: features.includes("complete"), on: completions },
       model: { available: this.connection.choosesModel, chosen: model, names: this.connection.who?.models ?? {} },

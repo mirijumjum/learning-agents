@@ -17,6 +17,9 @@ same modes, and the changes inside the file, in colors. In English and Spanish.
 - **Code suggested** in grey while you type, if you turn it on.
 - **Share with the team** rules and commands (`/new-endpoint`), and see how many tokens you use.
 - **Choose the model**, powerful or fast, and rate the answers with 👍 and 👎.
+- **Trust its fixes**: it proves them with a test that fails without the fix and passes with it, and starts your application to try it.
+- **Talk to it while it works**, and give it long tasks: it sums up what it has done, and shares large changes among helpers.
+- **Git**: it resolves conflicts saying what each side wanted, and explains why some lines are as they are from their commits.
 - **Ready-made tasks** for the agent, which can also read web pages if you allow it.
 - **Buttons above each function**, and **Explain it** or **Fix it** when the build fails. Both can be turned off.
 - **Try it without a server** in demo mode: click **Try demo mode** in the panel.

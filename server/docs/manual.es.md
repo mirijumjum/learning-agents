@@ -1,6 +1,6 @@
 # Servidor DevFactory: manual de instalación y operación
 
-*Versión 0.11.0 · [English version](manual.en.md)*
+*Versión 0.12.0 · [English version](manual.en.md)*
 
 El servidor DevFactory ejecuta los agentes que usan las extensiones de VS Code y Visual Studio. Recibe una
 pregunta o una instrucción junto con unos archivos, llama a un modelo de lenguaje y devuelve una respuesta, una
@@ -424,6 +424,7 @@ Al instalar el servidor también tienes el comando `devfactory`:
 | `devfactory check` | Prueba los ajustes de verdad: el inicio de sesión, cada modelo y las herramientas |
 | `devfactory serve` | Arranca el servidor |
 | `devfactory usage` | Lo que ha gastado cada persona, según los datos de este servidor. `--from`, `--to` y `--csv` |
+| `devfactory measure` | Da al agente tareas de ejemplo y dice cuántas resuelve. Se explica abajo |
 | `devfactory run "<tarea>"` | Ejecuta una tarea completa en este PC, sin servidor |
 | `devfactory submit "<tarea>" --wait` | La manda a un servidor, espera y descarga el resultado |
 | `devfactory status <id>` | Muestra una tarea |
@@ -431,6 +432,21 @@ Al instalar el servidor también tienes el comando `devfactory`:
 
 Delante de cualquiera, `--env-file <fichero>` carga la configuración de un fichero. `submit`, `status` y
 `fetch` usan `DEVFACTORY_URL` y `DEVFACTORY_API_TOKEN`.
+
+**¿Cómo de bueno es el agente con vuestro modelo?** `devfactory measure` le da ocho tareas pequeñas (buscar un fallo, escribir tests,
+cambiar una función y todos sus usos…) y dice cuántas resuelve, en cuánto tiempo y con cuántos tokens. Lo comprueba un script, no el modelo.
+
+```
+devfactory measure --repeat 3            # todas, tres veces: un modelo no siempre responde lo mismo
+devfactory measure --model fast          # con el modelo rápido
+devfactory measure find-cause fix-discount   # solo algunas; --list las enseña todas
+devfactory measure --compare             # lo que hizo cada modelo, uno al lado del otro
+```
+
+Sirve para elegir modelo, o después de cambiar las instrucciones del agente. Gasta tokens de verdad. **El código que escribe el modelo se
+ejecuta en ese ordenador**, en una carpeta temporal y sin las claves del servidor, pero con tu usuario: lánzalo en una máquina de
+pruebas. Las tareas están en `src/devfactory/measure_tasks`; para añadir una, crea otra carpeta como esas. Mide la parte del servidor:
+los ayudantes que escriben, las demostraciones y arrancar aplicaciones son de las extensiones y no se usan.
 
 Sin Python instalado: `server/clients/devfactory.ps1` hace lo mismo que `submit --wait` en PowerShell, y
 `server/clients/devfactory.http` tiene llamadas de ejemplo para el editor HTTP de Visual Studio.
@@ -447,6 +463,7 @@ Todas las rutas, salvo `/healthz` y `/v1/info`, necesitan `Authorization: Bearer
 | `POST /v1/assist/ask` | `question`, `files`, `selection`, `guide` | `answer`, `tokens` |
 | `POST /v1/assist/ask/stream` | Lo mismo | La respuesta a medida que se escribe, un objeto JSON por línea |
 | `POST /v1/assist/agent/stream` | Lo de `ask/stream`, más `tools`, `external` y `environment` | Un paso del modo Agente, un objeto JSON por línea |
+| `POST /v1/assist/agent/summary` | `question`, `steps` | `text`, `tokens`: lo que sustituye a los primeros pasos de una tarea que ya no cabe |
 | `POST /v1/assist/propose` | `instruction`, `kind`, `files`, `selection`, `history`, `guide` | `summary`, `changes`, `tokens` |
 | `POST /v1/assist/review` | `diff`, `request`, `files` | `summary`, `findings`, `tokens` |
 | `POST /v1/assist/guide` | `part` (`area` u `overview`), `name`, `files` | `text`, `tokens`: una parte de la guía del proyecto |

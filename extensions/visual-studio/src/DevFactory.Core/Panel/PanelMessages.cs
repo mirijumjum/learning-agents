@@ -33,9 +33,12 @@ internal static class PanelMessages
 
         // The message box
         ["setting"] = Do((c, m) => c.SetSetting(Text(m, "name"), m["value"])),
+        ["agentLevel"] = Do((c, m) => c.SetAgentLevel(Text(m, "value"))),
+        ["resolveConflicts"] = (c, _) => c.ResolveConflictsAsync([]),
         ["toggleCompletions"] = Do((c, _) => c.ToggleCompletions()),
         ["mode"] = (c, m) => c.SetModeAsync(Text(m, "mode")),
         ["send"] = (c, m) => c.RunAsync(Text(m, "text")),
+        ["tell"] = Do((c, m) => c.Tell(Text(m, "text"))),
         ["quick"] = (c, m) => c.RunAsync(Text(m, "text"), mode: Text(m, "mode")),
         ["toAgent"] = (c, m) => c.ToAgentAsync(Text(m, "text")),
         ["resend"] = (c, m) => c.ResendAsync(Id(m), Text(m, "text")),

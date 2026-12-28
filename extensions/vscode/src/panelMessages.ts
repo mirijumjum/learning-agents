@@ -37,6 +37,8 @@ const ACTIONS: Record<string, (c: Controller, m: PanelMessage) => unknown> = {
   agentPermissions: (c, m) => c.setAgentPermissions(text(m.value)),
   agentPlan: (c, m) => c.setAgentPlan(Boolean(m.value)),
   toggleCompletions: (c) => c.toggleCompletions(),
+  agentLevel: (c, m) => c.setAgentLevel(text(m.value)),
+  resolveConflicts: (c) => c.resolveConflicts(),
   setting: (c, m) => c.setSetting(text(m.name), m.value),
 
   downloadUpdate: (c) => c.downloadUpdate(),
@@ -46,6 +48,7 @@ const ACTIONS: Record<string, (c: Controller, m: PanelMessage) => unknown> = {
   // The message box
   mode: (c, m) => c.setMode(text(m.mode) as ModeId),
   send: (c, m) => c.run(text(m.text)),
+  tell: (c, m) => c.tell(text(m.text)),
   quick: (c, m) => c.run(text(m.text), undefined, text(m.mode) as ModeId),
   toAgent: (c, m) => c.toAgent(text(m.text)),
   resend: (c, m) => c.resend(text(m.id), text(m.text)),

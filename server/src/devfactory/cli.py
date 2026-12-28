@@ -112,6 +112,21 @@ def _usage(args: argparse.Namespace) -> int:
     return 0
 
 
+def _measure(args: argparse.Namespace) -> int:
+    from devfactory.backends import create_client_factory
+    from devfactory.measure import compare, measure, task_names
+
+    if args.list:
+        print("\n".join(task_names()))
+        return 0
+    settings = Settings.from_env()
+    if args.compare:
+        print(compare(settings))
+        return 0
+    outcomes = asyncio.run(measure(settings, create_client_factory(settings), args.tasks, max(1, args.repeat), args.model))
+    return 0 if all(outcome.solved for outcome in outcomes) else 1
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="devfactory", description="Prompt -> task, code, tests and docs.")
     parser.add_argument("--env-file", help="load settings from this file")
@@ -128,6 +143,12 @@ def main(argv: list[str] | None = None) -> int:
     commands.add_parser("run", parents=[work], help="run the agents on this machine")
     commands.add_parser("serve", help="start the HTTP server")
     commands.add_parser("check", help="try the settings: the sign-in service and the models")
+    measure = commands.add_parser("measure", help="how many sample tasks the agent solves with this model, in how long and with how many tokens")
+    measure.add_argument("tasks", nargs="*", help="only these tasks (all of them)")
+    measure.add_argument("--repeat", type=int, default=1, help="times each task is done")
+    measure.add_argument("--model", choices=("strong", "fast"), help="which of the two models of the server (strong)")
+    measure.add_argument("--compare", action="store_true", help="the last result of each model, side by side")
+    measure.add_argument("--list", action="store_true", help="the names of the tasks")
     usage = commands.add_parser("usage", help="what each person has used, from this server's data")
     usage.add_argument("--from", dest="first", default="", help="first day, like 2026-01-31 (30 days ago)")
     usage.add_argument("--to", dest="last", default="", help="last day (today)")
@@ -165,6 +186,8 @@ def main(argv: list[str] | None = None) -> int:
             from devfactory.check import check
 
             return 0 if asyncio.run(check(Settings.from_env())) else 1
+        if args.command == "measure":
+            return _measure(args)
         if args.command == "usage":
             return _usage(args)
         if args.command == "submit":

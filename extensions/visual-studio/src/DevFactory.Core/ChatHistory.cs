@@ -12,6 +12,9 @@ public sealed record PlanStep(string Text, string Status);
 /// <summary>The command that is running now, and the end of its output.</summary>
 public sealed record LiveOutput(string Command, string Output);
 
+/// <summary>What the developer said to the agent while it worked, and whether it has read it.</summary>
+public sealed record SaidMeanwhile(string Text, bool Read);
+
 public sealed record FileChange(string Path, string Action, int Added, int Removed);
 
 /// <summary>One message of the chat, as the panel draws it and as it is saved. Each kind uses some of the fields.</summary>
@@ -74,6 +77,9 @@ public sealed class Entry
     public IReadOnlyList<PlanStep>? Plan { get; set; }
 
     public LiveOutput? Live { get; set; }
+
+    /// <summary>What the developer said to the agent while it worked.</summary>
+    public IReadOnlyList<SaidMeanwhile>? Said { get; set; }
 
     /// <summary>The moments the agent can go back to, by what it had just done (see <see cref="Checkpoints"/>).</summary>
     public IReadOnlyList<string>? Points { get; set; }

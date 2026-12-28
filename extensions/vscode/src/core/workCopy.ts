@@ -8,7 +8,8 @@ import { t } from "./i18n";
 import type { ChangeAction, SourceFile } from "./models";
 import { hasGit, repositoryFiles } from "./repository";
 import { CancelledError } from "./serverClient";
-import { GUIDE_FOLDER, git, isTextFile, matchLineEndings, normalize, toFull } from "./workspace";
+import { Decoded, MissingCharacter, decode, encode } from "./encoding";
+import { GUIDE_FOLDER, git, gitBytes, isTextFile, matchLineEndings, normalize, toFull } from "./workspace";
 
 const PREFIX = "patogramer-";
 /** Installed dependencies: Git ignores them, but the tests need them. They are linked, not copied. */
@@ -40,6 +41,8 @@ const plain = (text: string) => normalize(text).replace(/^\uFEFF/, "");
 
 export class WorkCopy {
   private base = "";
+  /** Git does one thing at a time with what it is about to compare. */
+  private staging: Promise<unknown> = Promise.resolve();
   /** The dependencies linked into the copy, relative to it. */
   readonly linked: string[] = [];
 
@@ -68,7 +71,7 @@ export class WorkCopy {
         }));
       }
       const copied = new Set(files.map((f) => f.path));
-      for (const file of unsaved.filter((f) => copied.has(f.path))) {
+      for (const file of unsaved.filter((f) => copied.has(f.path) && !f.content.includes("\uFFFD"))) { // open in the wrong encoding: as it is on the disk
         copy.write(file.path, file.content);
       }
       await copy.linkDependencies(signal);
@@ -87,6 +90,49 @@ export class WorkCopy {
           copy.write(name, content);
         }
       }
+      return copy;
+    } catch (error) {
+      copy.dispose();
+      throw signal?.aborted ? new CancelledError() : error;
+    }
+  }
+
+  /** Another copy, of what this one has now, for a helper. What it changes is told apart from what was here. */
+  fork(signal?: AbortSignal): Promise<WorkCopy> {
+    return this.state().then((tree) => this.branch(tree, signal));
+  }
+
+  /** The project as it was before anything changed, but with some files as they are here now. */
+  async asItWas(files: string[], signal?: AbortSignal): Promise<WorkCopy> {
+    const before = await this.branch(`${this.base}^{tree}`, signal);
+    try {
+      for (const file of files) {
+        fs.mkdirSync(path.dirname(before.full(file)), { recursive: true });
+        fs.copyFileSync(this.full(file), before.full(file));
+      }
+      return before;
+    } catch (error) {
+      before.dispose();
+      throw error;
+    }
+  }
+
+  private async branch(tree: string, signal?: AbortSignal): Promise<WorkCopy> {
+    const commit = (await git(this.folder, ["commit-tree", tree, "-m", "The project as it was"], signal)).trim();
+    const copy = new WorkCopy(this.root, fs.realpathSync.native(fs.mkdtempSync(path.join(path.dirname(this.folder), PREFIX))));
+    try {
+      const same = Object.entries(GIT_SETTINGS).flatMap(([name, value]) => ["-c", `${name}=${value}`]);
+      await git(copy.folder, [...same, "clone", "-q", "--shared", "--no-checkout", "--template=", this.folder, "."], signal);
+      for (const [name, value] of Object.entries(GIT_SETTINGS)) {
+        await git(copy.folder, ["config", name, value], signal);
+      }
+      await git(copy.folder, ["checkout", "-q", "--detach", commit], signal);
+      copy.base = commit;
+      for (const relative of this.linked) {
+        copy.linkTree(path.join(this.root, relative), path.join(copy.folder, relative));
+        copy.linked.push(relative);
+      }
+      copy.ignore();
       return copy;
     } catch (error) {
       copy.dispose();
@@ -164,27 +210,44 @@ export class WorkCopy {
     return toFull(this.folder, relative);
   }
 
-  /** The text of a file, or undefined if there is none. Throws if it is not text it can write back the same. */
-  read(relative: string): string | undefined {
+  private decoded(relative: string): Decoded | undefined {
     const full = this.full(relative);
     if (!fs.existsSync(full)) {
       return undefined;
     }
-    const raw = isTextFile(full) ? fs.readFileSync(full) : undefined;
-    const text = raw?.toString("utf8");
-    if (!raw || !Buffer.from(text!, "utf8").equals(raw)) {
-      throw new Error(t("{0} is not a UTF-8 text file, or it is too large.", relative));
+    const found = isTextFile(full) ? decode(fs.readFileSync(full)) : undefined;
+    if (!found) {
+      throw new Error(t("{0} is not a text file, or it is too large.", relative));
     }
-    return text;
+    return found;
   }
 
-  /** Writes a file with the line endings it had, or those of the project. */
+  /** The text of a file, or undefined if there is none. Throws if it is not text. */
+  read(relative: string): string | undefined {
+    return this.decoded(relative)?.text;
+  }
+
+  /** Writes a file with the encoding and the line endings it had, or those of the project. */
   write(relative: string, content: string): void {
     const full = this.full(relative);
-    const before = fs.existsSync(full) ? fs.readFileSync(full, "utf8") : undefined;
-    const mark = before?.startsWith("\uFEFF") && !content.startsWith("\uFEFF") ? "\uFEFF" : "";
+    const before = this.decoded(relative);
+    const mark = before?.text.startsWith("\uFEFF") && !content.startsWith("\uFEFF") ? "\uFEFF" : "";
+    let bytes: Buffer;
+    try {
+      bytes = encode(mark + matchLineEndings(content, before?.text, "\n"), before?.old ?? false);
+    } catch (error) {
+      if (error instanceof MissingCharacter) {
+        throw new Error(`${relative} is saved in the old encoding Windows-1252, where "${error.character}" does not exist. Write it in another way, for example with an escape of the language.`);
+      }
+      throw error;
+    }
     fs.mkdirSync(path.dirname(full), { recursive: true });
-    fs.writeFileSync(full, mark + matchLineEndings(content, before, "\n"));
+    fs.writeFileSync(full, bytes);
+  }
+
+  /** Whether two contents are the same but for the line endings and the byte order mark. */
+  isSame(one: string, other: string): boolean {
+    return plain(one) === plain(other);
   }
 
   remove(relative: string): void {
@@ -192,15 +255,23 @@ export class WorkCopy {
   }
 
   /** Identifies what the copy has now: it is the same while nothing changes. */
-  async state(): Promise<string> {
-    await git(this.folder, ["add", "-A"]);
-    return (await git(this.folder, ["write-tree"])).trim();
+  state(): Promise<string> {
+    return this.staged(async () => (await git(this.folder, ["write-tree"])).trim());
+  }
+
+  /** Does something with all that the copy has now in Git's index. */
+  private staged<T>(action: () => Promise<T>): Promise<T> {
+    const result = this.staging.then(async () => {
+      await git(this.folder, ["add", "-A"]);
+      return action();
+    });
+    this.staging = result.catch(() => undefined);
+    return result;
   }
 
   /** What is different from the project as it was. `skipped` are files that cannot be shown: binary, very large or with secrets. */
   async changes(): Promise<{ changes: WorkChange[]; skipped: string[] }> {
-    await git(this.folder, ["add", "-A"]);
-    const fields = (await git(this.folder, ["diff", "--cached", "--name-status", "--no-renames", "-z", this.base])).split("\0").filter(Boolean);
+    const fields = (await this.staged(() => git(this.folder, ["diff", "--cached", "--name-status", "--no-renames", "-z", this.base]))).split("\0").filter(Boolean);
     const changes: WorkChange[] = [];
     const skipped: string[] = [];
     for (let i = 0; i + 1 < fields.length; i += 2) {
@@ -209,12 +280,15 @@ export class WorkCopy {
       if (name.startsWith(`${GUIDE_FOLDER}/`)) {
         continue;
       }
-      const before = fields[i] === "A" ? undefined : await git(this.folder, ["cat-file", "blob", `${this.base}:${name}`]);
-      if (ENV_FILE.test(name) || before?.includes("\0") || (!deleted && !isTextFile(path.join(this.folder, name)))) {
+      const raw = fields[i] === "A" ? undefined : await gitBytes(this.folder, ["cat-file", "blob", `${this.base}:${name}`]);
+      const before = raw && decode(raw)?.text;
+      const full = path.join(this.folder, name);
+      const now = deleted || !isTextFile(full) ? undefined : decode(fs.readFileSync(full))?.text;
+      if (ENV_FILE.test(name) || (raw && before === undefined) || (!deleted && now === undefined)) {
         skipped.push(name);
         continue;
       }
-      const after = deleted ? undefined : plain(fs.readFileSync(path.join(this.folder, name), "utf8"));
+      const after = now === undefined ? undefined : plain(now);
       if (before === undefined || after === undefined || plain(before) !== after) {
         changes.push({ path: name, action: deleted ? "delete" : before === undefined ? "create" : "modify", before: before === undefined ? undefined : plain(before), after });
       }

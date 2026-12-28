@@ -36,6 +36,7 @@ empresa y GitHub.
 | `src/devfactory/usage.py`, `team.py` | El gasto de cada persona, y las normas y comandos del equipo |
 | `src/devfactory/config.py` | Todos los ajustes |
 | `src/devfactory/check.py` | `devfactory check`: prueba los ajustes de verdad |
+| `src/devfactory/measure.py`, `measure_tasks/` | `devfactory measure`: cuántas tareas de ejemplo resuelve el agente, y con cuánto tiempo y tokens |
 | `src/devfactory/workflow.py`, `files.py`, `sandbox.py` | Tareas completas |
 | `src/devfactory/instructions/` | Las instrucciones de cada agente. Su comportamiento se cambia aquí, sin tocar código |
 | `clients/` | Cliente de PowerShell y ejemplos HTTP |

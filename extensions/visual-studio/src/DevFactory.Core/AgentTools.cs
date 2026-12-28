@@ -1,3 +1,4 @@
+using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
 namespace DevFactory.Core;
@@ -10,15 +11,20 @@ public sealed record PlanReply(bool Approved, IReadOnlyList<string> Steps, strin
 /// <param name="OnOutput">The output of the command that is running; null when it ends.</param>
 /// <param name="ApprovePlan">Shows the plan (its steps and some notes) and waits, when nothing may be done before the developer approves it.</param>
 /// <param name="Web">How to read web pages, in the tests.</param>
+/// <param name="Proves">A bug is fixed with a test that shows it.</param>
 public sealed record AgentToolsOptions(
     string? Check, bool Changed, Action<IReadOnlyList<PlanStep>> OnPlan, Action<string, string?> OnOutput, Func<IReadOnlyList<string>, string?, Task<PlanReply>>? ApprovePlan = null,
-    HttpMessageHandler? Web = null);
+    HttpMessageHandler? Web = null, bool Proves = false);
+
+/// <summary>A test that shows a bug: it fails with the project as it was, and passes with the changes.</summary>
+/// <param name="State">The copy it was tried on.</param>
+public sealed record Proof(IReadOnlyList<string> Tests, string Command, string State, bool Proven);
 
 /// <summary>
 /// The tools that act, for the agent mode: they change files of its copy of the project and run commands there. The
 /// server only passes on what the model asks for (ACTING in server/src/devfactory/tools.py describes them to it).
 /// </summary>
-public sealed class AgentTools
+public sealed class AgentTools : IDisposable
 {
     private const int DefaultMinutes = 5;
     private const int MaxMinutes = 15;
@@ -28,6 +34,7 @@ public sealed class AgentTools
     private readonly Permissions permissions;
     private readonly AgentToolsOptions options;
     private readonly string start;
+    private readonly Apps apps = new();
     private bool planPending;
     private string? checkedState;
 
@@ -44,10 +51,18 @@ public sealed class AgentTools
         box.Tools["delete_file"] = async (args, _, _) => await DeleteAsync(args);
         box.Tools["run_command"] = async (args, limit, ct) => await CommandAsync(args, limit, ct);
         box.Tools["read_page"] = async (args, limit, ct) => await PageAsync(args, limit, ct);
+        box.Tools["start_app"] = async (args, _, ct) => await StartAppAsync(args, ct);
+        box.Tools["call_app"] = async (args, limit, ct) => await CallAppAsync(args, limit, ct);
+        box.Tools["app_output"] = async (args, _, _) => await apps.OutputAsync(args.Text("id"));
+        box.Tools["stop_app"] = async (args, _, _) => await apps.StopAsync(args.Text("id"));
         box.Tools["update_plan"] = (args, _, _) => Task.FromResult<ToolResult>(Plan(args));
         if (options.ApprovePlan is not null)
         {
             box.Tools["propose_plan"] = async (args, _, _) => await ProposeAsync(args);
+        }
+        if (options.Proves)
+        {
+            box.Tools["prove_fix"] = async (args, limit, ct) => await ProveAsync(args, limit, ct);
         }
         if (options.Check is not null)
         {
@@ -57,6 +72,12 @@ public sealed class AgentTools
 
     /// <summary>The last time the project's check ran.</summary>
     public CheckResult? Checked { get; private set; }
+
+    /// <summary>The last test of a fix.</summary>
+    public Proof? Proof { get; private set; }
+
+    /// <summary>Nothing may be changed yet: the developer has not approved a plan.</summary>
+    public bool IsPlanning => planPending;
 
     /// <summary>The developer does not want the check to run.</summary>
     public bool CheckRefused { get; private set; }
@@ -77,6 +98,12 @@ public sealed class AgentTools
         var now = await copy.StateAsync();
         return now != start && now != checkedState;
     }
+
+    /// <summary>The fix was shown to work, but something has changed since.</summary>
+    public async Task<bool> NeedsProofAsync() => Proof is not null && Proof.State != await copy.StateAsync();
+
+    /// <summary>What it started is stopped.</summary>
+    public void Dispose() => apps.Dispose();
 
     public async Task AllowAsync(PermissionRequest request)
     {
@@ -191,13 +218,68 @@ public sealed class AgentTools
         return Describe(result, limit);
     }
 
-    private async Task<CheckResult> ExecuteAsync(string command, int minutes, CancellationToken ct)
+    private async Task<string> StartAppAsync(JObject arguments, CancellationToken ct)
     {
+        var command = arguments.Required("command");
+        await AllowAsync(new PermissionRequest("command", T("Start the application, to try it"), command, command, arguments.Text("reason")));
+        Touched = true;
+        return await apps.StartAsync(command, arguments.Number("port"), copy.Folder, copy.Environment, ct);
+    }
+
+    private Task<string> CallAppAsync(JObject arguments, int limit, CancellationToken ct)
+    {
+        var headers = (arguments["headers"] as JObject ?? []).Properties().ToDictionary(p => p.Name, p => p.Value.ToString());
+        var body = arguments["body"] is { Type: not JTokenType.Null } value ? value.Type == JTokenType.String ? (string)value! : value.ToString(Formatting.None) : null;
+        return apps.CallAsync(new AppCall(arguments.Required("url"), (arguments.Text("method") ?? "GET").ToUpperInvariant(), headers, body), limit, ct);
+    }
+
+    private async Task<string> ProveAsync(JObject arguments, int limit, CancellationToken ct)
+    {
+        var command = arguments.Required("command");
+        var tests = new List<string>();
+        foreach (var name in arguments.Texts("tests"))
+        {
+            tests.Add(await box.ResolveAsync(name));
+        }
+        if (tests.Count == 0)
+        {
+            throw new ToolException("\"tests\" is missing.");
+        }
+        await AllowAsync(new PermissionRequest("command", T("Run the test of the fix, without it and with it"), command, command, string.Join(", ", tests)));
+        return await TryProofAsync(tests, command, limit, ct);
+    }
+
+    /// <summary>Runs again a proof that the developer allowed, on what the copy has now.</summary>
+    public Task<string> ProveAgainAsync(int limit, CancellationToken ct) => TryProofAsync(Proof!.Tests, Proof.Command, limit, ct);
+
+    private async Task<string> TryProofAsync(IReadOnlyList<string> tests, string command, int limit, CancellationToken ct)
+    {
+        CheckResult without;
+        using (var before = await copy.AsItWasAsync(tests, ct))
+        {
+            without = await ExecuteAsync(command, MaxMinutes, ct, before);
+        }
+        var with = await ExecuteAsync(command, MaxMinutes, ct);
+        var proven = without.ExitCode != 0 && with.ExitCode == 0;
+        Proof = new Proof(tests, command, await copy.StateAsync(), proven);
+        var room = (limit - 300) / 2;
+        return string.Join("\n\n",
+            without.ExitCode == 0 ? "NOT PROVEN: the test also passes without your fix, so it does not show the bug."
+                : proven ? "The test fails without your fix and passes with it. See below that it fails because of the bug, and not for another reason."
+                : "NOT PROVEN: the test still fails with your changes.",
+            $"--- Without your changes ---\n{Describe(without, room)}",
+            $"--- With your changes ---\n{Describe(with, room)}");
+    }
+
+    /// <param name="other">Another copy to run it in, instead of the agent's.</param>
+    private async Task<CheckResult> ExecuteAsync(string command, int minutes, CancellationToken ct, WorkCopy? other = null)
+    {
+        var where = other ?? copy;
         try
         {
             options.OnOutput(command, "");
             return await Check.RunAsync(
-                command, copy.Folder, ct, TimeSpan.FromMinutes(minutes), copy.Environment, Permissions.IsCredential, output => options.OnOutput(command, output));
+                command, where.Folder, ct, TimeSpan.FromMinutes(minutes), where.Environment, Permissions.IsCredential, output => options.OnOutput(command, output));
         }
         finally
         {

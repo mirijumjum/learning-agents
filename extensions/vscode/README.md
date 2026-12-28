@@ -17,6 +17,9 @@ A coding assistant inside VS Code that works with your company's DevFactory serv
 - **Code suggested** in grey while you type, if you turn it on.
 - **Share with the team** rules and commands (`/new-endpoint`), and see how many tokens you use.
 - **Choose the model**, powerful or fast, and rate the answers with 👍 and 👎.
+- **Trust its fixes**: it proves them with a test that fails without the fix and passes with it, and starts your application to try it.
+- **Talk to it while it works**, and give it long tasks: it sums up what it has done, and shares large changes among helpers.
+- **Git**: it resolves conflicts saying what each side wanted, and explains why some lines are as they are from their commits.
 - **Ready-made tasks** for the agent, which can also read web pages if you allow it.
 - **Buttons above each function**, and **Explain it** or **Fix it** when a command fails in the terminal. Both can be turned off.
 - **Try it with no server** in demo mode: click **Try demo mode** in the panel.
@@ -61,6 +64,8 @@ To debug, open `extensions/vscode` in VS Code and press F5. Two more test suites
 | `src/inlinePreview.ts`, `src/inlineChat.ts` | Changes inside the file, and Ctrl+I |
 | `src/connection.ts`, `contextFiles.ts`, `conversations.ts`, `rounds.ts`, `projectCheck.ts`, `projectGuide.ts`, `projectTools.ts`, `gitWriter.ts`, `jobs.ts` | One responsibility each |
 | `src/agent.ts`, `src/core/agentLoop.ts`, `agentTools.ts`, `workCopy.ts`, `permissions.ts`, `mcp.ts` | Agent mode: the loop, its tools, the separate copy, the permissions and the MCP servers |
+| `src/core/apps.ts`, `sharedWork.ts`, `modelParts.ts`, `encoding.ts` | What the agent starts, its helpers that write, which model does what, and the old encoding of Windows |
+| `src/core/effort.ts`, `conflicts.ts`, `lineHistory.ts` | The levels of the agent, and what Git knows of a conflict and of some lines |
 | `media/` | The panel's page, styles and icons |
 | `l10n/`, `package.nls*.json` | Spanish texts. A test checks that none is missing |
 | `src/test/`, `src/itest/` | Tests of the core, and inside VS Code |

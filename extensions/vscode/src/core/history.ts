@@ -22,6 +22,8 @@ export type Entry =
     live?: { command: string; output: string };
     /** The moments it can go back to, by what it had just done (see SavedRun.points). */
     points?: string[];
+    /** What the developer said while it worked, and whether it has read it. */
+    said?: Array<{ text: string; read: boolean }>;
     rating?: boolean;
   }
   | { id: string; time: string; role: "assistant"; kind: "review"; source: string; summary: string; findings: Finding[]; root: string; tokens?: number; /** The findings whose fix was asked for. */ asked?: number[]; rating?: boolean }

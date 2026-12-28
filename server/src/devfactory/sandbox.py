@@ -21,7 +21,7 @@ PYTEST_INI = "[pytest]\npythonpath = .\naddopts = --import-mode=importlib\ntestp
 _PYTEST_ARGS = ["-q", "--tb=short", "-p", "no:cacheprovider"]
 _MAX_OUTPUT = 12_000
 # Enough to start Python on Linux and Windows; API keys and tokens are NOT passed on.
-_SAFE_ENV = ("PATH", "SYSTEMROOT", "TEMP", "TMP", "HOME", "LANG")
+SAFE_ENV = ("PATH", "SYSTEMROOT", "TEMP", "TMP", "HOME", "LANG")
 
 
 @dataclass(frozen=True)
@@ -38,7 +38,7 @@ async def run_tests(project: Path, settings: Settings) -> TestRun:
 
 
 def _run(project: Path, settings: Settings) -> TestRun:
-    env = {k: os.environ[k] for k in _SAFE_ENV if k in os.environ}
+    env = {k: os.environ[k] for k in SAFE_ENV if k in os.environ}
     env["PYTHONDONTWRITEBYTECODE"] = "1"
     container = ""
     if settings.sandbox == "docker":

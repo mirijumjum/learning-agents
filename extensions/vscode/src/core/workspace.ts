@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { execFile } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { decode } from "./encoding";
 import { t } from "./i18n";
 
 /** Same limits as the Visual Studio client and the server. */
@@ -121,6 +122,15 @@ export function matchLineEndings(text: string, like: string | undefined, fallbac
   return crlf ? normalized.replace(/\n/g, "\r\n") : normalized;
 }
 
+/** The text of a file, whether it is in UTF-8 or in the old encoding of Windows. Undefined: there is none, or it is not text. */
+export function readText(fullPath: string): string | undefined {
+  try {
+    return decode(fs.readFileSync(fullPath))?.text;
+  } catch {
+    return undefined;
+  }
+}
+
 /** Looks like a text file worth sending (not a binary or a huge generated file). */
 export function isTextFile(fullPath: string, maxBytes = MAX_FILE_BYTES): boolean {
   let stat: fs.Stats;
@@ -150,12 +160,17 @@ export function newFileDiff(relative: string, content: string): string {
 }
 
 /** Runs git and gives what it prints. `fine` are the exit codes, besides 0, that are not a failure. */
-export function git(root: string, args: string[], signal?: AbortSignal, fine: number[] = []): Promise<string> {
+export async function git(root: string, args: string[], signal?: AbortSignal, fine: number[] = []): Promise<string> {
+  return (await gitBytes(root, args, signal, fine)).toString("utf8");
+}
+
+/** What Git answers, as it is: the content of files that may not be in UTF-8. */
+export function gitBytes(root: string, args: string[], signal?: AbortSignal, fine: number[] = []): Promise<Buffer> {
   return new Promise((resolve, reject) => {
-    execFile("git", ["-c", "core.quotepath=off", ...args], { cwd: root, maxBuffer: 64 * 1024 * 1024, signal, windowsHide: true, encoding: "utf8" }, (error, stdout, stderr) => {
+    execFile("git", ["-c", "core.quotepath=off", ...args], { cwd: root, maxBuffer: 64 * 1024 * 1024, signal, windowsHide: true, encoding: "buffer" }, (error, stdout, stderr) => {
       if (error && !fine.includes(Number(error.code))) {
         const missing = (error as NodeJS.ErrnoException).code === "ENOENT";
-        reject(new Error(missing ? t("Git is not installed or not on the PATH.") : `git ${args[0]}: ${(stderr || error.message).trim()}`));
+        reject(new Error(missing ? t("Git is not installed or not on the PATH.") : `git ${args[0]}: ${(stderr.toString("utf8") || error.message).trim()}`));
       } else {
         resolve(stdout);
       }
@@ -182,7 +197,7 @@ export async function gitDiff(root: string, maxChars = MAX_CONTEXT_CHARS, signal
   for (const relative of untracked.split("\0").filter(Boolean)) {
     const full = path.join(root, relative);
     if (diff.length < maxChars && !relative.startsWith(`${GUIDE_FOLDER}/`) && !mayHoldSecrets(relative) && isTextFile(full)) {
-      diff += newFileDiff(relative, fs.readFileSync(full, "utf8"));
+      diff += newFileDiff(relative, readText(full) ?? "");
     }
   }
   if (diff.length > maxChars) {

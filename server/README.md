@@ -36,6 +36,7 @@ company sign-in and GitHub.
 | `src/devfactory/usage.py`, `team.py` | What each person uses, and the rules and commands of the team |
 | `src/devfactory/config.py` | Every setting |
 | `src/devfactory/check.py` | `devfactory check`: tries the settings for real |
+| `src/devfactory/measure.py`, `measure_tasks/` | `devfactory measure`: how many sample tasks the agent solves, with what time and tokens |
 | `src/devfactory/workflow.py`, `files.py`, `sandbox.py` | Full tasks |
 | `src/devfactory/instructions/` | Each agent's instructions. Change their behaviour here, with no code |
 | `clients/` | PowerShell client and HTTP examples |

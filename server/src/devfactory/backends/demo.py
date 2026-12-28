@@ -161,6 +161,8 @@ class DemoClient(BaseChatClient):
             return "demo completion"
         if self.role == "assist_agent":
             return "Demo task: I wrote `demo-agent.md`. No model was used."
+        if self.role == "assist_summary":
+            return "Demo summary: no model read the steps."
         if self.role == "assist_review":
             target = re.search(r"^\+\+\+ b/(.+)$", prompt, re.MULTILINE)
             path = target.group(1) if target else "unknown.txt"
@@ -174,4 +176,5 @@ class DemoClient(BaseChatClient):
             return "SUMMARY:\nBroken.\n=== FILE: x.cs ===\nnot closed"
         first = re.search(r"^=== FILE: (.+?) ===\n(.*?)^=== END FILE ===", prompt, re.DOTALL | re.MULTILINE)
         path, content = first.groups() if first else ("new.txt", "")
+        content = re.sub(r"^(<{7}|\|{7}|>{7})( .*)?\n", "", content, flags=re.MULTILINE)  # the marks of a Git conflict
         return f"SUMMARY:\nDemo change.\n\n=== FILE: {path} ===\n{content}// changed by the demo\n=== END FILE ===\n"

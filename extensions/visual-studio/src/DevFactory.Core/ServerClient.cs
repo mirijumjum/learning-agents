@@ -31,6 +31,9 @@ public interface IDevFactoryApi : IDisposable
     /// <summary>One turn of the agent mode: what it says, or what it wants to do (servers with "agent").</summary>
     Task<AskResponse> AgentStreamAsync(AgentRequest request, Action<string> onText, CancellationToken ct);
 
+    /// <summary>Sums up what the agent has done, when it no longer fits (servers with "agent_summary").</summary>
+    Task<Summary> SummarizeAsync(SummaryRequest request, CancellationToken ct);
+
     Task<Proposal> ProposeAsync(ProposeRequest request, CancellationToken ct);
 
     Task<Review> ReviewAsync(ReviewRequest request, CancellationToken ct);
@@ -98,7 +101,7 @@ public sealed class ServerClient : IDevFactoryApi
     /// <summary>The model the developer chose, looked at in every request. Null: the server's usual one.</summary>
     public Func<string?> ChosenModel { get; set; } = () => null;
 
-    private T WithModel<T>(T request) where T : ModelRequest => (T)((ModelRequest)request with { Model = ChosenModel() });
+    private T WithModel<T>(T request) where T : ModelRequest => (T)((ModelRequest)request with { Model = request.Model ?? ChosenModel() });
 
     /// <summary>The server address, refused if the token would travel in clear text beyond this machine.</summary>
     public static Uri CheckAddress(string address)
@@ -117,6 +120,8 @@ public sealed class ServerClient : IDevFactoryApi
     public Task<WhoAmI> WhoAmIAsync(CancellationToken ct) => SendAsync<WhoAmI>(HttpMethod.Get, "v1/whoami", null, ct);
 
     public Task<AskResponse> AskAsync(AskRequest request, CancellationToken ct) => SendAsync<AskResponse>(HttpMethod.Post, "v1/assist/ask", WithModel(request), ct);
+
+    public Task<Summary> SummarizeAsync(SummaryRequest request, CancellationToken ct) => SendAsync<Summary>(HttpMethod.Post, "v1/assist/agent/summary", WithModel(request), ct);
 
     public Task<Proposal> ProposeAsync(ProposeRequest request, CancellationToken ct) => SendAsync<Proposal>(HttpMethod.Post, "v1/assist/propose", WithModel(request), ct);
 

@@ -156,6 +156,18 @@ export function describeCall({ name, arguments: args }: ToolCall): string {
       return t("Running the project's check");
     case "run_command":
       return t("Running {0}", textArg(args, "command") ?? "");
+    case "prove_fix":
+      return t("Trying the test of the fix, without it and with it");
+    case "start_app":
+      return t("Starting {0}", textArg(args, "command") ?? "");
+    case "call_app":
+      return t("Called {0}", `${textArg(args, "method") ?? "GET"} ${textArg(args, "url") ?? ""}`);
+    case "app_output":
+      return t("Looked at what the application writes");
+    case "stop_app":
+      return t("Stopped the application");
+    case "share_work":
+      return t("Sharing the work with {0} helpers", Array.isArray(args.parts) ? args.parts.length : 0);
     case "read_page":
       return t("Read the page {0}", textArg(args, "url") ?? "");
     case "ask_developer":

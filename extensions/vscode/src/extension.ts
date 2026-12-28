@@ -73,6 +73,17 @@ export function activate(context: vscode.ExtensionContext): DevFactoryExtension 
     vscode.commands.registerCommand("devfactory.openPanel", () => panel.reveal()),
     vscode.commands.registerCommand("devfactory.ask", open("ask")),
     vscode.commands.registerCommand("devfactory.explain", open("ask", explainText, true)),
+    vscode.commands.registerCommand("devfactory.why", async () => {
+      const editor = vscode.window.activeTextEditor;
+      await panel.reveal();
+      await controller.whyIsThis(editor);
+    }),
+    // From the editor and its buttons (a file), or from Source Control (the ones selected there).
+    vscode.commands.registerCommand("devfactory.resolveConflicts", async (...from: Array<vscode.Uri | vscode.SourceControlResourceState | undefined>) => {
+      const uris = from.map((one) => (one instanceof vscode.Uri ? one : one?.resourceUri)).filter((uri) => uri instanceof vscode.Uri && uri.scheme === "file") as vscode.Uri[];
+      await panel.reveal();
+      await controller.resolveConflicts(uris.map((uri) => uri.fsPath));
+    }),
     vscode.commands.registerCommand("devfactory.agent", open("agent")),
     vscode.commands.registerCommand("devfactory.forgetPermissions", () => controller.forgetPermissions()),
     ...(["team", "usage"] as const).map((page) => vscode.commands.registerCommand(`devfactory.${page}`, async () => {

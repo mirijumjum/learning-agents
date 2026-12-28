@@ -1,6 +1,6 @@
 # Manual de usuario de Patogramer para VS Code
 
-*Versión 0.17.0 · [English version](manual.en.md)*
+*Versión 0.18.0 · [English version](manual.en.md)*
 
 Patogramer es un asistente de programación dentro de VS Code. Le preguntas por tu código o le pides un
 cambio, y él te propone las modificaciones **dentro del propio archivo**, en colores, para que te quedes con
@@ -182,8 +182,8 @@ Aquí se encargan **tareas enteras**. Al abrirla sale la lista de tus tareas, pr
 
 Pulsa una tarea para ver su plan, lo que ha hecho y los archivos cambiados.
 
-- **Empezar una**: escríbela abajo. Encima de la caja eliges cómo trabaja: si pide permiso, si enseña primero el plan, si se
-  revisa y cuántos tokens puede gastar.
+- **Empezar una**: escríbela abajo. Encima de la caja eliges cómo trabaja: si pide permiso, y cuánto se esfuerza:
+  **Rápido**, **Equilibrado** o **A fondo** (se explica abajo).
 - **Partir de una tarea ya preparada**: subir los tests de un archivo, actualizar una dependencia, arreglar los avisos, buscar un
   fallo… Se escribe en la caja para que completes lo que va entre [corchetes]; no se envía nada hasta que tú lo envíes.
 - **Dejar varias**: escribe otra mientras trabaja y espera en la **cola**. Se hacen de una en una; con `devfactory.agentsAtOnce`,
@@ -222,6 +222,17 @@ esta ronda** lo quita todo. La primera vez que lo eliges, Patogramer te explica 
 tus archivos de los errores, y la lista de comandos peligrosos ayuda, pero no es un muro. Usa *Sin preguntar* solo con
 proyectos y modelos de confianza. Los comandos no reciben las variables de entorno que parecen contraseñas o tokens.
 
+**Cuánto se esfuerza:**
+
+| | Qué hace | Hasta |
+|---|---|---|
+| **Rápido** | Empieza enseguida, con el modelo rápido. Sin plan, sin demostrar nada y sin revisarse | 500.000 tokens |
+| **Equilibrado** | Plan, primero el test, se revisa, y cada modelo lo suyo | 2 millones |
+| **A fondo** | Lo mismo con el modelo potente para todo, y ayudantes que escriben a la vez | 5 millones |
+
+El botón **⚙** abre los detalles, para elegir tú cada cosa: la lista dice entonces **A mi manera**. Al elegir un nivel vuelven todos a su
+sitio. Nunca cambia si pide permiso. Si tu servidor tiene un solo modelo, los niveles no lo cambian. El chat tiene su propio modelo.
+
 **Antes de empezar te enseña su plan** (con *Pedir permiso*). Cambia, añade o quita pasos y pulsa **Adelante**, o escribe qué
 debería ser distinto y pulsa **Otro plan**. No toca nada hasta que lo digas. El chip **primero el plan** lo apaga, para que
 empiece al momento.
@@ -231,6 +242,7 @@ Mientras trabaja:
 - El **plan** se va tachando en el chat, y debajo ves lo último que ha hecho. Pulsa para ver la lista.
 - La **salida** de los tests y los comandos aparece en directo.
 - Puedes seguir en el **chat**, o dejarle más tareas. Un aviso te dice cuándo termina o si necesita una respuesta.
+- Puedes **hablarle**: escribe en la misma caja y pulsa ➤. Lo lee antes de su siguiente paso (✓✓), sin pararse.
 - Si dices que **no**, puedes escribir por qué o qué hacer en su lugar: el agente lo lee y sigue.
 - Si duda, **te pregunta** con opciones (solo en *Pedir permiso*). Si el panel no se ve, sale una notificación.
 - **Parar** lo detiene. Lo que haya hecho se enseña para que decidas; nunca se escribe solo.
@@ -243,6 +255,13 @@ Se para solo a los 60 pasos o a los 2 millones de tokens (`devfactory.agentMaxRo
 **Si se queda a medias** (llegó al límite, falló la conexión, lo paraste o cerraste VS Code), pulsa **Continuar** al final del
 chat: sigue desde donde estaba, con lo que ya sabía y lo que ya había cambiado. Se puede durante 14 días, si no has
 escrito otra cosa después en ese chat.
+
+**Demuestra sus arreglos.** Ante un fallo, escribe primero un test que lo enseñe. Patogramer lanza ese test dos veces: con tu código como
+estaba, donde tiene que fallar, y con el arreglo, donde tiene que pasar. El resultado te dice qué ha ocurrido, diga lo que diga el modelo,
+y un arreglo sin demostrar te espera aunque hayas elegido *Sin preguntar*. Tarda más: el chip **primero el test** lo apaga.
+
+**No olvida.** Cuando una tarea larga ya no cabe en el modelo, él mismo resume los primeros pasos, con lo que pediste y lo que falta, y
+sigue a partir de ahí. Necesita el servidor 0.12 o posterior; con uno anterior solo quita los resultados más viejos.
 
 **Se revisa a sí mismo.** Antes de terminar, otra lectura del modelo repasa sus cambios y él arregla lo que encuentra. Gasta más
 tokens; el chip **se revisa** lo apaga.
@@ -258,11 +277,23 @@ archivos, antes te propone deshacerlo. Se puede durante 14 días.
 - **Leer páginas web**, como la documentación de una librería, siempre con tu permiso. Las lee tu PC, sin tus contraseñas ni
   cookies, y solo su texto, que va al modelo. Si la dirección es de tu ordenador o de tu red, te avisa y pregunta todas las veces.
   Pega un enlace en la tarea y te pedirá leerlo.
+- **Arrancar tu aplicación y probarla**: la lanza en la copia, la llama, lee lo que escribe y la para. Para arrancarla pide permiso,
+  como con cualquier comando. Solo puede llamar a lo que ha arrancado él, en tu PC, y todo se para al acabar la tarea.
+- **Repartir un cambio grande**: hasta cuatro ayudantes escriben a la vez, cada uno en su copia, y luego se junta todo. Lo que dos hayan
+  cambiado en las mismas líneas se lo queda el agente para hacerlo él. Gasta más tokens, así que solo lo hace *A fondo*.
 - **Preguntar a ayudantes**: hasta cuatro búsquedas a la vez, que solo leen.
 - **Recordar**: apunta datos del proyecto («aquí los tests usan xUnit») en `.patogramer/notes.md`, que va con todos tus
   mensajes, en todos los modos. Ábrelo y corrígelo con **Patogramer: Abrir las notas del proyecto**.
 
+**Cada modelo lo suyo.** Si tu servidor tiene dos modelos, el potente planea y revisa, el rápido busca y hace lo sencillo, y el que elijas
+en ⚙ hace el resto. El chip **cada modelo lo suyo** lo apaga, y entonces el tuyo lo hace todo.
+
 **Olvidar los permisos del agente en este proyecto** (menú **…**) quita todo lo que marcaste como *Siempre*.
+
+**Archivos antiguos de Windows.** Los guardados en la codificación antigua (Windows-1252) se leen y se cambian tal como están: nadie tiene
+que convertirlos. Dos límites: no se puede escribir en ellos un carácter que allí no existe, como ✓, y el agente no encuentra las palabras
+con tilde cuando busca dentro de ellos. Si un VS Code anterior al 1.100 enseña
+alguno con caracteres raros, elige **Volver a abrir con codificación → Windows 1252** en la barra de abajo antes de aceptar un cambio.
 
 La copia lleva tu código tal como lo tienes, con lo que no has guardado. No lleva lo que ignora Git (los `.env`, por
 ejemplo), así que un test que los necesite fallará. Las dependencias instaladas (`node_modules`, `.venv`, `vendor`) no se
@@ -518,8 +549,8 @@ Cuando VS Code subraya un error o un aviso, la **bombilla** (Ctrl+.) ofrece:
 
 ### Botones encima de las funciones
 
-Encima de la función donde está el cursor hay botones: **Explicar**, **Tests**, **Corregir** y **Más…** (Refactorizar, Documentar y
-Dárselo al agente). Trabajan sobre esa función entera, sin que tengas que seleccionarla. Salen en los lenguajes cuya extensión le dice a VS Code dónde están las funciones.
+Encima de la función donde está el cursor hay botones: **Explicar**, **Tests**, **Corregir** y **Más…** (Refactorizar, Documentar,
+¿Por qué está así? y Dárselo al agente). Trabajan sobre esa función entera, sin que tengas que seleccionarla. Salen en los lenguajes cuya extensión le dice a VS Code dónde están las funciones.
 
 Con `devfactory.functionButtons` eliges: `cursor` (solo en esa función), `all` (en todas) u `off` (sin botones).
 
@@ -600,6 +631,23 @@ Solo la última ronda de la conversación actual tiene botones activos; las ante
 Ninguno de los dos añade menciones a herramientas ni líneas `Co-Authored-By`. Revisa siempre el texto antes
 de usarlo.
 
+### Resolver conflictos
+
+Cuando Git no puede unir dos cambios, deja los dos en el archivo, entre `<<<<<<<` y `>>>>>>>`. Patogramer propone cómo unirlos:
+
+- Con el archivo abierto, pulsa **Resolver con Patogramer** encima del conflicto, o **Resolver los conflictos** en el panel.
+- En **Control de código fuente**, clic derecho en el archivo, en el grupo de cambios de fusión (*Merge Changes*) → **Resolver los conflictos de Git**. El comando, si el archivo abierto no tiene conflictos, coge todos los del repositorio.
+
+El modelo recibe el archivo, los commits de cada lado y lo que cambió cada uno, y dice qué quería cada lado. Te quedas con el resultado o
+lo descartas como cualquier cambio. Si queda alguna marca de conflicto, te avisa y nunca se escribe solo. Después **guarda el archivo y
+prepáralo** (`git add`): Patogramer no lo hace por ti. Si un lado borró el archivo no hay nada que unir: decides tú si se queda.
+
+### ¿Por qué está esto así?
+
+Selecciona unas líneas (o deja el cursor en una), clic derecho → **Patogramer → ¿Por qué está esto así? (Git)**. Responde con los ocho
+últimos commits que tocaron esas líneas, nombrándolos, y si ninguno lo explica, lo dice. Envía sus mensajes, sus fechas y sus cambios, no
+quién los escribió. Las líneas sin commit aún no tienen historial, y el de los archivos que pueden tener secretos no se envía.
+
 ## 14. Tareas completas en el servidor
 
 La **tarea completa** se elige en la pestaña **Agente**, en *Dónde trabaja* → *En el servidor, desde cero*. Manda un trabajo largo al servidor (por ejemplo *«añade un endpoint de
@@ -665,6 +713,10 @@ Puedes cambiarlos en **Archivo → Preferencias → Métodos abreviados de tecla
 | `devfactory.agentPermissions` | `ask` | `ask` (el agente pide permiso) o `auto` (sin preguntar) |
 | `devfactory.agentPlan` | `true` | El agente enseña su plan y espera tu sí. Solo con `ask` |
 | `devfactory.agentReview` | `true` | El agente revisa sus propios cambios y arregla lo que encuentra |
+| `devfactory.agentTestFirst` | `true` | Un fallo se arregla con un test que falla sin el arreglo y pasa con él |
+| `devfactory.agentHelpers` | `false` | En cambios grandes, varios ayudantes pueden escribir a la vez |
+| `devfactory.agentMixModels` | `true` | Con dos modelos, cada uno hace lo que se le da mejor |
+| `devfactory.agentModel` | `strong` | Qué modelo trabaja para el agente, si el servidor tiene dos |
 | `devfactory.agentsAtOnce` | `1` | Cuántas tareas hace a la vez, de 1 a 4; las demás esperan |
 | `devfactory.completions` | `false` | Sugerir código en gris mientras escribes |
 | `devfactory.agentMaxRounds` | `60` | Pasos como máximo en una tarea del agente |

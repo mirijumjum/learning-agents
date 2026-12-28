@@ -55,6 +55,7 @@ public sealed class Checkpoints
         return run with
         {
             Steps = run.Steps.Take(point.Steps).ToList(), Plan = point.Plan, Reviewed = false,
+            Memory = run.Memory is { } memory && memory.Covers <= point.Steps ? memory : null,
             Changes = point.Files.Select(f => new WorkChange(f.Path, Text(f.Before), Text(f.After))).ToList(),
             Back = new Checkpoints { Points = back.Points.Take(index + 1).ToList(), Texts = new(back.Texts) },
         };

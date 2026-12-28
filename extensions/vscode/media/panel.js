@@ -515,7 +515,7 @@
 
   /** The agent at work inside a chat (of before it had its own tab): all in one message. */
   function agentEntry(e) {
-    return assistant(e, planList(e), agentLog(e), liveCommand(e), e.text ? markdown(e.text, e) : null, agentFoot(e));
+    return assistant(e, planList(e), agentLog(e), saidWhile(e), liveCommand(e), e.text ? markdown(e.text, e) : null, agentFoot(e));
   }
 
   function planList(e) {
@@ -528,6 +528,12 @@
   const agentLog = (e) => (e.looked.length ? el("details", { class: "looked", open: outputs.get(e.id) || false, ontoggle: (event) => outputs.set(e.id, event.target.open) },
     el("summary", {}, e.streaming ? e.looked[e.looked.length - 1] : t("What it did ({0})", e.looked.length)),
     el("ul", {}, e.looked.map((what) => el("li", {}, what)))) : null);
+
+  /** What the developer said to the agent while it worked. */
+  const saidWhile = (e) => (e.said && e.said.length ? el("ul", { class: "said", "aria-label": t("What you said while it worked") }, e.said.map((said) => {
+    const state = said.read ? t("It has read it") : e.streaming ? t("It reads it before its next step") : t("It finished without reading it");
+    return el("li", { class: said.read ? "read" : "" }, el("span", {}, said.text), el("span", { class: "muted", title: state, role: "img", "aria-label": state }, said.read ? "✓✓" : e.streaming ? "✓" : "–"));
+  })) : null);
 
   const liveCommand = (e) => (e.live ? el("div", { class: "live" }, el("code", {}, `$ ${e.live.command}`), liveOutput(e.live.output)) : null);
 
@@ -869,7 +875,7 @@
       agent.plan.length ? keep("part plan", agent.plan, () => part("plan", agent.plan.some((step) => step.status !== "pending") ? t("Plan ({0} of {1})", done, agent.plan.length) : t("Plan"), "", planList(agent))) : null,
       s.prompt ? prompted(s) : null,
       keep("part work", [{ ...agent, plan: 0, points: 0 }, s.rates], () => part("work", agent.streaming ? t("What it is doing") : t("What it did"), agent.streaming ? "working" : "",
-        agentLog(agent), liveCommand(agent), agent.text ? markdown(agent.text, agent) : null, agentFoot(agent))),
+        agentLog(agent), saidWhile(agent), liveCommand(agent), agent.text ? markdown(agent.text, agent) : null, agentFoot(agent))),
       proposal ? keep("part files", [proposal, around(s, proposal)], () => el("div", { "data-id": proposal.id }, part("files", t("Changed files ({0})", (proposal.live && s.proposal ? s.proposal.changes : proposal.files).length), "",
         proposal.summary ? markdown(proposal.summary, proposal) : null, ...proposedFiles(s, proposal)))) : null,
       agent.points && agent.points.length ? keep("part points", [agent.points, Boolean(s.busy), goingBack], () => pointsOf(s, agent)) : null,
@@ -985,7 +991,7 @@
     const mode = s.modes.find((m) => m.id === s.mode) || s.modes[0];
     const refining = Boolean(s.proposal && s.proposal.changes.some((c) => c.status === "pending") && (CHANGE_MODES.includes(s.mode) || (s.tab === "agent" && !s.listing)));
     const suggesting = Boolean(mention && mention.items.length);
-    textarea.placeholder = refining ? t("Write another instruction to refine the proposal…") : s.tab === "agent" && !s.listing ? t("What else should it do in this task?") : mode.placeholder;
+    textarea.placeholder = s.listens ? t("Tell it something while it works…") : refining ? t("Write another instruction to refine the proposal…") : s.tab === "agent" && !s.listing ? t("What else should it do in this task?") : mode.placeholder;
     textarea.setAttribute("aria-label", t("Message (@ adds files, folders, changes or errors; / is a command of the team)"));
     textarea.setAttribute("aria-expanded", String(suggesting));
     if (suggesting) textarea.setAttribute("aria-activedescendant", `mention-${mention.index}`);
@@ -997,14 +1003,14 @@
       suggesting ? keep("mentions", [mention.items, mention.index], mentionList) : null,
       textarea,
       sends ? keep("meter", [s.context.size, s.related], () => sizeMeter(s) || el("span", { hidden: true })) : null,
-      keep("bar", [s.modes, s.mode, s.tab, s.listing, s.proposalMode, s.model, Boolean(s.busy), refining], () => bar(s, refining)),
+      keep("bar", [s.modes, s.mode, s.tab, s.listing, s.proposalMode, s.model, Boolean(s.busy), s.listens, refining], () => bar(s, refining)),
     ]);
     place(footer, [
       s.error ? keep("error", s.error, () => el("p", { class: "error", role: "alert" }, s.error)) : null,
       keep("status", s.status, () => el("p", { class: "status", role: "status", "aria-live": "polite" }, s.status || "")),
       s.tab === "agent"
-        ? s.mode === "agent" ? keep("agent settings", [s.agentPermissions, s.agentPlan, s.agentReview, s.agentMaxTokens, s.model, Boolean(s.busy)], () => agentSettings(s)) : null
-        : keep("quick", [s.modes, Boolean(s.context.active || s.context.files.length), Boolean(s.history.length), Boolean(s.busy)], () => quickButtons(s)),
+        ? s.mode === "agent" ? keep("agent settings", [s.agentPermissions, s.agentLevel, s.agentPlan, s.agentReview, s.agentTestFirst, s.agentHelpers, s.agentMixModels, s.agentModel, s.agentMaxTokens, s.model, Boolean(s.busy), tuning], () => agentSettings(s)) : null
+        : keep("quick", [s.modes, Boolean(s.context.active && s.context.active.conflicts), Boolean(s.context.active || s.context.files.length), Boolean(s.history.length), Boolean(s.busy)], () => quickButtons(s)),
       box,
     ]);
     return footer;
@@ -1088,6 +1094,7 @@
       }
     };
     return el("div", { class: "quick", role: "group", "aria-label": t("Quick actions") },
+      s.context.active && s.context.active.conflicts ? button(t("Resolve the conflicts"), () => post("resolveConflicts"), { class: "quick-button urgent", disabled: Boolean(s.busy), title: t("Proposes how to join both sides of every conflict of this file, and says what each one wanted") }) : null,
       file ? s.modes.filter((m) => m.quick).map((m) => button(m.label, () => quick(m), { class: `quick-button mode-${m.id}`, disabled: Boolean(s.busy) })) : null,
       el("span", { class: "grow" }),
       button(t("Give it to the agent →"), () => {
@@ -1096,15 +1103,42 @@
       }, { class: "quick-button mode-agent", disabled: Boolean(s.busy), title: s.history.length ? t("The agent does what you have written, or what you have talked about here, and knows the whole chat") : t("The agent does the whole task on its own, in a copy of your project") }));
   }
 
-  /** How the agent works, always in view. */
+  /** The details of how the agent works are open. */
+  let tuning = false;
+
+  /** How the agent works: who decides and how much it puts into the task, and the details for who wants them. */
   function agentSettings(s) {
-    const toggle = (on, label, title, change) => el("button", { type: "button", class: `chip extra ${on ? "on" : "off"}`, "aria-pressed": on ? "true" : "false", title, onclick: change }, el("span", { "aria-hidden": "true" }, on ? "◉ " : "○ "), label);
-    const limits = [...new Set([250_000, 500_000, 1_000_000, 2_000_000, 5_000_000, 10_000_000, s.agentMaxTokens])].sort((a, b) => a - b);
     return el("div", { class: "agent-settings", role: "group", "aria-label": t("How the agent works") },
       permissionChoice(s),
-      modelChoice(s),
+      levelChoice(s),
+      button("⚙", () => {
+        tuning = !tuning;
+        render();
+      }, { class: `chip extra tune ${tuning ? "on" : "off"}`, title: t("Details: choose each thing yourself"), "aria-label": t("Details: choose each thing yourself"), "aria-expanded": String(tuning) }),
+      tuning ? agentDetails(s) : null);
+  }
+
+  function levelChoice(s) {
+    const levels = {
+      quick: [t("Quick"), t("Quick: for small things. It starts at once, does not review itself, and uses few tokens")],
+      balanced: [t("Balanced"), t("Balanced: for almost everything. It makes a plan, proves its fixes with a test and reviews itself")],
+      thorough: [t("Thorough"), t("Thorough: for large or delicate tasks. The powerful model does everything and shares the work among helpers. It takes longer and uses many more tokens")],
+      custom: [t("My way"), t("My way: what you have chosen in the details")],
+    };
+    return el("select", { "aria-label": t("How much the agent puts into the task"), title: levels[s.agentLevel][1], onchange: (e) => post("agentLevel", { value: e.target.value }) },
+      Object.keys(levels).filter((id) => id !== "custom" || s.agentLevel === "custom").map((id) => el("option", { value: id, selected: id === s.agentLevel, title: levels[id][1] }, levels[id][0])));
+  }
+
+  function agentDetails(s) {
+    const toggle = (on, label, title, change) => el("button", { type: "button", class: `chip extra ${on ? "on" : "off"}`, "aria-pressed": on ? "true" : "false", title, onclick: change }, el("span", { "aria-hidden": "true" }, on ? "◉ " : "○ "), label);
+    const limits = [...new Set([250_000, 500_000, 1_000_000, 2_000_000, 5_000_000, 10_000_000, s.agentMaxTokens])].sort((a, b) => a - b);
+    return el("div", { class: "agent-details" },
+      modelChoice(s, "agentModel", s.agentModel),
       s.agentPlan.available && s.agentPermissions === "ask" ? toggle(s.agentPlan.on, t("plan first"), s.agentPlan.on ? t("The agent shows you its plan and waits for your yes before it changes anything (click to let it start at once)") : t("The agent starts at once (click to see its plan first)"), () => post("agentPlan", { value: !s.agentPlan.on })) : null,
       toggle(s.agentReview, t("reviews itself"), s.agentReview ? t("Before it finishes, it reviews its own changes and fixes what it finds: it uses more tokens (click to skip it)") : t("It finishes without reviewing its changes (click to make it review them)"), () => post("setting", { name: "agentReview", value: !s.agentReview })),
+      toggle(s.agentTestFirst, t("test first"), s.agentTestFirst ? t("It fixes a bug with a test that fails without the fix and passes with it (click to skip it)") : t("It fixes bugs without proving it with a test (click to make it prove them)"), () => post("setting", { name: "agentTestFirst", value: !s.agentTestFirst })),
+      toggle(s.agentHelpers, t("helpers that write"), s.agentHelpers ? t("In large changes, several helpers may write at the same time: it uses more tokens (click to let only one write)") : t("Only one writes (click to share large changes among helpers)"), () => post("setting", { name: "agentHelpers", value: !s.agentHelpers })),
+      s.model.available ? toggle(s.agentMixModels, t("each model its part"), s.agentMixModels ? t("The powerful model plans and reviews, the fast one searches and does what is simple, and the one you choose does the rest (click to use only that one)") : t("The model you choose does everything (click to let the powerful one plan and review, and the fast one search and do what is simple)"), () => post("setting", { name: "agentMixModels", value: !s.agentMixModels })) : null,
       el("select", { "aria-label": t("Tokens a task may use"), title: t("Tokens a task may use"), onchange: (e) => post("setting", { name: "agentMaxTokens", value: Number(e.target.value) }) },
         limits.map((n) => el("option", { value: String(n), selected: n === s.agentMaxTokens }, t("up to {0} tokens", compact(n))))));
   }
@@ -1118,10 +1152,9 @@
       choices.map((m) => el("option", { value: m.id, selected: m.id === s.mode }, names[m.id] || m.label)));
     const actions = el("div", { class: "bar" }, select, CHANGE_MODES.includes(s.mode) ? acceptChoice(s) : null, s.tab === "agent" ? null : modelChoice(s), el("span", { class: "grow" }));
     if (s.mode === "job") actions.append(button(t("My tasks"), () => post("listJobs"), { class: "secondary small" }));
-    actions.append(s.busy
-      ? button("■", () => post("cancel"), { class: "send", title: t("Cancel"), "aria-label": t("Cancel") })
-      : button("➤", send, { class: "send", title: `${refining ? t("Refine") : t("Send")} (Enter)`, "aria-label": refining ? t("Refine") : t("Send") }));
-
+    if (s.busy) actions.append(button("■", () => post("cancel"), { class: "send", title: t("Cancel"), "aria-label": t("Cancel") }));
+    if (s.listens) actions.append(button("➤", send, { class: "send", title: `${t("Tell it")} (Enter)`, "aria-label": t("Tell it") }));
+    else if (!s.busy) actions.append(button("➤", send, { class: "send", title: `${refining ? t("Refine") : t("Send")} (Enter)`, "aria-label": refining ? t("Refine") : t("Send") }));
     return actions;
   }
 
@@ -1242,7 +1275,7 @@
   }
 
   /** Which model answers, if the server has two. */
-  function modelChoice(s) {
+  function modelChoice(s, setting = "model", chosen = s.model.chosen) {
     if (!s.model.available) return null;
     const names = s.connection.mode === "local" ? s.model.names : {}; // Palantir's are long identifiers
     const titles = {
@@ -1250,9 +1283,9 @@
       fast: [t("The fast model: for simple questions and changes"), names.fast],
     };
     const title = (id) => titles[id].filter(Boolean).join(" · ");
-    return el("select", { class: "model-choice", "aria-label": t("Model that answers"), title: title(s.model.chosen), onchange: (e) => post("setting", { name: "model", value: e.target.value }) },
-      el("option", { value: "strong", selected: s.model.chosen !== "fast", title: title("strong") }, t("Powerful")),
-      el("option", { value: "fast", selected: s.model.chosen === "fast", title: title("fast") }, t("Fast")));
+    return el("select", { class: "model-choice", "aria-label": t("Model that answers"), title: title(chosen), onchange: (e) => post("setting", { name: setting, value: e.target.value }) },
+      el("option", { value: "strong", selected: chosen !== "fast", title: title("strong") }, t("Powerful")),
+      el("option", { value: "fast", selected: chosen === "fast", title: title("fast") }, t("Fast")));
   }
 
   /** Whether the agent asks before each thing, or works on its own. */
@@ -1466,8 +1499,8 @@
   }
 
   function send() {
-    if (!state || state.busy) return;
-    post("send", { text: textarea.value });
+    if (!state || (state.busy && !state.listens)) return;
+    post(state.listens ? "tell" : "send", { text: textarea.value });
     setDraft("");
   }
 

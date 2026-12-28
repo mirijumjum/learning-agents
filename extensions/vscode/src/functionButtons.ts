@@ -1,7 +1,9 @@
-// "Explain · Tests · Fix · More…" above the functions. The extension of each language says where they are.
+// "Explain · Tests · Fix · More…" above the functions, and the one that resolves each conflict of Git. The extension of
+// each language says where the functions are.
 import * as vscode from "vscode";
 import type { Controller } from "./controller";
 import { CodeBlock, blockAt } from "./core/functions";
+import { conflictsIn } from "./core/conflicts";
 import { t } from "./core/i18n";
 import { ModeId, explainText, modeText, settings } from "./host";
 
@@ -12,7 +14,7 @@ const PAUSE_MS = 250;
 const AGAIN_MS = 3000;
 const TIMES = 5;
 
-type Action = Extract<ModeId, "ask" | "tests" | "fix" | "refactor" | "document" | "agent">;
+type Action = Extract<ModeId, "ask" | "tests" | "fix" | "refactor" | "document" | "agent"> | "why";
 
 export class FunctionButtonsProvider implements vscode.CodeLensProvider, vscode.Disposable {
   private readonly changed = new vscode.EventEmitter<void>();
@@ -80,7 +82,16 @@ export class FunctionButtonsProvider implements vscode.CodeLensProvider, vscode.
   async provideCodeLenses(document: vscode.TextDocument): Promise<vscode.CodeLens[]> {
     const where = settings().functionButtons;
     this.wasHidden = this.hidden;
-    if (where === "off" || this.hidden) {
+    if (this.hidden) {
+      return [];
+    }
+    const conflicts = conflictsIn(document.getText());
+    if (conflicts.length) { // nothing else matters until they are resolved
+      return conflicts.map((line) => new vscode.CodeLens(new vscode.Range(line, 0, line, 0), {
+        title: t("Resolve with Patogramer"), tooltip: t("Proposes how to join both sides of every conflict of this file, and says what each one wanted"), command: "devfactory.resolveConflicts", arguments: [document.uri],
+      }));
+    }
+    if (where === "off") {
       return [];
     }
     const blocks = await this.blocks(document);
@@ -106,12 +117,17 @@ export class FunctionButtonsProvider implements vscode.CodeLensProvider, vscode.
       return;
     }
     await this.reveal();
+    if (action === "why") {
+      await this.controller.whyIsThis(editor, new vscode.Range(block.start, 0, block.end, 1));
+      return;
+    }
     await this.controller.runOn(editor, range, action, textOf(document, range, block.name, action));
   }
 
   private async more(uri: vscode.Uri, block: CodeBlock): Promise<void> {
     const items = [
       ...(["refactor", "document"] as const).map((action) => ({ label: modeText(action).label, action })),
+      { label: t("Why is it like this? (Git)"), action: "why" as const },
       { label: t("Give it to the agent"), action: "agent" as const },
     ];
     const chosen = await vscode.window.showQuickPick(items, { title: block.name, placeHolder: t("What to do with {0}", block.name) });

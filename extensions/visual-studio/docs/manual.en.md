@@ -1,6 +1,6 @@
 # Patogramer for Visual Studio — User manual
 
-*Version 3.4.0 · [Versión en español](manual.es.md)*
+*Version 3.5.0 · [Versión en español](manual.es.md)*
 
 Patogramer is a coding assistant inside Visual Studio. You ask about your code or ask for a change, and it
 proposes the edits **inside the file itself**, in colors, so you keep what you want and discard the rest.
@@ -171,8 +171,8 @@ This is where you hand over **whole tasks**. It opens with the list of your task
 
 Click a task to see its plan, what it did and the changed files.
 
-- **Start one**: write it below. Above the box you choose how it works: whether it asks for permission, shows its plan
-  first and reviews itself, and how many tokens it may use.
+- **Start one**: write it below. Above the box you choose how it works: whether it asks for permission, and how much
+  it puts into the task: **Quick**, **Balanced** or **Thorough** (see below).
 - **Start from a ready-made task**: raise the tests of a file, update a dependency, fix the warnings, find a bug… It is written
   in the box for you to complete what is in [brackets]; nothing is sent until you send it.
 - **Leave several**: write another while it works, and it waits in the **queue**. They are done one at a time; with
@@ -214,6 +214,17 @@ this round** takes it all back. The first time you choose it, Patogramer explain
 from mistakes, and the list of risky commands helps, but it is not a wall. Use *Without asking* only with projects and
 models you trust. Commands do not get the environment variables that look like passwords or tokens.
 
+**How much it puts into the task:**
+
+| | What it does | Up to |
+|---|---|---|
+| **Quick** | Starts at once, with the fast model. No plan, no proof and no review | 500,000 tokens |
+| **Balanced** | Plan, test first, reviews itself, and each model its part | 2 million |
+| **Thorough** | The same with the powerful model for everything, and helpers that write at the same time | 5 million |
+
+The **⚙** button opens the details, to choose each thing yourself: the list then says **My way**. Choosing a level puts them all back. It
+never changes whether it asks for permission. If your server has one model, the levels do not change it. The chat has its own model.
+
 **Before it starts it shows you its plan** (with *Ask permission*). Change, add or delete steps and press **Go ahead**, or write
 what should be different and press **Another plan**. It touches nothing until you say so. The **plan first** chip turns it
 off, so it starts at once.
@@ -223,6 +234,7 @@ While it works:
 - The **plan** is ticked off in the chat, and under it you see the last thing it did. Click it for the list.
 - The **output** of the tests and the commands appears live.
 - You can go on in the **chat**, or leave it more tasks. A notification tells you when it finishes or needs an answer.
+- You can **talk to it**: write in the same box and press ➤. It reads it before its next step (✓✓), without stopping.
 - When you say **no**, you can write why or what to do instead: the agent reads it and goes on.
 - If in doubt, it **asks you**, with options (only with *Ask permission*). If the panel is not on screen, a
   notice appears at the top of Visual Studio.
@@ -236,6 +248,13 @@ It stops by itself after 60 steps or 2 million tokens (**Agent: most steps** and
 **If it stops half way** (it reached the limit, the connection failed, you stopped it or closed Visual Studio), press **Continue** at
 the end of the chat: it goes on from where it was, with what it already knew and had changed. You can for 14 days, if you
 have written nothing else in that chat since.
+
+**It proves its fixes.** For a bug it first writes a test that shows it. Patogramer runs that test twice: with your code as it was, where it
+must fail, and with the fix, where it must pass. The result tells you which of the two happened, whatever the model says, and a fix
+that is not proven waits for you even with *Without asking*. It takes longer: the **test first** chip turns it off.
+
+**It does not forget.** When a long task no longer fits in the model, the model itself writes a summary of the first steps, with what you
+asked for and what is left, and goes on from it. It needs server 0.12 or later; with an older one it only drops the oldest results.
 
 **It reviews itself.** Before it finishes, another reading by the model goes over its changes, and it fixes what it finds. It uses
 more tokens; the **reviews itself** chip turns it off.
@@ -251,11 +270,22 @@ already in your files, it offers to undo it first. You can for 14 days.
 - **Read web pages**, such as the documentation of a library, always with your permission. Your PC reads them, without your
   passwords or cookies, and only their text, which goes to the model. For an address inside your computer or your network it warns you and asks every time.
   Paste a link in the task and it will ask to read it.
+- **Start your application and try it**: it runs it in the copy, calls it, reads what it writes and stops it. Starting it asks for
+  permission like any other command. It can only call what it has started itself, on your PC, and all of it is stopped when the task ends.
+- **Share a large change**: up to four helpers write at the same time, each in its own copy, and then all of it is put together. What two of
+  them changed in the same lines is left for the agent. It uses more tokens, so only *Thorough* does it.
 - **Ask helpers**: up to four searches at a time, that only read.
 - **Remember**: it writes facts about the project ("tests here use xUnit") in `.patogramer/notes.md`, which goes with
   all your messages, in every mode. Open and correct it with **Extensions → Patogramer → Open the project notes**.
 
+**Each model its part.** If your server has two models, the powerful one plans and reviews, the fast one searches and does what is simple,
+and the one you choose in ⚙ does the rest. The **each model its part** chip turns it off, so yours does everything.
+
 **Forget what the agent may do in this project** (**Extensions → Patogramer**) takes back all you marked as *Always*.
+
+**Old Windows files.** Files saved in the old encoding (Windows-1252) are read and changed as they are: nobody has to convert them. Two
+limits: a character that does not exist there, such as ✓, cannot be written in them, and the agent does not find words with accents
+when it searches inside them.
 
 The copy has your code as it is now, with what you have not saved. It does not have what Git ignores (`.env` files, for
 example), so a test that needs them will fail. Installed dependencies (`node_modules`, `.venv`, `vendor`) are not copied:
@@ -500,8 +530,8 @@ When Visual Studio underlines an error or a warning, the **lightbulb** (Ctrl+.) 
 
 ### Buttons above the functions
 
-Above the function where the cursor is there are buttons: **Explain**, **Tests**, **Fix** and **More…** (Refactor, Document and
-Give it to the agent). They work on that whole function, with no need to select it. They appear in C# and Visual Basic.
+Above the function where the cursor is there are buttons: **Explain**, **Tests**, **Fix** and **More…** (Refactor, Document,
+Why is it like this? and Give it to the agent). They work on that whole function, with no need to select it. They appear in C# and Visual Basic.
 
 With **Buttons above the functions** you choose: `cursor` (only that function), `all` (every one) or `off` (none).
 
@@ -578,6 +608,23 @@ Only the latest round of the current conversation has active buttons; earlier on
 
 Neither adds mentions of tools or `Co-Authored-By` lines. Always review the text before you use it.
 
+### Resolving conflicts
+
+When Git cannot join two changes it leaves both in the file, between `<<<<<<<` and `>>>>>>>`. Patogramer proposes how to join them:
+
+- With the file open, press **Resolve with Patogramer** above the conflict, or **Resolve the conflicts** in the panel.
+- **Extensions → Patogramer → Resolve the Git conflicts**, with no conflict in the open file, takes all those of the solution's repository.
+
+The model gets the file, the commits of each side and what each one changed, and says what each wanted. You keep or discard the result as
+any other change. If a conflict mark is left, it warns you and is never written by itself. Then **save the file and stage it** (`git add`):
+Patogramer does not do it for you. If one side deleted the file, there is nothing to join: you decide whether it stays.
+
+### Why is this like this?
+
+Select some lines (or leave the cursor on one), right click → **Patogramer → Why is this like this? (Git)**. It answers from the last eight
+commits that touched those lines, naming them, and says so if none explains it. What it sends is their messages, dates and changes, not who
+wrote them. Lines not committed yet have no history, and that of files that may hold secrets is not sent.
+
 ## 14. Full tasks on the server
 
 Choose the **full task** in the **Agent** tab, under *Where it works* → *On the server, from scratch*. It sends a long job to the server (for example *"add an export endpoint with its tests and
@@ -645,6 +692,10 @@ In **Tools → Options → Patogramer**, or **Extensions → Patogramer → Sett
 | **Agent: permissions** | `ask` | `ask` (the agent asks permission) or `auto` (without asking) |
 | **Agent: show the plan first** | Yes | The agent shows its plan and waits for your yes. Only with `ask` |
 | **Agent: review its own changes** | Yes | The agent reviews what it did and fixes what it finds |
+| **Agent: test first** | Yes | A bug is fixed with a test that fails without the fix and passes with it |
+| **Agent: helpers that write** | No | In large changes, several helpers may write at the same time |
+| **Agent: each model its part** | Yes | With two models, each one does what suits it |
+| **Agent: model** | `strong` | Which model works for the agent, if the server has two |
 | **Agent: tasks at once** | `1` | How many tasks it does at once, 1 to 4; the others wait |
 | **Suggest code while typing** | No | Suggest code in grey while you type |
 | **Agent: most steps** | `60` | The most steps in one of the agent's tasks |
@@ -738,10 +789,6 @@ Ask for `DEVFACTORY_GUIDE_CHARS` to be lowered on the server; what was read is n
 
 **The agent says "Not tried".** It found no tests or build, or you said no to running them. Set the command in
 **Check command**.
-
-**The agent says a file "is not a UTF-8 text file".** It is saved in the old Windows encoding, and the agent leaves it alone so as not
-to spoil its accents. In Visual Studio, **File → Save As → arrow of Save → Save with Encoding…** and choose UTF-8. The chat's
-modes do work with those files.
 
 **The tests pass in my project and fail with the agent.** The copy usually lacks something Git ignores: a `.env`, a
 generated file. Say in the message how to make it.

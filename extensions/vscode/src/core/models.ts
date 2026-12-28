@@ -139,6 +139,17 @@ export interface AgentRequest extends AskRequest {
   external: ExternalTool[];
 }
 
+/** Asks to sum up the first steps of a task, that no longer fit (servers with "agent_summary"). */
+export interface SummaryRequest extends About {
+  question: string;
+  steps: ToolStep[];
+}
+
+export interface Summary {
+  text: string;
+  tokens: number;
+}
+
 export interface AskResponse {
   answer: string;
   tokens: number;

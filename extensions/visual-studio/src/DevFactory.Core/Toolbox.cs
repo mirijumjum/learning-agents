@@ -166,6 +166,21 @@ public sealed class Toolbox
         return $"{files.Count} files:\n{string.Join("\n", files.Take(MaxListed))}{more}";
     }
 
+    /// <summary>The lines of `git grep -z`: the name of the file, in UTF-8, and its text after the last zero, in the encoding of the file.</summary>
+    private static IEnumerable<string> LinesOf(byte[] raw)
+    {
+        for (var start = 0; start < raw.Length;)
+        {
+            var end = Array.IndexOf(raw, (byte)'\n', start);
+            end = end < 0 ? raw.Length : end;
+            var text = Math.Max(start, Array.LastIndexOf(raw, (byte)0, Math.Max(start, end - 1), Math.Max(1, end - start)) + 1);
+            var line = new byte[end - text];
+            Array.Copy(raw, text, line, 0, line.Length);
+            yield return Encoding.UTF8.GetString(raw, start, text - start) + OldEncoding.ToText(line).Text;
+            start = end + 1;
+        }
+    }
+
     private async Task<ToolResult> SearchAsync(JObject arguments, int limit, CancellationToken ct)
     {
         var query = arguments.Required("query");
@@ -202,8 +217,8 @@ public sealed class Toolbox
         if (withGit)
         {
             // Its exit code is 1 when it finds nothing. The query is always plain text: a pattern could take forever.
-            var found = await Git.RunAsync(Root, ct, 1, "grep", "-z", "-n", "-I", "-i", "-F", "--untracked", "--full-name", "--no-color", "-e", query);
-            foreach (var line in found.Split('\n'))
+            var found = await Git.BytesAsync(Root, ct, 1, "grep", "-z", "-n", "-I", "-i", "-F", "--untracked", "--full-name", "--no-color", "-e", query);
+            foreach (var line in LinesOf(found))
             {
                 var match = Match.Match(line);
                 if (match.Success && files.Contains(match.Groups[1].Value) && !unsaved.ContainsKey(match.Groups[1].Value))

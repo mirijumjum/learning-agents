@@ -4,6 +4,7 @@ import type { ChatHistory, Entry, NewEntry } from "./core/history";
 import { functionButtons } from "./core/functions";
 import { t } from "./core/i18n";
 import type { McpSettings } from "./core/mcp";
+import type { ModelTier } from "./core/models";
 import type { Autonomy } from "./core/permissions";
 import type { DevFactoryApi } from "./core/serverClient";
 
@@ -79,6 +80,8 @@ export function failureHelp(value: string | undefined): FailureHelp {
   return value === "notice" || value === "off" ? value : "panel";
 }
 
+const tier = (value: string | undefined): ModelTier => (value === "fast" ? "fast" : "strong");
+
 /** The extension's settings, read fresh every time (they can change at any moment). */
 export function settings() {
   const config = vscode.workspace.getConfiguration("devfactory");
@@ -94,8 +97,12 @@ export function settings() {
     agentPermissions: autonomy(config.get<string>("agentPermissions")),
     agentPlan: config.get<boolean>("agentPlan", true),
     agentReview: config.get<boolean>("agentReview", true),
+    agentTestFirst: config.get<boolean>("agentTestFirst", true),
+    agentHelpers: config.get<boolean>("agentHelpers", false),
+    agentMixModels: config.get<boolean>("agentMixModels", true),
+    agentModel: tier(config.get<string>("agentModel")),
     agentsAtOnce: Math.min(4, Math.max(1, config.get<number>("agentsAtOnce", 1))),
-    model: config.get<string>("model") === "fast" ? "fast" as const : "strong" as const,
+    model: tier(config.get<string>("model")),
     firstSteps: config.get<boolean>("firstSteps", true),
     functionButtons: functionButtons(config.get<string>("functionButtons")),
     failureHelp: failureHelp(config.get<string>("failureHelp")),

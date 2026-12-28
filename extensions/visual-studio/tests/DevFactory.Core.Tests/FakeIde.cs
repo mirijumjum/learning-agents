@@ -84,6 +84,8 @@ public sealed class FakeIde(string folder) : IIde
 
     public int? OpenLength(string path) => Open.TryGetValue(path, out var text) ? text.Length : null;
 
+    public string? OpenText(string path) => Open.TryGetValue(path, out var text) ? text : null;
+
     public Task<string?> ReadAsync(string path) => Task.FromResult(Open.TryGetValue(path, out var text) ? text : File.Exists(path) ? File.ReadAllText(path) : null);
 
     public Task CreateAsync(string path)

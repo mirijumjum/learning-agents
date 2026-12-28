@@ -60,6 +60,7 @@ export function runAt(run: SavedRun, index: number): SavedRun | undefined {
   const text = (key: string | undefined) => (key === undefined ? undefined : texts[key]);
   return {
     ...run, steps: run.steps.slice(0, point.steps), plan: point.plan, reviewed: false,
+    memory: run.memory && run.memory.covers <= point.steps ? run.memory : undefined,
     changes: point.files.map(({ path, action, before, after }) => ({ path, action, before: text(before), after: text(after) })),
     back: { points: points.slice(0, index + 1), texts },
   };

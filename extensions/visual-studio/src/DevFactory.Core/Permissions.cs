@@ -40,6 +40,8 @@ public sealed class Permissions(string autonomy, Func<PermissionRequest, bool, s
 
     private static readonly Regex Credential = new("token|secret|passw(or)?d|credential|api_?key|private_?key|access_?key", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
+    /// <summary>Helpers work at the same time, but the developer is asked for one thing at a time.</summary>
+    private readonly SemaphoreSlim asking = new(1, 1);
     private bool editsAllowed;
 
     /// <summary>Why a command deserves a second look. A help, not a barrier: a program can do anything the developer can.</summary>
@@ -50,6 +52,19 @@ public sealed class Permissions(string autonomy, Func<PermissionRequest, bool, s
 
     /// <summary>Null if it may go on, or what to tell the model.</summary>
     public async Task<string?> RefusalAsync(PermissionRequest request)
+    {
+        await asking.WaitAsync();
+        try
+        {
+            return await DecideAsync(request);
+        }
+        finally
+        {
+            asking.Release();
+        }
+    }
+
+    private async Task<string?> DecideAsync(PermissionRequest request)
     {
         var risk = request is { Kind: "command", Chosen: false } ? RiskOf(request.Detail) : request.Risk;
         var key = $"{request.Kind}:{request.Key}";

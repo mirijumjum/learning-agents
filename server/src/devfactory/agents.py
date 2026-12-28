@@ -31,6 +31,7 @@ ASSIST_ROLES = {
     "assist_propose": "strong",
     "assist_review": "strong",
     "assist_agent": "strong",
+    "assist_summary": "strong",  # what it leaves out, the agent forgets
     # The project guide: many readings of plain notes, then one page that has to make sense of them all.
     "assist_guide_area": "fast",
     "assist_guide_overview": "strong",

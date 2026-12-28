@@ -103,6 +103,8 @@ internal sealed partial class Ide : IIde
 
     public int? OpenLength(string path) => Buffer(path)?.CurrentSnapshot.Length;
 
+    public string? OpenText(string path) => Buffer(path)?.CurrentSnapshot.GetText();
+
     public async Task<string?> ReadAsync(string path)
     {
         if (Buffer(path) is { } buffer)

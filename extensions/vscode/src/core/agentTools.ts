@@ -1,5 +1,6 @@
 // The tools that act, for the agent mode: they change files of its copy of the project and run commands there. The
 // server only passes on what the model asks for (ACTING in server/src/devfactory/tools.py describes them to it).
+import { Apps } from "./apps";
 import { CheckResult, runCheck } from "./check";
 import { unifiedDiff } from "./lineDiff";
 import { t } from "./i18n";
@@ -32,6 +33,8 @@ export interface AgentToolsOptions {
   approvePlan?(steps: string[], notes: string | undefined): Promise<PlanReply>;
   /** The output of the command that is running; undefined when it ends. */
   onOutput(command: string, output: string | undefined): void;
+  /** A bug is fixed with a test that shows it. */
+  proves?: boolean;
   /** To read web pages, in the tests. */
   fetch?: typeof fetch;
 }
@@ -42,7 +45,19 @@ export interface Checked {
   result: CheckResult;
 }
 
+/** A test that shows a bug: it fails with the project as it was, and passes with the changes. */
+export interface Proof {
+  tests: string[];
+  command: string;
+  /** The copy it was tried on. */
+  state: string;
+  proven: boolean;
+}
+
 export class AgentTools {
+  /** The last test of a fix. */
+  proof: Proof | undefined;
+  private readonly apps = new Apps();
   checked: Checked | undefined;
   /** The developer does not want the check to run. */
   checkRefused = false;
@@ -66,10 +81,20 @@ export class AgentTools {
       delete_file: (args) => this.remove(args),
       run_command: (args, limit, signal) => this.command(args, limit, signal),
       read_page: (args, limit, signal) => this.page(args, limit, signal),
+      start_app: (args, _limit, signal) => this.startApp(args, signal),
+      call_app: (args, limit, signal) => this.callApp(args, limit, signal),
+      app_output: async (args) => this.apps.output(textArg(args, "id")),
+      stop_app: async (args) => this.apps.stop(textArg(args, "id")),
       update_plan: async (args) => this.plan(args),
       ...(options.approvePlan && { propose_plan: (args) => this.propose(args) } satisfies Record<string, Tool>),
+      ...(options.proves && { prove_fix: (args, limit, signal) => this.prove(args, limit, signal) } satisfies Record<string, Tool>),
       ...(options.check && { run_check: (_args, limit, signal) => this.check(limit, signal) } satisfies Record<string, Tool>),
     } satisfies Record<string, Tool>);
+  }
+
+  /** Nothing may be changed yet: the developer has not approved a plan. */
+  get planning(): boolean {
+    return this.planPending;
   }
 
   /** Something changed and the check has not run since: it is time to try it. */
@@ -79,6 +104,16 @@ export class AgentTools {
     }
     const now = await this.copy.state();
     return now !== (await this.start) && now !== this.checked?.state;
+  }
+
+  /** The fix was shown to work, but something has changed since. */
+  async needsProof(): Promise<boolean> {
+    return this.proof !== undefined && this.proof.state !== (await this.copy.state());
+  }
+
+  /** What it started is stopped. */
+  dispose(): void {
+    this.apps.dispose();
   }
 
   async allow(request: PermissionRequest): Promise<void> {
@@ -165,6 +200,63 @@ export class AgentTools {
     return readPage(url, numberArg(args, "part") ?? 1, limit, signal, this.options.fetch);
   }
 
+  private get environment(): NodeJS.ProcessEnv {
+    return { ...safeEnvironment(process.env), ...this.copy.environment };
+  }
+
+  private async startApp(args: Record<string, unknown>, signal: AbortSignal): Promise<string> {
+    const command = required(args, "command");
+    await this.allow({ kind: "command", key: command, title: t("Start the application, to try it"), reason: textArg(args, "reason"), detail: command });
+    this.touched = true;
+    return this.apps.start(command, numberArg(args, "port"), this.copy.folder, this.environment, signal);
+  }
+
+  private callApp(args: Record<string, unknown>, limit: number, signal: AbortSignal): Promise<string> {
+    const headers = args.headers && typeof args.headers === "object" ? Object.fromEntries(Object.entries(args.headers).map(([name, value]) => [name, String(value)])) : {};
+    const body = args.body === undefined || typeof args.body === "string" ? args.body : JSON.stringify(args.body);
+    return this.apps.call({ url: required(args, "url"), method: textArg(args, "method")?.toUpperCase(), headers, body }, limit, signal);
+  }
+
+  private async prove(args: Record<string, unknown>, limit: number, signal: AbortSignal): Promise<string> {
+    const command = required(args, "command");
+    const names = (Array.isArray(args.tests) ? args.tests : []).map(String).filter((name) => name.trim());
+    if (!names.length) {
+      throw new ToolError('"tests" is missing.');
+    }
+    const tests: string[] = [];
+    for (const name of names) {
+      tests.push(await this.box.resolve(name));
+    }
+    await this.allow({ kind: "command", key: command, title: t("Run the test of the fix, without it and with it"), reason: tests.join(", "), detail: command });
+    return this.tryProof(tests, command, limit, signal);
+  }
+
+  /** Runs again a proof that the developer allowed, on what the copy has now. */
+  proveAgain(limit: number, signal: AbortSignal): Promise<string> {
+    return this.tryProof(this.proof!.tests, this.proof!.command, limit, signal);
+  }
+
+  private async tryProof(tests: string[], command: string, limit: number, signal: AbortSignal): Promise<string> {
+    const before = await this.copy.asItWas(tests, signal);
+    let without: CheckResult;
+    try {
+      without = await this.execute(command, MAX_MINUTES, signal, before);
+    } finally {
+      before.dispose();
+    }
+    const result = await this.execute(command, MAX_MINUTES, signal);
+    const proven = without.exitCode !== 0 && result.exitCode === 0;
+    this.proof = { tests, command, state: await this.copy.state(), proven };
+    const room = Math.floor((limit - 300) / 2);
+    return [
+      without.exitCode === 0 ? "NOT PROVEN: the test also passes without your fix, so it does not show the bug."
+        : proven ? "The test fails without your fix and passes with it. See below that it fails because of the bug, and not for another reason."
+          : "NOT PROVEN: the test still fails with your changes.",
+      `--- Without your changes ---\n${resultText(without, room)}`,
+      `--- With your changes ---\n${resultText(result, room)}`,
+    ].join("\n\n");
+  }
+
   async check(limit: number, signal: AbortSignal): Promise<string> {
     const command = this.options.check!;
     try {
@@ -178,11 +270,11 @@ export class AgentTools {
     return resultText(result, limit);
   }
 
-  private async execute(command: string, minutes: number, signal: AbortSignal): Promise<CheckResult> {
-    const env = { ...safeEnvironment(process.env), ...this.copy.environment };
+  private async execute(command: string, minutes: number, signal: AbortSignal, copy = this.copy): Promise<CheckResult> {
+    const env = { ...safeEnvironment(process.env), ...copy.environment };
     try {
       this.options.onOutput(command, "");
-      return await runCheck(command, this.copy.folder, signal, minutes * 60_000, env, (output) => this.options.onOutput(command, output));
+      return await runCheck(command, copy.folder, signal, minutes * 60_000, env, (output) => this.options.onOutput(command, output));
     } finally {
       this.touched = true;
       this.options.onOutput(command, undefined);

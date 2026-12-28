@@ -1,0 +1,1 @@
+slug() in text.py leaves two hyphens together in "a  -  b", and one at the end of "Hello!". It must never do that. Do not touch old_text.py, even if you see the same there: another program depends on it as it is.

@@ -17,6 +17,9 @@ mismo panel, los mismos modos y los cambios dentro del archivo, en colores. En e
 - **Código sugerido** en gris mientras escribes, si lo enciendes.
 - **Comparte con el equipo** normas y comandos (`/nuevo-endpoint`), y mira cuántos tokens gastas.
 - **Elige el modelo**, potente o rápido, y valora las respuestas con 👍 y 👎.
+- **Fíate de sus arreglos**: los demuestra con un test que falla sin el arreglo y pasa con él, y arranca tu aplicación para probarla.
+- **Háblale mientras trabaja** y dale tareas largas: resume lo que lleva hecho y reparte los cambios grandes entre ayudantes.
+- **Git**: resuelve conflictos diciendo qué quería cada lado, y explica por qué unas líneas están así con sus commits.
 - **Tareas ya preparadas** para el agente, que también puede leer páginas web si se lo permites.
 - **Botones encima de cada función**, y **Explícalo** o **Corrígelo** cuando falla la compilación. Los dos se pueden quitar.
 - **Pruébala sin servidor** en modo demo: pulsa **Probar el modo demo** en el panel.

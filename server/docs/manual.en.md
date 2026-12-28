@@ -1,6 +1,6 @@
 # DevFactory server — Installation and operation manual
 
-*Version 0.11.0 · [Versión en español](manual.es.md)*
+*Version 0.12.0 · [Versión en español](manual.es.md)*
 
 The DevFactory server runs the agents that the VS Code and Visual Studio extensions use. It receives a
 question or an instruction together with some files, calls a language model and returns an answer, a proposal
@@ -420,6 +420,7 @@ Installing the server also gives you the `devfactory` command:
 | `devfactory check` | Tries the settings for real: the sign-in, each model and the tools |
 | `devfactory serve` | Starts the server |
 | `devfactory usage` | What each person has used, from this server's data. `--from`, `--to` and `--csv` |
+| `devfactory measure` | Gives the agent sample tasks and says how many it solves. See below |
 | `devfactory run "<task>"` | Runs a full task on this PC, with no server |
 | `devfactory submit "<task>" --wait` | Sends it to a server, waits and downloads the result |
 | `devfactory status <id>` | Shows a task |
@@ -427,6 +428,21 @@ Installing the server also gives you the `devfactory` command:
 
 Before any of them, `--env-file <file>` loads the settings from a file. `submit`, `status` and `fetch` use
 `DEVFACTORY_URL` and `DEVFACTORY_API_TOKEN`.
+
+**How good is the agent with your model?** `devfactory measure` gives it eight small tasks (find a bug, write tests, change a
+function and all its uses…) and says how many it solves, in how long and with how many tokens. A script checks each one, not the model.
+
+```
+devfactory measure --repeat 3            # every task, three times: a model does not always answer the same
+devfactory measure --model fast          # with the fast model
+devfactory measure find-cause fix-discount   # only some; --list shows them all
+devfactory measure --compare             # what each model did, side by side
+```
+
+Use it to choose a model, or after changing the agent's instructions. It uses real tokens. **The code the model writes runs on that
+computer**, in a temporary folder and without the server's keys, but with your user: run it on a test machine. The tasks are in
+`src/devfactory/measure_tasks`; to add one, make another folder like those. It measures the server's part: helpers that write,
+proofs and applications belong to the extensions and are not used.
 
 With no Python installed: `server/clients/devfactory.ps1` does the same as `submit --wait` in PowerShell,
 and `server/clients/devfactory.http` has example calls for the Visual Studio HTTP editor.
@@ -443,6 +459,7 @@ All routes except `/healthz` and `/v1/info` need `Authorization: Bearer <token>`
 | `POST /v1/assist/ask` | `question`, `files`, `selection`, `guide` | `answer`, `tokens` |
 | `POST /v1/assist/ask/stream` | The same | The answer as it is written, one JSON object per line |
 | `POST /v1/assist/agent/stream` | As `ask/stream`, plus `tools`, `external` and `environment` | One step of the Agent mode, one JSON object per line |
+| `POST /v1/assist/agent/summary` | `question`, `steps` | `text`, `tokens`: what stands for the first steps of a task that no longer fits |
 | `POST /v1/assist/propose` | `instruction`, `kind`, `files`, `selection`, `history`, `guide` | `summary`, `changes`, `tokens` |
 | `POST /v1/assist/review` | `diff`, `request`, `files` | `summary`, `findings`, `tokens` |
 | `POST /v1/assist/guide` | `part` (`area` or `overview`), `name`, `files` | `text`, `tokens`: one part of the project guide |

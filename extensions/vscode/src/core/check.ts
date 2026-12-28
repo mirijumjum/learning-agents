@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { ChildProcess, spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { CancelledError } from "./serverClient";
@@ -86,27 +86,29 @@ export function tail(text: string, max = MAX_CHECK_OUTPUT): string {
   return "…\n" + (newline >= 0 && newline < 200 ? cut.slice(newline + 1) : cut);
 }
 
-/** Runs the check in the project's folder, through the shell. Cancelling stops it. `onOutput` gets the last lines while it runs. */
-export function runCheck(command: string, cwd: string, signal?: AbortSignal, timeoutMs = 15 * 60_000, env: NodeJS.ProcessEnv = process.env, onOutput?: (output: string) => void): Promise<CheckResult> {
-  return new Promise((resolve, reject) => {
-    let output = "";
-    let scheduled: NodeJS.Timeout | undefined;
-    const keep = (chunk: Buffer) => {
-      output = (output + chunk.toString("utf8")).slice(-MAX_CHECK_OUTPUT * 4);
-      if (onOutput && !scheduled) {
-        scheduled = setTimeout(() => {
-          scheduled = undefined;
-          onOutput(tail(stripAnsi(output), MAX_LIVE_OUTPUT).trim());
-        }, LIVE_MS);
-      }
-    };
-    const windows = process.platform === "win32";
-    const child = spawn(command, {
-      cwd, shell: true, windowsHide: true, env: { ...env, CI: "1", FORCE_COLOR: "0", NO_COLOR: "1" },
-      stdio: ["ignore", "pipe", "pipe"], // nobody can answer it: it must not wait
-      detached: !windows, // a group of its own, to stop all it starts
-    });
-    const stop = () => {
+/** Something running through the shell, with all it starts. */
+export interface Program {
+  onOutput(listener: (text: string) => void): void;
+  /** Its exit code. It fails if it could not even start. */
+  ended: Promise<number>;
+  stop(): void;
+}
+
+export function startProgram(command: string, cwd: string, env: NodeJS.ProcessEnv): Program {
+  const windows = process.platform === "win32";
+  const child: ChildProcess = spawn(command, {
+    cwd, shell: true, windowsHide: true, env: { ...env, FORCE_COLOR: "0", NO_COLOR: "1" },
+    stdio: ["ignore", "pipe", "pipe"], // nobody can answer it: it must not wait
+    detached: !windows, // a group of its own, to stop all it starts
+  });
+  const ended = new Promise<number>((resolve, reject) => {
+    child.on("error", reject).on("close", (code) => resolve(code ?? 1));
+  });
+  ended.catch(() => undefined); // told to whoever waits for it
+  return {
+    ended,
+    onOutput: (listener) => [child.stdout, child.stderr].forEach((stream) => stream?.on("data", (chunk: Buffer) => listener(chunk.toString("utf8")))),
+    stop: () => {
       if (windows && child.pid) {
         spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true });
       } else if (child.pid) {
@@ -116,29 +118,39 @@ export function runCheck(command: string, cwd: string, signal?: AbortSignal, tim
           // it has just ended
         }
       }
-    };
-    const timer = setTimeout(() => {
-      output += `\n[stopped after ${Math.round(timeoutMs / 60_000)} minutes]`;
-      stop();
-    }, timeoutMs);
-    const onAbort = () => stop();
-    signal?.addEventListener("abort", onAbort);
-    child.stdout.on("data", keep);
-    child.stderr.on("data", keep);
-    child.on("error", (error) => {
-      clearTimeout(timer);
-      signal?.removeEventListener("abort", onAbort);
-      reject(error);
-    });
-    child.on("close", (code) => {
-      clearTimeout(scheduled);
-      clearTimeout(timer);
-      signal?.removeEventListener("abort", onAbort);
-      if (signal?.aborted) {
-        reject(new CancelledError());
-        return;
-      }
-      resolve({ command, exitCode: code ?? 1, output: tail(stripAnsi(output)).trim() });
-    });
+    },
+  };
+}
+
+/** Runs the check in the project's folder, through the shell. Cancelling stops it. `onOutput` gets the last lines while it runs. */
+export async function runCheck(command: string, cwd: string, signal?: AbortSignal, timeoutMs = 15 * 60_000, env: NodeJS.ProcessEnv = process.env, onOutput?: (output: string) => void): Promise<CheckResult> {
+  let output = "";
+  let scheduled: NodeJS.Timeout | undefined;
+  const program = startProgram(command, cwd, { ...env, CI: "1" });
+  program.onOutput((text) => {
+    output = (output + text).slice(-MAX_CHECK_OUTPUT * 4);
+    if (onOutput && !scheduled) {
+      scheduled = setTimeout(() => {
+        scheduled = undefined;
+        onOutput(tail(stripAnsi(output), MAX_LIVE_OUTPUT).trim());
+      }, LIVE_MS);
+    }
   });
+  const timer = setTimeout(() => {
+    output += `\n[stopped after ${Math.round(timeoutMs / 60_000)} minutes]`;
+    program.stop();
+  }, timeoutMs);
+  const onAbort = () => program.stop();
+  signal?.addEventListener("abort", onAbort);
+  try {
+    const exitCode = await program.ended;
+    if (signal?.aborted) {
+      throw new CancelledError();
+    }
+    return { command, exitCode, output: tail(stripAnsi(output)).trim() };
+  } finally {
+    clearTimeout(scheduled);
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", onAbort);
+  }
 }

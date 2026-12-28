@@ -3,6 +3,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import type { PlanStep } from "./agentTools";
+import type { Memory } from "./agentLoop";
 import type { Points } from "./checkpoints";
 import type { Selection, ToolStep } from "./models";
 import type { WorkChange } from "./workCopy";
@@ -22,6 +23,10 @@ export interface SavedRun {
   guide?: string;
   active?: string;
   steps: ToolStep[];
+  /** The summary that stands for the first of them, if they no longer fit. */
+  memory?: Memory;
+  /** What the developer said while it worked and it had not read yet. */
+  unread?: string[];
   /** What it had changed in its copy. */
   changes: WorkChange[];
   plan: PlanStep[];

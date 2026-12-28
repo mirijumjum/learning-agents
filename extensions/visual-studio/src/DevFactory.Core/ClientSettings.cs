@@ -44,6 +44,18 @@ public sealed class ClientSettings
     /// <summary>Before it finishes, the agent reviews its own changes and fixes what it finds.</summary>
     public bool AgentReview { get; set; } = true;
 
+    /// <summary>To fix a bug, the agent first writes a test that shows it, and Patogramer checks that it does.</summary>
+    public bool AgentTestFirst { get; set; } = true;
+
+    /// <summary>In large changes, the agent may give parts to helpers that write at the same time.</summary>
+    public bool AgentHelpers { get; set; }
+
+    /// <summary>With two models, the powerful one plans and reviews, and the fast one searches and does what is simple.</summary>
+    public bool AgentMixModels { get; set; } = true;
+
+    /// <summary>Which model works for the agent when the server has two: strong or fast. The chat has its own.</summary>
+    public string AgentModel { get; set; } = "strong";
+
     /// <summary>How many tasks of the agent run at the same time; the others wait in a queue.</summary>
     public int AgentsAtOnce { get; set; } = 1;
 
@@ -143,6 +155,7 @@ public sealed class ClientSettings
         CheckCommand = (CheckCommand ?? "").Trim();
         AgentPermissions = CleanAutonomy(AgentPermissions);
         Model = CleanModel(Model);
+        AgentModel = CleanModel(AgentModel);
         FunctionButtons = CleanFunctionButtons(FunctionButtons);
         FailureHelp = CleanFailureHelp(FailureHelp);
         AgentMaxRounds = Math.Max(1, AgentMaxRounds);

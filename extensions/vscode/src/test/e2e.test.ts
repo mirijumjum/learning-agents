@@ -93,6 +93,8 @@ describe("against a DevFactory server", { skip: server ? false : "DEVFACTORY_TES
     assert.equal(conversation.changes.length, 1, "still measured against the original file");
 
     const diff = conversation.changes.map((c) => c.unifiedDiff()).join("");
+    const step = { text: "Looking", calls: [{ id: "1", name: "list_files", arguments: {} }], results: [{ id: "1", text: "a.cs" }] };
+    assert.ok((await client.summarize({ question: "Fix it", steps: [step] })).text);
     const review = await client.review({ diff, request: "Review this proposed change before it is applied.", files: [] });
     assert.ok(review.summary.length > 0);
   });

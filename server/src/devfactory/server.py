@@ -8,6 +8,7 @@
     POST /v1/assist/propose           propose changes to some files                (immediate)
     POST /v1/assist/review            review a diff                                (immediate)
     POST /v1/assist/agent/stream      one turn of the agent mode (NDJSON)          (immediate)
+    POST /v1/assist/agent/summary     its first steps, when they no longer fit     (immediate)
     POST /v1/assist/guide             write one part of the project guide          (immediate)
     POST /v1/assist/complete          complete the code at the cursor              (immediate)
     POST /v1/jobs                     {"prompt": "...", "languages": ["en", "fr"]}  (queued)
@@ -74,7 +75,7 @@ async def read_json(request: web.Request) -> dict:
 def features(settings: Settings) -> list[str]:
     """What this server can do, for the IDEs."""
     models = settings.models
-    optional = {"model_choice": models.strong != models.fast, "tools": settings.tools, "agent": settings.tools and settings.agent, "complete": settings.completions}
+    optional = {"model_choice": models.strong != models.fast, "tools": settings.tools, "agent": settings.tools and settings.agent, "agent_summary": settings.tools and settings.agent, "complete": settings.completions}
     return ["ask_stream", "project_guide", "usage", "limits", "summary", "team", "agent_plan", "feedback", *(name for name, on in optional.items() if on)]
 
 
@@ -165,6 +166,7 @@ class AssistApi:
             web.post("/v1/assist/ask", self.ask),
             web.post("/v1/assist/ask/stream", self.ask_stream),
             web.post("/v1/assist/agent/stream", self.agent_stream),
+            web.post("/v1/assist/agent/summary", self.agent_summary),
             web.post("/v1/assist/propose", self.propose),
             web.post("/v1/assist/review", self.review),
             web.post("/v1/assist/guide", self.guide),
@@ -197,6 +199,11 @@ class AssistApi:
         if not self.settings.agent:
             return json_error(403, "The agent mode is switched off on this server.")
         return await self.ask_stream(request, agent=True)
+
+    async def agent_summary(self, request: web.Request) -> web.Response:
+        if not self.settings.agent:
+            return json_error(403, "The agent mode is switched off on this server.")
+        return await self._answer(request, "agent", self._as_dict(assist.summarize))
 
     async def ask_stream(self, request: web.Request, agent: bool = False) -> web.StreamResponse:
         """Like ask, answered as it is written: one JSON object per line (application/x-ndjson).

@@ -1,24 +1,43 @@
-import * as fs from "node:fs";
 import * as vscode from "vscode";
 import { t } from "./core/i18n";
 import type { PendingChange } from "./core/proposal";
-import { matchLineEndings, samePath, toFull } from "./core/workspace";
+import { matchLineEndings, readText, samePath, toFull } from "./core/workspace";
+
+/** What VS Code shows for the bytes that are not UTF-8. */
+const NOT_READ = "\uFFFD";
+const OLD_ENCODING = "windows1252";
 
 /** The text as VS Code has it (unsaved edits included), or the file on disk; undefined if it does not exist. */
 export async function readCurrent(uri: vscode.Uri): Promise<string | undefined> {
   const open = vscode.workspace.textDocuments.find((d) => d.uri.scheme === "file" && samePath(d.uri.fsPath, uri.fsPath));
-  if (open) {
-    return open.getText();
+  return open ? textOf(open) : readText(uri.fsPath);
+}
+
+/** The text of a document. If VS Code has opened a file of an old encoding as if it were UTF-8, that of the disk. */
+function textOf(document: vscode.TextDocument): string {
+  const text = document.getText();
+  return isMisread(document, text) ? readText(document.uri.fsPath) ?? text : text;
+}
+
+const isMisread = (document: vscode.TextDocument, text = document.getText()) => !document.isDirty && text.includes(NOT_READ) && readText(document.uri.fsPath)?.includes(NOT_READ) === false;
+
+/** Opens a file to change it: in its own encoding, so saving it does not spoil it. */
+export async function openDocument(uri: vscode.Uri): Promise<vscode.TextDocument> {
+  const document = await vscode.workspace.openTextDocument(uri);
+  if (!isMisread(document)) {
+    return document;
   }
-  try {
-    return await fs.promises.readFile(uri.fsPath, "utf8");
-  } catch {
-    return undefined;
+  // VS Code 1.100 and later can open it again in another encoding; the ones before ignore it.
+  const open = vscode.workspace.openTextDocument as (uri: vscode.Uri, options: { encoding: string }) => Thenable<vscode.TextDocument>;
+  const again = await open(uri, { encoding: OLD_ENCODING });
+  if (isMisread(again)) {
+    throw new Error(t("{0} is saved in the old encoding Windows 1252, and VS Code has opened it as UTF-8. Choose “Reopen with Encoding” in the bar at the bottom, then Windows 1252, and try again.", vscode.workspace.asRelativePath(uri)));
   }
+  return again;
 }
 
 /** The text of a document without the changes that are shown in it to be decided. */
-let withoutProposals = (document: vscode.TextDocument): string => document.getText();
+let withoutProposals = textOf;
 
 export function onReadingDocuments(read: (document: vscode.TextDocument) => string): void {
   withoutProposals = read;
@@ -91,7 +110,7 @@ export async function applyChange(root: string, pending: PendingChange, saveAfte
     edit.createFile(uri, { ignoreIfExists: false });
     edit.insert(uri, new vscode.Position(0, 0), matchLineEndings(pending.change.content, undefined, defaultEol()));
   } else {
-    const document = await vscode.workspace.openTextDocument(uri);
+    const document = await openDocument(uri);
     const all = new vscode.Range(document.positionAt(0), document.positionAt(document.getText().length));
     edit.replace(uri, all, matchLineEndings(pending.change.content, document.getText()));
   }
@@ -99,7 +118,7 @@ export async function applyChange(root: string, pending: PendingChange, saveAfte
     throw new Error(t("VS Code could not apply the change to {0}.", pending.path));
   }
   if (pending.action !== "delete") {
-    const document = await vscode.workspace.openTextDocument(uri);
+    const document = await openDocument(uri);
     if (saveAfter) {
       await document.save();
     }
@@ -113,7 +132,7 @@ export async function applyChange(root: string, pending: PendingChange, saveAfte
 /** Opens a file of the repository at a 1-based line. */
 export async function openAtLine(root: string, relative: string, line: number): Promise<void> {
   const uri = vscode.Uri.file(toFull(root, relative));
-  const document = await vscode.workspace.openTextDocument(uri);
+  const document = await openDocument(uri);
   const target = Math.max(0, Math.min(document.lineCount - 1, line - 1));
   const position = new vscode.Position(target, 0);
   await vscode.window.showTextDocument(document, {

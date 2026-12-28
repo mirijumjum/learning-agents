@@ -200,19 +200,10 @@ public static class ProjectGuide
         var files = new List<SourceFile>();
         foreach (var relative in area.Paths)
         {
-            string content;
-            try
+            // Null: gone meanwhile, or not text.
+            if (OldEncoding.ReadFile(Path.Combine(root, relative)) is { } content && !Repository.HasPrivateKey(content))
             {
-                content = Workspace.Normalize(Encoding.UTF8.GetString(File.ReadAllBytes(Path.Combine(root, relative))));
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                continue; // gone meanwhile
-            }
-            // Not text after all: more than one character in a hundred cannot be read (an old encoding has only a few).
-            if (!Repository.HasPrivateKey(content) && content.Count(c => c == '\uFFFD') <= content.Length / 100.0)
-            {
-                files.Add(new SourceFile(relative, content));
+                files.Add(new SourceFile(relative, Workspace.Normalize(content)));
             }
         }
         return (files, Fingerprint(string.Join("\n", files.Select(f => $"{f.Path}\0{Fingerprint(f.Content)}"))));
@@ -345,7 +336,7 @@ public static class ProjectGuide
         [
             new SourceFile("NOTES-OF-EACH-AREA.md", Clip(notes, plan.ReadLimit * 0.65)),
             .. about.Where(p => File.Exists(Path.Combine(plan.Root, p)))
-                .Select(p => new SourceFile(p, Clip(Workspace.Normalize(File.ReadAllText(Path.Combine(plan.Root, p))), plan.ReadLimit * 0.2 / about.Count))),
+                .Select(p => new SourceFile(p, Clip(Workspace.Normalize(OldEncoding.ReadFile(Path.Combine(plan.Root, p)) ?? ""), plan.ReadLimit * 0.2 / about.Count))),
             new SourceFile("LIST-OF-FILES.txt", Clip(string.Join("\n", paths), plan.ReadLimit * 0.12)),
         ];
     }

@@ -1,10 +1,11 @@
 // The tools the model can use to look at the project, run here, on the developer's computer. The server only
 // passes on what the model asks for (server/src/devfactory/tools.py describes them to it). They only read, only
 // inside the repository, and never what Git ignores or may hold secrets: what they return goes to the model.
+import { toText } from "./encoding";
 import type { SourceFile, ToolCall } from "./models";
 import { hasGit, hasPrivateKey, isGenerated, isSecret, repositoryFiles } from "./repository";
 import { CancelledError } from "./serverClient";
-import { GUIDE_FOLDER, git, gitDiff, isTextFile, normalize, toFull } from "./workspace";
+import { GUIDE_FOLDER, git, gitBytes, gitDiff, isTextFile, normalize, toFull } from "./workspace";
 
 const MAX_LISTED = 400;
 const MAX_MATCHES = 100;
@@ -52,6 +53,19 @@ export function numberArg(args: Record<string, unknown>, name: string): number |
 /** The way models write a path, as the repository has it. */
 export const cleanPath = (value: string) => value.replace(/\\/g, "/").replace(/^(\.?\/)+/, "").replace(/\/+$/, "");
 const clipLine = (line: string) => (line.length > MAX_LINE ? `${line.slice(0, MAX_LINE)}…` : line).trimEnd();
+
+/** The lines of an output of Git. Each one is in the encoding of its file; with a zero in it, only that of `git grep -z`. */
+function linesOf(raw: Buffer): string[] {
+  const lines: string[] = [];
+  for (let start = 0; start < raw.length;) {
+    const end = raw.indexOf(10, start);
+    const line = raw.subarray(start, end < 0 ? raw.length : end);
+    const text = line.lastIndexOf(0) + 1;
+    lines.push(line.subarray(0, text).toString("utf8") + toText(line.subarray(text)).text);
+    start = end < 0 ? raw.length : end + 1;
+  }
+  return lines;
+}
 
 /** The files of one repository, as the tools may see them. It lasts for one message. */
 export class Toolbox {
@@ -157,8 +171,8 @@ export class Toolbox {
     }
     if (this.withGit) {
       // Its exit code is 1 when it finds nothing. The query is always plain text: a pattern could take forever.
-      const found = await git(this.root, ["grep", "-z", "-n", "-I", "-i", "-F", "--untracked", "--full-name", "--no-color", "-e", query], signal, [1]);
-      for (const line of found.split("\n")) {
+      const found = await gitBytes(this.root, ["grep", "-z", "-n", "-I", "-i", "-F", "--untracked", "--full-name", "--no-color", "-e", query], signal, [1]);
+      for (const line of linesOf(found)) {
         const match = /^([^\0]+)\0(\d+)[\0:](.*)$/s.exec(line);
         if (match && files.has(match[1]) && !unsaved.has(match[1])) {
           add(match[1], Number(match[2]), match[3]);

@@ -2,6 +2,7 @@
 // discarded. Each chat has its own; only those of the open one are in the files.
 import * as vscode from "vscode";
 import type { ChatHistory, Entry } from "./core/history";
+import { conflictsIn, hasMarks } from "./core/conflicts";
 import { t } from "./core/i18n";
 import type { Proposal } from "./core/models";
 import { PendingChange, ProposalConversation } from "./core/proposal";
@@ -206,12 +207,19 @@ export class Proposals implements vscode.Disposable {
       ...(looked.length && { looked }), ...(tokens && { tokens }),
     }).id;
     this.live.set(task.thread, live);
+    const conflicted = conversation.changes.filter((c) => c.baseline !== undefined && conflictsIn(c.baseline).length);
+    const unresolved = conflicted.filter((c) => hasMarks(c.after ?? "")).map((c) => c.path);
+    if (unresolved.length) {
+      task.reply({ role: "assistant", kind: "note", text: t("Careful: there are still conflict marks in {0}. Write another message to finish it, or do it by hand.", unresolved.join(", ")) });
+    } else if (conflicted.length && live.round === 1) {
+      task.reply({ role: "assistant", kind: "note", text: t("When you have decided, save {0} and stage it (git add): that is how Git knows the conflict is resolved.", conflicted.map((c) => c.path).join(", ")) });
+    }
     if (!conversation.changes.length) {
       task.say(t("No changes proposed."));
-    } else if (mode === "auto") {
+    } else if (mode === "auto" && !unresolved.length) {
       await this.writeAtOnce(task, live);
     } else {
-      await this.inOrder(() => this.showNew(task, live, proposal, active, mode));
+      await this.inOrder(() => this.showNew(task, live, proposal, active, mode === "auto" ? "review" : mode));
     }
   }
 

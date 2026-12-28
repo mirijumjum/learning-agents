@@ -223,6 +223,18 @@ public sealed class Controller : IDisposable
             case ("agentReview", JValue { Value: bool on }):
                 Settings.AgentReview = on;
                 break;
+            case ("agentTestFirst", JValue { Value: bool on }):
+                Settings.AgentTestFirst = on;
+                break;
+            case ("agentHelpers", JValue { Value: bool on }):
+                Settings.AgentHelpers = on;
+                break;
+            case ("agentModel", JValue { Value: string model }):
+                Settings.AgentModel = model;
+                break;
+            case ("agentMixModels", JValue { Value: bool on }):
+                Settings.AgentMixModels = on;
+                break;
             case ("agentMaxTokens", JValue { Value: long tokens }):
                 Settings.AgentMaxTokens = (int)Math.Min(int.MaxValue, tokens);
                 break;
@@ -233,6 +245,15 @@ public sealed class Controller : IDisposable
                 return;
         }
         Settings.Save();
+    }
+
+    /// <summary>How much the agent puts into its tasks: a value for each of its settings.</summary>
+    public void SetAgentLevel(string level)
+    {
+        if (Effort.Set(Settings, level))
+        {
+            Settings.Save();
+        }
     }
 
     /// <summary>Says whether an answer was good, or takes it back. Only the kind of work goes to the server.</summary>
@@ -590,6 +611,15 @@ public sealed class Controller : IDisposable
         await RunAsync(text, extra, mode);
     }
 
+    /// <summary>Says something to the agent while it works in the open chat.</summary>
+    public void Tell(string text)
+    {
+        if (text.Trim() is { Length: > 0 } said)
+        {
+            agent.Tell(History.Current.Id, said);
+        }
+    }
+
     /// <summary>The agent goes back to one of the steps of its task, to do something else from there.</summary>
     public async Task GoBackAsync(string id, int index, string text)
     {
@@ -877,6 +907,67 @@ public sealed class Controller : IDisposable
 
     public Task PullRequestAsync() => Tasks.CanStart() ? git.PullRequestAsync() : Task.CompletedTask;
 
+    // --- From Git (see Conflicts and LineHistory) --------------------------------------------------------------
+    /// <summary>Of what is known from Git about a conflict or some lines, the most characters that go with the message.</summary>
+    private const int MaxFromGit = 13_000;
+
+    /// <summary>Proposes how to join both sides of the conflicts of these files, or of the open one, or of all of them.</summary>
+    public Task ResolveConflictsAsync(IReadOnlyList<string> wanted) => !Tasks.CanStart() ? Task.CompletedTask : GuardAsync(async () =>
+    {
+        var root = (wanted.Count > 0 ? Context.RootFor(wanted[0]) : Context.AnyRoot) ?? throw new InvalidOperationException(T("Open a folder or a file of the repository first."));
+        async Task<List<string>> InConflictAsync(IEnumerable<string> names)
+        {
+            var found = new List<string>();
+            foreach (var name in names)
+            {
+                if (Conflicts.In(await Ide.ReadAsync(Workspace.ToFull(root, name)) ?? "").Count > 0)
+                {
+                    found.Add(name);
+                }
+            }
+            return found;
+        }
+        var asked = wanted.Count > 0 ? wanted.Select(full => Workspace.ToRelative(root, full))
+            : Context.ActiveFile() is { } active && Workspace.SamePath(active.Root, root) ? [active.Relative] : [];
+        var files = await InConflictAsync(asked);
+        if (files.Count == 0 && wanted.Count == 0)
+        {
+            files = await InConflictAsync(await Conflicts.FilesAsync(root, CancellationToken.None));
+        }
+        if (files.Count == 0)
+        {
+            throw new InvalidOperationException(T("There are no conflict marks to resolve. If one side deleted the file and the other changed it, decide in Git Changes whether it stays."));
+        }
+        var text = files.Count == 1 ? T("Resolve the Git conflicts of {0}.", files[0]) : T("Resolve the Git conflicts of {0} files.", files.Count);
+        await RunAsync(text, new Attachment(await Conflicts.TextAsync(root, files, MaxFromGit, CancellationToken.None), T("both sides in Git"), (root, files)), "edit");
+    });
+
+    /// <summary>Asks why some lines (0-based) are as they are: their history in Git has the answer. Without a file, those selected or that of the caret.</summary>
+    public Task WhyAsync(string? path = null, int first = 0, int last = 0) => !Tasks.CanStart() ? Task.CompletedTask : GuardAsync(async () =>
+    {
+        if (path is null && Ide.Active is { } editor)
+        {
+            (path, first) = (editor.Path, editor.StartLine);
+            last = editor.EndColumn == 0 && editor.EndLine > first ? editor.EndLine - 1 : editor.EndLine;
+        }
+        if (path is null || await Ide.ReadAsync(path) is not { } text)
+        {
+            throw new InvalidOperationException(T("Open a file of a Git repository first."));
+        }
+        var root = Context.RootFor(path);
+        var relative = Workspace.ToRelative(root, path);
+        if (Workspace.MayHoldSecrets(relative))
+        {
+            throw new InvalidOperationException(T("{0} may hold secrets: its history is not sent.", relative));
+        }
+        var history = await LineHistory.TextAsync(root, relative, text, first + 1, last + 1, MaxFromGit, CancellationToken.None)
+            ?? throw new InvalidOperationException(T("No commit has these lines yet, so Git does not know where they come from."));
+        var lines = first == last ? $"{first + 1}" : $"{first + 1}–{last + 1}";
+        await Ide.SelectLinesAsync(path, first, last);
+        Context.IncludeActive = true;
+        await RunAsync(T("Why is this like this? ({0}:{1})", relative, lines), new Attachment(history, T("history of the lines {0}", lines)), "ask");
+    });
+
     // --- From the editor -------------------------------------------------------------------------------------
     /// <summary>Sends a message about some lines of a file (0-based): the lightbulb and the chat in the editor use it.</summary>
     public async Task RunOnAsync(string path, int first, int last, string newMode, string text)
@@ -931,6 +1022,12 @@ public sealed class Controller : IDisposable
         agentPermissions = Settings.AgentPermissions,
         agentPlan = new { available = Connection.Info?.Can("agent_plan") == true, on = Settings.AgentPlan },
         agentReview = Settings.AgentReview,
+        agentTestFirst = Settings.AgentTestFirst,
+        agentHelpers = Settings.AgentHelpers,
+        agentMixModels = Settings.AgentMixModels,
+        agentModel = Settings.AgentModel,
+        agentLevel = Effort.LevelOf(Settings, plans: Settings.AgentPermissions == "ask" && Connection.Info?.Can("agent_plan") == true, Connection.ChoosesModel),
+        listens = agent.Listens(History.Current.Id),
         agentMaxTokens = Settings.AgentMaxTokens,
         completions = new { available = Completions.Available, on = Settings.Completions },
         model = new { available = Connection.ChoosesModel, chosen = Settings.Model, names = Connection.Who?.Models ?? new Dictionary<string, string>() },

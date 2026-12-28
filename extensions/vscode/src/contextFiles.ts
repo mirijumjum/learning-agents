@@ -3,6 +3,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import * as vscode from "vscode";
+import { conflictsIn } from "./core/conflicts";
 import { Problem, changesText, failedCommandText, problemsText, terminalText } from "./core/context";
 import { t } from "./core/i18n";
 import type { Selection, SourceFile } from "./core/models";
@@ -470,7 +471,7 @@ export class ContextFiles implements vscode.Disposable {
     return {
       context: {
         includeActive: this.includeActive,
-        active: active ? { path: active.relative, selection: selectionLines } : undefined,
+        active: active ? { path: active.relative, selection: selectionLines, conflicts: conflictsIn(editor!.document.getText()).length } : undefined,
         files: this.files.map((f) => ({
           path: f.relative,
           secret: mayHoldSecrets(f.relative),

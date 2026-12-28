@@ -35,8 +35,11 @@ public sealed class WorkCopy : IDisposable
         "[commit]\n\tgpgsign = false\n[user]\n\tname = Patogramer\n\temail = patogramer@localhost\n" +
         "[filter \"lfs\"]\n\tclean = \"\"\n\tsmudge = \"\"\n\tprocess = \"\"\n\trequired = false\n";
 
-    private static readonly UTF8Encoding Strict = new(false, throwOnInvalidBytes: true);
     private readonly string root;
+
+    /// <summary>Git does one thing at a time with what it is about to compare.</summary>
+    private readonly SemaphoreSlim staging = new(1, 1);
+
     private readonly List<string> linked = [];
     private string commit = "";
 
@@ -66,7 +69,7 @@ public sealed class WorkCopy : IDisposable
         {
             throw new InvalidOperationException(T("The project is too large for the agent: it works in a copy of it."));
         }
-        var copy = new WorkCopy(root, Path.Combine(parent, Prefix + Guid.NewGuid().ToString("N").Substring(0, 8)));
+        var copy = new WorkCopy(root, NewFolder(parent));
         try
         {
             await Task.Run(() =>
@@ -75,14 +78,13 @@ public sealed class WorkCopy : IDisposable
                 copy.CopyFiles(files, ct);
             }, ct);
             var copied = new HashSet<string>(files.Select(f => f.Path), StringComparer.Ordinal);
-            foreach (var file in unsaved.Where(f => copied.Contains(f.Path)))
+            foreach (var file in unsaved.Where(f => copied.Contains(f.Path) && !f.Content.Contains("\uFFFD"))) // open in the wrong encoding: as it is on the disk
             {
                 copy.Write(file.Path, file.Content);
             }
             await copy.LinkDependenciesAsync(ct);
             await copy.GitAsync(ct, "init", "-q", "--template=");
-            File.AppendAllText(Path.Combine(copy.Folder, ".git", "config"), GitSettings);
-            copy.Ignore();
+            copy.Prepare();
             await copy.GitAsync(ct, "add", "-A");
             await copy.GitAsync(ct, "commit", "-q", "--allow-empty", "--no-verify", "-m", "The project as it was");
             copy.commit = (await copy.GitAsync(ct, "rev-parse", "HEAD")).Trim();
@@ -104,6 +106,60 @@ public sealed class WorkCopy : IDisposable
             copy.Dispose();
             throw;
         }
+    }
+
+    /// <summary>Another copy, of what this one has now, for a helper. What it changes is told apart from what was here.</summary>
+    public async Task<WorkCopy> ForkAsync(CancellationToken ct) => await BranchAsync(await StateAsync(), ct);
+
+    /// <summary>The project as it was before anything changed, but with some files as they are here now.</summary>
+    public async Task<WorkCopy> AsItWasAsync(IReadOnlyList<string> files, CancellationToken ct)
+    {
+        var before = await BranchAsync($"{commit}^{{tree}}", ct);
+        try
+        {
+            foreach (var file in files)
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(before.Full(file))!);
+                File.Copy(Full(file), before.Full(file), true);
+            }
+            return before;
+        }
+        catch
+        {
+            before.Dispose();
+            throw;
+        }
+    }
+
+    private async Task<WorkCopy> BranchAsync(string tree, CancellationToken ct)
+    {
+        var from = (await GitAsync(ct, "commit-tree", tree, "-m", "The project as it was")).Trim();
+        var copy = new WorkCopy(root, NewFolder(Path.GetDirectoryName(Folder)!));
+        try
+        {
+            Directory.CreateDirectory(copy.Folder);
+            await copy.GitAsync(ct, "clone", "-q", "--shared", "--no-checkout", "--template=", Folder, ".");
+            copy.linked.AddRange(linked);
+            copy.Prepare();
+            await copy.GitAsync(ct, "checkout", "-q", "--detach", from);
+            copy.commit = from;
+            await Task.Run(() => linked.ForEach(l => copy.LinkTree(Path.Combine(root, l.Replace('/', '\\')), Path.Combine(copy.Folder, l.Replace('/', '\\')))), ct);
+            return copy;
+        }
+        catch
+        {
+            copy.Dispose();
+            throw;
+        }
+    }
+
+    private static string NewFolder(string parent) => Path.Combine(parent, Prefix + Guid.NewGuid().ToString("N").Substring(0, 8));
+
+    /// <summary>The settings of its repository, that has just been made.</summary>
+    private void Prepare()
+    {
+        File.AppendAllText(Path.Combine(Folder, ".git", "config"), GitSettings);
+        Ignore();
     }
 
     private Task<string> GitAsync(CancellationToken ct, params string[] arguments) => Git.RunAsync(Folder, ct, arguments);
@@ -232,33 +288,42 @@ public sealed class WorkCopy : IDisposable
     public string Full(string relative) =>
         Repository.InGuide(relative) ? throw new InvalidOperationException(T("\"{0}\" is not allowed.", relative)) : Workspace.ToFull(Folder, relative);
 
-    /// <summary>The text of a file, or null if there is none. Throws if it is not text it can write back the same.</summary>
-    public string? Read(string relative)
+    /// <summary>The text of a file, or null if there is none. Throws if it is not text.</summary>
+    public string? Read(string relative) => Decoded(relative)?.Text;
+
+    private Decoded? Decoded(string relative)
     {
         var full = Full(relative);
         if (!File.Exists(full))
         {
             return null;
         }
-        try
-        {
-            return Workspace.IsText(full) ? Strict.GetString(File.ReadAllBytes(full)) : throw new DecoderFallbackException();
-        }
-        catch (DecoderFallbackException)
-        {
-            throw new InvalidOperationException(T("{0} is not a UTF-8 text file, or it is too large.", relative));
-        }
+        return (Workspace.IsText(full) ? OldEncoding.Decode(File.ReadAllBytes(full)) : null)
+            ?? throw new InvalidOperationException(T("{0} is not a text file, or it is too large.", relative));
     }
 
-    /// <summary>Writes a file with the line endings it had, or those of the project.</summary>
+    /// <summary>Writes a file with the encoding and the line endings it had, or those of the project.</summary>
     public void Write(string relative, string content)
     {
         var full = Full(relative);
-        var before = File.Exists(full) ? new UTF8Encoding(false).GetString(File.ReadAllBytes(full)) : null;
-        var mark = before?.StartsWith("\uFEFF", StringComparison.Ordinal) == true && !content.StartsWith("\uFEFF", StringComparison.Ordinal) ? "\uFEFF" : "";
+        var before = Decoded(relative);
+        var mark = before?.Text.StartsWith("\uFEFF", StringComparison.Ordinal) == true && !content.StartsWith("\uFEFF", StringComparison.Ordinal) ? "\uFEFF" : "";
+        byte[] bytes;
+        try
+        {
+            bytes = OldEncoding.Encode(mark + Workspace.MatchLineEndings(content, before?.Text, "\n"), before?.Old == true);
+        }
+        catch (MissingCharacterException ex)
+        {
+            throw new InvalidOperationException(
+                $"{relative} is saved in the old encoding Windows-1252, where \"{ex.Character}\" does not exist. Write it in another way, for example with an escape of the language.");
+        }
         Directory.CreateDirectory(Path.GetDirectoryName(full)!);
-        File.WriteAllBytes(full, new UTF8Encoding(false).GetBytes(mark + Workspace.MatchLineEndings(content, before, "\n")));
+        File.WriteAllBytes(full, bytes);
     }
+
+    /// <summary>Whether two contents are the same but for the line endings and the byte order mark.</summary>
+    public static bool IsSame(string one, string other) => Plain(one) == Plain(other);
 
     public void Remove(string relative)
     {
@@ -270,17 +335,27 @@ public sealed class WorkCopy : IDisposable
     }
 
     /// <summary>Identifies what the copy has now: it is the same while nothing changes.</summary>
-    public async Task<string> StateAsync()
+    public async Task<string> StateAsync() => (await StagedAsync("write-tree")).Trim();
+
+    /// <summary>Asks Git something about all that the copy has now.</summary>
+    private async Task<string> StagedAsync(params string[] arguments)
     {
-        await GitAsync(CancellationToken.None, "add", "-A");
-        return (await GitAsync(CancellationToken.None, "write-tree")).Trim();
+        await staging.WaitAsync();
+        try
+        {
+            await GitAsync(CancellationToken.None, "add", "-A");
+            return await GitAsync(CancellationToken.None, arguments);
+        }
+        finally
+        {
+            staging.Release();
+        }
     }
 
     /// <summary>What is different from the project as it was. Skipped are files that cannot be shown: binary, very large or with secrets.</summary>
     public async Task<(List<WorkChange> Changes, List<string> Skipped)> ChangesAsync()
     {
-        await GitAsync(CancellationToken.None, "add", "-A");
-        var fields = (await GitAsync(CancellationToken.None, "diff", "--cached", "--name-status", "--no-renames", "-z", commit)).Split(['\0'], StringSplitOptions.RemoveEmptyEntries);
+        var fields = (await StagedAsync("diff", "--cached", "--name-status", "--no-renames", "-z", commit)).Split(['\0'], StringSplitOptions.RemoveEmptyEntries);
         var changes = new List<WorkChange>();
         var skipped = new List<string>();
         for (var i = 0; i + 1 < fields.Length; i += 2)
@@ -290,16 +365,18 @@ public sealed class WorkCopy : IDisposable
             {
                 continue;
             }
-            var before = fields[i] == "A" ? null : await GitAsync(CancellationToken.None, "cat-file", "blob", $"{commit}:{name}");
+            var raw = fields[i] == "A" ? null : await Git.BytesAsync(Folder, CancellationToken.None, 0, "cat-file", "blob", $"{commit}:{name}");
+            var before = raw is null ? null : OldEncoding.Decode(raw)?.Text;
             var full = Path.Combine(Folder, name.Replace('/', '\\'));
             var deleted = fields[i] == "D";
-            if (EnvironmentFile.IsMatch(name) || before?.Contains("\0") == true || (!deleted && !Workspace.IsText(full)))
+            var now = !deleted && Workspace.IsText(full) ? OldEncoding.ReadFile(full) : null;
+            if (EnvironmentFile.IsMatch(name) || (raw is not null && before is null) || (!deleted && now is null))
             {
                 skipped.Add(name);
                 continue;
             }
             before = before is null ? null : Plain(before);
-            var after = deleted ? null : Plain(File.ReadAllText(full));
+            var after = now is null ? null : Plain(now);
             if (before is null || after is null || before != after)
             {
                 changes.Add(new WorkChange(name, before, after));
