@@ -10,7 +10,7 @@ using Task = System.Threading.Tasks.Task;
 namespace DevFactory.VisualStudio;
 
 [PackageRegistration(UseManagedResourcesOnly = true, AllowsBackgroundLoading = true)]
-[InstalledProductRegistration("#110", "#112", "3.2.0")]
+[InstalledProductRegistration("#110", "#112", "3.3.0")]
 [ProvideMenuResource("Menus.ctmenu", 1)]
 [ProvideToolWindow(typeof(PanelWindow), Style = VsDockStyle.Tabbed, Window = ToolWindowGuids.SolutionExplorer)]
 [ProvideOptionPage(typeof(OptionsPage), "Patogramer", "General", 0, 0, true)]
@@ -41,7 +41,7 @@ public sealed class DevFactoryPackage : AsyncPackage, IVsUpdateSolutionEvents
         ApplyLanguage();
         Settings.Saved += ApplyLanguage;
         Ide = new Ide(this);
-        Controller = new Controller(Ide, Settings);
+        Controller = new Controller(Ide, Settings) { Version = typeof(DevFactoryPackage).Assembly.GetName().Version.ToString(3) };
         solutionShown = SolutionKey();
         await Commands.RegisterAsync(this);
 

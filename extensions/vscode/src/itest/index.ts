@@ -449,7 +449,7 @@ export async function run(): Promise<void> {
       }
     });
 
-    const entries = () => state().history as { id: string; role: string; kind?: string; text?: string; mode?: string; files?: string[]; retry?: boolean; doable?: boolean }[];
+    const entries = () => state().history as { id: string; role: string; kind?: string; text?: string; mode?: string; files?: string[]; retry?: boolean; doable?: boolean; rating?: boolean }[];
 
     await step("a cancelled message can be sent again, in place of it", async () => {
       await vscode.window.showTextDocument(vscode.Uri.file(path.join(folder, "src", "One.cs")));
@@ -654,6 +654,34 @@ export async function run(): Promise<void> {
       }
       assert.match(asked[0], /^Say hello to the ducks/);
       assert.deepEqual([entries()[0].mode, entries()[0].text, state().mode], ["ask", "/say-hello the ducks", "edit"]);
+    });
+
+    await step("an answer is rated, and the model and the notice of a new version are chosen in the panel", async () => {
+      await controller.newConversation();
+      await controller.run("What does it do?", undefined, "ask");
+      const answer = () => entries().at(-1)!;
+      const count = async () => (await controller.connection.client!.usage("2026-01-01", "2026-01-02", true)).ratings!.find((r) => r.kind === "ask")!;
+      const before = await count();
+      await controller.handle({ type: "rate", id: answer().id, good: false });
+      assert.equal(state().rates && answer().rating, false);
+      await controller.handle({ type: "rate", id: answer().id, good: true });
+      assert.deepEqual(await count(), { ...before, good: before.good + 1 });
+      await controller.handle({ type: "rate", id: answer().id, good: true });
+      assert.equal(answer().rating, undefined, "the same one again takes it back");
+      assert.deepEqual(await count(), before);
+      await controller.handle({ type: "rate", id: entries()[0].id, good: true });
+      assert.equal(entries()[0].rating, undefined, "only the answers");
+
+      assert.deepEqual([state().model.available, state().model.chosen], [true, "strong"]);
+      await controller.handle({ type: "setting", name: "model", value: "fast" });
+      assert.equal(state().model.chosen, "fast");
+      await controller.handle({ type: "setting", name: "model", value: "strong" });
+
+      assert.equal(state().update, undefined);
+      controller.connection.who!.extensions = { vscode: { version: "99.0.0", notes: { en: ["Ducks"] } }, url: "https://example.com/" };
+      assert.deepEqual([state().update.version, state().update.notes], ["99.0.0", ["Ducks"]]);
+      await controller.handle({ type: "dismissUpdate" });
+      assert.equal(state().update, undefined);
     });
 
     await step("the welcome's buttons send their message", async () => {

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "devfactory"
-version = "0.9.0"
+version = "0.10.0"
 description = "DevFactory server: the agents behind the Visual Studio and VS Code extensions, on Palantir, a local model or a demo."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -29,7 +29,7 @@ dev = ["pyyaml>=6.0"]
 devfactory = "devfactory.cli:main"
 
 [tool.setuptools.package-data]
-devfactory = ["instructions/*.md"]
+devfactory = ["instructions/*.md", "releases.json"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

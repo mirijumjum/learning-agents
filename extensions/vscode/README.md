@@ -16,6 +16,8 @@ A coding assistant inside VS Code that works with your company's DevFactory serv
   itself, goes on from where it was and can go back to an earlier step.
 - **Code suggested** in grey while you type, if you turn it on.
 - **Share with the team** rules and commands (`/new-endpoint`), and see how many tokens you use.
+- **Choose the model**, powerful or fast, and rate the answers with 👍 and 👎.
+- **Ready-made tasks** for the agent, which can also read web pages if you allow it.
 - **Try it with no server** in demo mode: click **Try demo mode** in the panel.
 
 **User manual / Manual de usuario:** `docs/manual.en.md` (English) and `docs/manual.es.md` (español).

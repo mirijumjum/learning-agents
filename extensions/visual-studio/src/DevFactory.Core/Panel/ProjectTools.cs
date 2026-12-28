@@ -135,6 +135,8 @@ public static class ProjectTools
                 return T("Running the project's check");
             case "run_command":
                 return T("Running {0}", Named("command"));
+            case "read_page":
+                return T("Read the page {0}", Named("url"));
             case "ask_developer":
                 return T("Asked you: {0}", Named("question"));
             case "remember":

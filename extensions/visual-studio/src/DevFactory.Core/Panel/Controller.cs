@@ -15,6 +15,9 @@ public sealed record Attachment(string Text, string Label, (string Root, IReadOn
 public sealed class Controller : IDisposable
 {
     private const string UnattendedKey = "unattendedAgreed";
+
+    /// <summary>The new version that the developer does not want to hear about again.</summary>
+    private const string DismissedKey = "dismissedVersion";
     private readonly string dataFolder;
     private readonly GitWriter git;
     private readonly Agent agent;
@@ -67,6 +70,9 @@ public sealed class Controller : IDisposable
 
     /// <summary>Something the panel draws changed.</summary>
     public event Action? Changed;
+
+    /// <summary>The version of the extension, to know if there is a newer one.</summary>
+    public string Version { get; set; } = "";
 
     public IIde Ide { get; }
 
@@ -218,10 +224,58 @@ public sealed class Controller : IDisposable
             case ("agentMaxTokens", JValue { Value: long tokens }):
                 Settings.AgentMaxTokens = (int)Math.Min(int.MaxValue, tokens);
                 break;
+            case ("model", JValue { Value: string model }):
+                Settings.Model = model;
+                break;
             default:
                 return;
         }
         Settings.Save();
+    }
+
+    /// <summary>Says whether an answer was good, or takes it back. Only the kind of work goes to the server.</summary>
+    public async Task RateAsync(string id, bool good)
+    {
+        if (Ratings.KindOf(History.All, id) is not { } kind || History.Find(id) is not { } entry)
+        {
+            return;
+        }
+        var before = entry.Rating;
+        entry.Rating = before == good ? null : good;
+        Notify();
+        await GuardAsync(async () =>
+        {
+            try
+            {
+                await (await Connection.EnsureAsync()).RateAsync(new Rating(kind, entry.Rating, before), CancellationToken.None);
+            }
+            catch
+            {
+                entry.Rating = before;
+                throw;
+            }
+            finally
+            {
+                History.Persist();
+            }
+        });
+    }
+
+    /// <summary>The version to tell the developer about, if there is a newer one.</summary>
+    private NewVersion? NewVersion() => NewVersions.Find(Connection.Who?.Extensions, Version, Memory.Get<string>(DismissedKey), Language);
+
+    public void DownloadUpdate()
+    {
+        if (NewVersion() is { Url.Length: > 0 } update)
+        {
+            Ide.OpenBrowser(update.Url);
+        }
+    }
+
+    public void DismissUpdate()
+    {
+        Memory.Set(DismissedKey, NewVersion()?.Version);
+        Notify();
     }
 
     /// <summary>Completing code while typing: it asks the model very often, so it says so.</summary>
@@ -826,6 +880,9 @@ public sealed class Controller : IDisposable
         agentReview = Settings.AgentReview,
         agentMaxTokens = Settings.AgentMaxTokens,
         completions = new { available = Completions.Available, on = Settings.Completions },
+        model = new { available = Connection.ChoosesModel, chosen = Settings.Model, names = Connection.Who?.Models ?? new Dictionary<string, string>() },
+        rates = Connection.Info?.Can("feedback") == true,
+        update = NewVersion(),
         prompt = PromptView(),
         connection = Connection.View(),
         busy = Tasks.Busy,

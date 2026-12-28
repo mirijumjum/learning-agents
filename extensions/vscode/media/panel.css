@@ -1475,3 +1475,57 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) .page input[type="dat
   flex: 1;
   min-width: 90px;
 }
+
+/* --- Rating an answer, a new version and the ready-made tasks ----------------------------------------- */
+.rating {
+  display: inline-flex;
+  gap: 2px;
+}
+.thumb {
+  min-width: 24px;
+  min-height: 24px;
+  padding: 0 4px;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  filter: grayscale(1);
+  opacity: 0.75;
+}
+.thumb:hover {
+  background: var(--vscode-toolbar-hoverBackground, #8883);
+  opacity: 1;
+}
+.thumb.on {
+  background: var(--vscode-toolbar-hoverBackground, #8883);
+  border-color: var(--vscode-focusBorder, #0078d4);
+  filter: none;
+  opacity: 1;
+}
+.update {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px 10px;
+  padding: 6px 12px;
+  background: color-mix(in srgb, var(--vscode-textLink-foreground) 12%, transparent);
+  border-bottom: 1px solid var(--vscode-panel-border, transparent);
+}
+.update summary {
+  cursor: pointer;
+}
+.update ul {
+  margin: 4px 0;
+  padding-left: 20px;
+}
+.welcome h3 {
+  margin: 12px 0 6px;
+  font-size: 1em;
+}
+.ideas {
+  margin-top: 14px;
+}
+.ideas summary {
+  cursor: pointer;
+  margin-bottom: 6px;
+}

@@ -1,6 +1,6 @@
 import { t } from "./i18n";
 import type {
-  AgentRequest, AskRequest, AskResponse, CompleteRequest, Completion, GuidePart, GuideRequest, Job, JobRequest, JobSummary, Proposal, ProposeRequest, Review, ReviewRequest, ServerInfo, TeamItem, ToolCall, UsageReport, WhoAmI,
+  About, AgentRequest, AskRequest, AskResponse, CompleteRequest, Completion, GuidePart, GuideRequest, Job, JobRequest, JobSummary, ModelTier, Proposal, ProposeRequest, Rating, Review, ReviewRequest, ServerInfo, TeamItem, ToolCall, UsageReport, WhoAmI,
 } from "./models";
 
 export class ApiError extends Error {
@@ -40,6 +40,8 @@ export interface DevFactoryApi {
   usage(from: string, to: string, everybody: boolean, signal?: AbortSignal): Promise<UsageReport>;
   /** The tokens a month of somebody, or of everybody without `user` (servers with "limits"). Null takes the limit away. */
   setLimit(user: string | undefined, tokens: number | null): Promise<unknown>;
+  /** Says whether an answer was good (servers with "feedback"). */
+  rate(rating: Rating): Promise<unknown>;
   /** What goes at the cursor (servers with "complete"). */
   complete(request: CompleteRequest, signal?: AbortSignal): Promise<Completion>;
   /** The rules and commands of the team (servers with "team"). */
@@ -83,6 +85,8 @@ export function checkServerUrl(address: string): URL {
 /** Talks to the DevFactory server. Never logs or stores the token it sends. */
 export class ServerClient implements DevFactoryApi {
   readonly baseUrl: string;
+  /** The model the developer chose, looked at in every request. Undefined: the server's usual one. */
+  chosenModel: () => ModelTier | undefined = () => undefined;
 
   constructor(
     address: string,
@@ -102,19 +106,23 @@ export class ServerClient implements DevFactoryApi {
   }
 
   ask(request: AskRequest, signal?: AbortSignal): Promise<AskResponse> {
-    return this.json("POST", "v1/assist/ask", request, signal);
+    return this.json("POST", "v1/assist/ask", this.withModel(request), signal);
   }
 
   propose(request: ProposeRequest, signal?: AbortSignal): Promise<Proposal> {
-    return this.json("POST", "v1/assist/propose", request, signal);
+    return this.json("POST", "v1/assist/propose", this.withModel(request), signal);
   }
 
   askStream(request: AskRequest, onText: (piece: string) => void, signal?: AbortSignal): Promise<AskResponse> {
-    return this.stream("v1/assist/ask/stream", request, onText, signal);
+    return this.stream("v1/assist/ask/stream", this.withModel(request), onText, signal);
   }
 
   agentStream(request: AgentRequest, onText: (piece: string) => void, signal?: AbortSignal): Promise<AskResponse> {
-    return this.stream("v1/assist/agent/stream", request, onText, signal);
+    return this.stream("v1/assist/agent/stream", this.withModel(request), onText, signal);
+  }
+
+  private withModel<T extends About>(request: T): T {
+    return { ...request, model: this.chosenModel() };
   }
 
   private async stream(path: string, request: unknown, onText: (piece: string) => void, signal?: AbortSignal): Promise<AskResponse> {
@@ -172,7 +180,7 @@ export class ServerClient implements DevFactoryApi {
   }
 
   review(request: ReviewRequest, signal?: AbortSignal): Promise<Review> {
-    return this.json("POST", "v1/assist/review", request, signal);
+    return this.json("POST", "v1/assist/review", this.withModel(request), signal);
   }
 
   writeGuide(request: GuideRequest, signal?: AbortSignal): Promise<GuidePart> {
@@ -185,6 +193,10 @@ export class ServerClient implements DevFactoryApi {
 
   setLimit(user: string | undefined, tokens: number | null): Promise<unknown> {
     return this.json("PUT", "v1/usage/limits", { user, tokens }, undefined);
+  }
+
+  rate(rating: Rating): Promise<unknown> {
+    return this.json("POST", "v1/feedback", rating, undefined);
   }
 
   complete(request: CompleteRequest, signal?: AbortSignal): Promise<Completion> {

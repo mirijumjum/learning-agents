@@ -9,6 +9,7 @@ from importlib import resources
 from agent_framework import Agent, AgentResponse, FunctionTool, Message, SupportsChatGetResponse
 
 from devfactory.config import ModelNames, Settings
+from devfactory.files import AssistError
 
 log = logging.getLogger("devfactory")
 
@@ -37,14 +38,22 @@ ASSIST_ROLES = {
 }
 TIERS = {**ROLES, **ASSIST_ROLES}
 
-# role -> chat client. Each model backend (devfactory.backends) makes one.
-ClientFactory = Callable[[str], SupportsChatGetResponse]
+# (role, tier) -> chat client. The tier may be left out: each role has its own. Each model backend (devfactory.backends) makes one.
+ClientFactory = Callable[..., SupportsChatGetResponse]
 
 
 def client_per_model(models: ModelNames, create: Callable[[str], SupportsChatGetResponse]) -> ClientFactory:
     """A factory that gives each role the client of its tier's model, sharing one client per model."""
     clients = {model: create(model) for model in {models.strong, models.fast}}
-    return lambda role: clients[getattr(models, TIERS[role])]
+    return lambda role, tier=None: clients[getattr(models, tier or TIERS[role])]
+
+
+def parse_tier(body: dict) -> str | None:
+    """The model the developer chose for a request: "strong" or "fast". None: the one of the role."""
+    tier = body.get("model")
+    if tier is not None and tier not in ("strong", "fast"):
+        raise AssistError("'model' must be \"strong\" or \"fast\".")
+    return tier
 
 
 def load_instructions(role: str) -> str:
@@ -114,6 +123,7 @@ def make_agent(
     tools: Sequence[FunctionTool] = (),
     last: bool = False,
     max_tokens: int | None = None,
+    tier: str | None = None,
 ) -> Agent:
     """The agent of a role. With `tools` it may ask the IDE for them, unless it is its `last` chance to answer."""
     instructions, options = load_instructions(role), agent_options(settings, max_tokens)
@@ -121,7 +131,7 @@ def make_agent(
         if role != "assist_agent":  # its own instructions already say how to use them
             instructions += "\n" + load_instructions("assist_tools")
         options["tool_choice"] = "none" if last else "auto"
-    return Agent(client_factory(role), instructions, name=role, default_options=options, tools=list(tools) or None)
+    return Agent(client_factory(role, tier), instructions, name=role, default_options=options, tools=list(tools) or None)
 
 
 async def run_agent(agent: Agent, prompt: str | Sequence[Message], meter: Meter) -> AgentResponse:

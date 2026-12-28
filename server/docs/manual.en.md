@@ -1,6 +1,6 @@
 # DevFactory server — Installation and operation manual
 
-*Version 0.9.0 · [Versión en español](manual.es.md)*
+*Version 0.10.0 · [Versión en español](manual.es.md)*
 
 The DevFactory server runs the agents that the VS Code and Visual Studio extensions use. It receives a
 question or an instruction together with some files, calls a language model and returns an answer, a proposal
@@ -270,6 +270,9 @@ Everybody else sees only their own usage. On a server with neither sign-in nor t
 server keeps, per day, person and kind of task, the number of messages and tokens; never what is asked nor the code.
 Tell the team that this is recorded with their e-mail.
 
+**What people think of the answers.** On that same page the manager sees how many 👍 and 👎 each kind of work has, those with most 👎
+first. The server only keeps the sum per day and kind of work: not who, nor what was asked.
+
 **The token limit.** On that same page, the manager sets how many tokens a month each person may use: one limit for everybody
 and, if needed, a different one for somebody (`0`: no limit). With nothing set, there is no limit. Whoever reaches it is told, and cannot use
 the models until the first of the month. The runner's token has no limit. A request already started finishes, so somebody
@@ -358,6 +361,8 @@ On a server they go in `config/devfactory.env`; on your PC, in `server/.env`. Af
 | `DEVFACTORY_MAX_CONTEXT_CHARS` | `400000` | Characters of all the files in a request |
 | `DEVFACTORY_TOOLS` | `true` | Let the model ask to look at the developer's project (their editor does it, never the server) |
 | `DEVFACTORY_AGENT` | `true` | Offer the Agent mode, which changes files and runs commands in a copy of the project, on the developer's PC. Needs `DEVFACTORY_TOOLS` |
+| `DEVFACTORY_WEB_PAGES` | `true` | Let the Agent read web pages, such as documentation. The developer's PC reads them, never the server, and asks them for each site |
+| `DEVFACTORY_EXTENSIONS_URL` | | Where developers download the extensions (`https://…`): the link of the notice of a new version. Empty: the notice has no link |
 | `DEVFACTORY_COMPLETIONS` | `true` | Let the extensions suggest code while typing, with the `fast` model. Each developer turns it on in theirs. They are many small requests: set it to `false` if the model cannot keep up |
 | `DEVFACTORY_MCP_ALLOWED` | `*` | The MCP servers the Agent may use. By default any: it warns the developer and asks. To limit them, write them separated by commas: the beginning of the command (`npx -y @company/issues`) or of the address (`https://mcp.company.com`), or `none` for none |
 | `DEVFACTORY_GUIDE_CHARS` | `60000` | Characters of code read at a time when reading a whole repository, and what each message may bring when looking at the project (four times more with Palantir). It has to fit in the model's context: `16000` for one of 8k tokens, `60000` for one of 32k |
@@ -439,6 +444,7 @@ All routes except `/healthz` and `/v1/info` need `Authorization: Bearer <token>`
 | `POST /v1/assist/review` | `diff`, `request`, `files` | `summary`, `findings`, `tokens` |
 | `POST /v1/assist/guide` | `part` (`area` or `overview`), `name`, `files` | `text`, `tokens`: one part of the project guide |
 | `POST /v1/assist/complete` | `path`, `before`, `after` | `text`, `tokens`: what goes at the cursor |
+| `POST /v1/feedback` | `kind`, `good` (`true`, `false` or `null`), `before` | Counts a rating, or takes back the one of `before` |
 | `GET /v1/usage?from=…&to=…` | Days like `2026-01-31` | Your tokens, by day and kind of task |
 | `GET /v1/usage/team?from=…&to=…` | The same; `format=csv` for a spreadsheet | Each person's. Managers only |
 | `PUT /v1/usage/limits` | `user` (empty: everybody), `tokens` (`0`: no limit; `null`: removes it) | Sets the limit a month. Managers only |
@@ -499,6 +505,11 @@ Run these from `server/deploy`:
 | Emergency stop | `sudo docker compose stop devfactory` |
 | Reject new work only | `DEVFACTORY_ENABLED=false` and `sudo docker compose up -d` |
 
+**A new version of the extensions.** The server carries the version of each one and what is new in it
+(`src/devfactory/releases.json`), and the editor of whoever has an older one shows a notice. So, after updating the server, leave
+the new installers where `DEVFACTORY_EXTENSIONS_URL` points. Whoever publishes a version changes that file too: a test fails if
+it does not match the extensions.
+
 **Daily backup.** Add this line with `sudo crontab -e`:
 
 ```text
@@ -533,6 +544,7 @@ sudo find /var/lib/devfactory/jobs -mindepth 1 -maxdepth 1 -mtime +60 -exec rm -
 | Malicious instructions inside the code | On the server the models only return text, which a person reviews. On the PC, the Agent mode works in a copy and asks for permission for each change and command |
 | A developer lets the Agent work without asking | It refuses commands that look risky, but this is **not isolation**: commands run with their user. `DEVFACTORY_AGENT=false` takes the mode away from everybody |
 | The Agent sends data to outside programs | It warns and asks before using each tool, except in *Without asking*. `DEVFACTORY_MCP_ALLOWED` limits the MCP servers. The extension checks it: it is a rule for developers, not a barrier |
+| A web page deceives the Agent, or gets data in the address | Every site needs the developer's yes, who sees the whole address, also in *Without asking*. It is read without credentials and marked as data for the model. `DEVFACTORY_WEB_PAGES=false` takes it away. It is no barrier against the commands the Agent runs |
 | Someone writes a harmful rule | Rules go into the instructions of the whole team. Each one carries its author's e-mail and anyone can read them; a manager can change or delete it |
 | A workflow reaches Palantir's credentials | The runner receives only the API token and has no access to Docker |
 | Runaway spending | The managers see who uses how much. Token ceiling per request, limited concurrency and a queue of 20 tasks |

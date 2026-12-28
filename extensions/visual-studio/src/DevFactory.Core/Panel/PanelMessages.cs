@@ -27,6 +27,9 @@ internal static class PanelMessages
         ["agentPermissions"] = (c, m) => c.SetAgentPermissionsAsync(Text(m, "value")),
         ["agentPlan"] = Do((c, m) => c.SetAgentPlan(On(m))),
 
+        ["downloadUpdate"] = Do((c, _) => c.DownloadUpdate()),
+        ["dismissUpdate"] = Do((c, _) => c.DismissUpdate()),
+
         // The message box
         ["setting"] = Do((c, m) => c.SetSetting(Text(m, "name"), m["value"])),
         ["toggleCompletions"] = Do((c, _) => c.ToggleCompletions()),
@@ -51,6 +54,7 @@ internal static class PanelMessages
         // The chat
         ["starter"] = (c, m) => c.StarterAsync(Text(m, "action")),
         ["answer"] = Do((c, m) => c.Tasks.Answer(Id(m), Text(m, "value"), Text(m, "text"))),
+        ["rate"] = (c, m) => c.RateAsync(Id(m), On(m, "good")),
         ["retry"] = (c, _) => c.RetryAsync(),
         ["resume"] = (c, _) => c.ResumeAsync(),
         ["goBack"] = (c, m) => c.GoBackAsync(Id(m), m.Value<int?>("index") ?? -1, Text(m, "text")),

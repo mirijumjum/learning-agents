@@ -454,17 +454,19 @@ export class Agent {
 }
 
 function permissionPrompt(request: PermissionRequest, always: boolean, risk: string | undefined): Prompt {
-  const lasting = request.kind === "edit" ? t("Allow all changes in this task") : t("Always in this project");
+  const lasting = request.kind === "edit" ? t("Allow all changes in this task") : request.kind === "page" ? t("Always this site, in this project") : t("Always in this project");
   return {
     kind: "permission", title: request.title, reason: request.reason, detail: request.detail, diff: request.kind === "edit",
-    warning: request.kind === "external" ? t("This tool belongs to another program: it gets what is shown here, and may act outside this project.") : risk ? riskText() : undefined,
+    warning: request.kind === "external" ? t("This tool belongs to another program: it gets what is shown here, and may act outside this project.") : risk ? riskText(request) : undefined,
     options: [{ value: "once", label: t("Allow") }, ...(always ? [{ value: "always", label: lasting }] : []), { value: "no", label: t("No") }],
     input: true,
   };
 }
 
-function riskText(): string {
-  return t("Look at it twice: it could affect things outside this project.");
+function riskText({ kind }: PermissionRequest): string {
+  return kind === "page"
+    ? t("This address is inside your computer or your network, and what it says goes to the model.")
+    : t("Look at it twice: it could affect things outside this project.");
 }
 
 function environmentText(check: string | undefined, autonomy: Autonomy): string {

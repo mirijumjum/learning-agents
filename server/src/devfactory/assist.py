@@ -12,7 +12,7 @@ import re
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 
-from devfactory.agents import ClientFactory, Meter, ask_agent, make_agent
+from devfactory.agents import ClientFactory, Meter, ask_agent, make_agent, parse_tier
 from devfactory.config import Settings
 from devfactory.files import AssistError, FileProtocolError
 from devfactory.tools import Call, ToolAgent, parse_tool_use
@@ -328,7 +328,7 @@ def _parse_task(settings: Settings, body: dict) -> str:
 async def ask(settings: Settings, factory: ClientFactory, body: dict, meter: Meter | None = None) -> tuple[str, int]:
     prompt = _parse_question(settings, body)
     meter = meter or Meter(settings.max_tokens_per_job)
-    answer = await ask_agent(make_agent(settings, factory, "assist_ask"), prompt, meter)
+    answer = await ask_agent(make_agent(settings, factory, "assist_ask", tier=parse_tier(body)), prompt, meter)
     return clean_text(answer), meter.used
 
 
@@ -342,7 +342,7 @@ class AskStream:
         role = "assist_agent" if agent else "assist_ask"
         self._prompt = _parse_task(settings, body) if agent else _parse_question(settings, body)
         self.meter = Meter(settings.max_tokens_per_job)
-        self._agent = ToolAgent(settings, factory, role, parse_tool_use(body, settings, acting=agent), self.meter)
+        self._agent = ToolAgent(settings, factory, role, parse_tool_use(body, settings, acting=agent), self.meter, parse_tier(body))
 
     @property
     def calls(self) -> list[Call]:
@@ -411,7 +411,7 @@ async def propose(settings: Settings, factory: ClientFactory, body: dict, meter:
     selection = parse_selection(body)
     history = parse_history(body)
     meter = meter or Meter(settings.max_tokens_per_job)
-    agent = ToolAgent(settings, factory, "assist_propose", use, meter)
+    agent = ToolAgent(settings, factory, "assist_propose", use, meter, parse_tier(body))
     prompt = propose_prompt(instruction, kind, files, selection, history, parse_guide(body), rules_of(body))
     answer = await agent.ask(prompt)
     if agent.calls:
@@ -434,7 +434,7 @@ async def review(settings: Settings, factory: ClientFactory, body: dict, meter: 
     request = parse_text(body, "request", required=False)
     files = parse_files(body, settings, required=False)
     meter = meter or Meter(settings.max_tokens_per_job)
-    agent = make_agent(settings, factory, "assist_review")
+    agent = make_agent(settings, factory, "assist_review", tier=parse_tier(body))
     result = parse_review(await ask_agent(agent, review_prompt(diff, files, request, rules_of(body)), meter))
     result.tokens = meter.used
     return result

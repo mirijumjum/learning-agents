@@ -48,7 +48,24 @@ public sealed record PersonLimit(string User, long Tokens, long Used);
 
 /// <param name="Allowance">Null without a limit, or in old servers.</param>
 /// <param name="Manager">May see what everybody uses, and change what others wrote for the team.</param>
-public sealed record WhoAmI(string User, string Auth, string Mode, IReadOnlyDictionary<string, string>? Models, bool Manager = false, Allowance? Allowance = null);
+/// <param name="Extensions">The versions of the extensions that came with the server.</param>
+public sealed record WhoAmI(
+    string User, string Auth, string Mode, IReadOnlyDictionary<string, string>? Models, bool Manager = false, Allowance? Allowance = null, Releases? Extensions = null);
+
+/// <param name="Notes">What is new, by language.</param>
+public sealed record Release(string Version, IReadOnlyDictionary<string, IReadOnlyList<string>> Notes);
+
+/// <param name="Url">Where the company has them to download; may be empty.</param>
+public sealed record Releases(Release? VisualStudio = null, string? Url = null);
+
+/// <summary>What somebody thinks of an answer: it is only counted, by kind of work (servers with "feedback").</summary>
+/// <param name="Kind">What was asked for: "ask", "agent", "review"...</param>
+/// <param name="Good">Null takes back what they said.</param>
+/// <param name="Before">What they had said until now.</param>
+public sealed record Rating(string Kind, bool? Good, bool? Before);
+
+/// <summary>How the answers to a kind of work were rated.</summary>
+public sealed record KindRatings(string Kind, int Good, int Bad);
 
 public sealed record SourceFile(string Path, string Content);
 
@@ -73,6 +90,9 @@ public abstract record ModelRequest
 
     /// <summary>What it is for, when the request does not tell: "commit", "pr" or "helper". The server counts it as that.</summary>
     public string? Activity { get; init; }
+
+    /// <summary>The model that answers, "strong" or "fast", if the developer chose one (servers with "model_choice").</summary>
+    public string? Model { get; init; }
 }
 
 /// <summary>The tools a request offers, and what was done with them so far (servers with "tools").</summary>
@@ -157,10 +177,11 @@ public sealed record PersonUsage(string User, string Last, int Messages, long To
 /// <param name="Kinds">What they were used for, the most used first.</param>
 /// <param name="Users">Each person, for the managers.</param>
 /// <param name="Allowance">One's own limit.</param>
+/// <param name="Ratings">For the managers: how the answers were rated.</param>
 /// <param name="Limit">For the managers: of whoever has none of their own (null: there is none). <paramref name="Limits"/>: of those who have.</param>
 public sealed record UsageReport(
     string From, string To, int Messages, long Tokens, IReadOnlyList<KindUsage> Kinds, IReadOnlyList<DayUsage> Days, IReadOnlyList<PersonUsage>? Users = null,
-    Allowance? Allowance = null, long? Limit = null, IReadOnlyList<PersonLimit>? Limits = null);
+    Allowance? Allowance = null, long? Limit = null, IReadOnlyList<PersonLimit>? Limits = null, IReadOnlyList<KindRatings>? Ratings = null);
 
 /// <summary>Asks for the text at the cursor (servers with "complete").</summary>
 public sealed record CompleteRequest(string Path, string Before, string After);

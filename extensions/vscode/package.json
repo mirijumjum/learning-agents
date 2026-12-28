@@ -2,7 +2,7 @@
   "name": "devfactory",
   "displayName": "%displayName%",
   "description": "%description%",
-  "version": "0.15.0",
+  "version": "0.16.0",
   "publisher": "devfactory-local",
   "private": true,
   "license": "UNLICENSED",
@@ -680,6 +680,19 @@
           "minimum": 1,
           "scope": "application",
           "description": "%config.agentMaxRounds%"
+        },
+        "devfactory.model": {
+          "type": "string",
+          "enum": [
+            "strong",
+            "fast"
+          ],
+          "default": "strong",
+          "enumDescriptions": [
+            "%config.model.strong%",
+            "%config.model.fast%"
+          ],
+          "description": "%config.model%"
         },
         "devfactory.agentMaxTokens": {
           "type": "integer",

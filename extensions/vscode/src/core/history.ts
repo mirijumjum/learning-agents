@@ -4,7 +4,7 @@ import type { Finding, Selection } from "./models";
 /** One message of the chat. Kept in the workspace, so it is still there after a reload. */
 export type Entry =
   | { id: string; time: string; role: "user"; mode: string; text: string; files: string[]; /** The repository of the files. */ root?: string; /** Written by a button ("Go on"), so it cannot be edited. */ fixed?: boolean }
-  | { id: string; time: string; role: "assistant"; kind: "answer"; text: string; streaming?: boolean; tokens?: number; /** What the model looked at in the project. */ looked?: string[] }
+  | { id: string; time: string; role: "assistant"; kind: "answer"; text: string; streaming?: boolean; tokens?: number; /** What the model looked at in the project. */ looked?: string[]; rating?: boolean }
   | {
     id: string; time: string; role: "assistant"; kind: "proposal"; summary: string;
     /** Which conversation and round: only the latest round of the current conversation has live buttons. */
@@ -12,6 +12,8 @@ export type Entry =
     files: Array<{ path: string; action: string; added: number; removed: number }>;
     looked?: string[];
     tokens?: number;
+    /** What the developer thinks of it: true is good, false is bad. */
+    rating?: boolean;
   }
   | {
     /** The agent at work: what it says, what it does and its plan. Its changes come in a proposal after it. */
@@ -20,8 +22,9 @@ export type Entry =
     live?: { command: string; output: string };
     /** The moments it can go back to, by what it had just done (see SavedRun.points). */
     points?: string[];
+    rating?: boolean;
   }
-  | { id: string; time: string; role: "assistant"; kind: "review"; source: string; summary: string; findings: Finding[]; root: string; tokens?: number; /** The findings whose fix was asked for. */ asked?: number[] }
+  | { id: string; time: string; role: "assistant"; kind: "review"; source: string; summary: string; findings: Finding[]; root: string; tokens?: number; /** The findings whose fix was asked for. */ asked?: number[]; rating?: boolean }
   | { id: string; time: string; role: "assistant"; kind: "job"; job: string; prompt: string; /** How it was the last time it was looked at. */ status?: string }
   | { id: string; time: string; role: "assistant"; kind: "check"; command: string; exitCode: number; output: string; /** Still running. */ streaming?: boolean }
   | { id: string; time: string; role: "assistant"; kind: "error" | "note"; text: string };

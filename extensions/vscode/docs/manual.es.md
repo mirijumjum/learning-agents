@@ -1,6 +1,6 @@
 # Manual de usuario de Patogramer para VS Code
 
-*Versión 0.15.0 · [English version](manual.en.md)*
+*Versión 0.16.0 · [English version](manual.en.md)*
 
 Patogramer es un asistente de programación dentro de VS Code. Le preguntas por tu código o le pides un
 cambio, y él te propone las modificaciones **dentro del propio archivo**, en colores, para que te quedes con
@@ -119,8 +119,17 @@ En el chat:
     [sección 5](#5-qué-se-envía-con-tu-mensaje)).
   - Los **botones rápidos** (Tests, Corregir, Refactorizar y Documentar) y **Pasar al agente**.
   - Debajo, el desplegable de **modo** y el botón de enviar (■ para cancelar mientras trabaja).
+  - **Potente** o **Rápido**, si tu servidor tiene dos modelos: el potente para trabajo difícil y el rápido para preguntas y
+    cambios sencillos. También lo usa el agente.
+
   - En los modos que cambian código, al lado del modo: **HITL · Human in the loop** o **Auto** (ver
     [sección 7](#7-human-in-the-loop-auto-o-solo-el-diff)).
+
+**👍 y 👎** debajo de una respuesta dicen si ha servido; pulsa el mismo otra vez para quitarlo. Solo se cuenta el tipo de
+tarea (Preguntar, Corregir, Agente…): ni tu nombre, ni tu pregunta, ni tu código. Los gestores ven qué tipos fallan más.
+
+**Una versión nueva.** Cuando el servidor trae un Patogramer más nuevo que el tuyo, un aviso arriba dice qué hay de nuevo, con
+**Descargar** si tu empresa ha dicho de dónde. **Ahora no** lo esconde hasta la versión siguiente.
 
 El menú **…** de la cabecera del panel tiene además: Exportar la conversación, Conectar con el servidor,
 Comprobar el proyecto, Escribir el mensaje de commit, Escribir la descripción de la pull request, Normas y
@@ -173,6 +182,8 @@ Pulsa una tarea para ver su plan, lo que ha hecho y los archivos cambiados.
 
 - **Empezar una**: escríbela abajo. Encima de la caja eliges cómo trabaja: si pide permiso, si enseña primero el plan, si se
   revisa y cuántos tokens puede gastar.
+- **Partir de una tarea ya preparada**: subir los tests de un archivo, actualizar una dependencia, arreglar los avisos, buscar un
+  fallo… Se escribe en la caja para que completes lo que va entre [corchetes]; no se envía nada hasta que tú lo envíes.
 - **Dejar varias**: escribe otra mientras trabaja y espera en la **cola**. Se hacen de una en una; con `devfactory.agentsAtOnce`,
   hasta cuatro a la vez. Si cierras VS Code, las que esperaban no empiezan solas: pulsa **Empezar las que esperan**.
 - **Pasarle lo del chat**: **Pasar al agente** le da lo que tengas escrito, o lo que habéis hablado, y el chat.
@@ -198,6 +209,7 @@ Encima de la caja eliges cuánto te pregunta:
 | Lanzar un comando o los tests | Enseña el comando exacto: **Permitir**, **Siempre en este proyecto** o **No** | Lo hace |
 | Comandos peligrosos (publicar, `git push`, borrar fuera de la copia, descargar, administrador…) | Avisa, y pregunta todas las veces | Los rechaza |
 | Usar una herramienta externa (MCP) | Avisa y enseña lo que se envía: **Permitir**, **Siempre en este proyecto** o **No** | Lo hace |
+| Leer una página web | Enseña la dirección: **Permitir**, **Siempre este sitio, en este proyecto** o **No** | Solo los sitios que permitiste para siempre |
 | Recordar algo del proyecto | Pregunta | Lo hace |
 | El resultado final | Lo revisas en el archivo, en colores | Se escribe en tus archivos si la comprobación pasa o no hay ninguna |
 
@@ -241,6 +253,9 @@ archivos, antes te propone deshacerlo. Se puede durante 14 días.
 
 - **Renombrar** con VS Code en todos los sitios donde se usa algo, si tienes la extensión de ese lenguaje.
 - **Ver los errores** que marca VS Code en lo que ha cambiado.
+- **Leer páginas web**, como la documentación de una librería, siempre con tu permiso. Las lee tu PC, sin tus contraseñas ni
+  cookies, y solo su texto, que va al modelo. Si la dirección es de tu ordenador o de tu red, te avisa y pregunta todas las veces.
+  Pega un enlace en la tarea y te pedirá leerlo.
 - **Preguntar a ayudantes**: hasta cuatro búsquedas a la vez, que solo leen.
 - **Recordar**: apunta datos del proyecto («aquí los tests usan xUnit») en `.patogramer/notes.md`, que va con todos tus
   mensajes, en todos los modos. Ábrelo y corrígelo con **Patogramer: Abrir las notas del proyecto**.
@@ -614,6 +629,7 @@ Puedes cambiarlos en **Archivo → Preferencias → Métodos abreviados de tecla
 |---|---|---|
 | `devfactory.serverUrl` | `http://localhost:8080` | Dirección del servidor de DevFactory |
 | `devfactory.demoMode` | `false` | Modo demo, sin servidor ni modelo |
+| `devfactory.model` | `strong` | Qué modelo responde, si el servidor tiene dos: `strong` (el potente) o `fast` (el rápido) |
 | `devfactory.proposalMode` | `review` | `review` (revisar en el archivo), `auto` (escribir al momento) o `diff` (solo listar) |
 | `devfactory.language` | `auto` | Idioma del panel: `auto`, `en` o `es` |
 | `devfactory.rememberSignIn` | `true` | Recordar la sesión entre reinicios (cifrada) |
@@ -687,11 +703,12 @@ animaciones* en desactivado (o *reducir movimiento* en tu sistema), el panel no 
 
 - En tu PC **no hay credenciales de los modelos**: solo tu sesión, cifrada en el almacén seguro del sistema.
 - Lo que envías va a **tu servidor de DevFactory** y de ahí a su modelo (el de Palantir o uno local). No se envía nada a otros
-  servicios.
+  servicios, salvo las páginas web y herramientas MCP que permitas al agente.
 - Los archivos que pueden tener secretos (`.env*`, `*secret*`, claves, certificados,
   `appsettings.<entorno>.json`) **no se envían sin tu confirmación**.
 - El servidor apunta **cuántos tokens gastas y en qué tipo de tarea**, con tu correo; lo ven los gestores. No guarda lo que
   preguntas ni tu código.
+- Tus **👍 y 👎** se suman por tipo de tarea, sin tu nombre.
 - **Leer el repositorio entero** envía todo su código a ese servidor y a su modelo, menos los archivos con posibles
   secretos. Se reconocen por el nombre, y las claves privadas también por el contenido; una contraseña escrita
   dentro del código sí se enviaría.
@@ -700,6 +717,8 @@ animaciones* en desactivado (o *reducir movimiento* en tu sistema), el panel no 
 - El **Agente** ejecuta comandos en tu PC, con tu usuario. Con *Pedir permiso* no lanza ninguno sin tu sí. Con *Sin
   preguntar* rechaza los que parecen peligrosos, pero no puede reconocerlos todos. Trabaja en una copia que se borra al
   terminar.
+- El agente puede **leer una página web** si se lo permites: ese sitio recibe la dirección pedida, y nada más tuyo se envía a
+  propósito. Mira la dirección antes de permitirla: podría llevar algo dentro.
 - Los cambios en archivos sensibles (CI, configuración, dependencias, `.vscode/`) nunca se aceptan por ti,
   tampoco en *Auto*.
 - Nunca se escribe fuera del repositorio, dentro de `.git` ni a través de enlaces simbólicos.

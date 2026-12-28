@@ -84,6 +84,9 @@ public sealed class Entry
     /// <summary>Of a review: the findings whose fix was asked for.</summary>
     public IReadOnlyList<int>? Asked { get; set; }
 
+    /// <summary>Whether the developer said the answer was good; null if they said nothing.</summary>
+    public bool? Rating { get; set; }
+
     [JsonIgnore]
     public bool IsUser => Role == "user";
 

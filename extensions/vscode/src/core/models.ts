@@ -40,6 +40,16 @@ export interface Allowance {
   used: number;
 }
 
+/** The versions of the extensions that came with the server, and what is new in them by language. */
+export interface Releases {
+  vscode?: { version: string; notes: Record<string, string[]> };
+  /** Where the company has them to download; may be empty. */
+  url?: string;
+}
+
+/** The models of a server with "model_choice": the powerful one and the quick one. */
+export type ModelTier = "strong" | "fast";
+
 export interface WhoAmI {
   user: string;
   /** Not there without a limit, or in old servers. */
@@ -49,6 +59,7 @@ export interface WhoAmI {
   auth: string;
   mode: string;
   models: Record<string, string>;
+  extensions?: Releases;
 }
 
 export interface SourceFile {
@@ -98,6 +109,18 @@ export interface About {
   project?: string;
   /** What it is for, when the request does not tell: "commit", "pr" or "helper". The server counts it as that. */
   activity?: string;
+  /** The model that answers, if the developer chose one (servers with "model_choice"). */
+  model?: ModelTier;
+}
+
+/** What somebody thinks of an answer: it is only counted, by kind of work (servers with "feedback"). */
+export interface Rating {
+  /** What was asked for: "ask", "agent", "review"... */
+  kind: string;
+  /** Null takes back what they said. */
+  good: boolean | null;
+  /** What they had said until now. */
+  before: boolean | null;
 }
 
 export interface AskRequest extends ToolUse, About {
@@ -212,6 +235,8 @@ export interface UsageReport extends Usage {
   /** The limit of whoever has none of their own (null: none), and of those who have (0: no limit). For the managers. */
   limit?: number | null;
   limits?: Array<{ user: string } & Allowance>;
+  /** How the answers were rated, by kind of work. For the managers. */
+  ratings?: Array<{ kind: string; good: number; bad: number }>;
   /** Each person, for the managers. */
   users?: Array<Usage & { user: string; last: string }>;
 }

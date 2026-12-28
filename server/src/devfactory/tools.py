@@ -23,7 +23,7 @@ from dataclasses import dataclass, field
 
 from agent_framework import AgentResponse, Content, FunctionTool, Message
 
-from devfactory.agents import ClientFactory, Meter, make_agent, run_agent, stream_agent
+from devfactory.agents import TIERS, ClientFactory, Meter, make_agent, run_agent, stream_agent
 from devfactory.config import Settings
 from devfactory.errors import causes_of
 from devfactory.files import AssistError
@@ -146,6 +146,14 @@ ACTING = {tool.name: tool for tool in (
         minutes=_number("Longest time it may take. 5 if left out, 15 at most."),
     ),
     _tool(
+        "read_page",
+        "Read a web page, such as the documentation of a library. Gives its text, with its links. The developer has to allow it.",
+        required=("url", "reason"),
+        url=_text("The complete address, with https://."),
+        reason=_text("Why it is needed, in a few words, in the language of the task: the developer reads it."),
+        part=_number("A long page comes in parts: which one, from 1."),
+    ),
+    _tool(
         "update_plan",
         "Show the developer the steps of the task and how far you are. Send the whole list every time.",
         required=("steps",),
@@ -231,6 +239,8 @@ def parse_tool_use(body: dict, settings: Settings, *, acting: bool = False) -> T
     if not isinstance(names, list) or not all(isinstance(name, str) for name in names):
         raise AssistError("'tools' must be a list of names.")
     catalog = READING | ACTING if acting else READING
+    if not settings.web_pages:
+        catalog = {name: tool for name, tool in catalog.items() if name != "read_page"}
     known = tuple(tool for name, tool in catalog.items() if name in names) if settings.tools else ()
     if acting and known:
         known += _parse_external(body.get("external", []))
@@ -310,12 +320,12 @@ class ToolAgent:
 
     _refused: set[tuple[str, ...]] = set()  # the models that do not take tools, found out by asking
 
-    def __init__(self, settings: Settings, factory: ClientFactory, role: str, use: ToolUse, meter: Meter) -> None:
+    def __init__(self, settings: Settings, factory: ClientFactory, role: str, use: ToolUse, meter: Meter, tier: str | None = None) -> None:
         self.meter = meter
         self.calls: list[Call] = []  # what it asked for, once it has answered
-        self._make = lambda tools: make_agent(settings, factory, role, tools, use.last)
+        self._make = lambda tools: make_agent(settings, factory, role, tools, use.last, tier=tier)
         self._needs_tools = role == "assist_agent"
-        self._model = (settings.mode, settings.local.url, settings.palantir.url, settings.models.strong)
+        self._model = (settings.mode, settings.local.url, settings.palantir.url, getattr(settings.models, tier or TIERS[role]))
         refused = self._model in self._refused
         if self._needs_tools and (refused or not use.tools):
             raise AssistError(NO_AGENT)

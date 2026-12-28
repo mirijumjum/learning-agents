@@ -19,6 +19,9 @@ public sealed class Connection(Controller host)
 
     public bool Streams => Info?.Can("ask_stream") == true;
 
+    /// <summary>The server has two models, and the developer says which.</summary>
+    public bool ChoosesModel => Info?.Can("model_choice") == true;
+
     /// <summary>Makes the clients; the tests give their own.</summary>
     public Func<ClientSettings, TokenProvider, IDevFactoryApi> Create { get; set; } =
         (settings, tokens) => settings.DemoMode ? new DemoClient() : new ServerClient(settings.ServerUrl, tokens);
@@ -52,6 +55,10 @@ public sealed class Connection(Controller host)
             if (mine != attempt)
             {
                 return Client is not null; // the settings changed while waiting: another attempt is on its way
+            }
+            if (client is ServerClient real)
+            {
+                real.ChosenModel = () => ChoosesModel && host.Settings.Model == "fast" ? "fast" : null; // the other is the usual one
             }
             Client = client;
             Info = info;

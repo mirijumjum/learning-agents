@@ -39,6 +39,9 @@ const ACTIONS: Record<string, (c: Controller, m: PanelMessage) => unknown> = {
   toggleCompletions: (c) => c.toggleCompletions(),
   setting: (c, m) => c.setSetting(text(m.name), m.value),
 
+  downloadUpdate: (c) => c.downloadUpdate(),
+  dismissUpdate: (c) => c.dismissUpdate(),
+
   // The message box
   mode: (c, m) => c.setMode(text(m.mode) as ModeId),
   send: (c, m) => c.run(text(m.text)),
@@ -96,6 +99,7 @@ const ACTIONS: Record<string, (c: Controller, m: PanelMessage) => unknown> = {
       c.notify();
     }
   },
+  rate: (c, m) => c.rate(text(m.id), Boolean(m.good)),
   runCheck: (c) => c.runCheck(),
   fixCheck: (c, m) => c.fixCheck(text(m.id)),
   learnProject: (c) => c.learnProject(),

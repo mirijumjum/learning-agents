@@ -253,6 +253,16 @@
       button(t("Save the API token…"), () => post("setApiToken"), { class: "small" }));
   }
 
+  /** A newer version of the extension came with the server. */
+  function updateNotice(update) {
+    return el("aside", { class: "update", "aria-label": t("New version") },
+      el("details", {}, el("summary", {}, t("There is a new version of Patogramer: {0}", update.version)),
+        el("ul", {}, update.notes.map((note) => el("li", {}, note)))),
+      el("div", { class: "row" },
+        update.url ? button(t("Download"), () => post("downloadUpdate"), { class: "small" }) : el("span", { class: "hint" }, t("Ask for it to whoever takes care of Patogramer in your company.")),
+        button(t("Not now"), () => post("dismissUpdate"), { class: "secondary small" })));
+  }
+
   const compact = (n) => numbers(n, { notation: "compact", maximumFractionDigits: 1 });
   const numbers = (n, options) => new Intl.NumberFormat(state.language || "en", options).format(n);
   /** "1,234 tokens", or nothing when none were used (the demo, an old server). */
@@ -449,6 +459,13 @@
       el("ul", {}, e.looked.map((what) => el("li", {}, what))));
   }
 
+  /** Whether it was any good. Pressing the same one again takes it back. */
+  function rating(e) {
+    if (!state.rates || e.streaming) return null;
+    const thumb = (good, icon, label) => button(icon, () => post("rate", { id: e.id, good }), { class: `thumb ${e.rating === good ? "on" : ""}`, title: `${label}. ${t("Only the kind of work is counted: not your name, nor what you asked")}`, "aria-label": label, "aria-pressed": e.rating === good ? "true" : "false" });
+    return el("span", { class: "rating", role: "group", "aria-label": t("Was it any good?") }, thumb(true, "👍", t("It was good")), thumb(false, "👎", t("It was not good")));
+  }
+
   function answerEntry(s, e) {
     if (e.streaming) {
       return assistant(e, lookedAt(e), e.text ? markdown(e.text, e) : null, el("span", { class: "typing", role: "status", "aria-label": t("Writing…") }, el("i"), el("i"), el("i")),
@@ -457,6 +474,7 @@
     return assistant(e, lookedAt(e), markdown(e.text, e), el("div", { class: "row end" },
       e.doable ? button(t("Do it in the file"), () => post("doIt", { id: e.id }), { class: "secondary small", disabled: Boolean(s.busy), title: t("Propose in the file the change this answer describes") }) : null,
       e.doable ? el("span", { class: "grow" }) : null,
+      rating(e),
       link(t("Copy"), () => post("copy", { id: e.id }))));
   }
 
@@ -481,7 +499,7 @@
   const agentFoot = (e) => (e.streaming
     ? el("div", { class: "row" }, el("span", { class: "typing", role: "status", "aria-label": t("Working…") }, el("i"), el("i"), el("i")), el("span", { class: "grow" }),
       button(t("Stop"), () => post("cancel"), { class: "secondary small", title: t("Stop the agent. What it has done so far is shown for you to decide.") }))
-    : e.text ? el("div", { class: "row end" }, link(t("Copy"), () => post("copy", { id: e.id }))) : null);
+    : e.text ? el("div", { class: "row end" }, rating(e), link(t("Copy"), () => post("copy", { id: e.id }))) : null);
 
   /** The end of what a command is writing, scrolled to its last line. */
   function liveOutput(output) {
@@ -555,7 +573,7 @@
         button(t("Run again"), () => post("runCheck"), { class: "secondary small", disabled: Boolean(s.busy) })));
   }
 
-  const proposalEntry = (s, e) => assistant(e, el("div", { class: "title" }, t("Proposal")), lookedAt(e), e.summary ? markdown(e.summary, e) : null, ...proposedFiles(s, e));
+  const proposalEntry = (s, e) => assistant(e, el("div", { class: "title" }, t("Proposal")), lookedAt(e), e.summary ? markdown(e.summary, e) : null, ...proposedFiles(s, e), state.rates ? el("div", { class: "row end" }, rating(e)) : null);
 
   /** The files of a proposal, with what can still be decided. */
   function proposedFiles(s, e) {
@@ -634,6 +652,7 @@
             ? el("span", { class: "muted" }, t("fix asked for"), " ", link(t("Ask again"), () => post("fixFindings", { id: e.id, index: f.index })))
             : button(t("Fix it"), () => post("fixFindings", { id: e.id, index: f.index }), { class: "secondary small", disabled: Boolean(s.busy), title: t("Ask for a change that fixes this") })))))
         : el("p", { class: "muted" }, t("No findings.")),
+      state.rates ? el("div", { class: "row end" }, rating(e)) : null,
       left > 1 ? el("div", { class: "row" }, button(t("Fix all ({0})", left), () => post("fixFindings", { id: e.id }), { disabled: Boolean(s.busy), title: t("Ask for one change that fixes them all") })) : null);
   }
 
@@ -670,9 +689,9 @@
   /** What a message shows besides itself, to know when to draw it again. */
   function around(s, e) {
     if (e.role === "user") return [openClips.has(e.id), Boolean(s.busy), Boolean(editing && editing.id === e.id)];
-    if (e.kind === "proposal") return e.live ? [s.proposal, Boolean(s.busy), s.check] : [];
+    if (e.kind === "proposal") return e.live ? [s.rates, s.proposal, Boolean(s.busy), s.check] : [s.rates];
     if (e.kind === "job") return e.live ? [s.job] : [];
-    return [Boolean(s.busy)];
+    return [Boolean(s.busy), s.rates];
   }
 
   const chatBox = el("main", { id: "chat", class: "chat", "aria-live": "polite" });
@@ -729,17 +748,46 @@
     }
   }
 
+  /** Tasks to start from. In brackets, what the developer has to write. */
+  function templates(s) {
+    const file = s.context.active && s.context.active.path;
+    return [
+      file ? [t("Raise the test coverage of this file"), t("Raise the test coverage of {0}. Look at which cases have no test, above all errors and limits, and write them as the project's other tests are written. Do not change the code itself: if you find a bug, tell me.", file)] : null,
+      [t("Update a dependency"), t("Update the dependency [name] to its latest stable version. Read its notes on what changed, adapt the code that uses it and check that everything still works.")],
+      [t("Fix the warnings"), t("Fix the compiler and linter warnings of the project, without silencing them and without changing what the code does. If there are too many, start with the most serious ones and tell me which are left.")],
+      [t("Make the failing tests pass"), t("Run the project's tests and fix those that fail. Find the cause of each one: do not delete or weaken any test.")],
+      [t("Find a bug"), t("This happens: [what happens and what should happen]. Find the cause, write a test that reproduces it and fix it.")],
+      [t("Remove what is not used"), t("Look for code, files and dependencies of the project that nothing uses, and remove those you are sure of. List the doubtful ones for me without touching them.")],
+      [t("Apply a guide from the web"), t("Read [address of the page] and apply what it says to this project.")],
+    ].filter(Boolean);
+  }
+
+  /** Writes a template in the box, with what is missing selected: nothing is sent yet. */
+  function useTemplate(text) {
+    if (state.mode !== "agent") post("mode", { mode: "agent" });
+    setDraft(text);
+    textarea.focus();
+    const missing = /\[[^\]]+\]/.exec(text);
+    if (missing) textarea.setSelectionRange(missing.index, missing.index + missing[0].length);
+  }
+
+  const templateButtons = (s) => el("div", { class: "starters templates" }, templates(s).map(([label, text]) => el("button", { type: "button", class: "starter mode-agent", title: text, onclick: () => useTemplate(text) }, el("strong", {}, label))));
+
   function taskList(s) {
     const tasks = s.agentTasks;
     return [
-      tasks.length ? null : keep("no tasks", s.connection.connected, () => el("div", { class: "welcome" }, duck("big"),
+      tasks.length ? null : keep("no tasks", [s.connection.connected, s.context.active && s.context.active.path], () => el("div", { class: "welcome" }, duck("big"),
         el("h2", {}, t("What shall I take care of?")),
         el("p", { class: "hint" }, t("Describe a whole task below. The agent works in a separate copy of your project: it looks for what it needs, changes files, runs the tests and fixes what fails. At the end you decide what stays.")),
         el("p", { class: "hint" }, t("You can leave several: they are done in order, and you go on with your work meanwhile.")),
+        el("h3", {}, t("Or start from one of these")),
+        templateButtons(s),
         s.connection.connected ? null : el("p", { class: "hint" }, t("Without a server, try demo mode.")))),
       tasks.length ? keep("tasks", tasks, () => el("section", { class: "tasks" }, el("h2", {}, t("Tasks")),
         tasks.some((task) => task.paused) ? el("div", { class: "row" }, button(t("Start those that wait"), () => post("startQueue"), { class: "small" })) : null,
         el("ul", { class: "task-list" }, tasks.map(taskRow)))) : null,
+      tasks.length ? keep("templates", [s.context.active && s.context.active.path], () => el("details", { class: "ideas", open: outputs.get("templates") || false, ontoggle: (event) => outputs.set("templates", event.target.open) },
+        el("summary", {}, t("Ready-made tasks")), templateButtons(s))) : null,
       s.jobs ? keep("jobs", s.jobs, () => el("section", { class: "tasks" }, el("h2", {}, t("My tasks on the server")),
         s.jobs.length ? el("ul", { class: "jobs" }, s.jobs.map((j) => el("li", {},
           link((j.prompt || j.id).slice(0, 80), () => post("followJob", { id: j.id, prompt: j.prompt || "" })),
@@ -782,7 +830,7 @@
       drawn(s, round[0]),
       agent.plan.length ? keep("part plan", agent.plan, () => part("plan", agent.plan.some((step) => step.status !== "pending") ? t("Plan ({0} of {1})", done, agent.plan.length) : t("Plan"), "", planList(agent))) : null,
       s.prompt ? prompted(s) : null,
-      keep("part work", [{ ...agent, plan: 0, points: 0 }], () => part("work", agent.streaming ? t("What it is doing") : t("What it did"), agent.streaming ? "working" : "",
+      keep("part work", [{ ...agent, plan: 0, points: 0 }, s.rates], () => part("work", agent.streaming ? t("What it is doing") : t("What it did"), agent.streaming ? "working" : "",
         agentLog(agent), liveCommand(agent), agent.text ? markdown(agent.text, agent) : null, agentFoot(agent))),
       proposal ? keep("part files", [proposal, around(s, proposal)], () => el("div", { "data-id": proposal.id }, part("files", t("Changed files ({0})", (proposal.live && s.proposal ? s.proposal.changes : proposal.files).length), "",
         proposal.summary ? markdown(proposal.summary, proposal) : null, ...proposedFiles(s, proposal)))) : null,
@@ -911,13 +959,13 @@
       suggesting ? keep("mentions", [mention.items, mention.index], mentionList) : null,
       textarea,
       sends ? keep("meter", [s.context.size, s.related], () => sizeMeter(s) || el("span", { hidden: true })) : null,
-      keep("bar", [s.modes, s.mode, s.tab, s.listing, s.proposalMode, Boolean(s.busy), refining], () => bar(s, refining)),
+      keep("bar", [s.modes, s.mode, s.tab, s.listing, s.proposalMode, s.model, Boolean(s.busy), refining], () => bar(s, refining)),
     ]);
     place(footer, [
       s.error ? keep("error", s.error, () => el("p", { class: "error", role: "alert" }, s.error)) : null,
       keep("status", s.status, () => el("p", { class: "status", role: "status", "aria-live": "polite" }, s.status || "")),
       s.tab === "agent"
-        ? s.mode === "agent" ? keep("agent settings", [s.agentPermissions, s.agentPlan, s.agentReview, s.agentMaxTokens, Boolean(s.busy)], () => agentSettings(s)) : null
+        ? s.mode === "agent" ? keep("agent settings", [s.agentPermissions, s.agentPlan, s.agentReview, s.agentMaxTokens, s.model, Boolean(s.busy)], () => agentSettings(s)) : null
         : keep("quick", [s.modes, Boolean(s.context.active || s.context.files.length), Boolean(s.history.length), Boolean(s.busy)], () => quickButtons(s)),
       box,
     ]);
@@ -1016,6 +1064,7 @@
     const limits = [...new Set([250_000, 500_000, 1_000_000, 2_000_000, 5_000_000, 10_000_000, s.agentMaxTokens])].sort((a, b) => a - b);
     return el("div", { class: "agent-settings", role: "group", "aria-label": t("How the agent works") },
       permissionChoice(s),
+      modelChoice(s),
       s.agentPlan.available && s.agentPermissions === "ask" ? toggle(s.agentPlan.on, t("plan first"), s.agentPlan.on ? t("The agent shows you its plan and waits for your yes before it changes anything (click to let it start at once)") : t("The agent starts at once (click to see its plan first)"), () => post("agentPlan", { value: !s.agentPlan.on })) : null,
       toggle(s.agentReview, t("reviews itself"), s.agentReview ? t("Before it finishes, it reviews its own changes and fixes what it finds: it uses more tokens (click to skip it)") : t("It finishes without reviewing its changes (click to make it review them)"), () => post("setting", { name: "agentReview", value: !s.agentReview })),
       el("select", { "aria-label": t("Tokens a task may use"), title: t("Tokens a task may use"), onchange: (e) => post("setting", { name: "agentMaxTokens", value: Number(e.target.value) }) },
@@ -1029,7 +1078,7 @@
     const label = s.tab === "agent" ? t("Where it works") : t("Mode");
     const select = s.tab === "agent" && !s.listing ? null : el("select", { class: `mode-select mode-${s.mode}`, "aria-label": label, title: label, onchange: (e) => post("mode", { mode: e.target.value }), disabled: Boolean(s.busy) },
       choices.map((m) => el("option", { value: m.id, selected: m.id === s.mode }, names[m.id] || m.label)));
-    const actions = el("div", { class: "bar" }, select, CHANGE_MODES.includes(s.mode) ? acceptChoice(s) : null, el("span", { class: "grow" }));
+    const actions = el("div", { class: "bar" }, select, CHANGE_MODES.includes(s.mode) ? acceptChoice(s) : null, s.tab === "agent" ? null : modelChoice(s), el("span", { class: "grow" }));
     if (s.mode === "job") actions.append(button(t("My tasks"), () => post("listJobs"), { class: "secondary small" }));
     actions.append(s.busy
       ? button("■", () => post("cancel"), { class: "send", title: t("Cancel"), "aria-label": t("Cancel") })
@@ -1154,6 +1203,20 @@
     s.proposalMode === "diff" ? option("diff", t("Only the diff")) : null);
   }
 
+  /** Which model answers, if the server has two. */
+  function modelChoice(s) {
+    if (!s.model.available) return null;
+    const names = s.connection.mode === "local" ? s.model.names : {}; // Palantir's are long identifiers
+    const titles = {
+      strong: [t("The powerful model: for difficult work. It takes longer"), names.strong],
+      fast: [t("The fast model: for simple questions and changes"), names.fast],
+    };
+    const title = (id) => titles[id].filter(Boolean).join(" · ");
+    return el("select", { class: "model-choice", "aria-label": t("Model that answers"), title: title(s.model.chosen), onchange: (e) => post("setting", { name: "model", value: e.target.value }) },
+      el("option", { value: "strong", selected: s.model.chosen !== "fast", title: title("strong") }, t("Powerful")),
+      el("option", { value: "fast", selected: s.model.chosen === "fast", title: title("fast") }, t("Fast")));
+  }
+
   /** Whether the agent asks before each thing, or works on its own. */
   function permissionChoice(s) {
     const titles = {
@@ -1267,6 +1330,7 @@
       report ? keep("usage report", [report, s.modes, p.limits], () => el("div", {},
         el("p", { class: "total" }, el("strong", {}, tokensOf(report.tokens) || t("{0} tokens", 0)), " · ", t("{0} message(s)", numbers(report.messages))),
         report.kinds.length ? kindBars(s, report) : el("p", { class: "muted" }, t("Nothing was used in these days.")),
+        report.ratings ? ratingBars(s, report.ratings) : null,
         report.users && report.users.length ? el("section", {},
           el("div", { class: "row" }, el("h4", {}, t("Each person ({0})", report.users.length)), el("span", { class: "grow" }), button(t("Save as CSV"), () => post("saveUsage"), { class: "secondary small" })),
           el("ul", { class: "findings" }, report.users.map((u) => el("li", {}, el("details", {},
@@ -1323,6 +1387,14 @@
     el("span", { class: "track", "aria-hidden": "true" }, el("span", { class: "fill", style: `width:${usage.tokens ? Math.round((100 * k.tokens) / usage.tokens) : 0}%` })),
     el("span", { class: "counts", title: t("{0} message(s)", numbers(k.messages)) }, `${share(k.tokens, usage.tokens)} · ${tokensOf(k.tokens) || t("{0} tokens", 0)}`))));
 
+  /** How the answers were rated, the kinds of work with the most bad ones first. */
+  const ratingBars = (s, ratings) => el("section", {}, el("h4", {}, t("What people think of the answers")),
+    ratings.length ? el("ul", { class: "kinds ratings" }, ratings.map((r) => el("li", { class: `mode-${r.kind}` },
+      el("span", { class: "label" }, modeName(s, r.kind)),
+      el("span", { class: "track", "aria-hidden": "true" }, el("span", { class: "fill", style: `width:${Math.round((100 * r.good) / (r.good + r.bad))}%` })),
+      el("span", { class: "counts" }, t("{0} good · {1} bad", numbers(r.good), numbers(r.bad)))))) : el("p", { class: "muted" }, t("Nobody has rated any in these days.")),
+    el("p", { class: "hint" }, t("Counted by kind of work, without names, questions or code.")));
+
   function grow(box) {
     box.style.height = "auto";
     box.style.height = `${Math.min(box.scrollHeight, 220)}px`;
@@ -1344,6 +1416,7 @@
     shown = new Set();
     place(app, [
       keep("connection", state.connection, () => connection(state)),
+      state.update ? keep("update", state.update, () => updateNotice(state.update)) : null,
       keep("tabs", [state.tab, Boolean(state.page), state.agentTasks.map((task) => task.state), state.pages, state.completions, menuOpen], () => tabs(state)),
       menuOpen ? keep("menu", [state.pages, state.connection.manager, state.completions], () => menu(state)) : null,
       state.page || state.listing ? null : keep("thread", [state.thread, state.tab, Boolean(state.history.length), Boolean(state.busy)], () => threadBar(state)),

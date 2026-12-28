@@ -1,7 +1,7 @@
 import { withoutContext } from "./context";
 import { t } from "./i18n";
 import {
-  AgentRequest, AskRequest, AskResponse, CompleteRequest, Completion, GuidePart, GuideRequest, Job, JobRequest, JobSummary, KINDS, Proposal, ProposeRequest, Review, ReviewRequest, ServerInfo, TeamItem, ToolStep, UsageReport, WhoAmI,
+  AgentRequest, AskRequest, AskResponse, CompleteRequest, Completion, GuidePart, GuideRequest, Job, JobRequest, JobSummary, KINDS, Proposal, ProposeRequest, Rating, Review, ReviewRequest, ServerInfo, TeamItem, ToolStep, UsageReport, WhoAmI,
 } from "./models";
 import { CancelledError, DevFactoryApi } from "./serverClient";
 import { COMMITS_FILE, COMMIT_PROMPT, DIFF_FILE, PR_PROMPT, demoCommitMessage, demoPrDescription } from "./gitText";
@@ -177,6 +177,7 @@ export class DemoClient implements DevFactoryApi {
   private items: TeamItem[] | undefined;
   /** The tokens a month of each person; "" is everybody's. */
   private readonly limits = new Map<string, number>([["", 2_000_000], ["ana@example.com", 5_000_000]]);
+  private readonly ratings = new Map([["agent", { good: 14, bad: 5 }], ["fix", { good: 9, bad: 4 }], ["ask", { good: 31, bad: 2 }]]);
 
   constructor(
     private readonly delayMs = 600,
@@ -184,7 +185,7 @@ export class DemoClient implements DevFactoryApi {
   ) {}
 
   async info(): Promise<ServerInfo> {
-    return { name: "DevFactory", version: "demo", mode: "demo", auth: "demo", enabled: true, kinds: [...KINDS], languages: ["en"], features: ["ask_stream", "project_guide", "tools", "agent", "agent_plan", "usage", "limits", "team", "complete"], mcp_allowed: ["*"] };
+    return { name: "DevFactory", version: "demo", mode: "demo", auth: "demo", enabled: true, kinds: [...KINDS], languages: ["en"], features: ["ask_stream", "project_guide", "tools", "agent", "agent_plan", "usage", "limits", "team", "complete", "model_choice", "feedback"], mcp_allowed: ["*"] };
   }
 
   async whoami(): Promise<WhoAmI> {
@@ -243,8 +244,10 @@ export class DemoClient implements DevFactoryApi {
     const change = file && content !== undefined
       ? { path: file.path, content }
       : { path: "patogramer-demo.md", content: `# ${DEMO_MARKER}\n\n${t("example proposal, no model was used")}\n` };
+    const page = request.tools?.includes("read_page") ? /https?:\/\/[^\s<>")]+/.exec(withoutContext(request.question))?.[0].replace(/[.,;:]+$/, "") : undefined;
     const script: Array<Array<[string, Record<string, unknown>]>> = [
       [["update_plan", plan(0)], ["list_files", {}]],
+      ...(page ? [[["read_page", { url: page, reason: t("The task links to it") }]] as Array<[string, Record<string, unknown>]>] : []),
       [["update_plan", plan(1)], ["write_file", change]],
       [["update_plan", plan(2)], ["run_command", { command: "git status --short", reason: t("To see what changed") }]],
       [["update_plan", plan(3)]],
@@ -300,6 +303,13 @@ export class DemoClient implements DevFactoryApi {
     return { text: comment && before.trim() ? `${/\s$/.test(before) ? "" : " "}${comment.start} ${DEMO_MARKER}${comment.end ? ` ${comment.end}` : ""}` : "", tokens: 0 };
   }
 
+  async rate({ kind, good, before }: Rating): Promise<void> {
+    const count = this.ratings.get(kind) ?? { good: 0, bad: 0 };
+    count.good += Number(good === true) - Number(before === true);
+    count.bad += Number(good === false) - Number(before === false);
+    this.ratings.set(kind, count);
+  }
+
   async setLimit(user: string | undefined, tokens: number | null): Promise<void> {
     if (tokens === null) {
       this.limits.delete(user ?? "");
@@ -332,6 +342,7 @@ export class DemoClient implements DevFactoryApi {
     }
     return {
       from, to, users,
+      ratings: [...this.ratings].map(([kind, count]) => ({ kind, ...count })).filter((r) => r.good || r.bad).sort((a, b) => b.bad - a.bad),
       limit: this.limits.get("") ?? null,
       limits: [...this.limits].filter(([user]) => user).map(([user, tokens]) => ({ user, tokens, used: users.find((u) => u.user === user)?.tokens ?? 0 })),
       kinds: [...kinds.values()].sort((a, b) => b.tokens - a.tokens),

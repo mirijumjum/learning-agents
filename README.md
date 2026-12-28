@@ -103,6 +103,7 @@ To use real models, follow the [server manual](server/docs/manual.en.md) and, if
 | `pdf` | Regenerates the manuals' PDFs |
 
 `setup`, `test` and `build` accept one piece: `.\dev.ps1 test server` (or `vscode`, `visual-studio`).
+GitHub runs the same tests on every push ([`tests.yml`](.github/workflows/tests.yml)).
 
 ## Status
 

@@ -580,13 +580,20 @@ public sealed class Agent(Controller host, string folder)
 
     private static Prompt PermissionPrompt(PermissionRequest request, bool always, bool risky)
     {
-        var lasting = request.Kind == "edit" ? T("Allow all changes in this task") : T("Always in this project");
+        var lasting = request.Kind switch
+        {
+            "edit" => T("Allow all changes in this task"),
+            "page" => T("Always this site, in this project"),
+            _ => T("Always in this project"),
+        };
         return new Prompt(
             "permission", request.Title,
             [new PromptOption("once", T("Allow")), .. always ? new[] { new PromptOption("always", lasting) } : [], new PromptOption("no", T("No"))],
             request.Reason, request.Detail, request.Kind == "edit",
             request.Kind == "external" ? T("This tool belongs to another program: it gets what is shown here, and may act outside this project.")
-                : risky ? T("Look at it twice: it could affect things outside this project.") : null);
+                : !risky ? null
+                : request.Kind == "page" ? T("This address is inside your computer or your network, and what it says goes to the model.")
+                : T("Look at it twice: it could affect things outside this project."));
     }
 
     private static string Environment(string? check, string autonomy) => string.Join("\n",

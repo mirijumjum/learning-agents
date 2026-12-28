@@ -6,6 +6,7 @@ import { t } from "./i18n";
 import { PermissionRequest, Permissions, safeEnvironment } from "./permissions";
 import { isSecret } from "./repository";
 import { Tool, ToolError, Toolbox, cleanPath, numberArg, required, textArg } from "./toolbox";
+import { isInside, pageAddress, readPage } from "./webPage";
 import type { WorkCopy } from "./workCopy";
 import { matchLineEndings, normalize } from "./workspace";
 
@@ -31,6 +32,8 @@ export interface AgentToolsOptions {
   approvePlan?(steps: string[], notes: string | undefined): Promise<PlanReply>;
   /** The output of the command that is running; undefined when it ends. */
   onOutput(command: string, output: string | undefined): void;
+  /** To read web pages, in the tests. */
+  fetch?: typeof fetch;
 }
 
 /** The last time the project's check ran, and on which state of the copy. */
@@ -62,6 +65,7 @@ export class AgentTools {
       write_file: (args) => this.write(args),
       delete_file: (args) => this.remove(args),
       run_command: (args, limit, signal) => this.command(args, limit, signal),
+      read_page: (args, limit, signal) => this.page(args, limit, signal),
       update_plan: async (args) => this.plan(args),
       ...(options.approvePlan && { propose_plan: (args) => this.propose(args) } satisfies Record<string, Tool>),
       ...(options.check && { run_check: (_args, limit, signal) => this.check(limit, signal) } satisfies Record<string, Tool>),
@@ -78,7 +82,7 @@ export class AgentTools {
   }
 
   async allow(request: PermissionRequest): Promise<void> {
-    if (this.planPending && !request.chosen && request.kind !== "note") {
+    if (this.planPending && !request.chosen && request.kind !== "note" && request.kind !== "page") {
       throw new ToolError("Not yet: show your plan with propose_plan first. The developer has to approve it.");
     }
     const refusal = await this.permissions.refusal(request);
@@ -153,6 +157,12 @@ export class AgentTools {
     const minutes = Math.min(numberArg(args, "minutes") ?? DEFAULT_MINUTES, MAX_MINUTES);
     await this.allow({ kind: "command", key: command, title: t("Run a command"), reason: textArg(args, "reason"), detail: command });
     return resultText(await this.execute(command, minutes, signal), limit);
+  }
+
+  private async page(args: Record<string, unknown>, limit: number, signal: AbortSignal): Promise<string> {
+    const url = pageAddress(required(args, "url"));
+    await this.allow({ kind: "page", key: url.host, title: t("Read a web page of {0}", url.host), reason: textArg(args, "reason"), detail: url.href, risk: isInside(url) ? "it is inside the developer's computer or network" : undefined });
+    return readPage(url, numberArg(args, "part") ?? 1, limit, signal, this.options.fetch);
   }
 
   async check(limit: number, signal: AbortSignal): Promise<string> {

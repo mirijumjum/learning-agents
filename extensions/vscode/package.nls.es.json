@@ -86,6 +86,9 @@
   "config.agentPermissions.ask": "Pedir permiso: dices sí o no a cada cambio, comando y herramienta externa.",
   "config.agentPermissions.auto": "Sin preguntar: trabaja solo en una copia aparte del proyecto, rechaza los comandos que parecen peligrosos y escribe el resultado en tus ficheros si la comprobación pasa. Los comandos se ejecutan con tu usuario: úsalo solo con proyectos de confianza.",
   "config.agentMaxRounds": "Pasos que puede dar el agente como máximo en una tarea.",
+  "config.model": "Qué modelo responde, cuando el servidor tiene dos.",
+  "config.model.strong": "El potente: para trabajo difícil. Tarda más.",
+  "config.model.fast": "El rápido: para preguntas y cambios sencillos.",
   "config.agentMaxTokens": "Tokens que puede gastar el agente como máximo en una tarea. Se para tras el paso que lo supere.",
   "config.mcpServers": "Servidores MCP cuyas herramientas puede usar el agente, por nombre: `{\"issues\": {\"command\": \"npx\", \"args\": [\"-y\", \"un-servidor\"], \"env\": {\"TOKEN\": \"${env:MI_TOKEN}\"}}, \"docs\": {\"url\": \"https://…\", \"headers\": {}}}`. El agente te avisa y pregunta antes de usarlas, salvo que trabaje sin preguntar. Escribe los secretos como `${env:NOMBRE}`, no aquí."
 }

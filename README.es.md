@@ -104,6 +104,7 @@ la [guía de Palantir Foundry](docs/palantir-foundry/manual.es.md).
 | `pdf` | Regenera los PDF de los manuales |
 
 `setup`, `test` y `build` admiten una sola pieza: `.\dev.ps1 test server` (o `vscode`, `visual-studio`).
+GitHub ejecuta los mismos tests en cada push ([`tests.yml`](.github/workflows/tests.yml)).
 
 ## Estado
 

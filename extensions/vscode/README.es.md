@@ -19,6 +19,8 @@ quedan en el servidor. En español y en inglés.
   mismo, continúa donde se quedó y puede volver a un paso anterior.
 - **Código sugerido** en gris mientras escribes, si lo enciendes.
 - **Comparte con el equipo** normas y comandos (`/nuevo-endpoint`), y mira cuántos tokens gastas.
+- **Elige el modelo**, potente o rápido, y valora las respuestas con 👍 y 👎.
+- **Tareas ya preparadas** para el agente, que también puede leer páginas web si se lo permites.
 - **Pruébala sin servidor** en modo demo: pulsa **Probar el modo demo** en el panel.
 
 **Manual de usuario:** `docs/manual.es.md`.

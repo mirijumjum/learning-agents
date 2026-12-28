@@ -247,6 +247,7 @@ class Settings:
     port: int = 8080
     data_dir: Path = Path("workspace/devfactory")
     enabled: bool = True
+    extensions_url: str = ""  # where the developers download the extensions, for the notice of a new version
     # Limits
     assist_concurrency: int = 4
     max_request_bytes: int = 4_000_000
@@ -254,6 +255,7 @@ class Settings:
     agent: bool = True  # the agent mode: the model works in a copy of the project, on the developer's computer
     mcp_allowed: tuple[str, ...] = ("*",)  # the MCP servers developers may connect: commands or addresses, or "*"
     tools: bool = True  # let the model ask the IDE to look at the project (devfactory.tools)
+    web_pages: bool = True  # the agent may ask the developer to let it read a web page
     completions: bool = True  # let the IDEs complete code while the developer types (devfactory.completion)
     guide_chars: int = 60_000  # code read at a time for the project guide: it has to fit in the model
     max_output_tokens: int = 16_000
@@ -287,12 +289,14 @@ class Settings:
             port=env.number("DEVFACTORY_PORT", cls.port),
             data_dir=Path(env.text("DEVFACTORY_DATA_DIR", str(cls.data_dir))),
             enabled=env.flag("DEVFACTORY_ENABLED", cls.enabled),
+            extensions_url=env.text("DEVFACTORY_EXTENSIONS_URL"),
             assist_concurrency=env.number("DEVFACTORY_ASSIST_CONCURRENCY", cls.assist_concurrency),
             max_request_bytes=env.number("DEVFACTORY_MAX_REQUEST_BYTES", cls.max_request_bytes),
             max_context_chars=env.number("DEVFACTORY_MAX_CONTEXT_CHARS", cls.max_context_chars),
             agent=env.flag("DEVFACTORY_AGENT", cls.agent),
             mcp_allowed=env.items("DEVFACTORY_MCP_ALLOWED", "*"),
             tools=env.flag("DEVFACTORY_TOOLS", cls.tools),
+            web_pages=env.flag("DEVFACTORY_WEB_PAGES", cls.web_pages),
             completions=env.flag("DEVFACTORY_COMPLETIONS", cls.completions),
             guide_chars=env.number("DEVFACTORY_GUIDE_CHARS", cls.guide_chars),
             max_output_tokens=env.number("DEVFACTORY_MAX_OUTPUT_TOKENS", cls.max_output_tokens),
@@ -309,7 +313,7 @@ class Settings:
     @property
     def models(self) -> ModelNames:
         """The models of the mode in use."""
-        return {"palantir": self.palantir.models, "local": self.local.models}.get(self.mode, ModelNames("demo"))
+        return {"palantir": self.palantir.models, "local": self.local.models}.get(self.mode, ModelNames("demo", "demo fast"))
 
     @property
     def tool_chars(self) -> int:
@@ -326,6 +330,8 @@ class Settings:
         self.sign_in.check()
         if self.managers and not self.sign_in.enabled:
             raise ConfigError("DEVFACTORY_MANAGERS needs the company sign-in: without it nobody has an e-mail address.")
+        if self.extensions_url and not is_secure_url(self.extensions_url):
+            raise ConfigError("DEVFACTORY_EXTENSIONS_URL must start with https://")
         if self.guide_chars < MIN_GUIDE_CHARS:
             raise ConfigError(f"DEVFACTORY_GUIDE_CHARS must be {MIN_GUIDE_CHARS} or more.")
         if self.listens_only_here:

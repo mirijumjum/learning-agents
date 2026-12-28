@@ -34,6 +34,10 @@ public sealed class DemoClient(int delayMs = 600, int stepMs = 1500) : IDevFacto
     /// <summary>The tokens a month of each person; "" is everybody's.</summary>
     private readonly Dictionary<string, long> limits = new(StringComparer.OrdinalIgnoreCase) { [""] = 2_000_000, ["ana@example.com"] = 5_000_000 };
 
+    /// <summary>Invented ones, and those given since Visual Studio opened.</summary>
+    private readonly Dictionary<string, KindRatings> ratings =
+        new KindRatings[] { new("agent", 14, 5), new("fix", 9, 4), new("ask", 31, 2) }.ToDictionary(r => r.Kind);
+
     /// <summary>Rules and commands: they last until Visual Studio closes.</summary>
     private readonly List<TeamItem> items =
     [
@@ -48,7 +52,7 @@ public sealed class DemoClient(int delayMs = 600, int stepMs = 1500) : IDevFacto
 
     public Task<ServerInfo> InfoAsync(CancellationToken ct) =>
         Task.FromResult(new ServerInfo(
-            "DevFactory", "demo", "demo", "demo", true, Kinds.All, Features: ["ask_stream", "project_guide", "tools", "agent", "agent_plan", "usage", "limits", "team", "complete"], McpAllowed: ["*"]));
+            "DevFactory", "demo", "demo", "demo", true, Kinds.All, Features: ["ask_stream", "project_guide", "tools", "agent", "agent_plan", "usage", "limits", "team", "complete", "model_choice", "feedback"], McpAllowed: ["*"]));
 
     public Task<WhoAmI> WhoAmIAsync(CancellationToken ct) => Task.FromResult(new WhoAmI(T("demo"), "demo", "demo", null, Manager: true));
 
@@ -118,8 +122,12 @@ public sealed class DemoClient(int delayMs = 600, int stepMs = 1500) : IDevFacto
         var content = file is null
             ? $"# {Marker}\n\n{T("example proposal, no model was used")}\n"
             : AddComment(path, file.Content, ContextText.Without(request.Question), "edit");
+        var page = request.Tools?.Contains("read_page") == true
+            ? Regex.Match(ContextText.Without(request.Question), @"https?://[^\s<>"")]+").Value.TrimEnd('.', ',', ';', ':')
+            : "";
         (string Name, JObject Arguments)[][] script =
         [
+            .. page.Length > 0 ? new[] { new[] { ("read_page", new JObject { ["url"] = page, ["reason"] = T("The task links to it") }) } } : [],
             [Plan(0), ("list_files", new JObject())],
             [Plan(1), ("write_file", new JObject { ["path"] = path, ["content"] = content })],
             [Plan(2), ("run_command", new JObject { ["command"] = "git status --short", ["reason"] = T("To see what changed") })],
@@ -189,6 +197,14 @@ public sealed class DemoClient(int delayMs = 600, int stepMs = 1500) : IDevFacto
         return Task.CompletedTask;
     }
 
+    public Task RateAsync(Rating rating, CancellationToken ct)
+    {
+        static int Change(bool? now, bool? before, bool value) => (now == value ? 1 : 0) - (before == value ? 1 : 0);
+        var count = ratings.TryGetValue(rating.Kind, out var known) ? known : new KindRatings(rating.Kind, 0, 0);
+        ratings[rating.Kind] = count with { Good = count.Good + Change(rating.Good, rating.Before, true), Bad = count.Bad + Change(rating.Good, rating.Before, false) };
+        return Task.CompletedTask;
+    }
+
     /// <summary>Invented people and numbers, to see what the page looks like.</summary>
     public Task<UsageReport> UsageAsync(string from, string to, bool everybody, CancellationToken ct)
     {
@@ -221,7 +237,8 @@ public sealed class DemoClient(int delayMs = 600, int stepMs = 1500) : IDevFacto
             days.Select((day, i) => new DayUsage(day, users.Sum(u => u.Days[i].Tokens))).ToList(),
             users,
             Limit: limits.TryGetValue("", out var everybodys) ? everybodys : null,
-            Limits: limits.Where(l => l.Key.Length > 0).Select(l => new PersonLimit(l.Key, l.Value, users.FirstOrDefault(u => string.Equals(u.User, l.Key, StringComparison.OrdinalIgnoreCase))?.Tokens ?? 0)).ToList()));
+            Limits: limits.Where(l => l.Key.Length > 0).Select(l => new PersonLimit(l.Key, l.Value, users.FirstOrDefault(u => string.Equals(u.User, l.Key, StringComparison.OrdinalIgnoreCase))?.Tokens ?? 0)).ToList(),
+            Ratings: ratings.Values.Where(r => r.Good + r.Bad > 0).OrderByDescending(r => r.Bad).ToList()));
     }
 
     public Task<TeamItems> TeamAsync(CancellationToken ct) => Task.FromResult(new TeamItems(items.ToList()));

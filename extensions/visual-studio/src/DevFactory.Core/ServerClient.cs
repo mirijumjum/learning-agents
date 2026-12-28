@@ -44,6 +44,9 @@ public interface IDevFactoryApi : IDisposable
     /// <summary>The tokens a month of somebody, or of everybody (null) (servers with "limits"). Null tokens take the limit away.</summary>
     Task SetLimitAsync(string? user, long? tokens, CancellationToken ct);
 
+    /// <summary>Says whether an answer was good (servers with "feedback").</summary>
+    Task RateAsync(Rating rating, CancellationToken ct);
+
     /// <summary>What goes at the cursor (servers with "complete").</summary>
     Task<Completion> CompleteAsync(CompleteRequest request, CancellationToken ct);
 
@@ -89,6 +92,11 @@ public sealed class ServerClient : IDevFactoryApi
 
     public string BaseUrl { get; }
 
+    /// <summary>The model the developer chose, looked at in every request. Null: the server's usual one.</summary>
+    public Func<string?> ChosenModel { get; set; } = () => null;
+
+    private T WithModel<T>(T request) where T : ModelRequest => (T)((ModelRequest)request with { Model = ChosenModel() });
+
     /// <summary>The server address, refused if the token would travel in clear text beyond this machine.</summary>
     public static Uri CheckAddress(string address)
     {
@@ -105,11 +113,11 @@ public sealed class ServerClient : IDevFactoryApi
 
     public Task<WhoAmI> WhoAmIAsync(CancellationToken ct) => SendAsync<WhoAmI>(HttpMethod.Get, "v1/whoami", null, ct);
 
-    public Task<AskResponse> AskAsync(AskRequest request, CancellationToken ct) => SendAsync<AskResponse>(HttpMethod.Post, "v1/assist/ask", request, ct);
+    public Task<AskResponse> AskAsync(AskRequest request, CancellationToken ct) => SendAsync<AskResponse>(HttpMethod.Post, "v1/assist/ask", WithModel(request), ct);
 
-    public Task<Proposal> ProposeAsync(ProposeRequest request, CancellationToken ct) => SendAsync<Proposal>(HttpMethod.Post, "v1/assist/propose", request, ct);
+    public Task<Proposal> ProposeAsync(ProposeRequest request, CancellationToken ct) => SendAsync<Proposal>(HttpMethod.Post, "v1/assist/propose", WithModel(request), ct);
 
-    public Task<Review> ReviewAsync(ReviewRequest request, CancellationToken ct) => SendAsync<Review>(HttpMethod.Post, "v1/assist/review", request, ct);
+    public Task<Review> ReviewAsync(ReviewRequest request, CancellationToken ct) => SendAsync<Review>(HttpMethod.Post, "v1/assist/review", WithModel(request), ct);
 
     public Task<GuidePart> WriteGuideAsync(GuideRequest request, CancellationToken ct) => SendAsync<GuidePart>(HttpMethod.Post, "v1/assist/guide", request, ct);
 
@@ -119,6 +127,10 @@ public sealed class ServerClient : IDevFactoryApi
     /// <summary>A JObject, so the nulls are sent: they mean something.</summary>
     public Task SetLimitAsync(string? user, long? tokens, CancellationToken ct) =>
         SendAsync<JObject>(HttpMethod.Put, "v1/usage/limits", new JObject { ["user"] = user, ["tokens"] = tokens }, ct);
+
+    /// <summary>A JObject too: null takes the rating back.</summary>
+    public Task RateAsync(Rating rating, CancellationToken ct) =>
+        SendAsync<JObject>(HttpMethod.Post, "v1/feedback", new JObject { ["kind"] = rating.Kind, ["good"] = rating.Good, ["before"] = rating.Before }, ct);
 
     public Task<Completion> CompleteAsync(CompleteRequest request, CancellationToken ct) => SendAsync<Completion>(HttpMethod.Post, "v1/assist/complete", request, ct);
 
@@ -152,7 +164,7 @@ public sealed class ServerClient : IDevFactoryApi
 
     private async Task<AskResponse> StreamAsync(string path, AskRequest request, Action<string> onText, CancellationToken ct)
     {
-        using var response = await SendRawAsync(HttpMethod.Post, path, request, ct, true, stream: true);
+        using var response = await SendRawAsync(HttpMethod.Post, path, WithModel(request), ct, true, stream: true);
         var answer = new StringBuilder();
         // .NET Framework cannot cancel a read that is waiting: closing the response does it.
         using var stop = ct.Register(response.Dispose);

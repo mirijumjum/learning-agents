@@ -931,9 +931,61 @@ public sealed class ControllerTests : IDisposable
         Assert.Equal(["b"], history.Chats.Select(t => t.Id));
     }
 
+    [Fact]
+    public async Task Rates_an_answer_and_takes_it_back()
+    {
+        server.Features = ["ask_stream", "feedback"];
+        await Send(new { type = "send", text = "What is it?" });
+        var history = (JArray)State()["history"]!;
+        var id = history[1].Value<string>("id");
+        bool? Shown() => State()["history"]![1]!.Value<bool?>("rating");
+        await Send(new { type = "rate", id, good = false });
+        Assert.True(State().Value<bool>("rates"));
+        Assert.False(Shown());
+        await Send(new { type = "rate", id, good = true });
+        await Send(new { type = "rate", id, good = true });
+        Assert.Null(Shown());
+        await Send(new { type = "rate", id = history[0].Value<string>("id"), good = true }); // only the answers
+        Assert.Equal([new Rating("ask", false, null), new("ask", true, false), new("ask", null, true)], server.Rated);
+        server.RatingFails = true;
+        await Send(new { type = "rate", id, good = true });
+        Assert.Null(Shown());
+        Assert.Equal("no luck", State().Value<string>("error"));
+    }
+
+    [Fact]
+    public async Task Chooses_the_model_and_tells_of_a_new_version()
+    {
+        server.Features = ["ask_stream", "model_choice"];
+        server.Who = () => new WhoAmI("ana", "token", "local", new Dictionary<string, string> { ["strong"] = "big", ["fast"] = "small" }, Extensions: new Releases(
+            new Release("99.0.0", new Dictionary<string, IReadOnlyList<string>> { ["en"] = ["Ducks"] }), "https://example.com/"));
+        Panel.Version = "3.3.0";
+        await Panel.Connection.ConnectAsync();
+        var model = State()["model"]!;
+        Assert.Equal((true, "strong", "small"), (model.Value<bool>("available"), model.Value<string>("chosen"), (string?)model["names"]!["fast"]));
+        await Send(new { type = "setting", name = "model", value = "fast" });
+        Assert.Equal("fast", State()["model"]!.Value<string>("chosen"));
+        await Send(new { type = "setting", name = "model", value = "other" });
+        Assert.Equal("strong", settings.Model);
+
+        Assert.Equal(("99.0.0", "Ducks"), (State()["update"]!.Value<string>("version"), (string?)State()["update"]!["notes"]![0]));
+        await Send(new { type = "dismissUpdate" });
+        Assert.Null(State()["update"]);
+    }
+
     private sealed class ScriptedServer : IDevFactoryApi
     {
         public List<(string? User, long? Tokens)> Limits { get; } = [];
+
+        public List<Rating> Rated { get; } = [];
+
+        public bool RatingFails { get; set; }
+
+        public Task RateAsync(Rating rating, CancellationToken ct)
+        {
+            Rated.Add(rating);
+            return RatingFails ? throw new InvalidOperationException("no luck") : Task.CompletedTask;
+        }
 
         public List<CompleteRequest> Completed { get; } = [];
 

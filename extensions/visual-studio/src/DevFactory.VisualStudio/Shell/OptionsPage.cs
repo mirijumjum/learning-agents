@@ -24,6 +24,10 @@ public sealed class OptionsPage : DialogPage
     [TSection("Server"), TName("Remember the sign-in"), TText("Remember the sign-in with your company account across restarts (kept encrypted for your Windows user).")]
     public bool RememberSignIn { get; set; }
 
+    [TSection("Server"), TName("Model"), TText("Which model answers, when the server has two. strong: the powerful one, for difficult work; it takes longer. fast: for simple questions and changes.")]
+    [TypeConverter(typeof(ModelConverter))]
+    public string Model { get; set; } = "";
+
     [TSection("Server"), TName("Documentation languages"), TText("Languages the documentation of full tasks is translated into, separated by commas.")]
     public string Languages { get; set; } = "";
 
@@ -90,7 +94,7 @@ public sealed class OptionsPage : DialogPage
         (CheckCommand, CheckAfterApply, Language) = (from.CheckCommand, from.CheckAfterApply, from.Language);
         (IncludeProjectGuide, ExploreProject, McpServers) = (from.IncludeProjectGuide, from.ExploreProject, from.McpServers);
         (AgentPermissions, AgentPlan, AgentMaxRounds, AgentMaxTokens) = (from.AgentPermissions, from.AgentPlan, from.AgentMaxRounds, from.AgentMaxTokens);
-        (AgentReview, AgentsAtOnce, Completions) = (from.AgentReview, from.AgentsAtOnce, from.Completions);
+        (AgentReview, AgentsAtOnce, Completions, Model) = (from.AgentReview, from.AgentsAtOnce, from.Completions, from.Model);
     }
 
     public override void SaveSettingsToStorage()
@@ -101,7 +105,7 @@ public sealed class OptionsPage : DialogPage
         (to.CheckCommand, to.CheckAfterApply, to.Language) = (CheckCommand, CheckAfterApply, Language);
         (to.IncludeProjectGuide, to.ExploreProject, to.McpServers) = (IncludeProjectGuide, ExploreProject, McpServers);
         (to.AgentPermissions, to.AgentPlan, to.AgentMaxRounds, to.AgentMaxTokens) = (AgentPermissions, AgentPlan, AgentMaxRounds, AgentMaxTokens);
-        (to.AgentReview, to.AgentsAtOnce, to.Completions) = (AgentReview, AgentsAtOnce, Completions);
+        (to.AgentReview, to.AgentsAtOnce, to.Completions, to.Model) = (AgentReview, AgentsAtOnce, Completions, Model);
         to.Save();
     }
 
@@ -139,6 +143,8 @@ public sealed class OptionsPage : DialogPage
     private sealed class ModeConverter() : Choices("review", "auto", "diff");
 
     private sealed class AutonomyConverter() : Choices("ask", "auto");
+
+    private sealed class ModelConverter() : Choices("strong", "fast");
 
     private sealed class LanguageConverter() : Choices("auto", "en", "es");
 }

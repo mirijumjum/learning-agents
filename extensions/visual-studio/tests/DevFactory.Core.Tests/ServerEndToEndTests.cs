@@ -105,6 +105,18 @@ public class ServerEndToEndTests
             Assert.NotEmpty((await client.UsageAsync(Day(-1), Day(1), true, default)).Users!);
         }
 
+        client.ChosenModel = () => "fast";
+        Assert.StartsWith("Demo answer of the fast model", (await client.AskAsync(new AskRequest("What is Calc?", [file]), default)).Answer);
+        client.ChosenModel = () => null;
+        await client.RateAsync(new Rating("ask", false, null), default);
+        if ((await client.WhoAmIAsync(default)) is { Manager: true, Extensions: { } extensions })
+        {
+            Assert.NotNull(extensions.VisualStudio);
+            Assert.Contains((await client.UsageAsync(Day(-1), Day(1), true, default)).Ratings!, r => r is { Kind: "ask", Bad: > 0 });
+        }
+        await client.RateAsync(new Rating("ask", null, false), default);
+        Assert.Contains("DevFactory", await WebPage.ReadAsync(new Uri(new Uri(Url), "/v1/info"), 1, 5000, default));
+
         Assert.Contains("demo", (await client.CompleteAsync(new CompleteRequest("src/Calc.cs", "int a = 1;", ""), default)).Text);
         if ((await client.WhoAmIAsync(default)).Manager)
         {

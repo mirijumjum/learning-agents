@@ -9,8 +9,10 @@ public sealed record PlanReply(bool Approved, IReadOnlyList<string> Steps, strin
 /// <param name="Changed">The copy already has changes that were never checked.</param>
 /// <param name="OnOutput">The output of the command that is running; null when it ends.</param>
 /// <param name="ApprovePlan">Shows the plan (its steps and some notes) and waits, when nothing may be done before the developer approves it.</param>
+/// <param name="Web">How to read web pages, in the tests.</param>
 public sealed record AgentToolsOptions(
-    string? Check, bool Changed, Action<IReadOnlyList<PlanStep>> OnPlan, Action<string, string?> OnOutput, Func<IReadOnlyList<string>, string?, Task<PlanReply>>? ApprovePlan = null);
+    string? Check, bool Changed, Action<IReadOnlyList<PlanStep>> OnPlan, Action<string, string?> OnOutput, Func<IReadOnlyList<string>, string?, Task<PlanReply>>? ApprovePlan = null,
+    HttpMessageHandler? Web = null);
 
 /// <summary>
 /// The tools that act, for the agent mode: they change files of its copy of the project and run commands there. The
@@ -41,6 +43,7 @@ public sealed class AgentTools
         box.Tools["write_file"] = async (args, _, _) => await WriteAsync(args);
         box.Tools["delete_file"] = async (args, _, _) => await DeleteAsync(args);
         box.Tools["run_command"] = async (args, limit, ct) => await CommandAsync(args, limit, ct);
+        box.Tools["read_page"] = async (args, limit, ct) => await PageAsync(args, limit, ct);
         box.Tools["update_plan"] = (args, _, _) => Task.FromResult<ToolResult>(Plan(args));
         if (options.ApprovePlan is not null)
         {
@@ -77,7 +80,7 @@ public sealed class AgentTools
 
     public async Task AllowAsync(PermissionRequest request)
     {
-        if (planPending && request is { Chosen: false, Kind: not "note" })
+        if (planPending && request is { Chosen: false, Kind: not ("note" or "page") })
         {
             throw new ToolException("Not yet: show your plan with propose_plan first. The developer has to approve it.");
         }
@@ -202,6 +205,15 @@ public sealed class AgentTools
             options.OnOutput(command, null);
             box.Forget();
         }
+    }
+
+    private async Task<string> PageAsync(JObject arguments, int limit, CancellationToken ct)
+    {
+        var url = WebPage.Address(arguments.Required("url"));
+        await AllowAsync(new PermissionRequest(
+            "page", T("Read a web page of {0}", url.Authority), url.AbsoluteUri, url.Authority, arguments.Text("reason"),
+            Risk: WebPage.IsInside(url) ? "it is inside the developer's computer or network" : null));
+        return await WebPage.ReadAsync(url, Math.Max(1, arguments.Number("part") ?? 1), limit, ct, options.Web);
     }
 
     private async Task<string> ProposeAsync(JObject arguments)

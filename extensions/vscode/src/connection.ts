@@ -43,6 +43,11 @@ export class Connection {
     return Boolean(this.info?.features?.includes("ask_stream"));
   }
 
+  /** The server has two models, and the developer says which. */
+  get choosesModel(): boolean {
+    return Boolean(this.info?.features?.includes("model_choice"));
+  }
+
   private async tokenFor(forceRefresh: boolean): Promise<string | undefined> {
     if (this.session && this.signInHelper) {
       return this.session.getToken(this.signInHelper, forceRefresh); // with a sign-in, never the shared token
@@ -65,6 +70,7 @@ export class Connection {
       }
       const client = new ServerClient(current.serverUrl, (force) => this.tokenFor(force));
       const info = await client.info();
+      client.chosenModel = () => (this.choosesModel && settings().model === "fast" ? "fast" : undefined); // the other is the usual one
       this.client = client;
       this.info = info;
       if (info.sign_in) {

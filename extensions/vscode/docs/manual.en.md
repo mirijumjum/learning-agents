@@ -1,6 +1,6 @@
 # Patogramer for VS Code — User manual
 
-*Version 0.15.0 · [Versión en español](manual.es.md)*
+*Version 0.16.0 · [Versión en español](manual.es.md)*
 
 Patogramer is a coding assistant inside VS Code. You ask about your code or ask for a change, and it
 proposes the edits **inside the file itself**, in colors, so you keep what you want and discard the rest.
@@ -117,8 +117,17 @@ In the chat:
     [section 5](#5-what-is-sent-with-your-message)).
   - The **quick buttons** (Tests, Fix, Refactor and Document) and **Give it to the agent**.
   - Below it, the **mode** list and the send button (■ cancels while it works).
+  - **Powerful** or **Fast**, if your server has two models: the powerful one for difficult work, the fast one for simple
+    questions and changes. It is also used by the agent.
+
   - In the modes that change code, next to the mode: **HITL · Human in the loop** or **Auto** (see
     [section 7](#7-human-in-the-loop-auto-or-only-the-diff)).
+
+**👍 and 👎** below an answer say whether it was any good; press the same one again to take it back. Only the kind of work
+is counted (Ask, Fix, Agent…): not your name, your question or your code. The managers see which kinds fail most.
+
+**A new version.** When the server brings a newer Patogramer than yours, a notice at the top says what is new, with **Download**
+if your company has said where from. **Not now** hides it until the next version.
 
 The **…** menu in the panel's header also has: Export the conversation, Connect to the server, Run the
 project check, Write the commit message, Write the pull request description, Rules and commands of
@@ -171,6 +180,8 @@ Click a task to see its plan, what it did and the changed files.
 
 - **Start one**: write it below. Above the box you choose how it works: whether it asks for permission, shows its plan
   first and reviews itself, and how many tokens it may use.
+- **Start from a ready-made task**: raise the tests of a file, update a dependency, fix the warnings, find a bug… It is written
+  in the box for you to complete what is in [brackets]; nothing is sent until you send it.
 - **Leave several**: write another while it works, and it waits in the **queue**. They are done one at a time; with
   `devfactory.agentsAtOnce`, up to four at once. If you close VS Code, those that waited do not start by themselves: press
   **Start those that wait**.
@@ -199,6 +210,7 @@ Above the box you choose how much it asks you:
 | Run a command or the tests | Shows the exact command: **Allow**, **Always in this project** or **No** | Does it |
 | Risky commands (publishing, `git push`, deleting outside the copy, downloading, administrator…) | Warns, and asks every time | Refuses them |
 | Use an external tool (MCP) | Warns and shows what is sent: **Allow**, **Always in this project** or **No** | Does it |
+| Read a web page | Shows the address: **Allow**, **Always this site, in this project** or **No** | Only the sites you allowed for good |
 | Remember something about the project | Asks | Does it |
 | The final result | You review it in the file, in colors | Written into your files if the check passes or there is none |
 
@@ -243,6 +255,9 @@ already in your files, it offers to undo it first. You can for 14 days.
 
 - **Rename** something with VS Code everywhere it is used, if you have that language's extension.
 - **See the errors** VS Code marks in what it changed.
+- **Read web pages**, such as the documentation of a library, always with your permission. Your PC reads them, without your
+  passwords or cookies, and only their text, which goes to the model. For an address inside your computer or your network it warns you and asks every time.
+  Paste a link in the task and it will ask to read it.
 - **Ask helpers**: up to four searches at a time, that only read.
 - **Remember**: it writes facts about the project ("tests here use xUnit") in `.patogramer/notes.md`, which goes with
   all your messages, in every mode. Open and correct it with **Patogramer: Open the project notes**.
@@ -609,6 +624,7 @@ Change them in **File → Preferences → Keyboard Shortcuts** by searching for 
 |---|---|---|
 | `devfactory.serverUrl` | `http://localhost:8080` | The DevFactory server's address |
 | `devfactory.demoMode` | `false` | Demo mode, with no server or model |
+| `devfactory.model` | `strong` | Which model answers, if the server has two: `strong` (powerful) or `fast` |
 | `devfactory.proposalMode` | `review` | `review` (in the file), `auto` (write at once) or `diff` (list only) |
 | `devfactory.language` | `auto` | Panel language: `auto`, `en` or `es` |
 | `devfactory.rememberSignIn` | `true` | Remember the sign-in across restarts (encrypted) |
@@ -684,11 +700,12 @@ animate anything.
 - There are **no model credentials on your PC**: only your session, encrypted in the system's secure store.
 - What you send goes to **your DevFactory server** and from there to its model (Palantir's or a local
   one). Nothing is sent to
-  any other service.
+  any other service, except the web pages and MCP tools you allow the agent.
 - Files that may hold secrets (`.env*`, `*secret*`, keys, certificates, `appsettings.<environment>.json`)
   **are not sent without your confirmation**.
 - The server writes down **how many tokens you use and on what kind of task**, with your e-mail; the managers see it. It does
   not keep what you ask or your code.
+- Your **👍 and 👎** are added up by kind of work, without your name.
 - **Reading the whole repository** sends all its code to that server and its model, except the files that may hold
   secrets. They are recognised by their name, and private keys also by their content; a password written inside
   the code would be sent.
@@ -697,6 +714,8 @@ animate anything.
 - The **Agent** runs commands on your PC, with your user. With *Ask permission* it runs none without your yes. With
   *Without asking* it refuses those that look risky, but it cannot recognise them all. It works in a copy that is
   deleted when it ends.
+- The agent can **read a web page** if you allow it: that site gets the address asked for, and nothing else of yours is
+  sent on purpose. Look at the address before you allow it: it could carry something in it.
 - Changes to sensitive files (CI, settings, dependencies, `.vscode/`) are never accepted for you, in
   *Auto* either.
 - Nothing is ever written outside the repository, inside `.git` or through symbolic links.

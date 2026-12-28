@@ -2,13 +2,14 @@ using System.Text.RegularExpressions;
 
 namespace DevFactory.Core;
 
-/// <param name="Kind">"edit" changes a file of the copy; "command" runs something; "external" uses a tool of an MCP server; "note" writes a note of the project.</param>
+/// <param name="Kind">"edit" changes a file of the copy; "command" runs something; "external" uses a tool of an MCP server; "page" reads a web page; "note" writes a note of the project.</param>
 /// <param name="Title">What it wants, in the developer's words.</param>
 /// <param name="Detail">Exactly what would run or change.</param>
 /// <param name="Key">Names what "always" allows: this very command, this very tool.</param>
 /// <param name="Reason">Why, in the model's words.</param>
 /// <param name="Chosen">The project's check: the developer chose that command, so it is not looked at for risks.</param>
-public sealed record PermissionRequest(string Kind, string Title, string Detail, string Key = "", string? Reason = null, bool Chosen = false);
+/// <param name="Risk">Why it deserves a second look, when it is known. That of a command is worked out here.</param>
+public sealed record PermissionRequest(string Kind, string Title, string Detail, string Key = "", string? Reason = null, bool Chosen = false, string? Risk = null);
 
 /// <param name="Answer">once, always or no</param>
 public sealed record PermissionReply(string Answer, string? Comment = null);
@@ -50,14 +51,21 @@ public sealed class Permissions(string autonomy, Func<PermissionRequest, bool, s
     /// <summary>Null if it may go on, or what to tell the model.</summary>
     public async Task<string?> RefusalAsync(PermissionRequest request)
     {
-        var risk = request is { Kind: "command", Chosen: false } ? RiskOf(request.Detail) : null;
+        var risk = request is { Kind: "command", Chosen: false } ? RiskOf(request.Detail) : request.Risk;
+        var key = $"{request.Kind}:{request.Key}";
+        if (autonomy == "auto" && request.Kind == "page")
+        {
+            // Never without the developer's yes: here, the one they gave for good to that site.
+            return risk is null && remembered(key)
+                ? null
+                : "Refused: the developer has not allowed this site, and nobody is being asked now. Go on without it, and say in the final answer which page you needed.";
+        }
         if (autonomy == "auto")
         {
             return risk is null
                 ? null
                 : $"Refused: {risk}, and nobody is being asked for permission. Do it another way within the project, or tell the developer to run it.";
         }
-        var key = $"{request.Kind}:{request.Key}";
         if (request.Kind == "edit" ? editsAllowed : risk is null && remembered(key))
         {
             return null;

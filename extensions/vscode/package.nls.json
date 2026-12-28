@@ -86,6 +86,9 @@
   "config.agentPermissions.ask": "Ask: you say yes or no to each change, command and external tool.",
   "config.agentPermissions.auto": "Without asking: it works on its own in a separate copy of the project, refuses commands that look risky and writes the result into your files if the check passes. Commands run with your user: use it only with projects you trust.",
   "config.agentMaxRounds": "The most steps the agent may take in one task.",
+  "config.model": "Which model answers, when the server has two.",
+  "config.model.strong": "The powerful one: for difficult work. It takes longer.",
+  "config.model.fast": "The fast one: for simple questions and changes.",
   "config.agentMaxTokens": "The most tokens the agent may use in one task. It is stopped after the step that goes over it.",
   "config.mcpServers": "MCP servers whose tools the agent may use, by name: `{\"issues\": {\"command\": \"npx\", \"args\": [\"-y\", \"some-server\"], \"env\": {\"TOKEN\": \"${env:MY_TOKEN}\"}}, \"docs\": {\"url\": \"https://…\", \"headers\": {}}}`. The agent warns you and asks before using them, unless it works without asking. Write secrets as `${env:NAME}`, not here."
 }

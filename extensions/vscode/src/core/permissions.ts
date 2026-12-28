@@ -4,8 +4,8 @@
 export type Autonomy = "ask" | "auto";
 
 export interface PermissionRequest {
-  /** "edit" changes a file of the copy; "command" runs something; "external" uses a tool of an MCP server; "note" writes a note of the project. */
-  kind: "edit" | "command" | "external" | "note";
+  /** "edit" changes a file of the copy; "command" runs something; "external" uses a tool of an MCP server; "note" writes a note of the project; "page" reads a web page. */
+  kind: "edit" | "command" | "external" | "note" | "page";
   /** What it wants, in the developer's words. */
   title: string;
   /** Why, in the model's words. */
@@ -16,6 +16,8 @@ export interface PermissionRequest {
   key: string;
   /** The project's check: the developer chose that command, so it is not looked at for risks. */
   chosen?: boolean;
+  /** Why it deserves a second look, when it is known. That of a command is worked out here. */
+  risk?: string;
 }
 
 export type Answer = "once" | "always" | "no";
@@ -58,8 +60,12 @@ export class Permissions {
 
   /** Undefined if it may go on, or what to tell the model. */
   async refusal(request: PermissionRequest): Promise<string | undefined> {
-    const risk = request.kind === "command" && !request.chosen ? riskOf(request.detail) : undefined;
+    const risk = request.kind === "command" && !request.chosen ? riskOf(request.detail) : request.risk;
     if (this.autonomy === "auto") {
+      if (request.kind === "page") {
+        // Never without the developer's yes: here, the one they gave for good to that site.
+        return !risk && this.remembered.has(`page:${request.key}`) ? undefined : "Refused: the developer has not allowed this site, and nobody is being asked now. Go on without it, and say in the final answer which page you needed.";
+      }
       return risk ? `Refused: ${risk}, and nobody is being asked for permission. Do it another way within the project, or tell the developer to run it.` : undefined;
     }
     const key = `${request.kind}:${request.key}`;

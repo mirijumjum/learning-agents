@@ -76,9 +76,10 @@ def create(settings: Settings) -> ClientFactory:
 
 
 class DemoClient(BaseChatClient):
-    def __init__(self, role: str) -> None:
+    def __init__(self, role: str, tier: str | None = None) -> None:
         super().__init__()
         self.role = role
+        self.tier = tier
 
     def _inner_get_response(self, *, messages, stream, options, **kwargs):  # type: ignore[override]
         prompt = "\n".join(m.text for m in messages if m.role == "user")
@@ -86,7 +87,7 @@ class DemoClient(BaseChatClient):
         may_look = options.get("tools") and options.get("tool_choice") != "none" and not found
         call = self._tool_call(prompt) if may_look else None
         if self.role == "assist_agent" and options.get("tool_choice") != "none":
-            call = self._agent_step(sum(m.role == "tool" for m in messages), options.get("tools") or [])
+            call = self._agent_step(sum(m.role == "tool" for m in messages), options.get("tools") or [], prompt)
         answer = "" if call else self._answer(f"{found}\n{prompt}" if self.role == "assist_propose" else prompt)
         contents = [call] if call else [Content.from_text(word) for word in re.findall(r"\S+\s*|\s+", answer)]
         if stream:
@@ -102,22 +103,25 @@ class DemoClient(BaseChatClient):
         return whole()
 
     @staticmethod
-    def _agent_step(done: int, tools: list) -> Content | None:
-        """The agent mode at work: a plan (shown for approval if the developer wants to), a file, the check and the end."""
+    def _agent_step(done: int, tools: list, prompt: str) -> Content | None:
+        """The agent mode at work: a plan (shown for approval if the developer wants to), the page the task links to, a
+        file, the check and the end."""
         def plan(*statuses: str) -> dict:
             steps = zip(("Look at the project", "Write a demo file"), statuses, strict=True)
             return {"steps": [{"text": text, "status": status} for text, status in steps]}
 
         may = {tool.name for tool in tools}
+        page = re.search(r"https?://[^\s<>\")]+", prompt)
         script = [
             ("propose_plan", {"steps": ["Look at the project", "Write a demo file"], "notes": "This is the demo's plan."}),
             ("update_plan", plan("doing", "pending")),
             ("list_files", {}),
+            ("read_page", {"url": page.group().rstrip(".,;:") if page else "", "reason": "The task links to it."}),
             ("write_file", {"path": "demo-agent.md", "content": "# Demo\n\nWritten by the agent mode, with no model.\n"}),
             ("run_check", {}),
             ("update_plan", plan("done", "done")),
         ]
-        script = [(name, arguments) for name, arguments in script if name != "propose_plan" or name in may]
+        script = [(name, arguments) for name, arguments in script if name not in ("propose_plan", "read_page") or (name in may and arguments.get("url") != "")]
         if done >= len(script):
             return None
         name, arguments = script[done]
@@ -152,7 +156,7 @@ class DemoClient(BaseChatClient):
 
     def _assist(self, prompt: str) -> str:
         if self.role == "assist_ask":
-            return "Demo answer to: " + prompt.split("\n")[1]
+            return f"Demo answer{' of the fast model' if self.tier == 'fast' else ''} to: " + prompt.split("\n")[1]
         if self.role == "assist_complete":
             return "demo completion"
         if self.role == "assist_agent":

@@ -1,6 +1,6 @@
 # Servidor DevFactory: manual de instalación y operación
 
-*Versión 0.9.0 · [English version](manual.en.md)*
+*Versión 0.10.0 · [English version](manual.en.md)*
 
 El servidor DevFactory ejecuta los agentes que usan las extensiones de VS Code y Visual Studio. Recibe una
 pregunta o una instrucción junto con unos archivos, llama a un modelo de lenguaje y devuelve una respuesta, una
@@ -273,6 +273,9 @@ Los demás ven solo su propio gasto. En un servidor sin inicio de sesión ni tok
 guarda, por día, persona y tipo de tarea, el número de mensajes y de tokens; nunca lo que se pregunta ni el código.
 Avisa al equipo de que ese dato se recoge con su correo.
 
+**Qué piensan de las respuestas.** En esa misma página el gestor ve cuántos 👍 y 👎 tiene cada tipo de tarea, primero los que tienen más
+👎. El servidor solo guarda la suma por día y tipo de tarea: ni quién, ni qué se preguntó.
+
 **El límite de tokens.** En esa misma página, el gestor pone cuántos tokens al mes puede gastar cada persona: uno para todos y,
 si hace falta, otro distinto para alguien (`0`: sin límite). Sin nada puesto, no hay límite. Quien llega recibe un aviso y no puede
 usar los modelos hasta el día 1. El token del runner no tiene límite. Una petición ya empezada termina, así que alguien puede
@@ -362,6 +365,8 @@ En un servidor van en `config/devfactory.env`; en tu PC, en `server/.env`. Despu
 | `DEVFACTORY_MAX_CONTEXT_CHARS` | `400000` | Caracteres de todos los archivos de una petición |
 | `DEVFACTORY_TOOLS` | `true` | Dejar que el modelo pida mirar en el proyecto del desarrollador (lo ejecuta su editor, nunca el servidor) |
 | `DEVFACTORY_AGENT` | `true` | Ofrecer el modo Agente, que cambia archivos y lanza comandos en una copia del proyecto, en el PC del desarrollador. Necesita `DEVFACTORY_TOOLS` |
+| `DEVFACTORY_WEB_PAGES` | `true` | Dejar que el Agente lea páginas web, como documentación. Las lee el PC del desarrollador, nunca el servidor, y le pregunta por cada sitio |
+| `DEVFACTORY_EXTENSIONS_URL` | | Dónde se descargan las extensiones (`https://…`): el enlace del aviso de versión nueva. Vacío: el aviso no lleva enlace |
 | `DEVFACTORY_COMPLETIONS` | `true` | Dejar que las extensiones sugieran código mientras se escribe, con el modelo `fast`. Cada desarrollador lo enciende en la suya. Son muchas peticiones pequeñas: ponlo a `false` si el modelo no da abasto |
 | `DEVFACTORY_MCP_ALLOWED` | `*` | Los servidores MCP que puede usar el Agente. Por defecto, cualquiera: avisa al desarrollador y le pregunta. Para limitarlos, sepáralos por comas: el principio del comando (`npx -y @empresa/incidencias`) o de la dirección (`https://mcp.empresa.com`), o `none` para ninguno |
 | `DEVFACTORY_GUIDE_CHARS` | `60000` | Caracteres de código que se leen de una vez al leer un repositorio entero, y lo que puede traer cada mensaje al mirar en el proyecto (con Palantir, cuatro veces más). Tiene que caber en el contexto del modelo: `16000` para uno de 8k tokens, `60000` para uno de 32k |
@@ -443,6 +448,7 @@ Todas las rutas, salvo `/healthz` y `/v1/info`, necesitan `Authorization: Bearer
 | `POST /v1/assist/review` | `diff`, `request`, `files` | `summary`, `findings`, `tokens` |
 | `POST /v1/assist/guide` | `part` (`area` u `overview`), `name`, `files` | `text`, `tokens`: una parte de la guía del proyecto |
 | `POST /v1/assist/complete` | `path`, `before`, `after` | `text`, `tokens`: lo que va en el cursor |
+| `POST /v1/feedback` | `kind`, `good` (`true`, `false` o `null`), `before` | Cuenta una valoración, o quita la de `before` |
 | `GET /v1/usage?from=…&to=…` | Días como `2026-01-31` | Tus tokens, por día y tipo de tarea |
 | `GET /v1/usage/team?from=…&to=…` | Lo mismo; `format=csv` para una hoja de cálculo | Los de cada persona. Solo gestores |
 | `PUT /v1/usage/limits` | `user` (vacío: todos), `tokens` (`0`: sin límite; `null`: lo quita) | Pone el límite al mes. Solo gestores |
@@ -504,6 +510,11 @@ Desde `server/deploy`:
 | Parada de emergencia | `sudo docker compose stop devfactory` |
 | Solo rechazar trabajo nuevo | `DEVFACTORY_ENABLED=false` y `sudo docker compose up -d` |
 
+**Una versión nueva de las extensiones.** El servidor lleva la versión de cada una y qué trae de nuevo
+(`src/devfactory/releases.json`), y el editor de quien tenga una anterior enseña un aviso. Así que, después de actualizar el servidor,
+deja los instaladores nuevos donde diga `DEVFACTORY_EXTENSIONS_URL`. Quien publica una versión cambia también ese fichero: un test
+falla si no coincide con las extensiones.
+
 **Copia diaria.** Añade esta línea con `sudo crontab -e`:
 
 ```text
@@ -539,6 +550,7 @@ sudo find /var/lib/devfactory/jobs -mindepth 1 -maxdepth 1 -mtime +60 -exec rm -
 | Instrucciones maliciosas dentro del código | En el servidor los modelos solo devuelven texto, que revisa una persona. En el PC, el modo Agente trabaja en una copia y pide permiso para cada cambio y comando |
 | Un desarrollador deja al Agente sin preguntar | Rechaza los comandos que parecen peligrosos, pero **no es un aislamiento**: los comandos se ejecutan con su usuario. `DEVFACTORY_AGENT=false` quita el modo a todos |
 | El Agente manda datos a programas externos | Avisa y pregunta antes de usar cada herramienta, salvo en *Sin preguntar*. `DEVFACTORY_MCP_ALLOWED` limita los servidores MCP. Lo comprueba la extensión: es una norma para los desarrolladores, no una barrera |
+| Una página web engaña al Agente, o se lleva datos en la dirección | Cada sitio necesita el sí del desarrollador, que ve la dirección entera, también en *Sin preguntar*. Se lee sin credenciales y se marca como datos para el modelo. `DEVFACTORY_WEB_PAGES=false` lo quita. No es una barrera frente a los comandos que lanza el Agente |
 | Alguien escribe una norma dañina | Las normas van en las instrucciones de todo el equipo. Cada una lleva el correo de su autor y cualquiera las puede leer; un gestor puede cambiarla o borrarla |
 | Un workflow llega a las credenciales de Palantir | El runner recibe solo el token de la API y no tiene acceso a Docker |
 | Gasto descontrolado | Los gestores ven quién gasta cuánto. Tope de tokens por petición, pocas a la vez y una cola de 20 tareas |

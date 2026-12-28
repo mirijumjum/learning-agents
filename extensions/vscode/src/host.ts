@@ -87,6 +87,7 @@ export function settings() {
     agentPlan: config.get<boolean>("agentPlan", true),
     agentReview: config.get<boolean>("agentReview", true),
     agentsAtOnce: Math.min(4, Math.max(1, config.get<number>("agentsAtOnce", 1))),
+    model: config.get<string>("model") === "fast" ? "fast" as const : "strong" as const,
     completions: config.get<boolean>("completions", false),
     agentMaxRounds: Math.max(1, config.get<number>("agentMaxRounds", 60)),
     agentMaxTokens: Math.max(1000, config.get<number>("agentMaxTokens", 2_000_000)),

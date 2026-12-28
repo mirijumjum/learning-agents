@@ -1,0 +1,40 @@
+{
+  "vscode": {
+    "version": "0.16.0",
+    "notes": {
+      "en": [
+        "Choose between the powerful model and the fast one.",
+        "The agent can read web pages, always with your permission.",
+        "Ready-made tasks in the Agent tab.",
+        "Rate the answers with 👍 and 👎.",
+        "This notice, when there is a new version."
+      ],
+      "es": [
+        "Elige entre el modelo potente y el rápido.",
+        "El agente puede leer páginas web, siempre con tu permiso.",
+        "Tareas ya preparadas en la pestaña Agente.",
+        "Valora las respuestas con 👍 y 👎.",
+        "Este aviso, cuando hay una versión nueva."
+      ]
+    }
+  },
+  "visual_studio": {
+    "version": "3.3.0",
+    "notes": {
+      "en": [
+        "Choose between the powerful model and the fast one.",
+        "The agent can read web pages, always with your permission.",
+        "Ready-made tasks in the Agent tab.",
+        "Rate the answers with 👍 and 👎.",
+        "This notice, when there is a new version."
+      ],
+      "es": [
+        "Elige entre el modelo potente y el rápido.",
+        "El agente puede leer páginas web, siempre con tu permiso.",
+        "Tareas ya preparadas en la pestaña Agente.",
+        "Valora las respuestas con 👍 y 👎.",
+        "Este aviso, cuando hay una versión nueva."
+      ]
+    }
+  }
+}

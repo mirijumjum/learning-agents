@@ -156,6 +156,8 @@ export function describeCall({ name, arguments: args }: ToolCall): string {
       return t("Running the project's check");
     case "run_command":
       return t("Running {0}", textArg(args, "command") ?? "");
+    case "read_page":
+      return t("Read the page {0}", textArg(args, "url") ?? "");
     case "ask_developer":
       return t("Asked you: {0}", textArg(args, "question") ?? "");
     case "remember":

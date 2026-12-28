@@ -50,6 +50,9 @@ public sealed class ClientSettings
     /// <summary>Suggest code while typing. It asks the model very often.</summary>
     public bool Completions { get; set; }
 
+    /// <summary>Which model answers when the server has two: strong or fast.</summary>
+    public string Model { get; set; } = "strong";
+
     public int AgentMaxRounds { get; set; } = 60;
 
     public int AgentMaxTokens { get; set; } = 2_000_000;
@@ -103,6 +106,8 @@ public sealed class ClientSettings
 
     public static string CleanAutonomy(string? value) => value == "auto" ? "auto" : "ask";
 
+    public static string CleanModel(string? value) => value == "fast" ? "fast" : "strong";
+
     /// <summary>The MCP servers; throws if they are not written properly.</summary>
     public IReadOnlyDictionary<string, McpSettings> McpServerList()
     {
@@ -124,6 +129,7 @@ public sealed class ClientSettings
         Languages ??= "en";
         CheckCommand = (CheckCommand ?? "").Trim();
         AgentPermissions = CleanAutonomy(AgentPermissions);
+        Model = CleanModel(Model);
         AgentMaxRounds = Math.Max(1, AgentMaxRounds);
         AgentMaxTokens = Math.Max(1000, AgentMaxTokens);
         AgentsAtOnce = Math.Min(4, Math.Max(1, AgentsAtOnce));

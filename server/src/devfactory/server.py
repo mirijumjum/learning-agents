@@ -17,6 +17,7 @@
     GET  /v1/jobs/{id}/artifacts.zip  task.txt, report.txt and the project
     GET  /v1/usage                    the tokens you have used
     GET  /v1/usage/team               those of everybody: only managers
+    POST /v1/feedback                 whether an answer was good: counted by kind of work, not by person
     PUT  /v1/usage/limits             the tokens a month of a person, or of everybody: only managers
     GET  /v1/team                     the rules and commands the team shares
     PUT  /v1/team/{kind}/{name}       adds or changes one
@@ -33,6 +34,7 @@ import contextlib
 import dataclasses
 import json
 import logging
+from importlib import resources
 
 from aiohttp import web
 
@@ -46,7 +48,7 @@ from devfactory.files import AssistError
 from devfactory.jobs import FINISHED, JobQueue, JobStore, zip_job
 from devfactory.signin import CompanySignIn, SignInUnavailable
 from devfactory.team import NotYours, TeamLibrary
-from devfactory.usage import ACTIVITIES, EVERYBODY, UsageLog, as_csv, parse_limit, parse_range
+from devfactory.usage import ACTIVITIES, EVERYBODY, UsageLog, as_csv, parse_limit, parse_range, parse_rating
 
 log = logging.getLogger("devfactory")
 
@@ -70,8 +72,15 @@ async def read_json(request: web.Request) -> dict:
 
 def features(settings: Settings) -> list[str]:
     """What this server can do, for the IDEs."""
-    optional = {"tools": settings.tools, "agent": settings.tools and settings.agent, "complete": settings.completions}
-    return ["ask_stream", "project_guide", "usage", "limits", "team", "agent_plan", *(name for name, on in optional.items() if on)]
+    models = settings.models
+    optional = {"model_choice": models.strong != models.fast, "tools": settings.tools, "agent": settings.tools and settings.agent, "complete": settings.completions}
+    return ["ask_stream", "project_guide", "usage", "limits", "team", "agent_plan", "feedback", *(name for name, on in optional.items() if on)]
+
+
+def latest_extensions(settings: Settings) -> dict:
+    """The versions of the extensions that came with this server and what is new in them, for the IDEs to say so."""
+    releases = json.loads(resources.files("devfactory").joinpath("releases.json").read_text(encoding="utf-8"))
+    return {**releases, "url": settings.extensions_url}
 
 
 def refusal(settings: Settings, usage: UsageLog, request: web.Request) -> web.Response | None:
@@ -92,6 +101,7 @@ class GeneralApi:
         self.usage = usage
         self.sign_in = sign_in
         self.queue = queue
+        self.extensions = latest_extensions(settings)
 
     def routes(self) -> list[web.RouteDef]:
         return [
@@ -134,6 +144,7 @@ class GeneralApi:
             "mode": self.settings.mode,
             "models": {"strong": models.strong, "fast": models.fast},
             "allowance": self.usage.allowance(caller.name, is_service=caller.is_service),
+            "extensions": self.extensions,
         })
 
 
@@ -282,7 +293,15 @@ class UsageApi:
             web.get("/v1/usage", self.mine),
             web.get("/v1/usage/team", self.everybody),
             web.put("/v1/usage/limits", self.set_limit),
+            web.post("/v1/feedback", self.rate),
         ]
+
+    async def rate(self, request: web.Request) -> web.Response:
+        try:
+            self.usage.rate(*parse_rating(await read_json(request)))
+        except AssistError as exc:
+            return json_error(400, str(exc))
+        return web.json_response({"ok": True})
 
     async def mine(self, request: web.Request) -> web.Response:
         return self._report(request, request[CALLER].name)
@@ -305,12 +324,14 @@ class UsageApi:
 
     def _report(self, request: web.Request, user: str | None) -> web.Response:
         try:
-            report = self.usage.report(*parse_range(request.query), user)
+            days = parse_range(request.query)
         except AssistError as exc:
             return json_error(400, str(exc))
+        report = self.usage.report(*days, user)
         if user is None and request.query.get("format") == "csv":
             return web.Response(text=as_csv(report), content_type="text/csv", charset="utf-8")
         if user is None:
+            report["ratings"] = self.usage.ratings(*days)
             limits = self.usage.limits()
             report["limit"] = limits.pop(EVERYBODY, None)
             report["limits"] = [{"user": name, "tokens": tokens, "used": self.usage.month(name)} for name, tokens in limits.items()]

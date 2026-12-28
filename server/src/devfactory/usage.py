@@ -3,6 +3,8 @@
 One row per day, person and kind of work, in a small SQLite database. Never what was asked nor any code. Everybody
 can see their own; managers (DEVFACTORY_MANAGERS), everybody's. Managers can also limit what is used in a month: one
 limit for everybody, and others for some people.
+
+It also counts how the answers were rated, by day and kind of work, but not by whom: people say what they think.
 """
 
 from __future__ import annotations
@@ -20,6 +22,8 @@ MAX_LIMIT = 10**12
 EVERYBODY = "*"  # the limit of whoever has none of their own
 
 # What a request can say it is for, when its route does not tell: what is counted, and whether it is a message of its own.
+RATED = ("ask", "agent", "review", "commit", "pr", "edit", "tests", "fix", "refactor", "document")
+
 ACTIVITIES = {"commit": ("commit", True), "pr": ("pr", True), "helper": ("agent", False)}
 
 
@@ -33,6 +37,7 @@ class UsageLog:
             "PRIMARY KEY (day, user, kind))"
         )
         self._db.execute("CREATE TABLE IF NOT EXISTS limits (user TEXT PRIMARY KEY, tokens INTEGER)")
+        self._db.execute("CREATE TABLE IF NOT EXISTS ratings (day TEXT, kind TEXT, good INTEGER, bad INTEGER, PRIMARY KEY (day, kind))")
         self._db.commit()
 
     def close(self) -> None:
@@ -61,6 +66,28 @@ class UsageLog:
             users = [{"user": name, "last": max(r[0] for r in own), **_summary(own)} for name, own in people.items()]
             report["users"] = sorted(users, key=lambda u: -u["tokens"])
         return report
+
+    def rate(self, kind: str, good: bool | None, before: bool | None = None) -> None:
+        """Counts what somebody thinks of an answer. `before` is what they said until now, if they change their mind."""
+        def change(value: bool) -> int:
+            return (good is value) - (before is value)
+
+        with self._db:
+            self._db.execute(
+                "INSERT INTO ratings VALUES (?, ?, ?, ?) ON CONFLICT (day, kind) "
+                "DO UPDATE SET good = good + excluded.good, bad = bad + excluded.bad",
+                (date.today().isoformat(), kind, change(True), change(False)),
+            )
+
+    def ratings(self, first: date, last: date) -> list[dict]:
+        """How the answers were rated between two days, the kinds with the most bad ones first."""
+        rows = self._db.execute(
+            "SELECT kind, SUM(good), SUM(bad) FROM ratings WHERE day BETWEEN ? AND ? GROUP BY kind",
+            (first.isoformat(), last.isoformat()),
+        ).fetchall()
+        # Below zero: somebody took back, in these days, what they had said before them.
+        counts = [{"kind": kind, "good": max(0, good), "bad": max(0, bad)} for kind, good, bad in rows]
+        return sorted((c for c in counts if c["good"] or c["bad"]), key=lambda c: (-c["bad"], -c["good"]))
 
     def month(self, user: str) -> int:
         """The tokens this person has used since the first of this month."""
@@ -103,6 +130,16 @@ def parse_limit(body: dict) -> tuple[str, int | None]:
     if tokens is not None and (not isinstance(tokens, int) or isinstance(tokens, bool) or not 0 <= tokens <= MAX_LIMIT):
         raise AssistError("'tokens' must be a whole number, or null for no limit of their own.")
     return user.strip().lower(), tokens
+
+
+def parse_rating(body: dict) -> tuple[str, bool | None, bool | None]:
+    """{"kind": "ask", "good": true, "before": null}: good null takes back what was said before."""
+    kind, good, before = body.get("kind"), body.get("good"), body.get("before")
+    if kind not in RATED:
+        raise AssistError(f"'kind' must be one of: {', '.join(RATED)}")
+    if any(value not in (True, False, None) or isinstance(value, int) and not isinstance(value, bool) for value in (good, before)):
+        raise AssistError("'good' and 'before' must be true, false or null.")
+    return kind, good, before
 
 
 def _summary(rows: list[tuple]) -> dict:

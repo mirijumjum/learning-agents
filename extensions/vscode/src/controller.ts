@@ -13,6 +13,8 @@ import { ChatHistory, Entry, Thread, WaitingTask } from "./core/history";
 import { getLanguage, t } from "./core/i18n";
 import { notesFile, readProjectNotes } from "./core/notes";
 import { FileStore, SavedRun } from "./core/savedRuns";
+import { ratedKind } from "./core/ratings";
+import { newVersion } from "./core/releases";
 import { ApiError, DevFactoryApi } from "./core/serverClient";
 import { toFull } from "./core/workspace";
 import { openAtLine } from "./editorOps";
@@ -35,9 +37,11 @@ const HISTORY_KEY = "devfactory.history";
 const SOON_MS = 60;
 /** The developer knows what the agent does when it does not ask. */
 const UNATTENDED_KEY = "devfactory.unattendedAgreed";
+/** The new version that the developer does not want to hear about again. */
+const DISMISSED_KEY = "devfactory.dismissedVersion";
 
 /** What the panel can change with `setSetting`, and what it is. */
-const PANEL_SETTINGS: Record<string, string> = { agentReview: "boolean", agentMaxTokens: "number", completions: "boolean" };
+const PANEL_SETTINGS: Record<string, string> = { agentReview: "boolean", agentMaxTokens: "number", completions: "boolean", model: "string" };
 
 /** Extra context for one message, and how the chat names it. */
 interface Attachment {
@@ -233,6 +237,44 @@ export class Controller implements Host, vscode.Disposable {
       void this.queue.next();
       this.notify();
     }
+  }
+
+  /** Says whether an answer was good, or takes it back. Only the kind of work goes to the server. */
+  async rate(id: string, good: boolean): Promise<void> {
+    const kind = ratedKind(this.history.all, id);
+    const entry = this.history.find(id);
+    if (!kind || !entry) {
+      return;
+    }
+    const before = (entry as { rating?: boolean }).rating;
+    const now = before === good ? undefined : good;
+    const mark = (rating: boolean | undefined) => this.history.update(id, { rating } as Partial<Entry>);
+    mark(now);
+    await this.guard(async () => {
+      try {
+        await (await this.ensureConnected()).rate({ kind, good: now ?? null, before: before ?? null });
+      } catch (error) {
+        mark(before);
+        throw error;
+      }
+    });
+  }
+
+  /** The version to tell the developer about, if there is a newer one. */
+  private newVersion() {
+    return newVersion(this.connection.who?.extensions, String(this.extension.extension.packageJSON.version), this.extension.globalState.get<string>(DISMISSED_KEY), getLanguage());
+  }
+
+  async downloadUpdate(): Promise<void> {
+    const url = this.newVersion()?.url;
+    if (url) {
+      await vscode.env.openExternal(vscode.Uri.parse(url, true));
+    }
+  }
+
+  async dismissUpdate(): Promise<void> {
+    await this.extension.globalState.update(DISMISSED_KEY, this.newVersion()?.version);
+    this.notify();
   }
 
   /** Completing code while typing: it asks the model very often, so the first time it says so. */
@@ -834,7 +876,7 @@ export class Controller implements Host, vscode.Disposable {
 
   /** What the webview draws. Only data: no tokens. */
   state(): unknown {
-    const { agentPermissions, agentPlan, agentReview, agentMaxTokens, completions, proposalMode: decides } = settings();
+    const { agentPermissions, agentPlan, agentReview, agentMaxTokens, completions, model, proposalMode: decides } = settings();
     const features = this.connection.info?.features ?? [];
     const { current, chats } = this.history;
     return {
@@ -851,6 +893,9 @@ export class Controller implements Host, vscode.Disposable {
       agentReview,
       agentMaxTokens,
       completions: { available: features.includes("complete"), on: completions },
+      model: { available: this.connection.choosesModel, chosen: model, names: this.connection.who?.models ?? {} },
+      rates: features.includes("feedback"),
+      update: this.newVersion(),
       connection: this.connection.view(),
       ...this.tasks.view(),
       ...this.context.view(),
