@@ -17,6 +17,12 @@ public sealed record Mode(string Id, string? Kind = null, bool Optional = false)
         new("job"),
     ];
 
+    /// <summary>Of the Agent tab.</summary>
+    public bool Agent => Id is "agent" or "job";
+
+    /// <summary>A button of the chat, instead of one of its modes.</summary>
+    public bool Quick => Id is "tests" or "fix" or "refactor" or "document";
+
     public bool SendsFiles => Id is not ("review" or "job");
 
     public (string Label, string Placeholder, string Working) Texts => Id switch

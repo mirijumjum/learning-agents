@@ -1,7 +1,8 @@
 """How many tokens each person uses, and on what kind of work.
 
 One row per day, person and kind of work, in a small SQLite database. Never what was asked nor any code. Everybody
-can see their own; managers (DEVFACTORY_MANAGERS), everybody's.
+can see their own; managers (DEVFACTORY_MANAGERS), everybody's. Managers can also limit what is used in a month: one
+limit for everybody, and others for some people.
 """
 
 from __future__ import annotations
@@ -15,6 +16,8 @@ from devfactory.files import AssistError
 
 DEFAULT_DAYS = 30
 MAX_DAYS = 800
+MAX_LIMIT = 10**12
+EVERYBODY = "*"  # the limit of whoever has none of their own
 
 # What a request can say it is for, when its route does not tell: what is counted, and whether it is a message of its own.
 ACTIVITIES = {"commit": ("commit", True), "pr": ("pr", True), "helper": ("agent", False)}
@@ -29,6 +32,7 @@ class UsageLog:
             "CREATE TABLE IF NOT EXISTS usage (day TEXT, user TEXT, kind TEXT, messages INTEGER, tokens INTEGER, "
             "PRIMARY KEY (day, user, kind))"
         )
+        self._db.execute("CREATE TABLE IF NOT EXISTS limits (user TEXT PRIMARY KEY, tokens INTEGER)")
         self._db.commit()
 
     def close(self) -> None:
@@ -57,6 +61,48 @@ class UsageLog:
             users = [{"user": name, "last": max(r[0] for r in own), **_summary(own)} for name, own in people.items()]
             report["users"] = sorted(users, key=lambda u: -u["tokens"])
         return report
+
+    def month(self, user: str) -> int:
+        """The tokens this person has used since the first of this month."""
+        first = date.today().replace(day=1).isoformat()
+        return self._db.execute("SELECT COALESCE(SUM(tokens), 0) FROM usage WHERE user = ? AND day >= ?", (user, first)).fetchone()[0]
+
+    def limits(self) -> dict[str, int]:
+        """The tokens a month of each person with a limit of their own (0: no limit), and of EVERYBODY else."""
+        return dict(self._db.execute("SELECT user, tokens FROM limits ORDER BY user"))
+
+    def set_limit(self, user: str, tokens: int | None) -> None:
+        """None takes the limit away: that person then has everybody's."""
+        with self._db:
+            if tokens is None:
+                self._db.execute("DELETE FROM limits WHERE user = ?", (user,))
+            else:
+                self._db.execute("INSERT OR REPLACE INTO limits VALUES (?, ?)", (user, tokens))
+
+    def limit_of(self, user: str, *, is_service: bool = False) -> int | None:
+        """Everybody's limit is for people: the automations of the server only have one if it is set for them."""
+        limits = self.limits()
+        return limits.get(user.lower(), 0 if is_service else limits.get(EVERYBODY, 0)) or None
+
+    def allowance(self, user: str, *, is_service: bool = False) -> dict[str, int] | None:
+        """The limit of this month and what is used of it. None: no limit."""
+        limit = self.limit_of(user, is_service=is_service)
+        return {"tokens": limit, "used": self.month(user)} if limit else None
+
+    def left(self, user: str, *, is_service: bool = False) -> int | None:
+        """What this person may still use this month. None: as much as they want."""
+        allowance = self.allowance(user, is_service=is_service)
+        return max(0, allowance["tokens"] - allowance["used"]) if allowance else None
+
+
+def parse_limit(body: dict) -> tuple[str, int | None]:
+    """{"user": "ana@company.com", "tokens": 1000000}: without a user, everybody's; tokens null takes it away."""
+    user, tokens = body.get("user") or EVERYBODY, body.get("tokens")
+    if not isinstance(user, str) or not 0 < len(user.strip()) <= 254:
+        raise AssistError("'user' must be an e-mail address, or left out for everybody's limit.")
+    if tokens is not None and (not isinstance(tokens, int) or isinstance(tokens, bool) or not 0 <= tokens <= MAX_LIMIT):
+        raise AssistError("'tokens' must be a whole number, or null for no limit of their own.")
+    return user.strip().lower(), tokens
 
 
 def _summary(rows: list[tuple]) -> dict:

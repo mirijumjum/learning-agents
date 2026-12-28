@@ -61,6 +61,11 @@
         <CommandFlag>TextChanges</CommandFlag>
         <Strings><ButtonText>Give the agent a task</ButtonText><LocCanonicalName>.DevFactory.Agent</LocCanonicalName></Strings>
       </Button>
+      <Button guid="guidCommands" id="HandToAgent" priority="0x0028" type="Button">
+        <Parent guid="guidCommands" id="MainAsk" />
+        <CommandFlag>TextChanges</CommandFlag>
+        <Strings><ButtonText>Give the agent what the chat has talked about</ButtonText><LocCanonicalName>.DevFactory.HandToAgent</LocCanonicalName></Strings>
+      </Button>
       <Button guid="guidCommands" id="Propose" priority="0x0030" type="Button">
         <Parent guid="guidCommands" id="MainAsk" />
         <CommandFlag>TextChanges</CommandFlag>
@@ -191,6 +196,11 @@
         <CommandFlag>TextChanges</CommandFlag>
         <Strings><ButtonText>Token usage</ButtonText><LocCanonicalName>.DevFactory.Usage</LocCanonicalName></Strings>
       </Button>
+      <Button guid="guidCommands" id="ToggleCompletions" priority="0x00B0" type="Button">
+        <Parent guid="guidCommands" id="MainWork" />
+        <CommandFlag>TextChanges</CommandFlag>
+        <Strings><ButtonText>Suggest code while typing: on or off</ButtonText><LocCanonicalName>.DevFactory.ToggleCompletions</LocCanonicalName></Strings>
+      </Button>
       <Button guid="guidCommands" id="NewConversation" priority="0x0010" type="Button">
         <Parent guid="guidCommands" id="MainChats" />
         <CommandFlag>TextChanges</CommandFlag>
@@ -316,6 +326,7 @@
       <IDSymbol name="AddOpenFiles" value="0x010C" />
       <IDSymbol name="PickFiles" value="0x010D" />
       <IDSymbol name="Agent" value="0x010E" />
+      <IDSymbol name="HandToAgent" value="0x010F" />
       <IDSymbol name="AcceptBlock" value="0x0110" />
       <IDSymbol name="RejectBlock" value="0x0111" />
       <IDSymbol name="NextBlock" value="0x0112" />
@@ -332,6 +343,7 @@
       <IDSymbol name="ForgetPermissions" value="0x0125" />
       <IDSymbol name="Team" value="0x0126" />
       <IDSymbol name="Usage" value="0x0127" />
+      <IDSymbol name="ToggleCompletions" value="0x0128" />
       <IDSymbol name="NewConversation" value="0x0130" />
       <IDSymbol name="Conversations" value="0x0131" />
       <IDSymbol name="SearchHistory" value="0x0132" />

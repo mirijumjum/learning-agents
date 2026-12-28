@@ -6,6 +6,7 @@ namespace DevFactory.Core;
 /// <param name="Send">One request to the model.</param>
 /// <param name="Run">Does what it asks for, giving back at most so many characters.</param>
 /// <param name="Verify">Tries what was done, if it is needed: the check that ran and its result, for the model to go on from.</param>
+/// <param name="Review">Reviews what was done, once it works: what it found, for the model to fix, or null.</param>
 /// <param name="Steps">The steps of an earlier time, to go on from them.</param>
 /// <param name="OnStep">Told after each step, with all of them.</param>
 /// <param name="OnTokens">What each request used.</param>
@@ -13,7 +14,8 @@ namespace DevFactory.Core;
 public sealed record AgentWork(
     Func<ToolUse, Task<AskResponse>> Send, Func<ToolCall, int, Task<ToolResult>> Run, Func<Task<(ToolCall Call, string Text)?>> Verify,
     IReadOnlyList<string> Names, int Limit, int MaxRounds, int MaxTokens, Action<int> OnTokens,
-    IReadOnlyList<ToolStep>? Steps = null, Func<IReadOnlyList<ToolStep>, Task>? OnStep = null);
+    IReadOnlyList<ToolStep>? Steps = null, Func<IReadOnlyList<ToolStep>, Task>? OnStep = null,
+    Func<Task<(ToolCall Call, string Text)?>>? Review = null);
 
 /// <param name="Stopped">It had to stop before it said it had finished: "rounds" or "tokens".</param>
 public sealed record AgentFinished(string Text, int Tokens, string? Stopped = null);
@@ -80,9 +82,9 @@ public static class AgentLoop
             }
             if (reply.Calls is not { Count: > 0 } calls)
             {
-                var failed = await work.Verify();
+                var wrong = await work.Verify() ?? (work.Review is null ? null : await work.Review());
                 ct.ThrowIfCancellationRequested();
-                if (failed is not var (check, found))
+                if (wrong is not var (check, found))
                 {
                     return new AgentFinished(reply.Answer, tokens);
                 }

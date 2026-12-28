@@ -44,7 +44,11 @@ public sealed class ChatTask(Controller host, Tasks tasks, string thread, string
     }
 
     /// <summary>Tokens it has used, for the total of the chat.</summary>
-    public void Spent(int tokens) => History.Spend(Thread, tokens);
+    public void Spent(int tokens)
+    {
+        History.Spend(Thread, tokens);
+        host.Connection.Spent(tokens);
+    }
 
     /// <summary>Says in the chat what went wrong.</summary>
     public void Failed(Exception ex)
@@ -116,9 +120,17 @@ public sealed class Tasks(Controller host)
 
     public bool IsOnScreen(string thread) => thread == OpenThread && host.Ide.PanelVisible;
 
-    public void Cancel()
+    public IEnumerable<string> BusyThreads => running.Keys;
+
+    public bool HasRoom => running.Count < MaxAtOnce;
+
+    /// <summary>What a chat is doing, and whether it waits for an answer.</summary>
+    public (string Label, bool Asking)? Doing(string thread) =>
+        running.TryGetValue(thread, out var found) ? (found.Task.Label, found.Task.Asking is not null) : null;
+
+    public void Cancel(string? thread = null)
     {
-        if (running.TryGetValue(OpenThread, out var own))
+        if (running.TryGetValue(thread ?? OpenThread, out var own))
         {
             own.Stop.Cancel();
         }
@@ -136,7 +148,7 @@ public sealed class Tasks(Controller host)
             TellBusy();
             return false;
         }
-        if (running.Count >= MaxAtOnce)
+        if (!HasRoom)
         {
             _ = host.Ide.NoticeAsync(T("Patogramer is already working in {0} chats: wait until one finishes.", MaxAtOnce));
             return false;
@@ -170,6 +182,7 @@ public sealed class Tasks(Controller host)
             running.Remove(thread);
             host.Notify();
             Announce(task);
+            _ = host.Queue.NextAsync();
         }
     }
 
@@ -190,14 +203,14 @@ public sealed class Tasks(Controller host)
     /// <summary>Something ended in a chat that is not on screen: says so, with a way to go there.</summary>
     private void Announce(ChatTask task)
     {
-        if (task.Ct.IsCancellationRequested || task.History != host.History || task.History.List.FirstOrDefault(t => t.Id == task.Thread) is not { } chat)
+        if (task.Ct.IsCancellationRequested || task.History != host.History || task.History.Get(task.Thread) is not { } chat || chat.Entries.LastOrDefault() is { IsUser: true })
         {
-            return;
+            return; // the last one: a task that was only left in the queue
         }
         var title = Conversations.TitleOf(chat);
         if (task.Thread != OpenThread)
         {
-            OfferToOpen(T("The answer is in the chat “{0}”.", title), task.Thread);
+            OfferToOpen(chat.Agent ? T("The agent has finished “{0}”.", title) : T("The answer is in the chat “{0}”.", title), task.Thread);
         }
         else if (!host.Ide.PanelVisible && DateTime.UtcNow - task.Started > Long)
         {
@@ -221,11 +234,11 @@ public sealed class Tasks(Controller host)
     public (string Id, Prompt Prompt)? Asking =>
         running.TryGetValue(OpenThread, out var own) && own.Task.Asking is { } question ? (question.Id, question.Prompt) : null;
 
-    /// <summary>What goes on in the other chats.</summary>
-    public IEnumerable<object> Elsewhere() => running.Values.Where(r => r.Task.Thread != OpenThread).Select(r => new
+    /// <summary>What goes on in the other chats. The tasks of the agent have their own tab.</summary>
+    public IEnumerable<object> Elsewhere() => running.Values.Where(r => r.Task.Thread != OpenThread && host.History.Get(r.Task.Thread) is { Agent: false }).Select(r => new
     {
         id = r.Task.Thread,
-        title = host.History.List.FirstOrDefault(t => t.Id == r.Task.Thread) is { } chat ? Conversations.TitleOf(chat) : "",
+        title = Conversations.TitleOf(host.History.Get(r.Task.Thread)!),
         label = r.Task.Label,
         asking = r.Task.Asking is not null,
     });

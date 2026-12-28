@@ -153,6 +153,8 @@ class DemoClient(BaseChatClient):
     def _assist(self, prompt: str) -> str:
         if self.role == "assist_ask":
             return "Demo answer to: " + prompt.split("\n")[1]
+        if self.role == "assist_complete":
+            return "demo completion"
         if self.role == "assist_agent":
             return "Demo task: I wrote `demo-agent.md`. No model was used."
         if self.role == "assist_review":

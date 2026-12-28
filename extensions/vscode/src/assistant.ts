@@ -25,6 +25,15 @@ export interface Request {
   guide: string | undefined;
 }
 
+/** A task of the agent that goes on. */
+export interface GoOn {
+  resume: SavedRun;
+  /** The message where it stopped. */
+  from?: string;
+  /** It goes back to one of its steps, to do this instead. */
+  instead?: string;
+}
+
 export class Assistant {
   constructor(
     private readonly host: Host,
@@ -34,7 +43,17 @@ export class Assistant {
     private readonly agent: Agent,
     /** The model may look at the project by itself. */
     private readonly explores: () => boolean,
-  ) {}
+  ) {
+    agent.copied = (thread) => void this.giveBack(thread);
+  }
+
+  /** The files go back to showing what is proposed in the open chat, when a task of another one took it out. */
+  private async giveBack(thread: string): Promise<void> {
+    const open = this.host.history.current.id;
+    if (open !== thread) {
+      await this.proposals.showAgain(open);
+    }
+  }
 
   private tools(root: string, known: SourceFile[], onCall: (call: ToolCall) => void): Tools | undefined {
     return this.explores() ? projectTools(root, this.connection.info?.tool_chars ?? 60_000, known, onCall) : undefined;
@@ -128,7 +147,7 @@ export class Assistant {
   }
 
   /** Lets the agent do a task in a copy of the project, and shows what it changed as a proposal. */
-  async work(client: DevFactoryApi, task: Task, what: Request | { resume: SavedRun; from: string }): Promise<void> {
+  async work(client: DevFactoryApi, task: Task, what: Request | GoOn): Promise<void> {
     const { info } = this.connection;
     if (!info?.features?.includes("agent")) {
       throw new Error(t("This server does not offer the agent mode: it is an old version, or it is switched off there."));
@@ -144,11 +163,15 @@ export class Assistant {
     let result: AgentResult;
     try {
       result = "resume" in what
-        ? await this.agent.resume(client, info, task, what.resume, what.from, earlier && undecided)
+        ? await this.agent.resume(client, info, task, what.resume, what.instead === undefined ? earlier && undecided : undefined, what.instead)
         : await this.agent.start(client, info, task, what, undecided);
     } catch (error) {
       await this.proposals.showAgain(task.thread);
+      await this.giveBack(task.thread);
       throw error;
+    }
+    if ("resume" in what && what.from) {
+      this.agent.forget(what.from);
     }
     if (result.failure) {
       task.failed(result.failure);

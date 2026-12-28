@@ -1,9 +1,9 @@
 import type { PlanStep } from "./agentTools";
-import type { Finding } from "./models";
+import type { Finding, Selection } from "./models";
 
 /** One message of the chat. Kept in the workspace, so it is still there after a reload. */
 export type Entry =
-  | { id: string; time: string; role: "user"; mode: string; text: string; files: string[]; /** The repository of the files. */ root?: string }
+  | { id: string; time: string; role: "user"; mode: string; text: string; files: string[]; /** The repository of the files. */ root?: string; /** Written by a button ("Go on"), so it cannot be edited. */ fixed?: boolean }
   | { id: string; time: string; role: "assistant"; kind: "answer"; text: string; streaming?: boolean; tokens?: number; /** What the model looked at in the project. */ looked?: string[] }
   | {
     id: string; time: string; role: "assistant"; kind: "proposal"; summary: string;
@@ -18,18 +18,35 @@ export type Entry =
     id: string; time: string; role: "assistant"; kind: "agent"; text: string; streaming?: boolean; looked: string[]; plan: PlanStep[]; tokens?: number;
     /** The command that is running now, and the end of its output. */
     live?: { command: string; output: string };
+    /** The moments it can go back to, by what it had just done (see SavedRun.points). */
+    points?: string[];
   }
   | { id: string; time: string; role: "assistant"; kind: "review"; source: string; summary: string; findings: Finding[]; root: string; tokens?: number; /** The findings whose fix was asked for. */ asked?: number[] }
-  | { id: string; time: string; role: "assistant"; kind: "job"; job: string; prompt: string }
+  | { id: string; time: string; role: "assistant"; kind: "job"; job: string; prompt: string; /** How it was the last time it was looked at. */ status?: string }
   | { id: string; time: string; role: "assistant"; kind: "check"; command: string; exitCode: number; output: string; /** Still running. */ streaming?: boolean }
   | { id: string; time: string; role: "assistant"; kind: "error" | "note"; text: string };
 
 type Body<E> = E extends Entry ? Omit<E, "id" | "time"> : never;
 export type NewEntry = Body<Entry>;
 
+/** A task for the agent that waits its turn. The files are read when it starts. */
+export interface WaitingTask {
+  since: number;
+  text: string;
+  /** With the extra context, as the model gets it. */
+  full: string;
+  root: string;
+  files: string[];
+  selection?: Selection;
+  active?: string;
+}
+
 /** A conversation: its messages and a name (the first message, until it is renamed). */
 export interface Thread {
   id: string;
+  /** A task of the Agent tab, instead of a chat. */
+  agent?: boolean;
+  waiting?: WaitingTask;
   title: string;
   /** Renamed by hand: the first message no longer names it. */
   named?: boolean;
@@ -81,6 +98,7 @@ export function entryText(entry: Entry): string {
 export class ChatHistory {
   private threads: Thread[];
   private currentId: string;
+  private lastChatId = "";
   private counter = 0;
 
   constructor(saved: unknown, private readonly save: (data: Saved) => void, private readonly maxEntries = MAX_ENTRIES, private readonly maxThreads = MAX_THREADS) {
@@ -94,7 +112,8 @@ export class ChatHistory {
     } else if (saved && typeof saved === "object" && Array.isArray((saved as Saved).threads)) {
       for (const thread of (saved as Saved).threads) {
         if (thread && typeof thread.id === "string" && Array.isArray(thread.entries)) {
-          this.threads.push({ ...thread, entries: thread.entries.filter((e) => isEntry(e) && !(e.role === "assistant" && e.kind === "check" && e.streaming)).map(notWriting).slice(-maxEntries) });
+          const agent = thread.agent ?? isTask(thread.entries);
+          this.threads.push({ ...thread, ...(agent && { agent }), entries: thread.entries.filter((e) => isEntry(e) && !(e.role === "assistant" && e.kind === "check" && e.streaming)).map(notWriting).slice(-maxEntries) });
         }
       }
     }
@@ -117,6 +136,29 @@ export class ChatHistory {
   /** Newest first. */
   get list(): readonly Thread[] {
     return [...this.threads].sort((a, b) => b.updated.localeCompare(a.updated));
+  }
+
+  /** The conversations of the Chat tab. */
+  get chats(): readonly Thread[] {
+    return this.list.filter((t) => !t.agent);
+  }
+
+  /** The tasks of the Agent tab. An empty one is where the next task is being written. */
+  get agentTasks(): readonly Thread[] {
+    return this.list.filter((t) => t.agent && t.entries.length > 0);
+  }
+
+  get(id: string): Thread | undefined {
+    return this.threads.find((t) => t.id === id);
+  }
+
+  /** Leaves a task waiting its turn, or takes it out of the queue. */
+  setWaiting(id: string, waiting: WaitingTask | undefined): void {
+    const thread = this.get(id);
+    if (thread) {
+      thread.waiting = waiting;
+      this.persist();
+    }
   }
 
   /** Adds a message to a conversation: the current one, unless `threadId` names another that still exists. */
@@ -184,27 +226,51 @@ export class ChatHistory {
     return undefined;
   }
 
+  findJob(job: string): Extract<Entry, { kind: "job" }> | undefined {
+    return this.threads.flatMap((t) => t.entries).find((e): e is Extract<Entry, { kind: "job" }> => e.role === "assistant" && e.kind === "job" && e.job === job);
+  }
+
   threadOf(entryId: string): Thread | undefined {
     return this.threads.find((t) => t.entries.some((e) => e.id === entryId));
   }
 
-  /** Starts a conversation, unless the current one is still empty. */
-  newThread(now = new Date()): Thread {
-    if (this.current.entries.length === 0) {
-      return this.current;
+  /** Opens a new conversation (of the same tab as the current one), or one that is still empty. */
+  newThread(now = new Date(), agent = Boolean(this.current.agent)): Thread {
+    const empty = [this.current, ...this.threads].find((t) => Boolean(t.agent) === agent && t.entries.length === 0);
+    if (empty) {
+      this.open(empty.id);
     }
-    const thread = this.addThread(now);
+    const thread = empty ?? this.addThread(now, agent);
     this.persist();
     return thread;
   }
 
   switchTo(id: string): boolean {
-    if (!this.threads.some((t) => t.id === id)) {
+    if (!this.get(id)) {
       return false;
     }
-    this.currentId = id;
+    this.open(id);
     this.persist();
     return true;
+  }
+
+  /** Back to the chat that was open before the Agent tab. */
+  switchToChat(): void {
+    if (this.current.agent) {
+      const chat = this.get(this.lastChatId) ?? this.chats[0];
+      if (chat) {
+        this.switchTo(chat.id);
+      } else {
+        this.newThread(new Date(), false);
+      }
+    }
+  }
+
+  private open(id: string): void {
+    if (!this.get(this.currentId)?.agent) {
+      this.lastChatId = this.currentId;
+    }
+    this.currentId = id;
   }
 
   rename(id: string, title: string): void {
@@ -216,12 +282,13 @@ export class ChatHistory {
     }
   }
 
-  /** Deletes a conversation (the latest of the others becomes the current one). Returns it, to restore it. */
+  /** Deletes a conversation: the latest chat becomes the current one, or the list of tasks. Returns it, to restore it. */
   remove(id: string): Thread | undefined {
-    const thread = this.threads.find((t) => t.id === id);
+    const thread = this.get(id);
     this.threads = this.threads.filter((t) => t.id !== id);
     if (this.currentId === id || this.threads.length === 0) {
-      this.currentId = this.list[0]?.id ?? this.addThread().id;
+      const next = thread?.agent ? this.threads.find((t) => t.agent && !t.entries.length) : this.chats[0];
+      this.currentId = next?.id ?? this.addThread(new Date(), Boolean(thread?.agent)).id;
     }
     this.persist();
     return thread;
@@ -229,7 +296,7 @@ export class ChatHistory {
 
   /** Puts a deleted conversation back and opens it. */
   restore(thread: Thread): void {
-    if (!this.threads.some((t) => t.id === thread.id)) {
+    if (!this.get(thread.id)) {
       this.threads = this.threads.filter((t) => t.entries.length > 0 || t.named);
       this.threads.push(thread);
     }
@@ -266,14 +333,14 @@ export class ChatHistory {
     return matches;
   }
 
-  private addThread(now = new Date()): Thread {
-    const thread = this.makeThread([], now);
+  private addThread(now = new Date(), agent = false): Thread {
+    const thread = { ...this.makeThread([], now), ...(agent && { agent }) };
     this.threads.push(thread);
-    while (this.threads.length > this.maxThreads) {
-      const oldest = this.list.at(-1)!;
+    while (this.threads.length > this.maxThreads && this.threads.some((t) => !t.waiting && t.id !== thread.id)) {
+      const oldest = [...this.list].reverse().find((t) => !t.waiting && t.id !== thread.id)!;
       this.threads = this.threads.filter((t) => t.id !== oldest.id);
     }
-    this.currentId = thread.id;
+    this.open(thread.id);
     return thread;
   }
 
@@ -337,6 +404,12 @@ function fold(text: string): string {
 /** VS Code was closed while a message was being written: it will not go on. */
 function notWriting(entry: Entry): Entry {
   return entry.role === "assistant" && "streaming" in entry && entry.streaming ? { ...entry, streaming: false, ...(entry.kind === "agent" && { live: undefined }) } : entry;
+}
+
+/** Conversations of before the Agent tab: those that began with a task belong there. */
+function isTask(entries: readonly Entry[]): boolean {
+  const first = entries.find((e) => e?.role === "user");
+  return first?.role === "user" && (first.mode === "agent" || first.mode === "job");
 }
 
 function isEntry(value: unknown): value is Entry {

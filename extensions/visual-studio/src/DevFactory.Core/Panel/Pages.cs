@@ -177,6 +177,17 @@ public sealed class Pages(Controller host)
         return LoadAsync(ReadUsageAsync);
     }
 
+    /// <summary>The tokens a month of a person, or of everybody without a name. Null takes the limit away.</summary>
+    public Task SetLimitAsync(string user, long? tokens) => LoadAsync(async () =>
+    {
+        if (tokens < 0)
+        {
+            throw new InvalidOperationException(T("Write a whole number of tokens."));
+        }
+        await (await host.Connection.EnsureAsync()).SetLimitAsync(user.Length > 0 ? user : null, tokens, CancellationToken.None);
+        await ReadUsageAsync();
+    });
+
     public async Task SaveUsageAsync()
     {
         if (report is not { Users: not null } shown)
@@ -206,7 +217,7 @@ public sealed class Pages(Controller host)
     public object? View() => open switch
     {
         TeamPage => new { id = open, loading, error, items, project },
-        UsagePage => new { id = open, loading, error, from = range.From, to = range.To, manager = IsManager, everybody = everybody && IsManager, report },
+        UsagePage => new { id = open, loading, error, from = range.From, to = range.To, manager = IsManager, everybody = everybody && IsManager, limits = IsManager && Has("limits"), report },
         _ => null,
     };
 }

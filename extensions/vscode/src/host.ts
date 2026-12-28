@@ -50,6 +50,11 @@ export function modeText(id: ModeId): { label: string; placeholder: string; work
   }
 }
 
+/** The tab of a mode: these work on their own, on this computer or on the server. */
+export const AGENT_MODES: readonly ModeId[] = ["agent", "job"];
+/** Changes that are asked for with a button, for one message. The next one is an ordinary change. */
+export const QUICK_MODES: readonly ModeId[] = ["tests", "fix", "refactor", "document"];
+
 /** What "Explain" asks, from the menu or the welcome. */
 export function explainText(): string {
   return t("Explain what this code does, step by step, and point out possible problems.");
@@ -80,6 +85,9 @@ export function settings() {
     checkCommand: config.get<string>("checkCommand", "").trim(),
     agentPermissions: autonomy(config.get<string>("agentPermissions")),
     agentPlan: config.get<boolean>("agentPlan", true),
+    agentReview: config.get<boolean>("agentReview", true),
+    agentsAtOnce: Math.min(4, Math.max(1, config.get<number>("agentsAtOnce", 1))),
+    completions: config.get<boolean>("completions", false),
     agentMaxRounds: Math.max(1, config.get<number>("agentMaxRounds", 60)),
     agentMaxTokens: Math.max(1000, config.get<number>("agentMaxTokens", 2_000_000)),
     mcpServers: config.get<Record<string, McpSettings>>("mcpServers", {}),

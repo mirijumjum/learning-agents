@@ -90,7 +90,7 @@ export class Conversations {
     const fill = () => {
       picker.items = [
         { label: `$(add) ${t("New conversation")}`, alwaysShow: true },
-        ...history.list.map((thread) => ({
+        ...history.chats.map((thread) => ({
           id: thread.id,
           label: `${thread.id === history.current.id ? "$(comment-discussion) " : ""}${thread.title || t("(empty)")}`,
           description: `${t("{0} message(s)", thread.entries.length)} · ${new Date(thread.updated).toLocaleString(getLanguage())}`,

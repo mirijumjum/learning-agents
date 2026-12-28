@@ -34,8 +34,16 @@ export interface ServerInfo {
   mcp_allowed?: string[];
 }
 
+/** The tokens somebody may use in a month, and those already used. */
+export interface Allowance {
+  tokens: number;
+  used: number;
+}
+
 export interface WhoAmI {
   user: string;
+  /** Not there without a limit, or in old servers. */
+  allowance?: Allowance | null;
   /** May see what everybody uses, and change what others wrote for the team. */
   manager?: boolean;
   auth: string;
@@ -199,8 +207,25 @@ export interface Usage {
 export interface UsageReport extends Usage {
   from: string;
   to: string;
+  /** One's own limit. */
+  allowance?: Allowance | null;
+  /** The limit of whoever has none of their own (null: none), and of those who have (0: no limit). For the managers. */
+  limit?: number | null;
+  limits?: Array<{ user: string } & Allowance>;
   /** Each person, for the managers. */
   users?: Array<Usage & { user: string; last: string }>;
+}
+
+/** Asks for the text at the cursor (servers with "complete"). */
+export interface CompleteRequest {
+  path: string;
+  before: string;
+  after: string;
+}
+
+export interface Completion {
+  text: string;
+  tokens: number;
 }
 
 export interface JobRequest {

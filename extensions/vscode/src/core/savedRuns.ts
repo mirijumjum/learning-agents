@@ -3,6 +3,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import type { PlanStep } from "./agentTools";
+import type { Points } from "./checkpoints";
 import type { Selection, ToolStep } from "./models";
 import type { WorkChange } from "./workCopy";
 
@@ -26,6 +27,10 @@ export interface SavedRun {
   plan: PlanStep[];
   /** The developer has said yes to the plan. */
   approved: boolean;
+  /** It has already reviewed its own changes. */
+  reviewed?: boolean;
+  /** The moments it can go back to. */
+  back?: Points;
 }
 
 /** One file per item, in a folder of the extension's own storage. The old ones are deleted. */

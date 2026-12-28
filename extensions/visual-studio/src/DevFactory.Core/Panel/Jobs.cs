@@ -56,6 +56,11 @@ public sealed class Jobs(Controller host)
                 view.Progress = (job.Progress ?? []).Select(l => l.Length > 26 && l[10] == 'T' ? $"{l.Substring(11, 8)} {l.Substring(26)}" : l).ToList();
                 view.Text = Describe(job);
                 view.Finished = job.Status is "done" or "error" or "cancelled";
+                if (host.History.FindJob(id) is { } entry && entry.Status != job.Status)
+                {
+                    entry.Status = job.Status;
+                    host.History.Persist();
+                }
                 host.Notify();
                 if (view.Finished)
                 {

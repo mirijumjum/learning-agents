@@ -1,6 +1,6 @@
 # Manual de usuario de Patogramer para VS Code
 
-*Versión 0.14.0 · [English version](manual.en.md)*
+*Versión 0.15.0 · [English version](manual.en.md)*
 
 Patogramer es un asistente de programación dentro de VS Code. Le preguntas por tu código o le pides un
 cambio, y él te propone las modificaciones **dentro del propio archivo**, en colores, para que te quedes con
@@ -100,7 +100,10 @@ con un clic. Para pedir tu propio cambio:
 
 ## 3. El panel
 
-El panel es un chat:
+El panel tiene dos pestañas: **Chat**, para preguntar y pedir cambios, y **Agente**, para encargar tareas enteras (ver
+[La pestaña Agente](#la-pestaña-agente)). El número de la pestaña Agente dice cuántas tareas te necesitan.
+
+En el chat:
 
 - **Arriba**: el estado de la conexión (o «Modo demo») y la barra de la conversación: su nombre (clic para
   ver las demás), ⌕ buscar, ⇩ exportar y **+** nueva conversación.
@@ -111,9 +114,10 @@ El panel es un chat:
   **Parar**.
 - **Abajo**: la caja de mensaje.
   - **Enter** envía; **Mayús+Enter** hace un salto de línea.
-  - **@** añade un archivo; **/** usa un [comando del equipo](#normas-y-comandos-del-equipo).
+  - **@** añade un archivo, una carpeta, tus cambios o los errores; **/** usa un [comando del equipo](#normas-y-comandos-del-equipo).
   - Encima del texto, los **chips de contexto**: los archivos que van con tu mensaje (ver
     [sección 5](#5-qué-se-envía-con-tu-mensaje)).
+  - Los **botones rápidos** (Tests, Corregir, Refactorizar y Documentar) y **Pasar al agente**.
   - Debajo, el desplegable de **modo** y el botón de enviar (■ para cancelar mientras trabaja).
   - En los modos que cambian código, al lado del modo: **HITL · Human in the loop** o **Auto** (ver
     [sección 7](#7-human-in-the-loop-auto-o-solo-el-diff)).
@@ -124,17 +128,25 @@ comandos del equipo, el gasto de tokens y Borrar todas las conversaciones.
 
 ## 4. Los modos
 
+En el chat hay tres modos:
+
 | Modo | Para qué sirve | ¿Cambia archivos? |
 |---|---|---|
 | **Preguntar** | Preguntar sobre tu código: qué hace, por qué falla, cómo usar algo | No |
-| **Agente** | Encargar una tarea entera: la hace, la prueba y la corrige (ver [El modo Agente](#el-modo-agente)) | En una copia; tú decides |
 | **Editar** | Pedir cualquier cambio descrito con tus palabras | Propone |
-| **Tests** | Generar pruebas del código seleccionado (la descripción es opcional) | Propone |
-| **Corregir** | Describir un error o pegar el mensaje de error para que lo arregle | Propone |
-| **Refactorizar** | Reorganizar el código sin cambiar lo que hace | Propone |
-| **Documentar** | Añadir comentarios y documentación | Propone |
 | **Revisar cambios** | Revisar lo que llevas sin confirmar en Git; cada hallazgo lleva a su línea y tiene un botón **Corregir** (y uno para todos) | No |
-| **Tarea completa** | Un trabajo largo que se ejecuta en el servidor (ver [sección 14](#14-tareas-completas-en-el-servidor)) | En el servidor |
+
+Y cuatro **botones rápidos**, para el archivo abierto o las líneas seleccionadas:
+
+| Botón | Para qué sirve |
+|---|---|
+| **Tests** | Generar pruebas del código |
+| **Corregir** | Arreglar un error. Descríbelo antes en la caja, o pega el mensaje de error |
+| **Refactorizar** | Reorganizar el código sin cambiar lo que hace |
+| **Documentar** | Añadir comentarios y documentación |
+
+Proponen un cambio, igual que *Editar*. Si hay algo escrito en la caja, lo tienen en cuenta; lo siguiente que escribas
+refina la propuesta.
 
 También desde el editor: **clic derecho → Patogramer** tiene Preguntar sobre este código, Explicar este
 código, Proponer un cambio, Generar tests, Corregir un error, Refactorizar, Documentar, Revisar mis
@@ -144,9 +156,32 @@ mis cambios* se lanzan directamente, sin escribir nada.
 **Consejo:** selecciona las líneas que te interesan antes de enviar. La selección se envía marcada y el
 asistente se centra en ella.
 
-### El modo Agente
+### La pestaña Agente
 
-En los demás modos el modelo propone un cambio y ahí termina. El **Agente** trabaja en la tarea hasta acabarla: mira
+Aquí se encargan **tareas enteras**. Al abrirla sale la lista de tus tareas, primero las que te necesitan:
+
+| Estado | Qué significa |
+|---|---|
+| **necesita tu respuesta** | Pide permiso, enseña su plan o tiene una duda |
+| **cambios por decidir** | Ha terminado y te toca ver el resultado |
+| **trabajando** | Está en ello |
+| **en la cola** | Espera su turno |
+| **a medias** | Se paró. Ábrela y pulsa **Continuar** |
+| **ha fallado**, **terminada** | |
+
+Pulsa una tarea para ver su plan, lo que ha hecho y los archivos cambiados.
+
+- **Empezar una**: escríbela abajo. Encima de la caja eliges cómo trabaja: si pide permiso, si enseña primero el plan, si se
+  revisa y cuántos tokens puede gastar.
+- **Dejar varias**: escribe otra mientras trabaja y espera en la **cola**. Se hacen de una en una; con `devfactory.agentsAtOnce`,
+  hasta cuatro a la vez. Si cierras VS Code, las que esperaban no empiezan solas: pulsa **Empezar las que esperan**.
+- **Pasarle lo del chat**: **Pasar al agente** le da lo que tengas escrito, o lo que habéis hablado, y el chat.
+- **Dónde trabaja**: *En este ordenador*, en una copia de tu proyecto, o *En el servidor, desde cero* (la
+  [tarea completa](#14-tareas-completas-en-el-servidor)).
+
+### Cómo trabaja el Agente
+
+En el chat el modelo propone un cambio y ahí termina. El **Agente** trabaja en la tarea hasta acabarla: mira
 el proyecto, hace un plan, cambia archivos, lanza los tests o la compilación y, si fallan, lo corrige y vuelve a probar.
 
 Todo eso pasa en una **copia aparte** de tu proyecto, en la carpeta temporal de tu PC, sin historial de Git ni
@@ -154,7 +189,7 @@ conexión con el remoto. Tus archivos no se tocan hasta el final, cuando el resu
 propuesta, con sus colores. El mensaje dice si la comprobación **pasa, falla o no se ha lanzado**, según lo que vio la
 extensión, no lo que diga el modelo.
 
-A la derecha del modo eliges cuánto te pregunta:
+Encima de la caja eliges cuánto te pregunta:
 
 | | Pedir permiso (por defecto) | Sin preguntar |
 |---|---|---|
@@ -181,8 +216,7 @@ Mientras trabaja:
 
 - El **plan** se va tachando en el chat, y debajo ves lo último que ha hecho. Pulsa para ver la lista.
 - La **salida** de los tests y los comandos aparece en directo.
-- Puedes seguir en **otro chat**: pulsa **+** y pregunta. Una línea arriba dice qué se está haciendo en los demás, y un aviso
-  te dice cuándo termina o si necesita una respuesta.
+- Puedes seguir en el **chat**, o dejarle más tareas. Un aviso te dice cuándo termina o si necesita una respuesta.
 - Si dices que **no**, puedes escribir por qué o qué hacer en su lugar: el agente lo lee y sigue.
 - Si duda, **te pregunta** con opciones (solo en *Pedir permiso*). Si el panel no se ve, sale una notificación.
 - **Parar** lo detiene. Lo que haya hecho se enseña para que decidas; nunca se escribe solo.
@@ -195,6 +229,13 @@ Se para solo a los 60 pasos o a los 2 millones de tokens (`devfactory.agentMaxRo
 **Si se queda a medias** (llegó al límite, falló la conexión, lo paraste o cerraste VS Code), pulsa **Continuar** al final del
 chat: sigue desde donde estaba, con lo que ya sabía y lo que ya había cambiado. Se puede durante 14 días, si no has
 escrito otra cosa después en ese chat.
+
+**Se revisa a sí mismo.** Antes de terminar, otra lectura del modelo repasa sus cambios y él arregla lo que encuentra. Gasta más
+tokens; el chip **se revisa** lo apaga.
+
+**Volver a un paso.** Cuando termina o se para, **Volver a un paso** enseña los momentos en que cambió algo. Elige uno, escribe qué
+tiene que hacer en su lugar y pulsa **Volver aquí**: sigue desde ahí, sin lo que hizo después. Si eso ya estaba en tus
+archivos, antes te propone deshacerlo. Se puede durante 14 días.
 
 **Qué más sabe hacer:**
 
@@ -245,8 +286,12 @@ equipo.
 - **Cada respuesta** dice los tokens que ha gastado, y arriba, junto al nombre del chat, sale la suma de la **conversación**.
 - **Mi gasto de tokens** (botón **⋯**) enseña lo tuyo entre dos fechas, este mes al abrirlo, y en qué tipo de tareas.
 
+El gestor puede poner un **límite al mes**. A partir del 80 % sale un aviso arriba del panel; al llegar, Patogramer no responde
+hasta el día 1 del mes siguiente, o hasta que te lo suban.
+
 Si eres **gestor**, esa página se llama **Gasto de tokens del equipo**: cuánto ha gastado cada persona, por el correo con el
-que inicia sesión, y en qué tareas sobre todo. **Guardar como CSV** lo abre en Excel. Quién es gestor lo decide quien
+que inicia sesión, y en qué tareas sobre todo. Ahí mismo pones el límite
+al mes de todos y, si quieres, otro a cada persona. **Guardar como CSV** lo abre en Excel. Quién es gestor lo decide quien
 lleva el servidor. Lo que se guarda son números: nunca tus preguntas ni tu código.
 
 ## 5. Qué se envía con tu mensaje
@@ -274,7 +319,8 @@ Con cada mensaje (salvo en *Revisar cambios* y *Tarea completa*) se envía:
 
 Bajo cada respuesta a una pregunta, **Hazlo en el archivo** la convierte en un cambio propuesto, en el
 archivo por el que preguntaste. Si un mensaje falla o lo cancelas, **Reintentar** lo vuelve a enviar sin
-reescribirlo; el **lápiz** bajo cualquier mensaje tuyo lo devuelve a la caja para editarlo.
+reescribirlo; el **lápiz** bajo cualquier mensaje tuyo deja cambiarlo y
+**Enviar de nuevo**: lo que vino después se borra. Si aquello cambió tus archivos, te pregunta si deshacerlo o dejarlo.
 
 El **clip** bajo tu mensaje en el chat muestra qué archivos se enviaron: pulsa uno para abrirlo. Los archivos
 que nombran las respuestas (`src/Calc.cs:12`) también son enlaces y se abren en esa línea. Límites: 60 archivos y 380.000 caracteres.
@@ -284,9 +330,14 @@ que nombran las respuestas (`src/Calc.cs:12`) también son enlaces y se abren en
 - Escribe **@** en la caja de mensaje seguido de parte del nombre (`@Calc`): aparece una lista con los
   archivos del proyecto y, a partir de dos letras, también clases y funciones. Muévete con ↑ ↓ y elige
   con **Enter** o **Tab** (Esc la cierra). El archivo se añade al contexto y en el texto queda `@Calc.cs`.
+- **@** también trae otras cosas, que se leen al enviar:
+  - `@cambios`: lo que llevas sin confirmar en Git;
+  - `@terminal`: el último comando del terminal y su salida;
+  - `@errores`: los errores y avisos de todo el proyecto;
+  - una **carpeta** (`@src/`): todos sus archivos de texto.
 - **Arrastra** archivos desde el explorador, desde una pestaña o desde el Explorador de Windows y
   suéltalos sobre la caja de mensaje. VS Code pide mantener pulsada **Mayús** al soltar en un panel; si no
-  ocurre nada, vuelve a intentarlo con Mayús. Las carpetas y lo que no es un archivo de texto se ignoran.
+  ocurre nada, vuelve a intentarlo con Mayús. De una carpeta se añaden sus archivos; lo que no es texto se ignora.
 
 ### Cuánto se envía
 
@@ -457,6 +508,15 @@ Sin ir al panel: selecciona unas líneas (o deja el cursor en una) y pulsa **Ctr
 Todo queda también en la conversación del panel. Si tienes GitHub Copilot instalado, Ctrl+I es suyo:
 usa el clic derecho o asigna otro atajo a **Patogramer: Preguntar aquí, en el editor**.
 
+### Código sugerido mientras escribes
+
+Patogramer puede sugerir en gris cómo sigue lo que estás escribiendo: **Tab** lo acepta y **Esc** lo quita. Viene
+**apagado**, porque pregunta al modelo cada vez que paras de escribir: necesita un modelo rápido y gasta muchos más tokens.
+Se enciende con el botón **⋯** del panel → **Sugerir código mientras escribo**, o en los ajustes.
+
+Se envía el código de alrededor del cursor, nunca el de archivos que pueden tener secretos. Si el servidor falla, deja de
+intentarlo cinco minutos.
+
 ## 11. Comprobar el proyecto (tests o compilación)
 
 **Patogramer: Comprobar el proyecto** (menú … del panel o paleta de comandos), o el botón **Comprobar
@@ -505,7 +565,7 @@ de usarlo.
 
 ## 14. Tareas completas en el servidor
 
-El modo **Tarea completa** manda un trabajo largo al servidor (por ejemplo *«añade un endpoint de
+La **tarea completa** se elige en la pestaña **Agente**, en *Dónde trabaja* → *En el servidor, desde cero*. Manda un trabajo largo al servidor (por ejemplo *«añade un endpoint de
 exportación con sus tests y documentación»*). En el chat ves el progreso; puedes **Cancelar la tarea** y,
 al terminar, **Descargar el resultado** (un zip). **Mis tareas** lista las tuyas. El ajuste
 `devfactory.languages` indica a qué idiomas se traduce la documentación que genera.
@@ -542,7 +602,8 @@ Para salir: **Salir del modo demo** arriba del panel.
 | Alt+] | Ir al siguiente cambio | Con cambios propuestos en el archivo |
 | Alt+[ | Ir al cambio anterior | Con cambios propuestos en el archivo |
 | Ctrl+I | Preguntar o pedir un cambio aquí, en el editor | En un archivo (si Copilot no lo usa) |
-| @ | Añadir un archivo o símbolo al contexto | En la caja de mensaje |
+| Tab | Aceptar el código sugerido en gris | Con las sugerencias encendidas |
+| @ | Añadir un archivo, una carpeta, tus cambios o los errores | En la caja de mensaje |
 | Ctrl+. | Bombilla: Patogramer corregir / explicar | Sobre un error o aviso |
 
 Puedes cambiarlos en **Archivo → Preferencias → Métodos abreviados de teclado** buscando «Patogramer».
@@ -562,6 +623,9 @@ Puedes cambiarlos en **Archivo → Preferencias → Métodos abreviados de tecla
 | `devfactory.exploreProject` | `true` | Dejar que el modelo busque y lea en el proyecto por su cuenta |
 | `devfactory.agentPermissions` | `ask` | `ask` (el agente pide permiso) o `auto` (sin preguntar) |
 | `devfactory.agentPlan` | `true` | El agente enseña su plan y espera tu sí. Solo con `ask` |
+| `devfactory.agentReview` | `true` | El agente revisa sus propios cambios y arregla lo que encuentra |
+| `devfactory.agentsAtOnce` | `1` | Cuántas tareas hace a la vez, de 1 a 4; las demás esperan |
+| `devfactory.completions` | `false` | Sugerir código en gris mientras escribes |
 | `devfactory.agentMaxRounds` | `60` | Pasos como máximo en una tarea del agente |
 | `devfactory.agentMaxTokens` | `2000000` | Tokens como máximo en una tarea del agente |
 | `devfactory.mcpServers` | `{}` | Servidores MCP que puede usar el agente |
@@ -582,7 +646,7 @@ izquierda y marcas). Por ejemplo:
 }
 ```
 
-Los cinco ajustes del agente solo se leen de tus ajustes de usuario: un repositorio no puede cambiarlos.
+Los ajustes del agente y `devfactory.completions` solo se leen de tus ajustes de usuario: un repositorio no puede cambiarlos.
 
 ## 18. Accesibilidad y temas
 

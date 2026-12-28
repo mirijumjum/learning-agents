@@ -8,8 +8,8 @@ import { DiagnosticRequest, diagnosticMessage } from "./codeActions";
 import { ContextFiles } from "./contextFiles";
 import { Connection } from "./connection";
 import { Conversations } from "./conversations";
-import { MAX_TEXT, answerText, checkFailedText, conversationText, findingsText, openFileText, withContext } from "./core/context";
-import { ChatHistory, Entry } from "./core/history";
+import { MAX_TEXT, answerText, checkFailedText, conversationText, findingsText, fitExtras, openFileText, withContext } from "./core/context";
+import { ChatHistory, Entry, Thread, WaitingTask } from "./core/history";
 import { getLanguage, t } from "./core/i18n";
 import { notesFile, readProjectNotes } from "./core/notes";
 import { FileStore, SavedRun } from "./core/savedRuns";
@@ -17,13 +17,14 @@ import { ApiError, DevFactoryApi } from "./core/serverClient";
 import { toFull } from "./core/workspace";
 import { openAtLine } from "./editorOps";
 import { GitWriter } from "./gitWriter";
-import { Host, MODES, ModeId, Task, autonomy, describe, explainText, modeText, proposalMode, settings } from "./host";
+import { AGENT_MODES, Host, MODES, ModeId, QUICK_MODES, Task, autonomy, describe, explainText, modeText, proposalMode, settings } from "./host";
 import { Jobs } from "./jobs";
 import { Pages } from "./pages";
 import { PanelMessage, handleMessage } from "./panelMessages";
 import { ProjectCheck } from "./projectCheck";
 import { ProjectGuide } from "./projectGuide";
 import { Proposals } from "./proposals";
+import { TaskQueue } from "./taskQueue";
 import { Tasks } from "./tasks";
 
 export { MODES, describe } from "./host";
@@ -34,6 +35,9 @@ const HISTORY_KEY = "devfactory.history";
 const SOON_MS = 60;
 /** The developer knows what the agent does when it does not ask. */
 const UNATTENDED_KEY = "devfactory.unattendedAgreed";
+
+/** What the panel can change with `setSetting`, and what it is. */
+const PANEL_SETTINGS: Record<string, string> = { agentReview: "boolean", agentMaxTokens: "number", completions: "boolean" };
 
 /** Extra context for one message, and how the chat names it. */
 interface Attachment {
@@ -54,6 +58,7 @@ export class Controller implements Host, vscode.Disposable {
   readonly context: ContextFiles;
   readonly connection: Connection;
   readonly tasks: Tasks;
+  readonly queue: TaskQueue;
   readonly proposals: Proposals;
   readonly conversations: Conversations;
   readonly guide: ProjectGuide;
@@ -70,7 +75,9 @@ export class Controller implements Host, vscode.Disposable {
   private readonly disposables: vscode.Disposable[] = [];
   private redraw: NodeJS.Timeout | undefined;
 
-  mode: ModeId = "ask";
+  /** The mode of each tab. */
+  private chatMode: ModeId = "ask";
+  private agentMode: ModeId = "agent";
   /** The model may look at the project by itself. */
   private explore = vscode.workspace.getConfiguration("devfactory").get<boolean>("exploreProject", true);
   /** Whether the panel is on screen, to say elsewhere that it needs an answer. */
@@ -87,7 +94,10 @@ export class Controller implements Host, vscode.Disposable {
       isPanelVisible: () => this.isPanelVisible(),
       signInExpired: (message) => this.connection.signInExpired(message),
       openThread: (id) => this.conversations.open(id),
+      ended: () => void this.queue.next(),
+      spent: (tokens) => this.connection.spent(tokens),
     });
+    this.queue = new TaskQueue(() => this.history, this.tasks, (thread, waiting) => this.startTask(thread, waiting));
     this.context = new ContextFiles(this);
     this.links = new ChatLinks(this.history, this.context);
     this.connection = new Connection(this, extension.secrets, () => this.jobs?.stop(), () => this.pages?.reset());
@@ -105,7 +115,7 @@ export class Controller implements Host, vscode.Disposable {
       return live && { root: live.root, changes: live.conversation.changes };
     });
     this.guide = new ProjectGuide(this, this.context, this.connection, extension.globalState);
-    this.agent = new Agent(this, extension.workspaceState, new FileStore<SavedRun>(path.join(storage, "runs")));
+    this.agent = new Agent(this, extension.workspaceState, new FileStore<SavedRun>(path.join(storage, "runs")), new FileStore<SavedRun>(path.join(storage, "finished-runs")));
     this.assistant = new Assistant(this, this.connection, this.context, this.proposals, this.agent, () => this.explores);
     this.git = new GitWriter(this, this.context);
     this.jobs = new Jobs(this, this.context);
@@ -215,6 +225,29 @@ export class Controller implements Host, vscode.Disposable {
     this.notify();
   }
 
+  /** The other settings that the panel can change. */
+  async setSetting(name: string, value: unknown): Promise<void> {
+    const kind = PANEL_SETTINGS[name];
+    if (kind && typeof value === kind) {
+      await vscode.workspace.getConfiguration("devfactory").update(name, value, vscode.ConfigurationTarget.Global);
+      void this.queue.next();
+      this.notify();
+    }
+  }
+
+  /** Completing code while typing: it asks the model very often, so the first time it says so. */
+  async toggleCompletions(): Promise<void> {
+    const on = !settings().completions;
+    if (on && !this.connection.info?.features?.includes("complete")) {
+      void vscode.window.showInformationMessage(t("This server does not complete code while you type: it is an old version, or it is switched off there."));
+      return;
+    }
+    await this.setSetting("completions", on);
+    void vscode.window.showInformationMessage(on
+      ? t("Patogramer now suggests code in grey while you type: Tab accepts it. It asks the model very often, so it uses many more tokens.")
+      : t("Patogramer no longer suggests code while you type."));
+  }
+
   async forgetPermissions(): Promise<void> {
     await this.agent.forgetPermissions();
     void vscode.window.showInformationMessage(t("Patogramer will ask again for everything in this project."));
@@ -270,19 +303,48 @@ export class Controller implements Host, vscode.Disposable {
   }
 
   // --- Running -----------------------------------------------------------------------------------
-  setMode(mode: ModeId): void {
-    if (MODES.some((m) => m.id === mode) && mode !== this.mode) {
-      this.mode = mode;
-      this.notify();
+  get mode(): ModeId {
+    const { agent, entries } = this.history.current;
+    return !agent ? this.chatMode : entries.length ? "agent" : this.agentMode; // a task goes on with the agent
+  }
+
+  /** Chooses the mode of the next message, in its tab. */
+  async setMode(mode: ModeId): Promise<void> {
+    if (!MODES.some((m) => m.id === mode)) {
+      return;
     }
+    if (AGENT_MODES.includes(mode)) {
+      this.agentMode = mode;
+    } else {
+      this.chatMode = mode;
+    }
+    if (!this.isInTabOf(mode)) {
+      await this.showTab(AGENT_MODES.includes(mode) ? "agent" : "chat");
+    }
+    this.notify();
+  }
+
+  private isInTabOf(mode: ModeId): boolean {
+    return AGENT_MODES.includes(mode) === Boolean(this.history.current.agent);
+  }
+
+  /** The Agent tab opens at its list of tasks, and the Chat tab at the chat that was open. */
+  async showTab(tab: string): Promise<void> {
+    if (tab === "agent") {
+      this.history.newThread(new Date(), true);
+    } else {
+      this.history.switchToChat();
+    }
+    await this.pages.show("");
+    await this.chatOpened();
   }
 
   cancel(): void {
     this.tasks.cancel();
   }
 
-  /** Sends the text box with the current mode, or the command of the team it names ("/name ..."). */
-  async run(text: string, attach?: Attachment): Promise<void> {
+  /** Sends a message in the mode of the tab or in another, or the command of the team it names ("/name ..."). */
+  async run(text: string, attach?: Attachment, wanted = this.mode): Promise<void> {
     if (!this.tasks.canStart()) {
       return;
     }
@@ -294,12 +356,21 @@ export class Controller implements Host, vscode.Disposable {
         return; // something else started meanwhile
       }
     }
-    const mode = MODES.find((m) => m.id === (command?.mode ?? this.mode))!;
+    const mode = MODES.find((m) => m.id === (command?.mode ?? wanted))!;
     const input = command?.text ?? typed;
     if (!input && !mode.optional) {
       this.tasks.fail(mode.id === "ask" ? t("Write the question.") : t("Describe what you want."));
       this.notify();
       return;
+    }
+    if (!this.isInTabOf(mode.id)) {
+      await this.showTab(AGENT_MODES.includes(mode.id) ? "agent" : "chat");
+    }
+    if (!this.canSend()) {
+      return;
+    }
+    if (QUICK_MODES.includes(mode.id)) {
+      this.chatMode = "edit"; // what is written next refines it
     }
     const label = attach ? [attach.label] : [];
     const files = ["review", "job"].includes(mode.id) ? [] : attach?.about?.files ?? this.context.names();
@@ -307,8 +378,9 @@ export class Controller implements Host, vscode.Disposable {
     const message = this.history.add({ role: "user", mode: mode.id, text: typed || modeText(mode.id).label, files: [...files, ...label] });
     const thread = this.history.current.id;
     this.links.forget();
-    this.sent.set(message.id, { mode: this.mode, text: typed, attach });
-    await this.withBusy(modeText(mode.id).working, async (_, task) => {
+    this.sent.set(message.id, { mode: wanted, text: typed, attach });
+    let waiting: WaitingTask | undefined;
+    await this.withBusy(mode.id === "agent" ? t("Preparing the task…") : modeText(mode.id).working, async (_, task) => {
       const client = await this.ensureConnected();
       if (mode.id === "review") {
         await this.assistant.reviewChanges(client, task, input);
@@ -318,26 +390,137 @@ export class Controller implements Host, vscode.Disposable {
         await this.jobs.start(client, input, task);
         return;
       }
-      const noneIsFine = this.explores || mode.id === "agent" ? Boolean(input) : mode.id === "ask" && this.guide.ready;
+      const noneIsFine = this.explores || mode.id === "agent" || this.context.namesSomething(input) ? Boolean(input) : mode.id === "ask" && this.guide.ready;
       const context = await this.context.read(true, this.connection.demo, noneIsFine, attach?.about);
       const sentNames = context.files.map((f) => f.path);
       this.history.update(message.id, { root: context.root, files: [...sentNames, ...label] });
-      const extras = [openFileText(context.active), ...(attach ? [attach.extra] : []), ...this.context.extras(context.problems)];
+      const named = await this.context.named(input, context.root, task.signal);
+      const extras = fitExtras([openFileText(context.active), ...(attach ? [attach.extra] : []), ...named, ...this.context.extras(context.problems)], MAX_TEXT - input.length);
       if (!attach) {
         // One that brings its own (the answer to apply, the output to fix) is about that and nothing else.
         extras.push(conversationText(earlier, MAX_TEXT - withContext(input, extras).length, mode.id !== "ask"));
       }
-      const guide = [readProjectNotes(context.root), this.guide.textFor(context.root, input, sentNames)].filter(Boolean).join("\n\n") || undefined;
-      const request = { text: input, full: withContext(input, extras), context, guide };
+      const full = withContext(input, extras);
+      if (mode.id === "agent") {
+        waiting = { since: Date.now(), text: input, full, root: context.root, files: sentNames, selection: context.selection, active: context.active };
+        return;
+      }
+      const request = { text: input, full, context, guide: this.guideFor(context.root, input, sentNames) };
       if (mode.id === "ask") {
         await this.assistant.answer(client, task, request);
-      } else if (mode.id === "agent") {
-        await this.assistant.work(client, task, request);
       } else {
         await this.assistant.propose(client, task, mode.kind!, request);
       }
     });
+    if (waiting) {
+      const started = this.queue.add(thread, waiting);
+      if (this.history.get(thread)?.waiting && this.history.current.id === thread) {
+        await this.showTab("agent"); // others go before: back to the list, to write another
+        this.tasks.say(t("In the queue: it starts when there is room for it."));
+        this.notify();
+      }
+      await started;
+    }
     await this.flushCheck(thread);
+  }
+
+  private guideFor(root: string, text: string, files: string[]): string | undefined {
+    return [readProjectNotes(root), this.guide.textFor(root, text, files)].filter(Boolean).join("\n\n") || undefined;
+  }
+
+  /** Whether the open conversation can take a message; if not, it says why. */
+  private canSend(): boolean {
+    if (this.history.current.waiting) {
+      this.tasks.fail(t("This task waits its turn. To change it, use the pencil of the message."));
+      this.notify();
+      return false;
+    }
+    return this.tasks.canStart();
+  }
+
+  /** The turn of a task of the queue: the files, as they are now. */
+  private async startTask(thread: string, { text, full, root, files, selection, active }: WaitingTask): Promise<void> {
+    await this.withBusy(modeText("agent").working, async (_, task) => {
+      const client = await this.ensureConnected();
+      const context = { root, active, selection, problems: [], files: await this.context.reread(root, files.map((path) => ({ path, content: "" }))) };
+      await this.assistant.work(client, task, { text, full, context, guide: this.guideFor(root, text, files) });
+    }, thread);
+    await this.flushCheck(thread);
+  }
+
+  /** Takes a task out of the queue. It stays in the list, to send it again. */
+  unqueue(thread: string): void {
+    this.queue.remove(thread);
+    this.history.add({ role: "assistant", kind: "note", text: t("Taken out of the queue.") }, new Date(), thread);
+    this.notify();
+  }
+
+  /** Gives the agent what is written in the box, or what the chat has talked about, with the chat itself. */
+  async toAgent(text: string): Promise<void> {
+    const chat = this.history.current;
+    const said = conversationText(chat.entries, MAX_TEXT);
+    if (chat.agent || (!text.trim() && !said)) {
+      await this.setMode("agent");
+      return;
+    }
+    await this.run(text.trim() || t("Do what we have talked about in the chat."), said ? { extra: said, label: t("the chat “{0}”", chat.title) } : undefined, "agent");
+  }
+
+  /** Changes a message already sent and sends it again: what came after it is deleted. */
+  async resend(id: string, text: string): Promise<void> {
+    const entry = this.history.all.find((e) => e.id === id);
+    const thread = this.history.current;
+    if (entry?.role !== "user" || entry.fixed || !this.tasks.canStart() || !(await this.leaveRounds(id, true))) {
+      return;
+    }
+    this.queue.remove(thread.id);
+    const attach = this.sent.get(id)?.attach;
+    this.history.removeFrom(id);
+    await this.run(text, attach, entry.mode as ModeId);
+  }
+
+  /** The agent goes back to one of the steps of its task, to do something else from there. */
+  async goBack(id: string, index: number, text: string): Promise<void> {
+    const saved = this.agent.at(id, index);
+    const label = saved?.back?.points.at(-1)?.label;
+    if (!saved || !text.trim() || !this.history.all.some((e) => e.id === id) || !this.canSend() || !(await this.leaveRounds(id, false))) {
+      return;
+    }
+    const thread = this.history.current.id;
+    this.history.add({ role: "user", mode: "agent", text: `${t("Back to: {0}", label ?? "")}\n${text.trim()}`, files: saved.files, root: saved.root, fixed: true });
+    this.links.forget();
+    await this.withBusy(modeText("agent").working, async (_, task) => {
+      await this.assistant.work(await this.ensureConnected(), task, { resume: saved, instead: text.trim() });
+    });
+    await this.flushCheck(thread);
+  }
+
+  /**
+   * What was proposed after a message is no longer wanted. If some of it is in the files already, the developer decides:
+   * to undo it, or to keep it if `mayKeep`. Returns false if they change their mind.
+   */
+  private async leaveRounds(id: string, mayKeep: boolean): Promise<boolean> {
+    const thread = this.history.current.id;
+    const after = this.history.all.slice(this.history.all.findIndex((e) => e.id === id));
+    const written = after.filter((e) => e.role === "assistant" && e.kind === "proposal" && this.proposals.snapshots.has(e.id));
+    if (written.length) {
+      const undo = t("Undo them");
+      const keep = t("Keep them");
+      const choice = await vscode.window.showWarningMessage(
+        t("What came after this point changed your files. What do you want to do with those changes?"),
+        { modal: true, detail: t("Undoing them puts the files back as they were. Your own later changes stay, unless they are in the same lines.") }, undo, ...(mayKeep ? [keep] : []),
+      );
+      if (choice === undefined) {
+        return false;
+      }
+      if (choice === undo) {
+        for (const round of written.reverse()) {
+          await this.proposals.undoRound(round.id, false);
+        }
+      }
+    }
+    await this.proposals.drop(thread);
+    return true;
   }
 
   /** The agent's message of the open chat that stopped half way, if it can go on: nothing was asked after it. */
@@ -354,7 +537,7 @@ export class Controller implements Host, vscode.Disposable {
       return;
     }
     const thread = this.history.current.id;
-    this.history.add({ role: "user", mode: "agent", text: t("Go on from where it stopped"), files: saved.files, root: saved.root });
+    this.history.add({ role: "user", mode: "agent", text: t("Go on from where it stopped"), files: saved.files, root: saved.root, fixed: true });
     this.links.forget();
     await this.withBusy(modeText("agent").working, async (_, task) => {
       await this.assistant.work(await this.ensureConnected(), task, { resume: saved, from });
@@ -388,8 +571,7 @@ export class Controller implements Host, vscode.Disposable {
     }
     this.history.removeFrom(id);
     this.sent.delete(id);
-    this.setMode(message.mode);
-    await this.run(message.text, message.attach);
+    await this.run(message.text, message.attach, message.mode);
   }
 
   /** Opens a file named in a message, at its line. */
@@ -412,7 +594,7 @@ export class Controller implements Host, vscode.Disposable {
       return;
     }
     await this.guard(() => this.openAsked(question.files[0]));
-    this.setMode("edit");
+    this.chatMode = "edit";
     await this.run(t("Make the change from your answer in the file."), { extra: answerText(question.text, answer.text), label: t("your answer") });
   }
 
@@ -434,11 +616,9 @@ export class Controller implements Host, vscode.Disposable {
   /** The buttons of the welcome. */
   async starter(action: string): Promise<void> {
     if (action === "explain") {
-      this.setMode("ask");
-      await this.run(explainText());
+      await this.run(explainText(), undefined, "ask");
     } else if (action === "tests" || action === "review") {
-      this.setMode(action);
-      await this.run("");
+      await this.run("", undefined, action);
     }
   }
 
@@ -480,11 +660,15 @@ export class Controller implements Host, vscode.Disposable {
     }
     const findings = chosen.map((i) => entry.findings[i]);
     this.history.update(entryId, { asked: [...new Set([...asked, ...chosen])] } as Partial<Entry>);
-    this.setMode("fix");
     const [first] = findings;
     await this.run(findings.length === 1 ? t("Fix this, in {0}: {1}", `${first.path}:${first.line}`, first.message) : t("Fix the {0} findings of the review.", findings.length), {
       extra: findingsText(findings), label: t("the review"), about: { root: entry.root, files: [...new Set(findings.map((f) => f.path))] },
-    });
+    }, this.fixMode);
+  }
+
+  /** Who fixes what a check or a review found: in a task of the agent, the agent. */
+  private get fixMode(): ModeId {
+    return this.history.current.agent ? "agent" : "fix";
   }
 
   // --- The project check -------------------------------------------------------------------------
@@ -518,8 +702,7 @@ export class Controller implements Host, vscode.Disposable {
     if (entry?.role !== "assistant" || entry.kind !== "check") {
       return;
     }
-    this.setMode("fix");
-    await this.run(t("Fix what makes {0} fail.", entry.command), { extra: checkFailedText(entry), label: t("output of {0}", entry.command) });
+    await this.run(t("Fix what makes {0} fail.", entry.command), { extra: checkFailedText(entry), label: t("output of {0}", entry.command) }, this.fixMode);
   }
 
   // --- The proposal (see Proposals) ----------------------------------------------------------------
@@ -607,8 +790,7 @@ export class Controller implements Host, vscode.Disposable {
     editor.selection = new vscode.Selection(new vscode.Position(range.start.line, 0), end);
     this.context.lastEditor = editor;
     this.context.includeActive = true;
-    this.setMode(mode);
-    await this.run(text);
+    await this.run(text, undefined, mode);
   }
 
   /** The lightbulb: selects the error's lines and asks for a fix (or an explanation). */
@@ -652,31 +834,69 @@ export class Controller implements Host, vscode.Disposable {
 
   /** What the webview draws. Only data: no tokens. */
   state(): unknown {
-    const { agentPermissions, agentPlan, proposalMode: decides } = settings();
+    const { agentPermissions, agentPlan, agentReview, agentMaxTokens, completions, proposalMode: decides } = settings();
     const features = this.connection.info?.features ?? [];
-    const { current, list } = this.history;
+    const { current, chats } = this.history;
     return {
       language: getLanguage(),
-      modes: MODES.map(({ id, optional }) => ({ id, label: modeText(id).label, placeholder: modeText(id).placeholder, optional: Boolean(optional) })),
+      modes: MODES.map(({ id, optional }) => ({ id, label: modeText(id).label, placeholder: modeText(id).placeholder, optional: Boolean(optional), quick: QUICK_MODES.includes(id), agent: AGENT_MODES.includes(id) })),
+      tab: current.agent ? "agent" : "chat",
+      /** The Agent tab with no task open: its list. */
+      listing: Boolean(current.agent) && !current.entries.length,
+      agentTasks: this.agentTasks(),
       mode: this.mode,
       proposalMode: decides,
       agentPermissions,
       agentPlan: { available: features.includes("agent_plan"), on: agentPlan },
+      agentReview,
+      agentMaxTokens,
+      completions: { available: features.includes("complete"), on: completions },
       connection: this.connection.view(),
       ...this.tasks.view(),
       ...this.context.view(),
       ...this.pages.view(),
-      thread: { title: current.title, count: list.length, tokens: current.tokens ?? 0 },
+      thread: { title: current.title, count: chats.length, tokens: current.tokens ?? 0 },
       focus: this.conversations.takeFocus(),
       check: this.checkCommand() ?? "",
       guide: this.guide.view(),
       explore: { available: this.connection.streams && features.includes("tools"), on: this.explore },
       history: this.historyView(),
       resume: this.stoppedRun() !== undefined,
+      waiting: current.waiting && { id: current.id, paused: this.queue.isPaused(current.id) },
       proposal: this.proposals.view(),
       job: this.jobs.current,
       jobs: this.jobs.list,
     };
+  }
+
+  /** The tasks of the agent, those that need the developer first, and what each one is at. */
+  private agentTasks(): unknown[] {
+    const order = { asking: 0, decide: 1, working: 2, waiting: 3, stopped: 4, failed: 5, finished: 6 };
+    const queue = this.queue.waiting.map((t) => t.id);
+    return this.history.agentTasks.map((thread) => ({
+      id: thread.id, title: thread.title, updated: thread.updated, tokens: thread.tokens ?? 0,
+      ...this.taskState(thread),
+      ...(thread.waiting && { place: queue.indexOf(thread.id) + 1, paused: this.queue.isPaused(thread.id) }),
+    })).sort((a, b) => order[a.state] - order[b.state]);
+  }
+
+  private taskState(thread: Thread): { state: "asking" | "decide" | "working" | "waiting" | "stopped" | "failed" | "finished"; label?: string } {
+    const doing = this.tasks.doing(thread.id);
+    if (doing) {
+      return { state: doing.asking ? "asking" : "working", label: doing.label };
+    }
+    if (thread.waiting) {
+      return { state: "waiting" };
+    }
+    if (this.proposals.of(thread.id)?.conversation.changes.some((c) => c.status === "pending")) {
+      return { state: "decide" };
+    }
+    const last = thread.entries.filter((e) => e.role === "assistant").at(-1);
+    if (last?.kind === "job") {
+      return { state: last.status === "error" ? "failed" : ["done", "cancelled"].includes(last.status ?? "") ? "finished" : "working", label: t("On the server") };
+    }
+    const agent = thread.entries.filter((e) => e.role === "assistant" && e.kind === "agent").at(-1);
+    return { state: agent && this.agent.canResume(agent.id) ? "stopped" : last?.kind === "error" || last?.kind === "note" && !agent ? "failed" : "finished" };
   }
 
   private historyView(): unknown[] {
@@ -693,7 +913,7 @@ export class Controller implements Host, vscode.Disposable {
         case "answer":
           return entry.streaming ? entry : { ...entry, doable: this.questionOf(entry.id) !== undefined, links: this.links.of(entry) };
         case "agent":
-          return entry.streaming ? entry : { ...entry, links: this.links.of(entry) };
+          return entry.streaming ? entry : { ...entry, links: this.links.of(entry), points: this.agent.canGoBack(entry.id) ? entry.points : [] };
         case "review":
           return { ...entry, links: this.links.of(entry) };
         default:

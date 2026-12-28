@@ -36,10 +36,15 @@ const ACTIONS: Record<string, (c: Controller, m: PanelMessage) => unknown> = {
   proposalMode: (c, m) => c.setProposalMode(text(m.value)),
   agentPermissions: (c, m) => c.setAgentPermissions(text(m.value)),
   agentPlan: (c, m) => c.setAgentPlan(Boolean(m.value)),
+  toggleCompletions: (c) => c.toggleCompletions(),
+  setting: (c, m) => c.setSetting(text(m.name), m.value),
 
   // The message box
   mode: (c, m) => c.setMode(text(m.mode) as ModeId),
   send: (c, m) => c.run(text(m.text)),
+  quick: (c, m) => c.run(text(m.text), undefined, text(m.mode) as ModeId),
+  toAgent: (c, m) => c.toAgent(text(m.text)),
+  resend: (c, m) => c.resend(text(m.id), text(m.text)),
   cancel: (c) => c.cancel(),
   pickFiles: (c) => c.pickFiles(),
   addOpenFiles: (c) => c.addOpenFiles(),
@@ -74,6 +79,7 @@ const ACTIONS: Record<string, (c: Controller, m: PanelMessage) => unknown> = {
   answer: (c, m) => c.tasks.answer(text(m.id), { value: text(m.value), text: text(m.text).trim().slice(0, MAX_ANSWER) }),
   retry: (c) => c.retry(),
   resume: (c) => c.resume(),
+  goBack: (c, m) => c.goBack(text(m.id), Number(m.index), text(m.text)),
   doIt: (c, m) => c.doIt(text(m.id)),
   finding: (c, m) => c.openFinding(text(m.id), Number(m.index)),
   fixFindings: (c, m) => c.fixFindings(text(m.id), m.index === undefined ? undefined : Number(m.index)),
@@ -106,9 +112,15 @@ const ACTIONS: Record<string, (c: Controller, m: PanelMessage) => unknown> = {
   reviewProposal: (c) => c.reviewProposal(),
   undoRound: (c, m) => c.undoRound(text(m.id)),
 
+  // The tabs and the queue of the agent
+  tab: (c, m) => c.showTab(text(m.tab)),
+  startQueue: (c) => c.queue.startAll(),
+  unqueue: (c, m) => c.unqueue(text(m.id)),
+  cancelTask: (c, m) => c.tasks.cancel(text(m.id)),
+
   // The conversations
   newConversation: (c) => c.newConversation(),
-  deleteConversation: (c) => c.deleteConversation(),
+  deleteConversation: (c, m) => c.deleteConversation(m.id === undefined ? undefined : text(m.id)),
   clearHistory: (c) => c.clearHistory(),
   conversations: (c) => c.pickConversation(),
   openConversation: (c, m) => c.conversations.open(text(m.id)),
@@ -138,6 +150,7 @@ const ACTIONS: Record<string, (c: Controller, m: PanelMessage) => unknown> = {
   },
   deleteTeam: (c, m) => c.pages.remove(text(m.kind), text(m.name)),
   usage: (c, m) => c.pages.setUsage(text(m.from), text(m.to), Boolean(m.everybody)),
+  setLimit: (c, m) => c.pages.setLimit(text(m.user), m.tokens === null ? null : Number(m.tokens)),
   saveUsage: (c) => c.pages.saveUsage(),
 };
 

@@ -40,8 +40,15 @@ public sealed record ServerInfo(
     public bool Can(string feature) => Features?.Contains(feature) == true;
 }
 
+/// <summary>The tokens somebody may use in a month, and those already used.</summary>
+public sealed record Allowance(long Tokens, long Used);
+
+/// <summary>The limit of a person of the team. 0 tokens: no limit.</summary>
+public sealed record PersonLimit(string User, long Tokens, long Used);
+
+/// <param name="Allowance">Null without a limit, or in old servers.</param>
 /// <param name="Manager">May see what everybody uses, and change what others wrote for the team.</param>
-public sealed record WhoAmI(string User, string Auth, string Mode, IReadOnlyDictionary<string, string>? Models, bool Manager = false);
+public sealed record WhoAmI(string User, string Auth, string Mode, IReadOnlyDictionary<string, string>? Models, bool Manager = false, Allowance? Allowance = null);
 
 public sealed record SourceFile(string Path, string Content);
 
@@ -149,8 +156,16 @@ public sealed record PersonUsage(string User, string Last, int Messages, long To
 /// <summary>The tokens used between two days.</summary>
 /// <param name="Kinds">What they were used for, the most used first.</param>
 /// <param name="Users">Each person, for the managers.</param>
+/// <param name="Allowance">One's own limit.</param>
+/// <param name="Limit">For the managers: of whoever has none of their own (null: there is none). <paramref name="Limits"/>: of those who have.</param>
 public sealed record UsageReport(
-    string From, string To, int Messages, long Tokens, IReadOnlyList<KindUsage> Kinds, IReadOnlyList<DayUsage> Days, IReadOnlyList<PersonUsage>? Users = null);
+    string From, string To, int Messages, long Tokens, IReadOnlyList<KindUsage> Kinds, IReadOnlyList<DayUsage> Days, IReadOnlyList<PersonUsage>? Users = null,
+    Allowance? Allowance = null, long? Limit = null, IReadOnlyList<PersonLimit>? Limits = null);
+
+/// <summary>Asks for the text at the cursor (servers with "complete").</summary>
+public sealed record CompleteRequest(string Path, string Before, string After);
+
+public sealed record Completion(string Text, int Tokens);
 
 public sealed record JobRequest(string Prompt, IReadOnlyList<string>? Languages);
 

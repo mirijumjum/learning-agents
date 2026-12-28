@@ -254,6 +254,7 @@ class Settings:
     agent: bool = True  # the agent mode: the model works in a copy of the project, on the developer's computer
     mcp_allowed: tuple[str, ...] = ("*",)  # the MCP servers developers may connect: commands or addresses, or "*"
     tools: bool = True  # let the model ask the IDE to look at the project (devfactory.tools)
+    completions: bool = True  # let the IDEs complete code while the developer types (devfactory.completion)
     guide_chars: int = 60_000  # code read at a time for the project guide: it has to fit in the model
     max_output_tokens: int = 16_000
     max_tokens_per_job: int = 600_000
@@ -292,6 +293,7 @@ class Settings:
             agent=env.flag("DEVFACTORY_AGENT", cls.agent),
             mcp_allowed=env.items("DEVFACTORY_MCP_ALLOWED", "*"),
             tools=env.flag("DEVFACTORY_TOOLS", cls.tools),
+            completions=env.flag("DEVFACTORY_COMPLETIONS", cls.completions),
             guide_chars=env.number("DEVFACTORY_GUIDE_CHARS", cls.guide_chars),
             max_output_tokens=env.number("DEVFACTORY_MAX_OUTPUT_TOKENS", cls.max_output_tokens),
             max_tokens_per_job=env.number("DEVFACTORY_MAX_TOKENS_PER_JOB", cls.max_tokens_per_job),

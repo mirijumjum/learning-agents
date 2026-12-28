@@ -6,7 +6,8 @@ public sealed record ActiveEditor(string Path, int CaretLine, int StartLine, int
     public bool HasSelection => StartLine != EndLine || StartColumn != EndColumn;
 }
 
-/// <summary>One suggestion for an @mention: a file, or a symbol (its file is what is added).</summary>
+/// <summary>One suggestion for an @mention: a file, a folder, a symbol (its file is what is added) or something special, such as the uncommitted changes.</summary>
+/// <param name="Full">The file or folder, absolute; empty for the special ones.</param>
 public sealed record Mention(string Kind, string Label, string Detail, string Full, int? Line = null);
 
 /// <summary>One row of a list to choose from.</summary>

@@ -14,6 +14,8 @@ export interface Work {
   run(call: ToolCall, limit: number, signal: AbortSignal): Promise<ToolResult>;
   /** Tries what was done, if it is needed: the check that ran and its result, for the model to go on from. */
   verify(): Promise<{ call: ToolCall; text: string } | undefined>;
+  /** Reviews what was done, once it works: what it found, for the model to fix. Undefined: nothing, or it is not wanted. */
+  review?(): Promise<{ call: ToolCall; text: string } | undefined>;
   names: string[];
   /** Characters the steps may add up to. The oldest are cut down to stay below. */
   limit: number;
@@ -76,12 +78,12 @@ export async function runAgent(work: Work): Promise<Finished> {
       return { text: reply.answer, tokens, stopped };
     }
     if (!calls.length) {
-      const failed = await work.verify();
+      const wrong = (await work.verify()) ?? (await work.review?.());
       work.signal.throwIfAborted();
-      if (!failed) {
+      if (!wrong) {
         return { text: reply.answer, tokens };
       }
-      steps.push({ text: reply.answer, calls: [failed.call], results: [{ id: failed.call.id, text: failed.text }] });
+      steps.push({ text: reply.answer, calls: [wrong.call], results: [{ id: wrong.call.id, text: wrong.text }] });
       await work.onStep(steps);
       continue;
     }

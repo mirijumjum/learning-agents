@@ -104,6 +104,15 @@ public sealed class Connection(Controller host)
         }
     }
 
+    /// <summary>Counts what was used, for the limit of the month.</summary>
+    public void Spent(int tokens)
+    {
+        if (Who is { Allowance: { } allowance })
+        {
+            Who = Who with { Allowance = allowance with { Used = allowance.Used + tokens } };
+        }
+    }
+
     public async Task<IDevFactoryApi> EnsureAsync()
     {
         if (Client is null && !await ConnectAsync())
@@ -194,6 +203,7 @@ public sealed class Connection(Controller host)
         signIn = session is not null,
         user = Who?.User ?? "",
         manager = Who?.Manager == true,
+        allowance = Who?.Allowance,
         model = ModelName,
         enabled = Info?.Enabled ?? true,
     };

@@ -20,9 +20,10 @@ export interface FailedCommand {
 }
 
 export const MAX_PROBLEMS = 40;
+const MAX_CHANGES = 11_000;
 const SEPARATOR = "\n\n---\n";
 
-export function problemsText(problems: Problem[]): string {
+export function problemsText(problems: Problem[], where = "in these files"): string {
   if (!problems.length) {
     return "";
   }
@@ -31,11 +32,22 @@ export function problemsText(problems: Problem[]): string {
     return `- ${p.path}:${p.line}: ${p.severity}${where ? ` [${where}]` : ""}: ${p.message.replace(/\s+/g, " ").trim()}`;
   });
   const more = problems.length > MAX_PROBLEMS ? `\n- … and ${problems.length - MAX_PROBLEMS} more` : "";
-  return `Problems VS Code reports in these files:\n${lines.join("\n")}${more}`;
+  return `Problems VS Code reports ${where}:\n${lines.join("\n")}${more}`;
 }
 
 export function failedCommandText(failed: FailedCommand): string {
   return `The last command that failed in the terminal:\n$ ${failed.command}  (exit code ${failed.exitCode})\n\`\`\`\n${failed.output.trimEnd()}\n\`\`\``;
+}
+
+/** The last command of the terminal, asked for with @terminal. */
+export function terminalText(command: FailedCommand): string {
+  return `The last command of the developer's terminal:\n$ ${command.command}  (exit code ${command.exitCode})\n\`\`\`\n${command.output.trimEnd()}\n\`\`\``;
+}
+
+/** The changes not committed yet, asked for with @changes. */
+export function changesText(diff: string): string {
+  const cut = diff.length > MAX_CHANGES ? `${diff.slice(0, MAX_CHANGES)}\n… (cut here: it has ${diff.length} characters)` : diff;
+  return diff.trim() ? `The changes of the project that are not committed yet:\n\`\`\`diff\n${cut.trimEnd()}\n\`\`\`` : "The project has no uncommitted changes.";
 }
 
 export function checkFailedText(failed: FailedCommand): string {
@@ -48,10 +60,17 @@ export function findingsText(findings: ReadonlyArray<{ path: string; line: numbe
   return `A review of the code found this. Fix it and nothing else:\n${lines.join("\n").slice(0, 12_000)}`;
 }
 
+/** What the review of its own changes found, for the agent. */
+export function selfReviewText(findings: Parameters<typeof findingsText>[0]): string {
+  const lines = findings.map((f) => `- ${f.path}:${f.line} (${f.severity}): ${f.message.replace(/\s+/g, " ").trim()}`);
+  return `Another model reviewed your changes and found this. Check each one: fix what is right, leave what is not, and say which in your final answer, together with what you did in the whole task.\n${lines.join("\n").slice(0, 12_000)}`;
+}
+
 /** The longest question or instruction sent: the server refuses more than 20,000 characters. */
 export const MAX_TEXT = 19_000;
 const MAX_CONVERSATION = 10_000;
 const MAX_TURN = 3000;
+const MIN_EXTRA = 200;
 
 const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max)}…` : text);
 
@@ -106,6 +125,20 @@ export function openFileText(relative: string | undefined): string {
 export function withContext(text: string, extras: string[]): string {
   const parts = extras.filter((e) => e.trim());
   return parts.length ? `${text}${SEPARATOR}${parts.join("\n\n")}` : text;
+}
+
+/** The extra context that fits: the first ones go before, and the one that does not fit is cut. */
+export function fitExtras(extras: string[], room: number): string[] {
+  const kept: string[] = [];
+  let left = room - SEPARATOR.length;
+  for (const extra of extras.filter((e) => e.trim())) {
+    if (left < MIN_EXTRA) {
+      break;
+    }
+    kept.push(clip(extra, left - 1));
+    left -= extra.length + 2;
+  }
+  return kept;
 }
 
 /** What the developer wrote, without the extra context. */

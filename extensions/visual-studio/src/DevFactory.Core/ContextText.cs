@@ -14,6 +14,7 @@ public sealed record FailedCommand(string Command, int ExitCode, string Output, 
 public static class ContextText
 {
     public const int MaxProblems = 40;
+    private const int MaxChanges = 11_000;
 
     /// <summary>The longest question or instruction sent: the server refuses more than 20,000 characters.</summary>
     public const int MaxText = 19_000;
@@ -29,7 +30,7 @@ public static class ContextText
         "self set short static string struct super switch this throw throws true try type typeof uint using var virtual void " +
         "volatile while with yield console log value result list dict str len print").Split(' '), StringComparer.OrdinalIgnoreCase);
 
-    public static string Problems(IReadOnlyList<Problem> problems)
+    public static string Problems(IReadOnlyList<Problem> problems, string where = "in these files")
     {
         if (problems.Count == 0)
         {
@@ -41,11 +42,34 @@ public static class ContextText
             return $"- {p.Path}:{p.Line}: {(p.IsError ? "error" : "warning")}{(where.Length > 0 ? $" [{where}]" : "")}: {Regex.Replace(p.Message, @"\s+", " ").Trim()}";
         });
         var more = problems.Count > MaxProblems ? $"\n- … and {problems.Count - MaxProblems} more" : "";
-        return $"Problems Visual Studio reports in these files:\n{string.Join("\n", lines)}{more}";
+        return $"Problems Visual Studio reports {where}:\n{string.Join("\n", lines)}{more}";
     }
 
     public static string BuildFailed(FailedCommand failed) =>
         $"The last build in Visual Studio failed. The end of its output:\n```\n{failed.Output.TrimEnd()}\n```";
+
+    /// <summary>The last build, asked for with @build.</summary>
+    public static string LastBuild(FailedCommand build) =>
+        $"The last build in Visual Studio {(build.ExitCode == 0 ? "worked" : "failed")}. The end of its output:\n```\n{build.Output.TrimEnd()}\n```";
+
+    /// <summary>The changes not committed yet, asked for with @changes.</summary>
+    public static string Changes(string diff)
+    {
+        if (diff.Trim().Length == 0)
+        {
+            return "The project has no uncommitted changes.";
+        }
+        var cut = diff.Length > MaxChanges ? $"{diff.Substring(0, MaxChanges)}\n… (cut here: it has {diff.Length} characters)" : diff.TrimEnd();
+        return $"The changes of the project that are not committed yet:\n```diff\n{cut}\n```";
+    }
+
+    /// <summary>What the review of its own changes found, for the agent.</summary>
+    public static string SelfReview(IReadOnlyList<Finding> findings)
+    {
+        var lines = string.Join("\n", findings.Select(f => $"- {f.Path}:{f.Line} ({f.Severity}): {Regex.Replace(f.Message, @"\s+", " ").Trim()}"));
+        return "Another model reviewed your changes and found this. Check each one: fix what is right, leave what is not, and say which in your final answer, " +
+            $"together with what you did in the whole task.\n{(lines.Length > 12_000 ? lines.Substring(0, 12_000) : lines)}";
+    }
 
     public static string CheckFailed(string command, int exitCode, string output) =>
         $"The project check `{command}` fails (exit code {exitCode}) after the changes. Fix the cause. Its output:\n```\n{output.TrimEnd()}\n```";
@@ -128,6 +152,24 @@ public static class ContextText
     {
         var parts = extras.Where(e => !string.IsNullOrWhiteSpace(e)).ToList();
         return parts.Count > 0 ? $"{text}{Separator}{string.Join("\n\n", parts)}" : text;
+    }
+
+    /// <summary>The extra context that fits: the first ones go before, and the one that does not fit is cut.</summary>
+    public static List<string> Fit(IEnumerable<string> extras, int room)
+    {
+        const int Least = 200;
+        var kept = new List<string>();
+        var left = room - Separator.Length;
+        foreach (var extra in extras.Where(e => !string.IsNullOrWhiteSpace(e)))
+        {
+            if (left < Least)
+            {
+                break;
+            }
+            kept.Add(Clip(extra, left - 1));
+            left -= extra.Length + 2;
+        }
+        return kept;
     }
 
     /// <summary>What the developer wrote, without the extra context.</summary>

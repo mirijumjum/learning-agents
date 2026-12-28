@@ -1,6 +1,6 @@
 # Patogramer for Visual Studio — User manual
 
-*Version 3.1 · [Versión en español](manual.es.md)*
+*Version 3.2.0 · [Versión en español](manual.es.md)*
 
 Patogramer is a coding assistant inside Visual Studio. You ask about your code or ask for a change, and it
 proposes the edits **inside the file itself**, in colors, so you keep what you want and discard the rest.
@@ -90,7 +90,10 @@ click. To ask for your own change:
 
 ## 3. The panel
 
-The panel is a chat:
+The panel has two tabs: **Chat**, to ask and to ask for changes, and **Agent**, to hand over whole tasks (see
+[The Agent tab](#the-agent-tab)). The number on the Agent tab says how many tasks need you.
+
+In the chat:
 
 - **Top**: the connection status (or "Demo mode") and the conversation bar: its name (click to see the
   others), ⌕ search, ⇩ export and **+** new conversation.
@@ -100,9 +103,10 @@ The panel is a chat:
   **as they are written** (with a server that supports it), and **Stop** stops them.
 - **Bottom**: the message box.
   - **Enter** sends; **Shift+Enter** adds a line break.
-  - **@** adds a file; **/** uses a [command of the team](#rules-and-commands-of-the-team).
+  - **@** adds a file, a folder, your changes or the errors; **/** uses a [command of the team](#rules-and-commands-of-the-team).
   - Above the text, the **context chips**: the files that go with your message (see
     [section 5](#5-what-is-sent-with-your-message)).
+  - The **quick buttons** (Tests, Fix, Refactor and Document) and **Give it to the agent**.
   - Below it, the **mode** list and the send button (■ cancels while it works).
   - In the modes that change code, next to the mode: **HITL · Human in the loop** or **Auto** (see
     [section 7](#7-human-in-the-loop-auto-or-only-the-diff)).
@@ -113,17 +117,25 @@ request description, Forget what the agent may do in this project, Rules and com
 
 ## 4. Modes
 
+The chat has three modes:
+
 | Mode | What it is for | Changes files? |
 |---|---|---|
 | **Ask** | Questions about your code: what it does, why it fails, how to use something | No |
-| **Agent** | Hand over a whole task: it does it, tries it and fixes it (see [Agent mode](#agent-mode)) | In a copy; you decide |
 | **Edit** | Any change you describe in your own words | Proposes |
-| **Tests** | Tests for the selected code (the description is optional) | Proposes |
-| **Fix** | Describe a bug or paste the error message, and it fixes it | Proposes |
-| **Refactor** | Reorganize the code without changing what it does | Proposes |
-| **Document** | Add comments and documentation | Proposes |
 | **Review changes** | Review your uncommitted Git changes; each finding takes you to its line and has a **Fix** button (and one for all) | No |
-| **Full task** | A long job that runs on the server (see [section 14](#14-full-tasks-on-the-server)) | On the server |
+
+And four **quick buttons**, for the open file or the selected lines:
+
+| Button | What it is for |
+|---|---|
+| **Tests** | Tests for the code |
+| **Fix** | Fix a bug. Describe it in the box first, or paste the error message |
+| **Refactor** | Reorganize the code without changing what it does |
+| **Document** | Add comments and documentation |
+
+They propose a change, just as *Edit* does. If there is something written in the box, they take it into account; what you
+write next refines the proposal.
 
 From the editor too: **right click → Patogramer** has Ask about this code, Explain this code, Propose a
 change, Generate tests, Fix a bug, Refactor, Document, Review my changes, Full task and the context
@@ -133,9 +145,34 @@ type.
 **Tip:** select the lines you care about before sending. The selection is sent marked, and the assistant
 focuses on it.
 
-### Agent mode
+### The Agent tab
 
-In the other modes the model proposes a change and that is it. The **Agent** works on the task until it is done: it
+This is where you hand over **whole tasks**. It opens with the list of your tasks, those that need you first:
+
+| State | What it means |
+|---|---|
+| **needs your answer** | It asks for permission, shows its plan or has a question |
+| **changes to decide** | It has finished, and you look at the result |
+| **working** | It is on it |
+| **in the queue** | It waits its turn |
+| **half way** | It stopped. Open it and press **Continue** |
+| **failed**, **finished** | |
+
+Click a task to see its plan, what it did and the changed files.
+
+- **Start one**: write it below. Above the box you choose how it works: whether it asks for permission, shows its plan
+  first and reviews itself, and how many tokens it may use.
+- **Leave several**: write another while it works, and it waits in the **queue**. They are done one at a time; with
+  **Agent: tasks at once**, up to four at once. If you close Visual Studio, those that waited do not start by themselves: press
+  **Start those that wait**.
+- **Give it what is in the chat**: **Give it to the agent** hands over what you have written, or what you have talked about,
+  and the chat.
+- **Where it works**: *On this computer*, in a copy of your project, or *On the server, from scratch* (the
+  [full task](#14-full-tasks-on-the-server)).
+
+### How the Agent works
+
+In the chat the model proposes a change and that is it. The **Agent** works on the task until it is done: it
 looks at the project, makes a plan, changes files, runs the tests or the build and, if they fail, fixes it and tries
 again.
 
@@ -144,7 +181,7 @@ connection to the remote. Your files are not touched until the end, when the res
 other proposal, in colors. The message says whether the check **passes, fails or was not run**, from what the
 extension saw, not from what the model says.
 
-To the right of the mode you choose how much it asks you:
+Above the box you choose how much it asks you:
 
 | | Ask permission (default) | Without asking |
 |---|---|---|
@@ -171,8 +208,7 @@ While it works:
 
 - The **plan** is ticked off in the chat, and under it you see the last thing it did. Click it for the list.
 - The **output** of the tests and the commands appears live.
-- You can go on in **another chat**: press **+** and ask. A line at the top says what is being done in the others, and a
-  notification tells you when it finishes or needs an answer.
+- You can go on in the **chat**, or leave it more tasks. A notification tells you when it finishes or needs an answer.
 - When you say **no**, you can write why or what to do instead: the agent reads it and goes on.
 - If in doubt, it **asks you**, with options (only with *Ask permission*). If the panel is not on screen, a
   notice appears at the top of Visual Studio.
@@ -186,6 +222,13 @@ It stops by itself after 60 steps or 2 million tokens (**Agent: most steps** and
 **If it stops half way** (it reached the limit, the connection failed, you stopped it or closed Visual Studio), press **Continue** at
 the end of the chat: it goes on from where it was, with what it already knew and had changed. You can for 14 days, if you
 have written nothing else in that chat since.
+
+**It reviews itself.** Before it finishes, another reading by the model goes over its changes, and it fixes what it finds. It uses
+more tokens; the **reviews itself** chip turns it off.
+
+**Going back to a step.** When it finishes or stops, **Go back to a step** shows the moments when it changed something. Choose one,
+write what it should do instead and press **Go back here**: it goes on from there, without what it did after. If that was
+already in your files, it offers to undo it first. You can for 14 days.
 
 **What else it can do:**
 
@@ -235,8 +278,12 @@ it can change or delete it, and so can a manager. Do not write passwords in them
 - **Each answer** says the tokens it used, and at the top, next to the chat's name, is the total of the **conversation**.
 - **My token usage** (**⋯** button) shows yours between two dates, this month when you open it, and on what kinds of task.
 
+The manager can set a **limit a month**. From 80% on, a warning appears at the top of the panel; once you reach it, Patogramer does
+not answer until the first of the next month, or until you are given more.
+
 If you are a **manager**, that page is called **Token usage of the team**: how much each person has used, by the e-mail
-they sign in with, and mostly on which tasks. **Save as CSV** opens it in Excel. Whoever runs the server decides who is a
+they sign in with, and mostly on which tasks. You also set there
+everybody's limit a month and, if you want, another one for each person. **Save as CSV** opens it in Excel. Whoever runs the server decides who is a
 manager. Only numbers are kept: never your questions or your code.
 
 ## 5. What is sent with your message
@@ -264,7 +311,8 @@ With every message (except in *Review changes* and *Full task*) Patogramer sends
 
 Under each answer to a question, **Do it in the file** turns it into a proposed change, in the file you asked
 about. If a message fails or you cancel it, **Try again** sends it again with nothing to retype; the
-**pencil** under any message of yours puts it back in the box to edit it.
+**pencil** under any message of yours lets you change it and **Send again**: what came after it is deleted. If that had
+changed your files, it asks whether to undo it or keep it.
 
 The **clip** under your message in the chat shows the files that were sent: click one to open it. The files
 named in the answers (`src/Calc.cs:12`) are links too, and open at that line. Limits: 60 files and 380,000 characters.
@@ -274,8 +322,13 @@ named in the answers (`src/Calc.cs:12`) are links too, and open at that line. Li
 - Type **@** in the message box followed by part of the name (`@Calc`): a list shows the project's files
   and, from two letters on, classes and functions too. Move with ↑ ↓ and choose with **Enter** or **Tab**
   (Esc closes it). The file is added to the context and `@Calc.cs` stays in the text.
-- **Drag** files from Windows Explorer and drop them on the panel. Folders and anything that is not a text
-  file are ignored. From the Solution Explorer, use the right click.
+- **@** also brings other things, read when you send:
+  - `@changes`: what you have not committed yet;
+  - `@build`: the last build and its output;
+  - `@errors`: the errors and warnings of the whole project;
+  - a **folder** (`@src/`): all its text files.
+- **Drag** files from Windows Explorer and drop them on the panel. The files of a folder
+  are added; what is not text is ignored. From the Solution Explorer, use the right click.
 
 ### How much is sent
 
@@ -437,6 +490,15 @@ click → **Patogramer → Ask here, in the editor**. A box opens under those li
 
 Everything is also kept in the panel's conversation.
 
+### Code suggested while you type
+
+Patogramer can suggest in grey how what you are writing goes on: **Tab** accepts it and **Esc** dismisses it. It is
+**off** by default, because it asks the model every time you stop typing: it needs a fast model and uses many more tokens.
+Turn it on with **Extensions → Patogramer → Suggest code while typing**, with the panel's **⋯** button or in the settings.
+
+The code around the cursor is sent, never that of files that may hold secrets. If the server fails, it stops trying for
+five minutes.
+
 ## 11. Checking the project (tests or build)
 
 **Extensions → Patogramer → Run the project check**, or the **Run the check
@@ -483,7 +545,7 @@ Neither adds mentions of tools or `Co-Authored-By` lines. Always review the text
 
 ## 14. Full tasks on the server
 
-**Full task** mode sends a long job to the server (for example *"add an export endpoint with its tests and
+Choose the **full task** in the **Agent** tab, under *Where it works* → *On the server, from scratch*. It sends a long job to the server (for example *"add an export endpoint with its tests and
 documentation"*). The chat shows its progress; you can **Cancel the task** and, when it finishes,
 **Download the result** (a zip). **My tasks** lists yours. The **Documentation languages** setting says which
 languages the documentation it writes is translated into.
@@ -520,7 +582,8 @@ To leave it: **Leave demo mode** at the top of the panel.
 | Alt+] | Go to the next change | With proposed changes in the file |
 | Alt+[ | Go to the previous change | With proposed changes in the file |
 | Alt+I | Ask or ask for a change here, in the editor | In a file |
-| @ | Add a file or symbol to the context | In the message box |
+| Tab | Accept the code suggested in grey | With the suggestions on |
+| @ | Add a file, a folder, your changes or the errors | In the message box |
 | Ctrl+. | Lightbulb: Patogramer fix / explain | On an error or warning |
 
 On keyboards where the brackets need AltGr, give another shortcut to the commands that go to the next or
@@ -545,6 +608,9 @@ In **Tools → Options → Patogramer**, or **Extensions → Patogramer → Sett
 | **Send the project guide** | Yes | Send the project guide, if there is one |
 | **Agent: permissions** | `ask` | `ask` (the agent asks permission) or `auto` (without asking) |
 | **Agent: show the plan first** | Yes | The agent shows its plan and waits for your yes. Only with `ask` |
+| **Agent: review its own changes** | Yes | The agent reviews what it did and fixes what it finds |
+| **Agent: tasks at once** | `1` | How many tasks it does at once, 1 to 4; the others wait |
+| **Suggest code while typing** | No | Suggest code in grey while you type |
 | **Agent: most steps** | `60` | The most steps in one of the agent's tasks |
 | **Agent: most tokens** | `2000000` | The most tokens in one of the agent's tasks |
 | **Agent: MCP servers** | *(empty)* | MCP servers the agent may use, as JSON |

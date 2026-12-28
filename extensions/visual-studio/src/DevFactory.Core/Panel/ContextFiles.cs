@@ -1,3 +1,5 @@
+using System.Text.RegularExpressions;
+
 namespace DevFactory.Core;
 
 public sealed record ContextFile(string Full, string Relative, string Root);
@@ -17,6 +19,9 @@ public sealed class ContextFiles(Controller host)
     private readonly HashSet<string> secretsAllowed = new(StringComparer.OrdinalIgnoreCase);
     private List<ContextFile> files = [];
     private FailedCommand? failure;
+
+    /// <summary>The last build, whether it failed or not.</summary>
+    private FailedCommand? latest;
     private (string Folder, DateTime Time, List<string> Files)? listed;
 
     private IIde Ide => host.Ide;
@@ -66,7 +71,70 @@ public sealed class ContextFiles(Controller host)
         files = [];
         listed = null;
         failure = null;
+        latest = null;
         IncludeActive = true;
+    }
+
+    // --- What a message can bring by naming it ----------------------------------------------------------
+    /// <summary>The names, in the panel's language and in English: "@changes". They are read when the message is sent.</summary>
+    private static IReadOnlyList<(string Id, string Label, string Detail)> Specials() =>
+    [
+        ("changes", T("changes"), T("What you have not committed yet")),
+        ("build", T("build"), T("The last build and its output")),
+        ("errors", T("errors"), T("The errors and warnings of the whole project")),
+    ];
+
+    private static List<string> NamedIn(string text)
+    {
+        var words = new HashSet<string>(
+            Regex.Matches(text, @"(?:^|\s)@(\p{L}+)(?![\p{L}\p{N}_./\\-])").Cast<Match>().Select(m => m.Groups[1].Value), StringComparer.CurrentCultureIgnoreCase);
+        return Specials().Where(s => words.Contains(s.Id) || words.Contains(s.Label)).Select(s => s.Id).ToList();
+    }
+
+    /// <summary>The message brings something of its own, so it needs no file.</summary>
+    public static bool NamesSomething(string text) => NamedIn(text).Count > 0;
+
+    /// <summary>What the message brings by naming it.</summary>
+    public async Task<IReadOnlyList<string>> NamedAsync(string text, string root, CancellationToken ct)
+    {
+        var found = new List<string>();
+        foreach (var id in NamedIn(text))
+        {
+            found.Add(id switch
+            {
+                "changes" => await ChangesAsync(root, ct),
+                "build" => latest is null ? "Nothing is known of the build: there has been none since Visual Studio was opened." : ContextText.LastBuild(latest),
+                _ => await AllProblemsAsync(root),
+            });
+        }
+        return found;
+    }
+
+    private static async Task<string> ChangesAsync(string root, CancellationToken ct)
+    {
+        try
+        {
+            return ContextText.Changes(await Git.DiffAsync(root, ct, int.MaxValue));
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            return $"The changes not committed yet could not be read: {ex.Message}"; // no commits, or not a repository
+        }
+    }
+
+    private async Task<string> AllProblemsAsync(string root)
+    {
+        var problems = (await Ide.ProblemsAsync(null)).Where(p => Workspace.IsInside(root, p.Path))
+            .Select(p => p with { Path = Workspace.ToRelative(root, p.Path) }).OrderByDescending(p => p.IsError).ToList();
+        return problems.Count > 0 ? ContextText.Problems(problems, "in the project") : "The IDE shows no errors or warnings.";
+    }
+
+    // --- Adding files -------------------------------------------------------------------------------------
+    /// <summary>Adds files, and all those of the folders.</summary>
+    public async Task AddAsync(IReadOnlyList<string> paths)
+    {
+        var all = paths.Any(Directory.Exists) ? await ListAsync() : [];
+        Add(paths.SelectMany(p => Directory.Exists(p) ? all.Where(f => Workspace.IsInside(p, f) && Workspace.IsText(f)) : [p]).ToList());
     }
 
     /// <summary>Adds files to the context; <paramref name="replace"/> makes them the whole context (the file picker).</summary>
@@ -82,7 +150,7 @@ public sealed class ContextFiles(Controller host)
         {
             if (!File.Exists(path))
             {
-                continue; // folders, and what is not a file
+                continue; // what is not a file
             }
             var full = Path.GetFullPath(path);
             var root = RootFor(full);
@@ -128,13 +196,14 @@ public sealed class ContextFiles(Controller host)
 
     public void BuildFailed(FailedCommand failed)
     {
-        failure = failed;
+        failure = latest = failed;
         IncludeFailure = true;
         host.Notify();
     }
 
-    public void BuildPassed()
+    public void BuildPassed(FailedCommand? passed = null)
     {
+        latest = passed ?? latest;
         if (failure is not null)
         {
             failure = null;
@@ -199,18 +268,41 @@ public sealed class ContextFiles(Controller host)
         }
     }
 
-    /// <summary>Files and symbols whose name matches what follows an @ in the message box (files first).</summary>
+    /// <summary>The folders whose path has this text, the shortest first.</summary>
+    private IEnumerable<Mention> Folders(IEnumerable<string> paths, string query, int max)
+    {
+        if (ListFolder?.TrimEnd('\\') is not { } root)
+        {
+            return [];
+        }
+        var found = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var path in paths)
+        {
+            for (var folder = Path.GetDirectoryName(path); folder is not null && folder.Length > root.Length && found.Add(folder); folder = Path.GetDirectoryName(folder))
+            {
+                // each folder above it, until one that was already seen
+            }
+        }
+        return found.Select(full => (Full: full, Name: $"{Workspace.ToRelative(root, full)}/")).Where(f => f.Name.ToLowerInvariant().Contains(query))
+            .OrderBy(f => f.Name.Length).Take(max).Select(f => new Mention("folder", f.Name, T("folder"), f.Full)).ToList();
+    }
+
+    /// <summary>What matches what follows an @ in the message box: changes, build and errors, files, folders and symbols.</summary>
     public async Task<IReadOnlyList<Mention>> SuggestAsync(string query, int max = 8)
     {
         var q = query.ToLowerInvariant();
         int Rank(string name) => name == q ? 0 : name.StartsWith(q, StringComparison.Ordinal) ? 1 : name.Contains(q) ? 2 : 3;
-        var mentions = (await ListAsync())
+        bool Starts(string name) => name.StartsWith(query, StringComparison.CurrentCultureIgnoreCase);
+        var special = Specials().Where(s => Starts(s.Id) || Starts(s.Label)).Select(s => new Mention("special", s.Label, s.Detail, ""));
+        var listing = await ListAsync();
+        var folders = q.Length > 0 ? Folders(listing, q, 3).ToList() : [];
+        var files = listing
             .Select(path => (Path: path, Name: Path.GetFileName(path).ToLowerInvariant()))
             .Where(f => q.Length == 0 || Rank(f.Name) < 3)
             .OrderBy(f => Rank(f.Name)).ThenBy(f => f.Name.Length)
-            .Take(max)
-            .Select(f => new Mention("file", Path.GetFileName(f.Path), ShortFolder(f.Path), f.Path))
-            .ToList();
+            .Take(max - folders.Count)
+            .Select(f => new Mention("file", Path.GetFileName(f.Path), ShortFolder(f.Path), f.Path));
+        List<Mention> mentions = [.. special, .. files, .. folders];
         if (q.Length < 2 || mentions.Count >= max)
         {
             return mentions;

@@ -1246,3 +1246,232 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) .page input[type="dat
 .accept-choice.unattended {
   border-color: var(--vscode-editorWarning-foreground);
 }
+
+/* --- Tabs ----------------------------------------------------------------------------------------- */
+.tabs {
+  display: flex;
+  align-items: center;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--vscode-panel-border, transparent);
+}
+.tablist {
+  display: flex;
+  gap: 4px;
+}
+.tabs .grow {
+  flex: 1;
+}
+.tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px 5px;
+  color: var(--vscode-descriptionForeground);
+  background: none;
+  border: none;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+}
+.tab:hover {
+  color: var(--vscode-foreground);
+  background: var(--vscode-toolbar-hoverBackground);
+}
+.tab[aria-selected="true"] {
+  color: var(--vscode-foreground);
+  font-weight: 600;
+  border-bottom-color: var(--vscode-focusBorder);
+}
+.tab .typing {
+  margin: 0;
+}
+.tab .needed {
+  min-width: 1.4em;
+  padding: 0 4px;
+  box-sizing: border-box;
+  border-radius: 8px;
+  font-size: 0.85em;
+  text-align: center;
+  color: #1f1f1f;
+  background: var(--vscode-editorWarning-foreground, #cca700);
+}
+.tabs .icon {
+  width: 24px;
+  height: 22px;
+  padding: 0;
+  color: var(--vscode-foreground);
+  background: none;
+  border: none;
+  opacity: 0.8;
+}
+.tabs .icon:hover {
+  background: var(--vscode-toolbar-hoverBackground);
+}
+.thread .thread-name.static,
+.thread .thread-name.static:hover {
+  background: none;
+  cursor: default;
+}
+
+/* --- Tasks of the agent ------------------------------------------------------------------------- */
+.tasks h2 {
+  margin: 0 0 8px;
+}
+.task-list {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.task {
+  --state: var(--vscode-descriptionForeground);
+  display: flex;
+  align-items: center;
+  border: 1px solid var(--vscode-widget-border, var(--vscode-panel-border));
+  border-left: 3px solid var(--state);
+  border-radius: 6px;
+}
+.task.asking,
+.task.decide { --state: var(--vscode-editorWarning-foreground, #cca700); }
+.task.working { --state: #00a5c8; }
+.task.failed { --state: var(--vscode-errorForeground, #f85149); }
+.task.finished { --state: var(--vscode-charts-green, #89d185); }
+.task .clip {
+  margin: 0 4px 0 0;
+}
+.task-open {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 7px 8px;
+  text-align: left;
+  color: var(--vscode-foreground);
+  background: none;
+  border: none;
+}
+.task-open:hover {
+  background: var(--vscode-list-hoverBackground, var(--vscode-toolbar-hoverBackground));
+}
+.task-title,
+.task-under .doing {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.task-title {
+  font-weight: 600;
+}
+.task-under {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 0.9em;
+}
+.task-under .typing {
+  margin: 0;
+}
+.task-under .state {
+  white-space: nowrap;
+}
+.task.asking .state,
+.task.decide .state {
+  font-weight: 600;
+}
+.task-under .doing {
+  min-width: 0;
+}
+
+/* A task open: each thing in its place. */
+.part {
+  border-top: 1px solid var(--vscode-panel-border);
+  padding-top: 8px;
+}
+.part h3 {
+  margin: 0 0 6px;
+  font-size: 1em;
+}
+.part .plan {
+  margin: 0;
+}
+.points ol {
+  margin: 6px 0 0;
+  padding-left: 22px;
+}
+.points li {
+  padding: 3px 0;
+}
+.points .change-head .grow {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.points .comment,
+.editing .comment {
+  width: 100%;
+  box-sizing: border-box;
+  margin: 4px 0;
+  padding: 4px 6px;
+  border: 1px solid var(--vscode-widget-border, var(--vscode-panel-border));
+  border-radius: 4px;
+  background: var(--vscode-input-background);
+  resize: vertical;
+}
+.msg.user.editing .bubble {
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+.earlier > .msg {
+  margin-top: 12px;
+}
+
+/* --- Above the message box ----------------------------------------------------------------------- */
+.quick,
+.agent-settings {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  margin-bottom: 6px;
+}
+.quick .grow {
+  flex: 1;
+}
+.quick-button {
+  padding: 2px 8px;
+  font-size: 0.9em;
+  color: var(--vscode-foreground);
+  background: color-mix(in srgb, var(--mode) 10%, transparent);
+  border: 1px solid color-mix(in srgb, var(--mode) 55%, transparent);
+  border-radius: 10px;
+}
+.quick-button:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--mode) 22%, transparent);
+}
+
+/* --- Limits of the month --------------------------------------------------------------------------- */
+.mode-complete { --mode: #6f8fd0; }
+.allowance .track {
+  display: block;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--vscode-input-border, var(--vscode-widget-border, #8884));
+  overflow: hidden;
+}
+.allowance .fill {
+  display: block;
+  height: 100%;
+  background: var(--vscode-progressBar-background, #0e70c0);
+}
+.allowance .high .fill {
+  background: var(--vscode-editorWarning-foreground, #cca700);
+}
+.allowance .over .fill {
+  background: var(--vscode-errorForeground, #f85149);
+}
+.limit input {
+  flex: 1;
+  min-width: 90px;
+}

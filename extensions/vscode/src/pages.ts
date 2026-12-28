@@ -154,6 +154,17 @@ export class Pages {
     await this.load(() => this.readUsage());
   }
 
+  /** The tokens a month of a person, or of everybody without a name. Null takes the limit away. */
+  async setLimit(user: string, tokens: number | null): Promise<void> {
+    await this.load(async () => {
+      if (tokens !== null && !(Number.isInteger(tokens) && tokens >= 0)) {
+        throw new Error(t("Write a whole number of tokens."));
+      }
+      await (await this.host.ensureConnected()).setLimit(user || undefined, tokens);
+      await this.readUsage();
+    });
+  }
+
   async saveUsage(): Promise<void> {
     const { report } = this;
     if (!report?.users) {
@@ -177,7 +188,7 @@ export class Pages {
       pages: { team: this.has("team"), usage: this.has("usage") },
       commands: commandsFor(this.items, this.project).map(({ name, text, mode }) => ({ name, mode, hint: text.split("\n")[0].slice(0, 120) })),
       page: this.open === "team" ? { ...page, items: this.items, project: this.project }
-        : this.open === "usage" ? { ...page, ...this.range, manager: this.isManager, everybody: this.everybody && this.isManager, report: this.report }
+        : this.open === "usage" ? { ...page, ...this.range, manager: this.isManager, everybody: this.everybody && this.isManager, limits: this.isManager && Boolean(this.connection.info?.features?.includes("limits")), report: this.report }
         : undefined,
     };
   }

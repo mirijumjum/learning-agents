@@ -31,7 +31,7 @@ public class ServerEndToEndTests
         await panel.LearnProjectAsync();
         Assert.Contains("Demo notes", File.ReadAllText(temp.Full(".patogramer/overview.md")));
 
-        panel.SetMode("agent");
+        await panel.SetModeAsync("agent");
         await panel.RunAsync("Write the demo file");
         Assert.Equal("Demo task: I wrote `demo-agent.md`. No model was used.", panel.History.All.Single(e => e.Kind == "agent").Text);
         Assert.Contains("Written by the agent mode", ide.Open[temp.Full("demo-agent.md")]);
@@ -103,6 +103,16 @@ public class ServerEndToEndTests
         if ((await client.WhoAmIAsync(default)).Manager)
         {
             Assert.NotEmpty((await client.UsageAsync(Day(-1), Day(1), true, default)).Users!);
+        }
+
+        Assert.Contains("demo", (await client.CompleteAsync(new CompleteRequest("src/Calc.cs", "int a = 1;", ""), default)).Text);
+        if ((await client.WhoAmIAsync(default)).Manager)
+        {
+            await client.SetLimitAsync("e2e@example.com", 5000, default);
+            var limits = (await client.UsageAsync(Day(-1), Day(1), true, default)).Limits!;
+            Assert.Equal(5000, limits.Single(l => l.User == "e2e@example.com").Tokens);
+            await client.SetLimitAsync("e2e@example.com", null, default);
+            Assert.DoesNotContain((await client.UsageAsync(Day(-1), Day(1), true, default)).Limits!, l => l.User == "e2e@example.com");
         }
 
         var job = await client.CreateJobAsync(new JobRequest("An adder", ["en"]), default);

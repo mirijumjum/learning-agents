@@ -53,6 +53,12 @@ public sealed class OptionsPage : DialogPage
     [TSection("Agent"), TName("Agent: show the plan first"), TText("When it asks for permission, the agent shows its plan and waits for your yes before changing anything. You can change the steps.")]
     public bool AgentPlan { get; set; }
 
+    [TSection("Agent"), TName("Agent: review its own changes"), TText("Before it finishes, the agent reviews its own changes and fixes what it finds. It uses more tokens.")]
+    public bool AgentReview { get; set; }
+
+    [TSection("Agent"), TName("Agent: tasks at once"), TText("How many tasks of the agent run at the same time (1 to 4). The others wait in a queue.")]
+    public int AgentsAtOnce { get; set; }
+
     [TSection("Agent"), TName("Agent: most steps"), TText("The most steps the agent may take in one task.")]
     public int AgentMaxRounds { get; set; }
 
@@ -62,6 +68,9 @@ public sealed class OptionsPage : DialogPage
     [TSection("Agent"), TName("Agent: MCP servers"), TText("MCP servers whose tools the agent may use, by name, as JSON: {\"issues\": {\"command\": \"npx\", \"args\": [\"-y\", \"some-server\"], \"env\": {\"TOKEN\": \"${env:MY_TOKEN}\"}}, \"docs\": {\"url\": \"https://...\"}}. Write secrets as ${env:NAME}, not here.")]
     [Editor(typeof(MultilineStringEditor), typeof(UITypeEditor))]
     public string McpServers { get; set; } = "";
+
+    [TSection("Editor"), TName("Suggest code while typing"), TText("Suggests code in grey while you type (Tab accepts it). It asks the model very often: it needs a fast model and uses many more tokens.")]
+    public bool Completions { get; set; }
 
     [TSection("Check"), TName("Check command"), TText("Command that checks the project after a change (for example dotnet test or npm test). Empty: found from the repository.")]
     public string CheckCommand { get; set; } = "";
@@ -81,6 +90,7 @@ public sealed class OptionsPage : DialogPage
         (CheckCommand, CheckAfterApply, Language) = (from.CheckCommand, from.CheckAfterApply, from.Language);
         (IncludeProjectGuide, ExploreProject, McpServers) = (from.IncludeProjectGuide, from.ExploreProject, from.McpServers);
         (AgentPermissions, AgentPlan, AgentMaxRounds, AgentMaxTokens) = (from.AgentPermissions, from.AgentPlan, from.AgentMaxRounds, from.AgentMaxTokens);
+        (AgentReview, AgentsAtOnce, Completions) = (from.AgentReview, from.AgentsAtOnce, from.Completions);
     }
 
     public override void SaveSettingsToStorage()
@@ -91,6 +101,7 @@ public sealed class OptionsPage : DialogPage
         (to.CheckCommand, to.CheckAfterApply, to.Language) = (CheckCommand, CheckAfterApply, Language);
         (to.IncludeProjectGuide, to.ExploreProject, to.McpServers) = (IncludeProjectGuide, ExploreProject, McpServers);
         (to.AgentPermissions, to.AgentPlan, to.AgentMaxRounds, to.AgentMaxTokens) = (AgentPermissions, AgentPlan, AgentMaxRounds, AgentMaxTokens);
+        (to.AgentReview, to.AgentsAtOnce, to.Completions) = (AgentReview, AgentsAtOnce, Completions);
         to.Save();
     }
 

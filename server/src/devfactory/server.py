@@ -7,7 +7,9 @@
     POST /v1/assist/ask/stream        the same, sent as it is written (NDJSON)     (immediate)
     POST /v1/assist/propose           propose changes to some files                (immediate)
     POST /v1/assist/review            review a diff                                (immediate)
+    POST /v1/assist/agent/stream      one turn of the agent mode (NDJSON)          (immediate)
     POST /v1/assist/guide             write one part of the project guide          (immediate)
+    POST /v1/assist/complete          complete the code at the cursor              (immediate)
     POST /v1/jobs                     {"prompt": "...", "languages": ["en", "fr"]}  (queued)
     GET  /v1/jobs                     your latest jobs
     GET  /v1/jobs/{id}                status, progress and result
@@ -15,6 +17,7 @@
     GET  /v1/jobs/{id}/artifacts.zip  task.txt, report.txt and the project
     GET  /v1/usage                    the tokens you have used
     GET  /v1/usage/team               those of everybody: only managers
+    PUT  /v1/usage/limits             the tokens a month of a person, or of everybody: only managers
     GET  /v1/team                     the rules and commands the team shares
     PUT  /v1/team/{kind}/{name}       adds or changes one
     DELETE /v1/team/{kind}/{name}
@@ -33,7 +36,7 @@ import logging
 
 from aiohttp import web
 
-from devfactory import assist, project_guide
+from devfactory import assist, completion, project_guide
 from devfactory.agents import ClientFactory, Meter
 from devfactory.auth import CALLER, auth_kind, authentication, is_manager, json_error
 from devfactory.backends import create_client_factory
@@ -43,7 +46,7 @@ from devfactory.files import AssistError
 from devfactory.jobs import FINISHED, JobQueue, JobStore, zip_job
 from devfactory.signin import CompanySignIn, SignInUnavailable
 from devfactory.team import NotYours, TeamLibrary
-from devfactory.usage import ACTIVITIES, UsageLog, as_csv, parse_range
+from devfactory.usage import ACTIVITIES, EVERYBODY, UsageLog, as_csv, parse_limit, parse_range
 
 log = logging.getLogger("devfactory")
 
@@ -52,6 +55,7 @@ MAX_PROMPT_CHARS = 20_000
 MAX_LISTED = 50
 LISTED_FIELDS = ("id", "status", "created", "started", "finished", "user", "languages", "error")
 SWITCHED_OFF = "The agents are switched off."
+NO_TOKENS_LEFT = "You have used your tokens of this month. They start again on the first; the managers of the server can give you more."
 
 
 async def read_json(request: web.Request) -> dict:
@@ -66,15 +70,26 @@ async def read_json(request: web.Request) -> dict:
 
 def features(settings: Settings) -> list[str]:
     """What this server can do, for the IDEs."""
-    optional = {"tools": settings.tools, "agent": settings.tools and settings.agent}
-    return ["ask_stream", "project_guide", "usage", "team", "agent_plan", *(name for name, on in optional.items() if on)]
+    optional = {"tools": settings.tools, "agent": settings.tools and settings.agent, "complete": settings.completions}
+    return ["ask_stream", "project_guide", "usage", "limits", "team", "agent_plan", *(name for name, on in optional.items() if on)]
+
+
+def refusal(settings: Settings, usage: UsageLog, request: web.Request) -> web.Response | None:
+    """The answer to who cannot use the models now: they are switched off, or this month's tokens are used up."""
+    caller = request[CALLER]
+    if not settings.enabled:
+        return json_error(503, SWITCHED_OFF)
+    if usage.left(caller.name, is_service=caller.is_service) == 0:
+        return json_error(429, NO_TOKENS_LEFT)
+    return None
 
 
 class GeneralApi:
     """What the server is and who is calling."""
 
-    def __init__(self, settings: Settings, sign_in: CompanySignIn | None, queue: JobQueue) -> None:
+    def __init__(self, settings: Settings, sign_in: CompanySignIn | None, queue: JobQueue, usage: UsageLog) -> None:
         self.settings = settings
+        self.usage = usage
         self.sign_in = sign_in
         self.queue = queue
 
@@ -118,6 +133,7 @@ class GeneralApi:
             "auth": caller.auth,
             "mode": self.settings.mode,
             "models": {"strong": models.strong, "fast": models.fast},
+            "allowance": self.usage.allowance(caller.name, is_service=caller.is_service),
         })
 
 
@@ -130,6 +146,7 @@ class AssistApi:
         self.team = team
         self.client_factory = client_factory
         self.slots = asyncio.Semaphore(max(1, settings.assist_concurrency))
+        self.quick_slots = asyncio.Semaphore(max(1, settings.assist_concurrency))  # completions cannot wait for a long answer
 
     def routes(self) -> list[web.RouteDef]:
         return [
@@ -139,6 +156,7 @@ class AssistApi:
             web.post("/v1/assist/propose", self.propose),
             web.post("/v1/assist/review", self.review),
             web.post("/v1/assist/guide", self.guide),
+            web.post("/v1/assist/complete", self.complete),
         ]
 
     async def ask(self, request: web.Request) -> web.Response:
@@ -157,6 +175,11 @@ class AssistApi:
     async def guide(self, request: web.Request) -> web.Response:
         return await self._answer(request, "guide", self._as_dict(project_guide.write_part))
 
+    async def complete(self, request: web.Request) -> web.Response:
+        if not self.settings.completions:
+            return json_error(403, "Completing code while typing is switched off on this server.")
+        return await self._answer(request, "complete", self._as_dict(completion.complete), self.quick_slots)
+
     async def agent_stream(self, request: web.Request) -> web.StreamResponse:
         """One turn of the agent mode. As ask_stream, with the tools that act (devfactory.tools)."""
         if not self.settings.agent:
@@ -170,8 +193,8 @@ class AssistApi:
         look at something in the project first (devfactory.tools), or {"error": "...", "status": n} if it fails
         once started. Errors found before anything is sent are ordinary JSON responses.
         """
-        if not self.settings.enabled:
-            return json_error(503, SWITCHED_OFF)
+        if refused := refusal(self.settings, self.usage, request):
+            return refused
         body = self._with_rules(await read_json(request))
         kind = "agent" if agent else "ask"
         try:
@@ -201,19 +224,19 @@ class AssistApi:
         await response.write_eof()
         return response
 
-    async def _answer(self, request: web.Request, name: str, action) -> web.Response:
-        if not self.settings.enabled:
-            return json_error(503, SWITCHED_OFF)
+    async def _answer(self, request: web.Request, name: str, action, slots: asyncio.Semaphore | None = None) -> web.Response:
+        if refused := refusal(self.settings, self.usage, request):
+            return refused
         body, meter = self._with_rules(await read_json(request)), Meter(self.settings.max_tokens_per_job)
         try:
-            async with self.slots:
+            async with slots or self.slots:
                 result = await action(self.settings, self.client_factory, body, meter)
         except Exception as exc:
             return json_error(*self._failure(exc, name))
         finally:
             kind = body.get("kind") if name == "propose" else name
             self._count(request, kind if kind in (*assist.KINDS, name) else "edit", body, meter)
-        log.info("assist %s by %s: %d files, %d tokens", name, request[CALLER].name, len(body.get("files") or []), meter.used)
+        log.log(logging.DEBUG if name == "complete" else logging.INFO, "assist %s by %s: %d files, %d tokens", name, request[CALLER].name, len(body.get("files") or []), meter.used)
         return web.json_response(result)
 
     @staticmethod
@@ -236,7 +259,8 @@ class AssistApi:
             return
         activity = body.get("activity")
         kind, message = ACTIVITIES.get(activity, (kind, True)) if isinstance(activity, str) else (kind, True)
-        self.usage.add(request[CALLER].name, kind, meter.used, int(message and not body.get("steps")))
+        message = message and kind != "complete" and not body.get("steps")
+        self.usage.add(request[CALLER].name, kind, meter.used, int(message))
 
     @staticmethod
     def _failure(exc: Exception, name: str) -> tuple[int, str]:
@@ -247,17 +271,32 @@ class AssistApi:
 
 
 class UsageApi:
-    """What each person has used. Only managers see the others."""
+    """What each person has used. Only managers see the others, and limit it."""
 
     def __init__(self, settings: Settings, usage: UsageLog) -> None:
         self.settings = settings
         self.usage = usage
 
     def routes(self) -> list[web.RouteDef]:
-        return [web.get("/v1/usage", self.mine), web.get("/v1/usage/team", self.everybody)]
+        return [
+            web.get("/v1/usage", self.mine),
+            web.get("/v1/usage/team", self.everybody),
+            web.put("/v1/usage/limits", self.set_limit),
+        ]
 
     async def mine(self, request: web.Request) -> web.Response:
         return self._report(request, request[CALLER].name)
+
+    async def set_limit(self, request: web.Request) -> web.Response:
+        if not is_manager(self.settings, request[CALLER]):
+            return json_error(403, "Only the managers of this server can limit what the team uses.")
+        try:
+            user, tokens = parse_limit(await read_json(request))
+        except AssistError as exc:
+            return json_error(400, str(exc))
+        self.usage.set_limit(user, tokens)
+        log.info("limit of %s: %s tokens a month, by %s", user, tokens, request[CALLER].name)
+        return web.json_response({"ok": True})
 
     async def everybody(self, request: web.Request) -> web.Response:
         if not is_manager(self.settings, request[CALLER]):
@@ -271,6 +310,12 @@ class UsageApi:
             return json_error(400, str(exc))
         if user is None and request.query.get("format") == "csv":
             return web.Response(text=as_csv(report), content_type="text/csv", charset="utf-8")
+        if user is None:
+            limits = self.usage.limits()
+            report["limit"] = limits.pop(EVERYBODY, None)
+            report["limits"] = [{"user": name, "tokens": tokens, "used": self.usage.month(name)} for name, tokens in limits.items()]
+        else:
+            report["allowance"] = self.usage.allowance(user, is_service=request[CALLER].is_service)
         return web.json_response(report)
 
 
@@ -316,8 +361,9 @@ class TeamApi:
 class JobsApi:
     """Full tasks. Developers only see their own; a service caller sees them all."""
 
-    def __init__(self, settings: Settings, store: JobStore, queue: JobQueue) -> None:
+    def __init__(self, settings: Settings, store: JobStore, queue: JobQueue, usage: UsageLog) -> None:
         self.settings = settings
+        self.usage = usage
         self.store = store
         self.queue = queue
 
@@ -331,8 +377,8 @@ class JobsApi:
         ]
 
     async def create(self, request: web.Request) -> web.Response:
-        if not self.settings.enabled:
-            return json_error(503, SWITCHED_OFF)
+        if refused := refusal(self.settings, self.usage, request):
+            return refused
         if self.queue.is_full:
             return json_error(429, "The queue is full, try later.")
         body = await read_json(request)
@@ -400,11 +446,11 @@ def create_app(settings: Settings) -> web.Application:
         usage.close()
 
     app = web.Application(middlewares=[authentication(settings, sign_in)], client_max_size=settings.max_request_bytes)
-    app.add_routes(GeneralApi(settings, sign_in, queue).routes())
+    app.add_routes(GeneralApi(settings, sign_in, queue, usage).routes())
     app.add_routes(AssistApi(settings, client_factory, usage, team).routes())
     app.add_routes(UsageApi(settings, usage).routes())
     app.add_routes(TeamApi(settings, team).routes())
-    app.add_routes(JobsApi(settings, store, queue).routes())
+    app.add_routes(JobsApi(settings, store, queue, usage).routes())
     app.cleanup_ctx.append(job_worker)
     return app
 

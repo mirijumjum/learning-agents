@@ -27,6 +27,9 @@ public sealed class Controller : IDisposable
     /// <summary>The chats whose changes are all decided: their check runs as soon as nothing else does there.</summary>
     private readonly HashSet<string> checkSoon = [];
 
+    /// <summary>The mode of each tab.</summary>
+    private string chatMode = "ask", agentMode = "agent";
+
     /// <summary>The model may look at the project by itself.</summary>
     private bool explore;
     private string connectedTo;
@@ -43,6 +46,8 @@ public sealed class Controller : IDisposable
         Tokens = new ApiTokenStore(Path.Combine(this.dataFolder, "api-token.bin"));
         History = LoadHistory();
         Tasks = new Tasks(this);
+        Queue = new TaskQueue(this, StartTaskAsync);
+        Completions = new Completions(this);
         Context = new ContextFiles(this);
         Links = new ChatLinks(this);
         Connection = new Connection(this);
@@ -75,6 +80,10 @@ public sealed class Controller : IDisposable
 
     public Tasks Tasks { get; }
 
+    public TaskQueue Queue { get; }
+
+    public Completions Completions { get; }
+
     public ContextFiles Context { get; }
 
     public ChatLinks Links { get; }
@@ -95,7 +104,12 @@ public sealed class Controller : IDisposable
 
     public bool IsDemo => Connection.Demo;
 
-    public string Mode { get; private set; } = "ask";
+    public string Mode => History.Current switch
+    {
+        { Agent: false } => chatMode,
+        { Entries.Count: > 0 } => "agent", // a task goes on with the agent
+        _ => agentMode,
+    };
 
     /// <summary>Tells apart what is kept for each solution.</summary>
     private string SolutionKey => Workspace.HexHash((Ide.Solution ?? Ide.WorkspaceFolder ?? "").ToLowerInvariant()).Substring(0, 16);
@@ -145,6 +159,7 @@ public sealed class Controller : IDisposable
             _ = Connection.ConnectAsync(quiet: true);
         }
         check.Forget();
+        _ = Queue.NextAsync();
         Notify();
     }
 
@@ -190,6 +205,38 @@ public sealed class Controller : IDisposable
             ? T("Without asking: the agent works on its own and writes the result if the check passes. Sensitive files wait for you.")
             : T("Asking: the agent needs your yes for each change and command, and you decide on the result."));
         Settings.Save();
+    }
+
+    /// <summary>The other settings that the panel can change.</summary>
+    public void SetSetting(string name, JToken? value)
+    {
+        switch (name, value)
+        {
+            case ("agentReview", JValue { Value: bool on }):
+                Settings.AgentReview = on;
+                break;
+            case ("agentMaxTokens", JValue { Value: long tokens }):
+                Settings.AgentMaxTokens = (int)Math.Min(int.MaxValue, tokens);
+                break;
+            default:
+                return;
+        }
+        Settings.Save();
+    }
+
+    /// <summary>Completing code while typing: it asks the model very often, so it says so.</summary>
+    public void ToggleCompletions()
+    {
+        if (!Settings.Completions && !Completions.Available)
+        {
+            _ = Ide.NoticeAsync(T("This server does not complete code while you type: it is an old version, or it is switched off there."));
+            return;
+        }
+        Settings.Completions = !Settings.Completions;
+        Settings.Save();
+        _ = Ide.NoticeAsync(Settings.Completions
+            ? T("Patogramer now suggests code in grey while you type: Tab accepts it. It asks the model very often, so it uses many more tokens.")
+            : T("Patogramer no longer suggests code while you type."));
     }
 
     public void ForgetPermissions()
@@ -245,6 +292,7 @@ public sealed class Controller : IDisposable
     /// <summary>Another solution was opened: its own conversations and context.</summary>
     public async Task SolutionChangedAsync()
     {
+        Queue.Pause();
         Tasks.CancelAll();
         await Proposals.DropAsync();
         Context.Reset();
@@ -285,18 +333,59 @@ public sealed class Controller : IDisposable
     }
 
     // --- Running ------------------------------------------------------------------------------------------
-    public void SetMode(string id)
+    /// <summary>Chooses the mode of the next message, in its tab.</summary>
+    public async Task SetModeAsync(string id)
     {
-        if (Core.Mode.All.Any(m => m.Id == id) && id != Mode)
+        if (Core.Mode.All.FirstOrDefault(m => m.Id == id) is not { } wanted)
         {
-            Mode = id;
-            Notify();
+            return;
         }
+        if (wanted.Agent)
+        {
+            agentMode = id;
+        }
+        else
+        {
+            chatMode = id;
+        }
+        if (wanted.Agent != History.Current.Agent)
+        {
+            await ShowTabAsync(wanted.Agent ? "agent" : "chat");
+        }
+        Notify();
     }
 
-    /// <summary>Sends the text with the current mode, or the command of the team it names ("/name ...").</summary>
-    public async Task RunAsync(string text, Attachment? extra = null)
+    /// <summary>The Agent tab opens at its list of tasks, and the Chat tab at the chat that was open.</summary>
+    public async Task ShowTabAsync(string tab)
     {
+        if (tab == "agent")
+        {
+            History.NewThread(agent: true);
+        }
+        else
+        {
+            History.SwitchToChat();
+        }
+        await Pages.ShowAsync("");
+        await Conversations.OpenedAsync();
+    }
+
+    /// <summary>Whether the open conversation can take a message; if not, it says why.</summary>
+    private bool CanSend()
+    {
+        if (History.Current.Waiting is not null)
+        {
+            Tasks.Fail(T("This task waits its turn. To change it, use the pencil of the message."));
+            Notify();
+            return false;
+        }
+        return Tasks.CanStart();
+    }
+
+    /// <summary>Sends a message in the mode of the tab or in another, or the command of the team it names ("/name ...").</summary>
+    public async Task RunAsync(string text, Attachment? extra = null, string? mode = null)
+    {
+        var wanted = mode ?? Mode;
         if (!Tasks.CanStart())
         {
             return;
@@ -311,7 +400,7 @@ public sealed class Controller : IDisposable
                 return; // something else started meanwhile
             }
         }
-        var current = Core.Mode.All.First(m => m.Id == (command?.Mode ?? Mode));
+        var current = Core.Mode.All.First(m => m.Id == (command?.Mode ?? wanted));
         var input = command?.Text ?? typed;
         if (input.Length == 0 && !current.Optional)
         {
@@ -319,14 +408,27 @@ public sealed class Controller : IDisposable
             Notify();
             return;
         }
+        if (current.Agent != History.Current.Agent)
+        {
+            await ShowTabAsync(current.Agent ? "agent" : "chat");
+        }
+        if (!CanSend())
+        {
+            return;
+        }
+        if (current.Quick)
+        {
+            chatMode = "edit"; // what is written next refines it
+        }
         string[] label = extra is null ? [] : [extra.Label];
         var files = current.SendsFiles ? extra?.About?.Files ?? Context.Names() : [];
         var earlier = History.All.ToList();
         var message = History.Add(Entry.User(current.Id, typed.Length > 0 ? typed : current.Texts.Label, current.SendsFiles ? [.. files, .. label] : []));
         var thread = History.Current.Id;
         Links.Forget();
-        sent[message.Id] = (Mode, typed, extra);
-        await Tasks.RunAsync(current.Texts.Working, async task =>
+        sent[message.Id] = (wanted, typed, extra);
+        WaitingTask? waiting = null;
+        await Tasks.RunAsync(current.Id == "agent" ? T("Preparing the task…") : current.Texts.Working, async task =>
         {
             var client = await Connection.EnsureAsync();
             if (current.Id == "review")
@@ -339,28 +441,141 @@ public sealed class Controller : IDisposable
                 await Jobs.StartAsync(client, input, task);
                 return;
             }
-            var noneIsFine = Explores || current.Id == "agent" ? input.Length > 0 : current.Id == "ask" && Guide.Ready;
+            var noneIsFine = Explores || current.Id == "agent" || ContextFiles.NamesSomething(input) ? input.Length > 0 : current.Id == "ask" && Guide.Ready;
             var context = await Context.ReadAsync(task.Ct, noneIsFine, extra?.About);
             task.Ct.ThrowIfCancellationRequested();
             var names = context.Files.Select(f => f.Path).ToList();
             message.Root = context.Root;
             message.Files = Entry.Names([.. names, .. label]);
-            List<string> extras = [ContextText.OpenFile(context.Active), extra?.Text ?? "", .. Context.Extras(context.Problems)];
+            var named = await Context.NamedAsync(input, context.Root, task.Ct);
+            var extras = ContextText.Fit(
+                [ContextText.OpenFile(context.Active), extra?.Text ?? "", .. named, .. Context.Extras(context.Problems)], ContextText.MaxText - input.Length);
             if (extra is null)
             {
                 // One that brings its own (the answer to apply, the output to fix) is about that and nothing else.
                 extras.Add(ContextText.Conversation(earlier, ContextText.MaxText - ContextText.With(input, extras).Length, talkOnly: current.Id != "ask"));
             }
-            var known = string.Join("\n\n", new[] { ProjectNotes.Read(context.Root), await Guide.TextForAsync(context.Root, input, names) }.Where(t => t.Length > 0));
-            var question = new Question(input, ContextText.With(input, extras), context, known.Length > 0 ? known : null);
-            await (current.Id switch
+            var full = ContextText.With(input, extras);
+            if (current.Id == "agent")
             {
-                "ask" => assistant.AnswerAsync(client, task, question),
-                "agent" => assistant.WorkAsync(client, task, question),
-                _ => assistant.ProposeAsync(client, task, current.Kind!, question),
-            });
+                waiting = new WaitingTask(DateTime.UtcNow.Ticks, input, full, context.Root, names, context.Selection, context.Active);
+                return;
+            }
+            var question = new Question(input, full, context, await GuideForAsync(context.Root, input, names));
+            await (current.Id == "ask" ? assistant.AnswerAsync(client, task, question) : assistant.ProposeAsync(client, task, current.Kind!, question));
         });
+        if (waiting is not null)
+        {
+            var started = Queue.AddAsync(thread, waiting);
+            if (History.Get(thread)?.Waiting is not null && History.Current.Id == thread)
+            {
+                await ShowTabAsync("agent"); // others go before: back to the list, to write another
+                Tasks.Say(T("In the queue: it starts when there is room for it."));
+                Notify();
+            }
+            await started;
+        }
         await FlushCheckAsync(thread);
+    }
+
+    private async Task<string?> GuideForAsync(string root, string text, IReadOnlyList<string> files)
+    {
+        var known = string.Join("\n\n", new[] { ProjectNotes.Read(root), await Guide.TextForAsync(root, text, files) }.Where(t => t.Length > 0));
+        return known.Length > 0 ? known : null;
+    }
+
+    /// <summary>The turn of a task of the queue: the files, as they are now.</summary>
+    private async Task StartTaskAsync(string thread, WaitingTask waiting)
+    {
+        await Tasks.RunAsync(Core.Mode.All.First(m => m.Id == "agent").Texts.Working, async task =>
+        {
+            var client = await Connection.EnsureAsync();
+            var files = await Context.RereadAsync(waiting.Root, waiting.Files.Select(f => new SourceFile(f, "")).ToList());
+            var context = new ReadContext(waiting.Root, waiting.Active, files, waiting.Selection, []);
+            await assistant.WorkAsync(client, task, new Question(waiting.Text, waiting.Full, context, await GuideForAsync(waiting.Root, waiting.Text, waiting.Files)));
+        }, thread);
+        await FlushCheckAsync(thread);
+    }
+
+    /// <summary>Takes a task out of the queue. It stays in the list, to send it again.</summary>
+    public void Unqueue(string thread)
+    {
+        Queue.Remove(thread);
+        History.Add(Entry.Note(T("Taken out of the queue.")), thread);
+        Notify();
+    }
+
+    /// <summary>Gives the agent what is written in the box, or what the chat has talked about, with the chat itself.</summary>
+    public async Task ToAgentAsync(string text)
+    {
+        var chat = History.Current;
+        var said = ContextText.Conversation(chat.Entries, ContextText.MaxText);
+        text = text.Trim();
+        if (chat.Agent || (text.Length == 0 && said.Length == 0))
+        {
+            await SetModeAsync("agent");
+            return;
+        }
+        await RunAsync(
+            text.Length > 0 ? text : T("Do what we have talked about in the chat."), said.Length > 0 ? new Attachment(said, T("the chat “{0}”", chat.Title)) : null, "agent");
+    }
+
+    /// <summary>Changes a message already sent and sends it again: what came after it is deleted.</summary>
+    public async Task ResendAsync(string id, string text)
+    {
+        if (History.All.FirstOrDefault(e => e.Id == id) is not { IsUser: true, Mode: { } mode } entry || entry.Fixed == true || !Tasks.CanStart() || !await LeaveRoundsAsync(id, mayKeep: true))
+        {
+            return;
+        }
+        Queue.Remove(History.Current.Id);
+        var extra = sent.TryGetValue(id, out var before) ? before.Extra : null;
+        History.RemoveFrom(id);
+        await RunAsync(text, extra, mode);
+    }
+
+    /// <summary>The agent goes back to one of the steps of its task, to do something else from there.</summary>
+    public async Task GoBackAsync(string id, int index, string text)
+    {
+        text = text.Trim();
+        if (agent.At(id, index) is not { } saved || text.Length == 0 || History.All.All(e => e.Id != id) || !CanSend() || !await LeaveRoundsAsync(id, mayKeep: false))
+        {
+            return;
+        }
+        var thread = History.Current.Id;
+        var message = Entry.User("agent", $"{T("Back to: {0}", saved.Back!.Points[index].Label)}\n{text}", saved.Files, saved.Root);
+        message.Fixed = true;
+        History.Add(message);
+        Links.Forget();
+        await Tasks.RunAsync(
+            Core.Mode.All.First(m => m.Id == "agent").Texts.Working, async task => await assistant.GoBackAsync(await Connection.EnsureAsync(), task, saved, text));
+        await FlushCheckAsync(thread);
+    }
+
+    /// <summary>
+    /// What was proposed after a message is no longer wanted. If some of it is in the files already, the developer
+    /// decides: to undo it, or to keep it if <paramref name="mayKeep"/>. False if they change their mind.
+    /// </summary>
+    private async Task<bool> LeaveRoundsAsync(string id, bool mayKeep)
+    {
+        var thread = History.Current.Id;
+        var written = History.All.SkipWhile(e => e.Id != id).Where(e => e.Kind == "proposal" && Proposals.Snapshots.Has(e.Id)).Reverse().ToList();
+        if (written.Count > 0)
+        {
+            string[] actions = mayKeep ? [T("Undo them"), T("Keep them")] : [T("Undo them")];
+            var choice = await Ide.ChooseAsync(
+                T("What came after this point changed your files. What do you want to do with those changes?"),
+                T("Undoing them puts the files back as they were. Your own later changes stay, unless they are in the same lines."), actions);
+            if (choice is null)
+            {
+                return false;
+            }
+            foreach (var round in choice == 0 ? written : [])
+            {
+                await Proposals.UndoRoundAsync(round.Id);
+            }
+        }
+        await Proposals.DropAsync(thread);
+        return true;
     }
 
     /// <summary>The agent's message of the open chat that stopped half way, if it can go on: nothing was asked after it.</summary>
@@ -375,7 +590,9 @@ public sealed class Controller : IDisposable
             return;
         }
         var thread = History.Current.Id;
-        History.Add(Entry.User("agent", T("Go on from where it stopped"), saved.Files, saved.Root));
+        var message = Entry.User("agent", T("Go on from where it stopped"), saved.Files, saved.Root);
+        message.Fixed = true;
+        History.Add(message);
         Links.Forget();
         await Tasks.RunAsync(
             Core.Mode.All.First(m => m.Id == "agent").Texts.Working,
@@ -407,8 +624,7 @@ public sealed class Controller : IDisposable
         var message = sent[id];
         sent.Remove(id);
         History.RemoveFrom(id);
-        SetMode(message.Mode);
-        await RunAsync(message.Text, message.Extra);
+        await RunAsync(message.Text, message.Extra, message.Mode);
     }
 
     /// <summary>The question an answer replies to, if the answer can be turned into a change.</summary>
@@ -433,7 +649,7 @@ public sealed class Controller : IDisposable
             return;
         }
         await GuardAsync(() => Links.OpenAskedAsync(question));
-        SetMode("edit");
+        chatMode = "edit";
         await RunAsync(T("Make the change from your answer in the file."), new Attachment(ContextText.FromAnswer(question.Text ?? "", answer), T("your answer")));
     }
 
@@ -442,13 +658,11 @@ public sealed class Controller : IDisposable
     {
         if (action == "explain")
         {
-            SetMode("ask");
-            await RunAsync(T("Explain what this code does, step by step, and point out possible problems."));
+            await RunAsync(T("Explain what this code does, step by step, and point out possible problems."), mode: "ask");
         }
         else if (action is "tests" or "review")
         {
-            SetMode(action);
-            await RunAsync("");
+            await RunAsync("", mode: action);
         }
     }
 
@@ -495,11 +709,13 @@ public sealed class Controller : IDisposable
         entry.Asked = asked.Union(chosen).ToList();
         History.Persist();
         var findings = chosen.Select(i => all[i]).ToList();
-        SetMode("fix");
         await RunAsync(
             findings.Count == 1 ? T("Fix this, in {0}: {1}", $"{findings[0].Path}:{findings[0].Line}", findings[0].Message) : T("Fix the {0} findings of the review.", findings.Count),
-            new Attachment(ContextText.Findings(findings), T("the review"), (root, findings.Select(f => f.Path).Distinct().ToList())));
+            new Attachment(ContextText.Findings(findings), T("the review"), (root, findings.Select(f => f.Path).Distinct().ToList())), FixMode);
     }
+
+    /// <summary>Who fixes what a check or a review found: in a task of the agent, the agent.</summary>
+    private string FixMode => History.Current.Agent ? "agent" : "fix";
 
     public Task OpenFindingAsync(string entryId, int index) => GuardAsync(async () =>
     {
@@ -537,17 +753,16 @@ public sealed class Controller : IDisposable
     {
         if (History.Find(entryId) is { Kind: "check" } entry)
         {
-            SetMode("fix");
             await RunAsync(
                 T("Fix what makes {0} fail.", entry.Command!),
-                new Attachment(ContextText.CheckFailed(entry.Command!, entry.ExitCode ?? 1, entry.Output ?? ""), T("output of {0}", entry.Command!)));
+                new Attachment(ContextText.CheckFailed(entry.Command!, entry.ExitCode ?? 1, entry.Output ?? ""), T("output of {0}", entry.Command!)), FixMode);
         }
     }
 
     // --- Conversations and Git -----------------------------------------------------------------------------
     public Task NewConversationAsync() => Conversations.NewAsync();
 
-    public Task DeleteConversationAsync() => Conversations.RemoveAsync();
+    public Task DeleteConversationAsync(string? id = null) => Conversations.RemoveAsync(id);
 
     public Task PickConversationAsync() => Conversations.PickAsync();
 
@@ -572,13 +787,13 @@ public sealed class Controller : IDisposable
     /// <summary>Sends a message about some lines of a file (0-based): the lightbulb and the chat in the editor use it.</summary>
     public async Task RunOnAsync(string path, int first, int last, string newMode, string text)
     {
+        await SetModeAsync(newMode); // in the chat, if the Agent tab was open
         if (!Tasks.CanStart())
         {
             return;
         }
         await Ide.SelectLinesAsync(path, first, last);
         Context.IncludeActive = true;
-        SetMode(newMode);
         await RunAsync(text);
     }
 
@@ -600,11 +815,17 @@ public sealed class Controller : IDisposable
     public object State() => new
     {
         language = Language,
-        modes = Core.Mode.All.Select(m => new { id = m.Id, label = m.Texts.Label, placeholder = m.Texts.Placeholder, optional = m.Optional }),
+        modes = Core.Mode.All.Select(m => new { id = m.Id, label = m.Texts.Label, placeholder = m.Texts.Placeholder, optional = m.Optional, quick = m.Quick, agent = m.Agent }),
+        tab = History.Current.Agent ? "agent" : "chat",
+        listing = History.Current is { Agent: true, Entries.Count: 0 }, // the Agent tab with no task open: its list
+        agentTasks = AgentTasksView(),
         mode = Mode,
         proposalMode = Settings.ProposalMode,
         agentPermissions = Settings.AgentPermissions,
         agentPlan = new { available = Connection.Info?.Can("agent_plan") == true, on = Settings.AgentPlan },
+        agentReview = Settings.AgentReview,
+        agentMaxTokens = Settings.AgentMaxTokens,
+        completions = new { available = Completions.Available, on = Settings.Completions },
         prompt = PromptView(),
         connection = Connection.View(),
         busy = Tasks.Busy,
@@ -617,17 +838,60 @@ public sealed class Controller : IDisposable
         pages = Pages.Available,
         commands = Pages.Commands,
         page = Pages.View(),
-        thread = new { title = History.Current.Title, count = History.List.Count, tokens = History.Current.Tokens },
+        thread = new { title = History.Current.Title, count = History.Chats.Count, tokens = History.Current.Tokens },
         focus = Conversations.TakeFocus(),
         check = CheckCommand() ?? "",
         guide = Guide.View(),
         explore = new { available = CanExplore, on = explore },
         history = HistoryView(),
         resume = StoppedRun() is not null,
+        waiting = History.Current.Waiting is null ? null : new { id = History.Current.Id, paused = Queue.IsPaused(History.Current.Id) },
         proposal = Proposals.View(),
         job = Jobs.Current,
         jobs = Jobs.List,
     };
+
+    /// <summary>How a task can be, those that need the developer first.</summary>
+    private static readonly string[] States = ["asking", "decide", "working", "waiting", "stopped", "failed", "finished"];
+
+    private IEnumerable<object> AgentTasksView()
+    {
+        var queue = Queue.Waiting.Select(t => t.Id).ToList();
+        return History.AgentTasks.Select(thread => (Thread: thread, Now: StateOf(thread))).OrderBy(t => Array.IndexOf(States, t.Now.State)).Select(t => new
+        {
+            id = t.Thread.Id,
+            title = t.Thread.Title,
+            updated = t.Thread.Updated,
+            tokens = t.Thread.Tokens,
+            state = t.Now.State,
+            label = t.Now.Label,
+            place = queue.IndexOf(t.Thread.Id) + 1,
+            paused = t.Thread.Waiting is not null && Queue.IsPaused(t.Thread.Id),
+        });
+    }
+
+    private (string State, string? Label) StateOf(ChatThread thread)
+    {
+        if (Tasks.Doing(thread.Id) is var (label, asking))
+        {
+            return (asking ? "asking" : "working", label);
+        }
+        if (thread.Waiting is not null)
+        {
+            return ("waiting", null);
+        }
+        if (Proposals.Of(thread.Id) is { Undecided.Count: > 0 })
+        {
+            return ("decide", null);
+        }
+        var last = thread.Entries.LastOrDefault(e => !e.IsUser);
+        if (last?.Kind == "job")
+        {
+            return (last.Status switch { "error" => "failed", "done" or "cancelled" => "finished", _ => "working" }, T("On the server"));
+        }
+        var worked = thread.Entries.LastOrDefault(e => e.Kind == "agent");
+        return (worked is not null && agent.CanResume(worked.Id) ? "stopped" : last?.Kind == "error" || (last?.Kind == "note" && worked is null) ? "failed" : "finished", null);
+    }
 
     private JObject? PromptView()
     {
@@ -665,6 +929,10 @@ public sealed class Controller : IDisposable
         {
             view["live"] = Proposals.IsLive(entry);
             view["undo"] = Proposals.Snapshots.Has(entry.Id);
+        }
+        else if (entry.Kind == "agent" && !agent.CanGoBack(entry.Id))
+        {
+            view.Remove("points");
         }
         else if (entry.Kind == "job")
         {

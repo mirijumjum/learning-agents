@@ -1,6 +1,7 @@
 // Full tasks: long jobs that run on the server; their progress, cancelling and downloading the result.
 import * as path from "node:path";
 import * as vscode from "vscode";
+import type { Entry } from "./core/history";
 import { t } from "./core/i18n";
 import type { Job, JobSummary } from "./core/models";
 import type { DevFactoryApi } from "./core/serverClient";
@@ -64,6 +65,10 @@ export class Jobs implements vscode.Disposable {
       this.current.progress = job.progress.map((line) => (line.length > 26 && line[10] === "T" ? `${line.slice(11, 19)} ${line.slice(26)}` : line));
       this.current.text = jobText(job, this.host.isDemo);
       this.current.finished = ["done", "error", "cancelled"].includes(job.status);
+      const entry = this.host.history.findJob(id);
+      if (entry && entry.status !== job.status) {
+        this.host.history.update(entry.id, { status: job.status } as Partial<Entry>);
+      }
       this.host.notify();
       if (this.current.finished) {
         return;

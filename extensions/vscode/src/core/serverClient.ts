@@ -1,6 +1,6 @@
 import { t } from "./i18n";
 import type {
-  AgentRequest, AskRequest, AskResponse, GuidePart, GuideRequest, Job, JobRequest, JobSummary, Proposal, ProposeRequest, Review, ReviewRequest, ServerInfo, TeamItem, ToolCall, UsageReport, WhoAmI,
+  AgentRequest, AskRequest, AskResponse, CompleteRequest, Completion, GuidePart, GuideRequest, Job, JobRequest, JobSummary, Proposal, ProposeRequest, Review, ReviewRequest, ServerInfo, TeamItem, ToolCall, UsageReport, WhoAmI,
 } from "./models";
 
 export class ApiError extends Error {
@@ -38,6 +38,10 @@ export interface DevFactoryApi {
   writeGuide(request: GuideRequest, signal?: AbortSignal): Promise<GuidePart>;
   /** The tokens used between two days (2026-01-31): one's own, or everybody's for the managers (servers with "usage"). */
   usage(from: string, to: string, everybody: boolean, signal?: AbortSignal): Promise<UsageReport>;
+  /** The tokens a month of somebody, or of everybody without `user` (servers with "limits"). Null takes the limit away. */
+  setLimit(user: string | undefined, tokens: number | null): Promise<unknown>;
+  /** What goes at the cursor (servers with "complete"). */
+  complete(request: CompleteRequest, signal?: AbortSignal): Promise<Completion>;
   /** The rules and commands of the team (servers with "team"). */
   team(signal?: AbortSignal): Promise<{ items: TeamItem[] }>;
   /** Adds one (`isNew`: there must be none with that name) or changes it. */
@@ -177,6 +181,14 @@ export class ServerClient implements DevFactoryApi {
 
   usage(from: string, to: string, everybody: boolean, signal?: AbortSignal): Promise<UsageReport> {
     return this.json("GET", `v1/usage${everybody ? "/team" : ""}?${new URLSearchParams({ from, to })}`, undefined, signal);
+  }
+
+  setLimit(user: string | undefined, tokens: number | null): Promise<unknown> {
+    return this.json("PUT", "v1/usage/limits", { user, tokens }, undefined);
+  }
+
+  complete(request: CompleteRequest, signal?: AbortSignal): Promise<Completion> {
+    return this.json("POST", "v1/assist/complete", request, signal);
   }
 
   team(signal?: AbortSignal): Promise<{ items: TeamItem[] }> {

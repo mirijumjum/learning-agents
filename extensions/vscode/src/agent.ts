@@ -6,10 +6,13 @@ import type { ReadContext } from "./contextFiles";
 import { detectCheckCommand } from "./core/check";
 import { AgentTools, PlanReply, PlanStep, applyTextEdits } from "./core/agentTools";
 import { Finished, runAgent } from "./core/agentLoop";
+import { addPoint, runAt } from "./core/checkpoints";
+import { selfReviewText } from "./core/context";
 import type { Entry } from "./core/history";
 import { t } from "./core/i18n";
+import { unifiedDiff } from "./core/lineDiff";
 import { ExternalTool, McpServer, McpSettings, describeMcp, externalTools, isAllowed } from "./core/mcp";
-import type { ServerInfo, SourceFile, ToolCall, ToolStep } from "./core/models";
+import type { Finding, ServerInfo, SourceFile, ToolCall, ToolStep } from "./core/models";
 import { addProjectNote } from "./core/notes";
 import { Autonomy, PermissionRequest, Permissions } from "./core/permissions";
 import type { FileStore, SavedRun } from "./core/savedRuns";
@@ -33,6 +36,11 @@ const RENAME_TRIES = 6;
 const RENAME_WAIT_MS = 2000;
 /** Tells the model that the steps it sees are of an earlier time. */
 const GOES_ON = "(This task stopped half way and the developer now wants you to go on with it. The steps below are what you had done. They may have changed files since, or kept only part of your changes: read a file again before changing it.)";
+/** More than this is not read well by a reviewer, and may not fit in the model. */
+const MAX_REVIEW_CHARS = 200_000;
+
+/** Tells the model that what it did after the steps it sees is gone. */
+const goesBack = (text: string) => `(The developer has gone back to this moment of your work: what you did after the steps below no longer exists. From here they want something else: ${text})`;
 
 /** What the agent leaves: the changes for the developer to decide, and how sure they can be of them. */
 export interface AgentResult {
@@ -63,6 +71,7 @@ interface Start {
   changes: SavedRun["changes"];
   plan: PlanStep[];
   approved: boolean;
+  back?: SavedRun["back"];
 }
 
 /** A file as somebody wants it; undefined deletes it. */
@@ -79,7 +88,12 @@ export class Agent {
     private readonly memory: vscode.Memento,
     /** What each run was doing, to go on if it stops. */
     private readonly runs: FileStore<SavedRun>,
+    /** Those that finished, to go back to one of their steps. */
+    private readonly finished: FileStore<SavedRun>,
   ) {}
+
+  /** Told when a task has its copy of the project: the developer's files are free again. */
+  copied: (thread: string) => void = () => undefined;
 
   /** Forgets what was allowed for good in this project. */
   async forgetPermissions(): Promise<void> {
@@ -97,6 +111,18 @@ export class Agent {
 
   forgetRuns(): void {
     this.runs.clear();
+    this.finished.clear();
+  }
+
+  /** Whether a message of the agent can go back to one of its steps. */
+  canGoBack(entryId: string): boolean {
+    return this.runs.has(entryId) || this.finished.has(entryId);
+  }
+
+  /** The task of a message as it was at one of its steps. */
+  at(entryId: string, index: number): SavedRun | undefined {
+    const run = (this.runs.has(entryId) ? this.runs : this.finished).load(entryId);
+    return run && runAt(run, index);
   }
 
   start(client: DevFactoryApi, info: ServerInfo, task: Task, { text, full, context, guide }: { text: string; full: string; context: ReadContext; guide: string | undefined }, proposed: Wanted[]): Promise<AgentResult> {
@@ -105,27 +131,31 @@ export class Agent {
   }
 
   /**
-   * Goes on with a task that stopped. `undecided` are its changes still to be decided in the chat; undefined if the
-   * chat no longer has them (VS Code was closed), and then those it had saved are used.
+   * Goes on with a task that stopped, or from one of its steps if `other` says what to do instead. `undecided` are its
+   * changes still to be decided in the chat; undefined if the chat no longer has them (VS Code was closed), and then
+   * those it had saved are used.
    */
-  async resume(client: DevFactoryApi, info: ServerInfo, task: Task, saved: SavedRun, from: string, undecided: Wanted[] | undefined): Promise<AgentResult> {
-    const { root, steps, plan, approved, selection, guide, active } = saved;
+  async resume(client: DevFactoryApi, info: ServerInfo, task: Task, saved: SavedRun, undecided: Wanted[] | undefined, other?: string): Promise<AgentResult> {
+    const { root, steps, plan, approved, selection, guide, active, back } = saved;
     const read = await Promise.all(saved.files.map(async (name) => ({ path: name, content: await readProject(vscode.Uri.file(toFull(root, name))) })));
     const files = read.filter((f): f is SourceFile => f.content !== undefined);
     const proposed = undecided ?? await Promise.all(saved.changes.map(async (change) => {
       const current = await readProject(vscode.Uri.file(toFull(root, change.path)));
       return { path: change.path, content: (await mergeWith(current, change)).content };
     }));
-    const question = saved.question.endsWith(GOES_ON) ? saved.question : `${saved.question}\n\n${GOES_ON}`;
-    const result = await this.run(client, info, task, { root, task: saved.task, question, files, selection, guide, active, proposed, steps, changes: saved.changes, plan, approved });
-    this.runs.remove(from);
-    return result;
+    const question = `${saved.question.replace(GOES_ON, "").trimEnd()}\n\n${other === undefined ? GOES_ON : goesBack(other)}`;
+    return this.run(client, info, task, { root, task: saved.task, question, files, selection, guide, active, proposed, steps, changes: saved.changes, plan, approved, back });
+  }
+
+  /** It went on in another message. */
+  forget(entryId: string): void {
+    this.runs.remove(entryId);
   }
 
   private async run(client: DevFactoryApi, info: ServerInfo, task: Task, start: Start): Promise<AgentResult> {
     const { root } = start;
     const { signal } = task;
-    const { agentPermissions: autonomy, checkCommand, agentMaxRounds, agentMaxTokens, agentPlan } = settings();
+    const { agentPermissions: autonomy, checkCommand, agentMaxRounds, agentMaxTokens, agentPlan, agentReview } = settings();
     const entry = task.reply({ role: "assistant", kind: "agent", text: "", streaming: true, looked: [t("Copying the project…")], plan: start.plan });
     const show = (change: Partial<AgentEntry>) => {
       this.host.history.update(entry.id, change as Partial<Entry>, false);
@@ -139,8 +169,9 @@ export class Agent {
     };
     const state: SavedRun = {
       root, task: start.task, question: start.question, files: start.files.map((f) => f.path), selection: start.selection, guide: start.guide, active: start.active,
-      steps: start.steps, changes: start.changes, plan: start.plan, approved: start.approved,
+      steps: start.steps, changes: start.changes, plan: start.plan, approved: start.approved, back: start.back ?? { points: [], texts: {} },
     };
+    const points = () => state.back!.points.map((p) => p.label);
     if (start.steps.length) {
       this.runs.save(entry.id, state); // it can go on again even if it stops at once
     }
@@ -148,6 +179,7 @@ export class Agent {
     let servers: McpServer[] = [];
     let text = "";
     let tokens = 0;
+    let reviewed = "";
     const spent = (more: number) => {
       tokens += more;
       task.spent(more);
@@ -155,6 +187,7 @@ export class Agent {
     };
     try {
       copy = await WorkCopy.create(root, unsavedFiles(root), start.proposed, signal);
+      this.copied(task.thread);
       const check = checkCommand || detectCheckCommand(copy.folder);
       servers = await this.connect(info.mcp_allowed ?? ["*"], did, signal);
       const external = externalTools(servers);
@@ -181,8 +214,9 @@ export class Agent {
           return server.call(tool, args, signal);
         };
       }
+      const project = await projectName(root);
       const request = {
-        question: start.question, files: start.files, selection: start.selection, guide: start.guide, project: await projectName(root),
+        question: start.question, files: start.files, selection: start.selection, guide: start.guide, project,
         environment: environmentText(check, autonomy), external: [...external.values()].map((e): ExternalTool => e.described),
       };
       const run = (call: ToolCall, limit: number) => {
@@ -210,6 +244,18 @@ export class Agent {
           // It passes, or the developer does not want it to run: nothing to go on from.
           return tools.checked?.result.exitCode === 0 || tools.checkRefused ? undefined : { call, text: found };
         },
+        review: async () => {
+          if (!agentReview || state.reviewed) {
+            return undefined;
+          }
+          const findings = await this.review(client, copy!, start.task, project, { did, spent, signal });
+          state.reviewed = true;
+          if (!findings) {
+            return undefined;
+          }
+          reviewed = findings.length ? t("It reviewed its own changes, and went over {0} thing(s) that it found.", findings.length) : t("It reviewed its own changes and found nothing wrong.");
+          return findings.length ? { call: { id: `review-${activity.length}`, name: "review_changes", arguments: {} }, text: selfReviewText(findings) } : undefined;
+        },
         names: Object.keys(box.tools).filter((name) => !external.has(name)),
         limit: info.tool_chars ?? 60_000, maxRounds: agentMaxRounds, maxTokens: agentMaxTokens, signal,
         steps: start.steps,
@@ -217,21 +263,29 @@ export class Agent {
           state.steps = [...steps];
           if (tools.touched || (start.proposed.length && !state.changes.length)) {
             tools.touched = false;
-            state.changes = (await copy!.changes()).changes;
+            const { changes } = await copy!.changes();
+            if (!state.back!.points.length && changes.length) {
+              addPoint(state.back!, t("Before changing anything"), steps.length - 1, start.plan.length ? start.plan : state.plan, state.changes);
+            }
+            state.changes = changes;
+            addPoint(state.back!, activity.at(-1) ?? "", steps.length, state.plan, changes);
           }
           this.runs.save(entry.id, state);
         },
         onTokens: spent,
       });
       const sound = !check || (tools.checked?.result.exitCode === 0 && !(await tools.needsCheck()));
-      const result = await this.collect(root, copy, { summary: checkText(check, tools), sound: sound && !done.stopped, tokens, failure: undefined });
+      const result = await this.collect(root, copy, { summary: [checkText(check, tools), reviewed].filter(Boolean).join(" "), sound: sound && !done.stopped, tokens, failure: undefined });
       if (!done.stopped) {
         this.runs.remove(entry.id); // finished: nothing to go on with
+        if (points().length) {
+          this.finished.save(entry.id, state);
+        }
       }
-      end({ text: endText(done), tokens });
+      end({ text: endText(done), tokens, points: points() });
       return result;
     } catch (error) {
-      end({ text, tokens });
+      end({ text, tokens, points: points() });
       // What it had done is not lost: the developer decides.
       const failure = signal.aborted ? new CancelledError() : error;
       const left = copy && (await this.collect(root, copy, { summary: t("Not finished: this is what was done so far."), sound: false, tokens, failure }).catch(() => undefined));
@@ -243,6 +297,27 @@ export class Agent {
       servers.forEach((server) => server.close());
       copy?.dispose();
       task.say(this.host.isDemo ? "" : t("{0} tokens.", tokens));
+    }
+  }
+
+  /** Another look at what it changed, by a model that has not seen the work. Undefined: there was nothing to look at, or it could not. */
+  private async review(client: DevFactoryApi, copy: WorkCopy, request: string, project: string, { did, spent, signal }: { did: (what: string) => void; spent: (tokens: number) => void; signal: AbortSignal }): Promise<Finding[] | undefined> {
+    const diff = (await copy.changes()).changes.map((c) => unifiedDiff(c.path, c.before, c.after)).join("");
+    if (!diff) {
+      return undefined;
+    }
+    did(t("Reviewing its own changes"));
+    try {
+      if (diff.length > MAX_REVIEW_CHARS) {
+        throw new Error(t("there are too many"));
+      }
+      const { findings, tokens } = await client.review({ diff, request: request.slice(0, 10_000), files: [], project, activity: "helper" }, signal);
+      spent(tokens);
+      return findings.filter((f) => f.severity !== "info");
+    } catch (error) {
+      signal.throwIfAborted();
+      did(t("It could not review its changes: {0}", describe(error)));
+      return undefined;
     }
   }
 

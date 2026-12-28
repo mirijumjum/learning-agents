@@ -41,6 +41,15 @@ public sealed class ClientSettings
     /// <summary>The agent shows its plan, and waits for a yes, before changing anything.</summary>
     public bool AgentPlan { get; set; } = true;
 
+    /// <summary>Before it finishes, the agent reviews its own changes and fixes what it finds.</summary>
+    public bool AgentReview { get; set; } = true;
+
+    /// <summary>How many tasks of the agent run at the same time; the others wait in a queue.</summary>
+    public int AgentsAtOnce { get; set; } = 1;
+
+    /// <summary>Suggest code while typing. It asks the model very often.</summary>
+    public bool Completions { get; set; }
+
     public int AgentMaxRounds { get; set; } = 60;
 
     public int AgentMaxTokens { get; set; } = 2_000_000;
@@ -117,6 +126,7 @@ public sealed class ClientSettings
         AgentPermissions = CleanAutonomy(AgentPermissions);
         AgentMaxRounds = Math.Max(1, AgentMaxRounds);
         AgentMaxTokens = Math.Max(1000, AgentMaxTokens);
+        AgentsAtOnce = Math.Min(4, Math.Max(1, AgentsAtOnce));
         McpServers = (McpServers ?? "").Trim();
     }
 }

@@ -24,7 +24,7 @@ public sealed class Conversations(Controller host)
     public Task OpenAsync(string id) => History.SwitchTo(id) ? OpenedAsync() : Task.CompletedTask;
 
     /// <summary>Another chat is on screen: with its own changes in the files.</summary>
-    private async Task OpenedAsync()
+    public async Task OpenedAsync()
     {
         host.Jobs.List = null;
         host.Notify();
@@ -87,7 +87,7 @@ public sealed class Conversations(Controller host)
             List<PickItem> items =
             [
                 new PickItem(New, $"+ {T("New conversation")}"),
-                .. History.List.Select(t => new PickItem(
+                .. History.Chats.Select(t => new PickItem(
                     t.Id, $"{(t.Id == History.Current.Id ? "● " : "")}{TitleOf(t)}", $"{T("{0} message(s)", t.Entries.Count)} · {ChatHistory.LocalTime(t.Updated)}", CanEdit: true)),
                 new PickItem(All, T("Delete every conversation…")),
             ];

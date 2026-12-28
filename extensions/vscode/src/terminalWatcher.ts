@@ -20,6 +20,8 @@ export class TerminalWatcher implements vscode.Disposable {
   private readonly outputs = new Map<Execution, string>();
   private readonly disposables: vscode.Disposable[] = [];
   last: (FailedCommand & { time: number }) | undefined;
+  /** The last command, whether it failed or not. */
+  latest: FailedCommand | undefined;
   readonly available: boolean;
 
   constructor(private readonly onFailure: () => void) {
@@ -64,8 +66,12 @@ export class TerminalWatcher implements vscode.Disposable {
       const output = this.outputs.get(event.execution) ?? "";
       this.outputs.delete(event.execution);
       const command = event.execution.commandLine.value.trim();
-      if (event.exitCode !== undefined && event.exitCode !== 0 && command) {
-        this.last = { command, exitCode: event.exitCode, output: tail(stripAnsi(output), 6000).trim(), time: Date.now() };
+      if (event.exitCode === undefined || !command) {
+        return;
+      }
+      this.latest = { command, exitCode: event.exitCode, output: tail(stripAnsi(output), 6000).trim() };
+      if (event.exitCode !== 0) {
+        this.last = { ...this.latest, time: Date.now() };
         this.onFailure();
       }
     }, 150);

@@ -32,6 +32,9 @@ public sealed class Entry
 
     public string? Text { get; set; }
 
+    /// <summary>The user's: written by a button ("Go on"), so it cannot be edited.</summary>
+    public bool? Fixed { get; set; }
+
     /// <summary>The user's: the names of the files sent. A proposal's: its <see cref="FileChange"/>s.</summary>
     public JArray? Files { get; set; }
 
@@ -53,6 +56,9 @@ public sealed class Entry
 
     public string? Job { get; set; }
 
+    /// <summary>Of a job: how it was the last time it was looked at.</summary>
+    public string? Status { get; set; }
+
     public string? Prompt { get; set; }
 
     public string? Command { get; set; }
@@ -68,6 +74,9 @@ public sealed class Entry
     public IReadOnlyList<PlanStep>? Plan { get; set; }
 
     public LiveOutput? Live { get; set; }
+
+    /// <summary>The moments the agent can go back to, by what it had just done (see <see cref="Checkpoints"/>).</summary>
+    public IReadOnlyList<string>? Points { get; set; }
 
     /// <summary>What it used.</summary>
     public int? Tokens { get; set; }
@@ -106,10 +115,19 @@ public sealed class Entry
     };
 }
 
+/// <summary>A task for the agent that waits its turn. The files are read when it starts.</summary>
+/// <param name="Full">With the extra context, as the model gets it.</param>
+public sealed record WaitingTask(long Since, string Text, string Full, string Root, IReadOnlyList<string> Files, Selection? Selection = null, string? Active = null);
+
 /// <summary>A conversation: its messages and a name (the first message, until it is renamed).</summary>
 public sealed class ChatThread
 {
     public string Id { get; set; } = "";
+
+    /// <summary>A task of the Agent tab, instead of a chat.</summary>
+    public bool Agent { get; set; }
+
+    public WaitingTask? Waiting { get; set; }
 
     public string Title { get; set; } = "";
 
@@ -129,12 +147,15 @@ public sealed record SearchMatch(ChatThread Thread, Entry Entry, string Snippet)
 /// <summary>The conversations of a solution; the newest are kept.</summary>
 public sealed class ChatHistory
 {
+    /// <summary>4: the tasks of the agent are apart from the chats.</summary>
+    private const int Version = 4;
     private static readonly Random Random = new();
     private readonly Action<string> save;
     private readonly int maxEntries;
     private readonly int maxThreads;
     private List<ChatThread> threads = [];
     private string currentId;
+    private string lastChatId = "";
     private int counter;
 
     /// <param name="saved">What <paramref name="save"/> was given the last time, if anything.</param>
@@ -157,6 +178,7 @@ public sealed class ChatHistory
             if (thread is { Id.Length: > 0, Entries: not null })
             {
                 thread.Entries.RemoveAll(e => e is not { Id.Length: > 0, Role: "user" or "assistant" } or { Kind: "check", Streaming: true });
+                thread.Agent |= data!.Version < Version && thread.Entries.Find(e => e.IsUser) is { Mode: "agent" or "job" };
                 Trim(thread);
                 foreach (var entry in thread.Entries)
                 {
@@ -166,7 +188,11 @@ public sealed class ChatHistory
                 threads.Add(thread);
             }
         }
-        currentId = threads.Any(t => t.Id == data?.Current) ? data!.Current : threads.LastOrDefault()?.Id ?? AddThread().Id;
+        currentId = threads.Any(t => t.Id == data?.Current) ? data!.Current : threads.LastOrDefault()?.Id ?? "";
+        if (currentId.Length == 0)
+        {
+            AddThread();
+        }
     }
 
     public ChatThread Current => threads.First(t => t.Id == currentId);
@@ -176,6 +202,24 @@ public sealed class ChatHistory
 
     /// <summary>Newest first.</summary>
     public IReadOnlyList<ChatThread> List => threads.OrderByDescending(t => t.Updated, StringComparer.Ordinal).ToList();
+
+    /// <summary>The conversations of the Chat tab.</summary>
+    public IReadOnlyList<ChatThread> Chats => List.Where(t => !t.Agent).ToList();
+
+    /// <summary>The tasks of the Agent tab. An empty one is where the next task is being written.</summary>
+    public IReadOnlyList<ChatThread> AgentTasks => List.Where(t => t.Agent && t.Entries.Count > 0).ToList();
+
+    public ChatThread? Get(string id) => threads.Find(t => t.Id == id);
+
+    /// <summary>Leaves a task waiting its turn, or takes it out of the queue.</summary>
+    public void SetWaiting(string id, WaitingTask? waiting)
+    {
+        if (Get(id) is { } thread)
+        {
+            thread.Waiting = waiting;
+            Persist();
+        }
+    }
 
     /// <summary>Adds a message to a conversation: the current one, unless <paramref name="threadId"/> names another that still exists.</summary>
     public Entry Add(Entry entry, string? threadId = null)
@@ -225,26 +269,59 @@ public sealed class ChatHistory
 
     public Entry? Find(string id) => threads.SelectMany(t => t.Entries).FirstOrDefault(e => e.Id == id);
 
+    public Entry? FindJob(string job) => threads.SelectMany(t => t.Entries).FirstOrDefault(e => e.Kind == "job" && e.Job == job);
+
     public ChatThread? ThreadOf(string entryId) => threads.Find(t => t.Entries.Any(e => e.Id == entryId));
 
-    /// <summary>Starts a conversation, unless the current one is still empty.</summary>
-    public ChatThread NewThread()
+    /// <summary>Opens a new conversation (by default, of the same tab as the current one), or one that is still empty.</summary>
+    public ChatThread NewThread(bool? agent = null)
     {
-        if (Current.Entries.Count > 0)
+        var ofAgent = agent ?? Current.Agent;
+        if (new[] { Current }.Concat(threads).FirstOrDefault(t => t.Agent == ofAgent && t.Entries.Count == 0) is { } empty)
         {
-            AddThread();
-            Persist();
+            Open(empty.Id);
         }
+        else
+        {
+            AddThread(ofAgent);
+        }
+        Persist();
         return Current;
+    }
+
+    /// <summary>Back to the chat that was open before the Agent tab.</summary>
+    public void SwitchToChat()
+    {
+        if (!Current.Agent)
+        {
+            return;
+        }
+        if ((Get(lastChatId) ?? Chats.FirstOrDefault()) is { } chat)
+        {
+            SwitchTo(chat.Id);
+        }
+        else
+        {
+            NewThread(agent: false);
+        }
+    }
+
+    private void Open(string id)
+    {
+        if (Get(currentId) is { Agent: false })
+        {
+            lastChatId = currentId;
+        }
+        currentId = id;
     }
 
     public bool SwitchTo(string id)
     {
-        if (threads.All(t => t.Id != id))
+        if (Get(id) is null)
         {
             return false;
         }
-        currentId = id;
+        Open(id);
         Persist();
         return true;
     }
@@ -260,14 +337,15 @@ public sealed class ChatHistory
         }
     }
 
-    /// <summary>Deletes a conversation (the latest of the others becomes the current one). Returns it, to restore it.</summary>
+    /// <summary>Deletes a conversation: the latest chat becomes the current one, or the list of tasks. Returns it, to restore it.</summary>
     public ChatThread? Remove(string id)
     {
         var thread = threads.Find(t => t.Id == id);
         threads.RemoveAll(t => t.Id == id);
         if (currentId == id || threads.Count == 0)
         {
-            currentId = List.FirstOrDefault()?.Id ?? AddThread().Id;
+            var next = thread?.Agent == true ? threads.Find(t => t.Agent && t.Entries.Count == 0) : Chats.FirstOrDefault();
+            currentId = next?.Id ?? AddThread(thread?.Agent == true).Id;
         }
         Persist();
         return thread;
@@ -360,16 +438,15 @@ public sealed class ChatHistory
             ? time.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)
             : iso;
 
-    private ChatThread AddThread()
+    private ChatThread AddThread(bool agent = false)
     {
-        var thread = new ChatThread { Id = NewId(), Updated = Now() };
+        var thread = new ChatThread { Id = NewId(), Updated = Now(), Agent = agent };
         threads.Add(thread);
-        while (threads.Count > maxThreads)
+        while (threads.Count > maxThreads && threads.Where(t => t != thread && t.Waiting is null).OrderBy(t => t.Updated, StringComparer.Ordinal).FirstOrDefault() is { } oldest)
         {
-            var oldest = threads.Where(t => t != thread).OrderBy(t => t.Updated, StringComparer.Ordinal).First();
             threads.Remove(oldest);
         }
-        currentId = thread.Id;
+        Open(thread.Id);
         return thread;
     }
 
@@ -386,7 +463,7 @@ public sealed class ChatHistory
     private string NewId() => $"{DateTime.UtcNow.Ticks:x}-{counter++:x}-{Random.Next(0x10000):x4}";
 
     /// <summary>Saves everything (after changing a message).</summary>
-    public void Persist() => save(JsonConvert.SerializeObject(new Saved(3, currentId, threads), Json.Panel));
+    public void Persist() => save(JsonConvert.SerializeObject(new Saved(Version, currentId, threads), Json.Panel));
 
     /// <summary>Lower case, without accents, one character for each one of the text.</summary>
     private static string Fold(string text)

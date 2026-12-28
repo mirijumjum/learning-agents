@@ -41,6 +41,12 @@ public interface IDevFactoryApi : IDisposable
     /// <summary>The tokens used between two days (2026-01-31): one's own, or everybody's for the managers (servers with "usage").</summary>
     Task<UsageReport> UsageAsync(string from, string to, bool everybody, CancellationToken ct);
 
+    /// <summary>The tokens a month of somebody, or of everybody (null) (servers with "limits"). Null tokens take the limit away.</summary>
+    Task SetLimitAsync(string? user, long? tokens, CancellationToken ct);
+
+    /// <summary>What goes at the cursor (servers with "complete").</summary>
+    Task<Completion> CompleteAsync(CompleteRequest request, CancellationToken ct);
+
     /// <summary>The rules and commands of the team (servers with "team").</summary>
     Task<TeamItems> TeamAsync(CancellationToken ct);
 
@@ -109,6 +115,12 @@ public sealed class ServerClient : IDevFactoryApi
 
     public Task<UsageReport> UsageAsync(string from, string to, bool everybody, CancellationToken ct) =>
         SendAsync<UsageReport>(HttpMethod.Get, $"v1/usage{(everybody ? "/team" : "")}?from={Uri.EscapeDataString(from)}&to={Uri.EscapeDataString(to)}", null, ct);
+
+    /// <summary>A JObject, so the nulls are sent: they mean something.</summary>
+    public Task SetLimitAsync(string? user, long? tokens, CancellationToken ct) =>
+        SendAsync<JObject>(HttpMethod.Put, "v1/usage/limits", new JObject { ["user"] = user, ["tokens"] = tokens }, ct);
+
+    public Task<Completion> CompleteAsync(CompleteRequest request, CancellationToken ct) => SendAsync<Completion>(HttpMethod.Post, "v1/assist/complete", request, ct);
 
     public Task<TeamItems> TeamAsync(CancellationToken ct) => SendAsync<TeamItems>(HttpMethod.Get, "v1/team", null, ct);
 

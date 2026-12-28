@@ -1,6 +1,6 @@
 # Servidor DevFactory: manual de instalación y operación
 
-*Versión 0.8.0 · [English version](manual.en.md)*
+*Versión 0.9.0 · [English version](manual.en.md)*
 
 El servidor DevFactory ejecuta los agentes que usan las extensiones de VS Code y Visual Studio. Recibe una
 pregunta o una instrucción junto con unos archivos, llama a un modelo de lenguaje y devuelve una respuesta, una
@@ -273,6 +273,11 @@ Los demás ven solo su propio gasto. En un servidor sin inicio de sesión ni tok
 guarda, por día, persona y tipo de tarea, el número de mensajes y de tokens; nunca lo que se pregunta ni el código.
 Avisa al equipo de que ese dato se recoge con su correo.
 
+**El límite de tokens.** En esa misma página, el gestor pone cuántos tokens al mes puede gastar cada persona: uno para todos y,
+si hace falta, otro distinto para alguien (`0`: sin límite). Sin nada puesto, no hay límite. Quien llega recibe un aviso y no puede
+usar los modelos hasta el día 1. El token del runner no tiene límite. Una petición ya empezada termina, así que alguien puede
+pasarse un poco.
+
 ### 4.5 Programas que no pueden iniciar sesión
 
 GitHub Actions y la línea de comandos usan `DEVFACTORY_API_TOKEN`, que genera `install.sh`. Quien lo tenga puede
@@ -357,6 +362,7 @@ En un servidor van en `config/devfactory.env`; en tu PC, en `server/.env`. Despu
 | `DEVFACTORY_MAX_CONTEXT_CHARS` | `400000` | Caracteres de todos los archivos de una petición |
 | `DEVFACTORY_TOOLS` | `true` | Dejar que el modelo pida mirar en el proyecto del desarrollador (lo ejecuta su editor, nunca el servidor) |
 | `DEVFACTORY_AGENT` | `true` | Ofrecer el modo Agente, que cambia archivos y lanza comandos en una copia del proyecto, en el PC del desarrollador. Necesita `DEVFACTORY_TOOLS` |
+| `DEVFACTORY_COMPLETIONS` | `true` | Dejar que las extensiones sugieran código mientras se escribe, con el modelo `fast`. Cada desarrollador lo enciende en la suya. Son muchas peticiones pequeñas: ponlo a `false` si el modelo no da abasto |
 | `DEVFACTORY_MCP_ALLOWED` | `*` | Los servidores MCP que puede usar el Agente. Por defecto, cualquiera: avisa al desarrollador y le pregunta. Para limitarlos, sepáralos por comas: el principio del comando (`npx -y @empresa/incidencias`) o de la dirección (`https://mcp.empresa.com`), o `none` para ninguno |
 | `DEVFACTORY_GUIDE_CHARS` | `60000` | Caracteres de código que se leen de una vez al leer un repositorio entero, y lo que puede traer cada mensaje al mirar en el proyecto (con Palantir, cuatro veces más). Tiene que caber en el contexto del modelo: `16000` para uno de 8k tokens, `60000` para uno de 32k |
 | `DEVFACTORY_MAX_OUTPUT_TOKENS` | `16000` | Longitud máxima de una respuesta del modelo |
@@ -436,8 +442,10 @@ Todas las rutas, salvo `/healthz` y `/v1/info`, necesitan `Authorization: Bearer
 | `POST /v1/assist/propose` | `instruction`, `kind`, `files`, `selection`, `history`, `guide` | `summary`, `changes`, `tokens` |
 | `POST /v1/assist/review` | `diff`, `request`, `files` | `summary`, `findings`, `tokens` |
 | `POST /v1/assist/guide` | `part` (`area` u `overview`), `name`, `files` | `text`, `tokens`: una parte de la guía del proyecto |
+| `POST /v1/assist/complete` | `path`, `before`, `after` | `text`, `tokens`: lo que va en el cursor |
 | `GET /v1/usage?from=…&to=…` | Días como `2026-01-31` | Tus tokens, por día y tipo de tarea |
 | `GET /v1/usage/team?from=…&to=…` | Lo mismo; `format=csv` para una hoja de cálculo | Los de cada persona. Solo gestores |
+| `PUT /v1/usage/limits` | `user` (vacío: todos), `tokens` (`0`: sin límite; `null`: lo quita) | Pone el límite al mes. Solo gestores |
 | `GET /v1/team` | | Las normas y comandos del equipo |
 | `PUT /v1/team/{kind}/{name}` | `text`, `project`, `mode`, `new` | Guarda una norma (`rule`) o un comando (`command`) |
 | `DELETE /v1/team/{kind}/{name}` | | La borra |
@@ -477,7 +485,7 @@ Invoke-RestMethod -Method Post -Uri http://localhost:8080/v1/assist/ask -Content
 | 401 | Falta iniciar sesión, o la sesión caducó o se rechazó |
 | 403 | El servicio de modelos no deja al servidor usar ese modelo, o eso es solo para los gestores |
 | 413 | La petición es demasiado grande, no cabe en el contexto del modelo o agotó sus tokens |
-| 429 | Límite de uso del servicio de modelos, o ya hay 20 tareas esperando |
+| 429 | Has gastado tus tokens del mes o el límite de uso del servicio de modelos, o ya hay 20 tareas esperando |
 | 502 | El modelo o el inicio de sesión fallaron o no se pudo contactar con ellos, o la respuesta no se puede usar |
 | 503 | Los agentes están apagados o falta un ajuste |
 

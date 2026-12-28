@@ -2,7 +2,7 @@
   "name": "devfactory",
   "displayName": "%displayName%",
   "description": "%description%",
-  "version": "0.14.0",
+  "version": "0.15.0",
   "publisher": "devfactory-local",
   "private": true,
   "license": "UNLICENSED",
@@ -54,6 +54,16 @@
       {
         "command": "devfactory.agent",
         "title": "%command.agent%",
+        "category": "Patogramer"
+      },
+      {
+        "command": "devfactory.handToAgent",
+        "title": "%command.handToAgent%",
+        "category": "Patogramer"
+      },
+      {
+        "command": "devfactory.toggleCompletions",
+        "title": "%command.toggleCompletions%",
         "category": "Patogramer"
       },
       {
@@ -643,6 +653,26 @@
           "default": true,
           "scope": "application",
           "description": "%config.agentPlan%"
+        },
+        "devfactory.agentReview": {
+          "type": "boolean",
+          "default": true,
+          "scope": "application",
+          "description": "%config.agentReview%"
+        },
+        "devfactory.agentsAtOnce": {
+          "type": "integer",
+          "default": 1,
+          "minimum": 1,
+          "maximum": 4,
+          "scope": "application",
+          "description": "%config.agentsAtOnce%"
+        },
+        "devfactory.completions": {
+          "type": "boolean",
+          "default": false,
+          "scope": "application",
+          "description": "%config.completions%"
         },
         "devfactory.agentMaxRounds": {
           "type": "integer",

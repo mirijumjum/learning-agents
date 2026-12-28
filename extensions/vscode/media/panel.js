@@ -9,15 +9,24 @@
   let state = null;
   let bundle = {};
   let lastCount = -1;
+  let lastPlace = "";
   /** The @mention being typed: where it starts in the text, what follows the @, and the suggestions. */
   let mention = null;
   let mentionSeq = 0;
   /** The menu of the top bar is open. */
   let menuOpen = false;
+  /** The tab to put the focus on when it opens: it was chosen with the arrows. */
+  let focusTab = "";
   /** The rule or command being written in its page: {kind, name, text, mode, here, isNew}. */
   let writing = null;
+  /** The sent message that is being changed: {id, text}. */
+  let editing = null;
+  /** The step of a task to go back to: {id, index}. */
+  let goingBack = null;
   /** The messages whose attached files are being shown. */
   const openClips = new Set();
+  /** The earlier messages of a task are being shown. */
+  let openEarlier = false;
   /** The check outputs the developer opened or closed by hand. */
   const outputs = new Map();
   /** What is on screen, by name: a piece is built again only when what it shows changes. */
@@ -203,6 +212,14 @@
   const modelsOf = (mode) => ({ palantir: "Palantir", local: t("Local model"), demo: t("Server in demo mode") })[mode] || "";
 
   // --- Top bar -----------------------------------------------------------------------------------
+  /** Near the limit of the month, it says so before it is reached. */
+  function allowanceNote(allowance) {
+    const part = allowance ? allowance.used / allowance.tokens : 0;
+    if (part < 0.8) return null;
+    return el("span", { class: part >= 1 ? "error" : "warning", title: t("{0} of {1} tokens", numbers(allowance.used), numbers(allowance.tokens)) },
+      part >= 1 ? t("You have used all your tokens of this month") : t("{0} of this month's tokens used", share(allowance.used, allowance.tokens)));
+  }
+
   function connection(s) {
     const c = s.connection;
     if (c.demo) {
@@ -222,6 +239,7 @@
       return el("header", { class: "top" },
         el("span", { class: "dot on", title: c.server }, c.user),
         el("span", { class: "muted mode", title: t("The models that answer") }, [modelsOf(c.mode), c.model].filter(Boolean).join(" · ")),
+        allowanceNote(c.allowance),
         c.signIn ? link(t("Sign out"), () => post("signOut")) : null,
         !c.enabled ? el("span", { class: "warning" }, t("The agents are switched off on the server.")) : null);
     }
@@ -235,6 +253,7 @@
       button(t("Save the API token…"), () => post("setApiToken"), { class: "small" }));
   }
 
+  const compact = (n) => numbers(n, { notation: "compact", maximumFractionDigits: 1 });
   const numbers = (n, options) => new Intl.NumberFormat(state.language || "en", options).format(n);
   /** "1,234 tokens", or nothing when none were used (the demo, an old server). */
   const tokensOf = (n) => (n ? t("{0} tokens", numbers(n)) : "");
@@ -242,20 +261,43 @@
   /** The conversation's name: click to see the others. */
   function threadBar(s) {
     const thread = s.thread || { title: "", count: 1 };
-    return el("nav", { class: "thread", "aria-label": t("Conversation") },
-      el("button", { type: "button", class: "thread-name", title: t("Conversations: open, rename or delete"), onclick: () => post("conversations") },
-        el("span", { class: "label" }, thread.title || t("New conversation")),
-        thread.count > 1 ? el("span", { class: "count" }, String(thread.count)) : null,
-        el("span", { class: "caret" }, "▾")),
-      thread.tokens ? el("span", { class: "spent", title: t("Used in this conversation: {0}", tokensOf(thread.tokens)) }, `${numbers(thread.tokens, { notation: "compact", maximumFractionDigits: 1 })} tok`) : null,
+    const task = s.tab === "agent";
+    return el("nav", { class: "thread", "aria-label": task ? t("Task") : t("Conversation") },
+      task ? button("←", () => post("tab", { tab: "agent" }), { class: "icon", title: t("All the tasks"), "aria-label": t("All the tasks") }) : null,
+      task ? el("span", { class: "thread-name static", title: thread.title }, el("span", { class: "label" }, thread.title))
+        : el("button", { type: "button", class: "thread-name", title: t("Conversations: open, rename or delete"), onclick: () => post("conversations") },
+          el("span", { class: "label" }, thread.title || t("New conversation")),
+          thread.count > 1 ? el("span", { class: "count" }, String(thread.count)) : null,
+          el("span", { class: "caret" }, "▾")),
+      thread.tokens ? el("span", { class: "spent", title: t("Used in this conversation: {0}", tokensOf(thread.tokens)) }, `${compact(thread.tokens)} tok`) : null,
       button("⌕", () => post("searchHistory"), { class: "icon", title: t("Search the conversations"), "aria-label": t("Search the conversations") }),
       button("⇩", () => post("exportConversation"), { class: "icon", title: t("Export the conversation to Markdown"), "aria-label": t("Export the conversation to Markdown") }),
-      button("+", () => post("newConversation"), { class: "icon", title: t("New conversation"), "aria-label": t("New conversation") }),
+      task ? null : button("+", () => post("newConversation"), { class: "icon", title: t("New conversation"), "aria-label": t("New conversation") }),
       s.history.length || thread.count > 1
-        ? button(bin(), () => post("deleteConversation"), { class: "icon delete", title: t("Delete this chat"), "aria-label": t("Delete this chat"), disabled: Boolean(s.busy) })
-        : null,
-      s.pages.team || s.pages.usage
-        ? button("⋯", () => toggleMenu(!menuOpen), { id: "menu-button", class: "icon", title: t("Team and usage"), "aria-label": t("Team and usage"), "aria-expanded": menuOpen ? "true" : "false" })
+        ? button(bin(), () => post("deleteConversation"), { class: "icon delete", title: task ? t("Delete this task") : t("Delete this chat"), "aria-label": task ? t("Delete this task") : t("Delete this chat"), disabled: Boolean(s.busy) })
+        : null);
+  }
+
+  /** Chat and Agent: the second one says how many tasks need the developer, or that it is working. */
+  function tabs(s) {
+    const needed = s.agentTasks.filter((task) => ["asking", "decide"].includes(task.state)).length;
+    const working = s.agentTasks.some((task) => task.state === "working");
+    const tab = (id, label, ...more) => el("button", { type: "button", role: "tab", id: `tab-${id}`, class: "tab", "aria-selected": s.tab === id && !s.page ? "true" : "false", tabindex: s.tab === id ? "0" : "-1", onclick: () => post("tab", { tab: id }) }, label, ...more);
+    const other = (e) => {
+      if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+      const id = s.tab === "agent" ? "chat" : "agent";
+      focusTab = id;
+      post("tab", { tab: id });
+    };
+    return el("div", { class: "tabs" },
+      el("div", { class: "tablist", role: "tablist", "aria-label": t("Chat or agent"), onkeydown: other },
+        tab("chat", t("Chat")),
+        tab("agent", t("Agent"),
+          needed ? el("span", { class: "needed", title: t("{0} task(s) need you", needed) }, String(needed), el("span", { class: "sr-only" }, ` ${t("{0} task(s) need you", needed)}`)) : null,
+          working && !needed ? el("span", { class: "typing", role: "img", "aria-label": t("working") }, el("i"), el("i"), el("i")) : null)),
+      el("span", { class: "grow" }),
+      s.pages.team || s.pages.usage || s.completions.available
+        ? button("⋯", () => toggleMenu(!menuOpen), { id: "menu-button", class: "icon", title: t("More: the team, the usage and suggestions while you type"), "aria-label": t("More: the team, the usage and suggestions while you type"), "aria-expanded": menuOpen ? "true" : "false" })
         : null);
   }
 
@@ -272,9 +314,14 @@
       post("page", { page });
       render();
     }));
-    return el("ul", { id: "menu", class: "menu", "aria-label": t("Team and usage"), onkeydown: (e) => e.key === "Escape" && toggleMenu(false) },
+    return el("ul", { id: "menu", class: "menu", "aria-label": t("More options"), onkeydown: (e) => e.key === "Escape" && toggleMenu(false) },
       s.pages.team ? item("team", t("Rules and commands of the team")) : null,
-      s.pages.usage ? item("usage", s.connection.manager ? t("Token usage of the team") : t("My token usage")) : null);
+      s.pages.usage ? item("usage", s.connection.manager ? t("Token usage of the team") : t("My token usage")) : null,
+      s.completions.available ? el("li", {}, button(s.completions.on ? t("Stop suggesting code while I type") : t("Suggest code while I type"), () => {
+        menuOpen = false;
+        post("toggleCompletions");
+        render();
+      })) : null);
   }
 
   /** What goes on in the other chats, while this one is open. */
@@ -324,6 +371,7 @@
     const label = mode ? mode.label : special;
     const files = e.files || [];
     const open = openClips.has(e.id);
+    if (editing && editing.id === e.id) return editForm(s, e);
     // Only the text: the color says what was asked for (the tooltip and screen readers, in words).
     return el("div", { class: `msg user mode-${e.mode}`, "data-id": e.id },
       byline(t("You"), e.time),
@@ -331,13 +379,13 @@
         label ? el("span", { class: "sr-only" }, `${label}: `) : null,
         el("div", { class: "text" }, e.text)),
       el("div", { class: "under" },
-        mode ? el("button", {
+        mode && !e.fixed ? el("button", {
           type: "button",
           class: "clip",
           disabled: Boolean(s.busy),
-          title: t("Edit and send again"),
-          "aria-label": t("Edit and send again"),
-          onclick: () => editAgain(e, label),
+          title: t("Edit and send again from here"),
+          "aria-label": t("Edit and send again from here"),
+          onclick: () => edit({ id: e.id, text: e.text === label ? "" : e.text }), // sent with no text: the chat shows the mode's name
         }, pencil()) : null,
         files.length ? el("button", {
           type: "button",
@@ -356,13 +404,35 @@
       files.length && open ? el("ul", { class: "attached" }, files.map((f) => el("li", {}, (e.links || []).includes(f) ? fileLink(e, f) : f))) : null);
   }
 
-  /** Puts a sent message back in the box, with its mode. What was being written there is kept, above it. */
-  function editAgain(e, label) {
-    const text = e.text === label ? "" : e.text; // sent with no text: the chat shows the mode's name
-    setDraft([draft.trim(), text].filter(Boolean).join("\n"));
-    post("mode", { mode: e.mode });
-    textarea.focus();
-    textarea.setSelectionRange(draft.length, draft.length);
+  /** Starts changing a sent message where it is, or stops. */
+  function edit(message) {
+    const before = editing;
+    editing = message;
+    render();
+    const target = message ? document.getElementById("edit-message") : document.querySelector(`[data-id="${CSS.escape(before.id)}"] .clip`);
+    if (target) target.focus();
+  }
+
+  /** A sent message as a box: sending it again replaces it and all that came after. */
+  function editForm(s, e) {
+    const text = el("textarea", { id: "edit-message", class: "comment", rows: String(Math.min(10, editing.text.split("\n").length + 1)), "aria-label": t("The message, to change it"), oninput: () => (editing.text = text.value) });
+    const again = () => {
+      post("resend", { id: e.id, text: text.value });
+      editing = null;
+      render();
+    };
+    text.value = editing.text;
+    text.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") edit(null);
+      else if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+        event.preventDefault();
+        again();
+      }
+    });
+    const last = s.history[s.history.length - 1];
+    return el("div", { class: `msg user editing mode-${e.mode}`, "data-id": e.id }, byline(t("You"), e.time), el("div", { class: "bubble" }, text,
+      last && last.id !== e.id ? el("p", { class: "hint" }, t("What came after it is deleted, and it starts again from here.")) : null,
+      el("div", { class: "row end" }, button(t("Cancel"), () => edit(null), { class: "secondary small" }), button(t("Send again"), again, { class: "small" }))));
   }
 
   function assistant(e, ...body) {
@@ -390,21 +460,28 @@
       link(t("Copy"), () => post("copy", { id: e.id }))));
   }
 
-  /** The agent at work: its plan, what it is doing and what it says. Its changes come in the proposal after it. */
+  /** The agent at work inside a chat (of before it had its own tab): all in one message. */
   function agentEntry(e) {
+    return assistant(e, planList(e), agentLog(e), liveCommand(e), e.text ? markdown(e.text, e) : null, agentFoot(e));
+  }
+
+  function planList(e) {
     const marks = { done: "✓", doing: "▸", pending: "○" };
     const names = { done: t("done"), doing: t("in progress"), pending: t("to do") };
-    const plan = e.plan.length ? el("ol", { class: "plan", "aria-label": t("Plan") }, e.plan.map((step) => el("li", { class: step.status },
+    return e.plan.length ? el("ol", { class: "plan", "aria-label": t("Plan") }, e.plan.map((step) => el("li", { class: step.status },
       el("span", { class: "mark", title: names[step.status], role: "img", "aria-label": names[step.status] }, marks[step.status]), step.text))) : null;
-    const log = e.looked.length ? el("details", { class: "looked", open: outputs.get(e.id) || false, ontoggle: (event) => outputs.set(e.id, event.target.open) },
-      el("summary", {}, e.streaming ? e.looked[e.looked.length - 1] : t("What it did ({0})", e.looked.length)),
-      el("ul", {}, e.looked.map((what) => el("li", {}, what)))) : null;
-    const live = e.live ? el("div", { class: "live" }, el("code", {}, `$ ${e.live.command}`), liveOutput(e.live.output)) : null;
-    return assistant(e, plan, log, live, e.text ? markdown(e.text, e) : null, e.streaming
-      ? el("div", { class: "row" }, el("span", { class: "typing", role: "status", "aria-label": t("Working…") }, el("i"), el("i"), el("i")), el("span", { class: "grow" }),
-        button(t("Stop"), () => post("cancel"), { class: "secondary small", title: t("Stop the agent. What it has done so far is shown for you to decide.") }))
-      : e.text ? el("div", { class: "row end" }, link(t("Copy"), () => post("copy", { id: e.id }))) : null);
   }
+
+  const agentLog = (e) => (e.looked.length ? el("details", { class: "looked", open: outputs.get(e.id) || false, ontoggle: (event) => outputs.set(e.id, event.target.open) },
+    el("summary", {}, e.streaming ? e.looked[e.looked.length - 1] : t("What it did ({0})", e.looked.length)),
+    el("ul", {}, e.looked.map((what) => el("li", {}, what)))) : null);
+
+  const liveCommand = (e) => (e.live ? el("div", { class: "live" }, el("code", {}, `$ ${e.live.command}`), liveOutput(e.live.output)) : null);
+
+  const agentFoot = (e) => (e.streaming
+    ? el("div", { class: "row" }, el("span", { class: "typing", role: "status", "aria-label": t("Working…") }, el("i"), el("i"), el("i")), el("span", { class: "grow" }),
+      button(t("Stop"), () => post("cancel"), { class: "secondary small", title: t("Stop the agent. What it has done so far is shown for you to decide.") }))
+    : e.text ? el("div", { class: "row end" }, link(t("Copy"), () => post("copy", { id: e.id }))) : null);
 
   /** The end of what a command is writing, scrolled to its last line. */
   function liveOutput(output) {
@@ -478,18 +555,20 @@
         button(t("Run again"), () => post("runCheck"), { class: "secondary small", disabled: Boolean(s.busy) })));
   }
 
-  function proposalEntry(s, e) {
+  const proposalEntry = (s, e) => assistant(e, el("div", { class: "title" }, t("Proposal")), lookedAt(e), e.summary ? markdown(e.summary, e) : null, ...proposedFiles(s, e));
+
+  /** The files of a proposal, with what can still be decided. */
+  function proposedFiles(s, e) {
     const action = { create: t("new"), modify: t("change"), delete: t("delete") };
-    const head = el("div", { class: "title" }, t("Proposal"));
     if (!e.live || !s.proposal) {
-      return assistant(e, head, lookedAt(e), e.summary ? markdown(e.summary, e) : null,
+      return [
         e.files.length
           ? el("ul", { class: "changes static" }, e.files.map((f) => el("li", {},
             el("span", { class: `badge ${f.action}` }, action[f.action] || f.action),
             el("code", { title: f.path }, f.path),
             el("span", { class: "counts" }, el("span", { class: "add" }, `+${f.added}`), " ", el("span", { class: "del" }, `−${f.removed}`)))))
           : el("p", { class: "muted" }, t("No changes.")),
-        e.undo ? el("div", { class: "row" }, undoLink(e)) : null);
+        e.undo ? el("div", { class: "row" }, undoLink(e)) : null];
     }
     const status = { pending: "", applied: t("applied"), discarded: t("discarded"), failed: t("error") };
     const changes = s.proposal.changes;
@@ -522,7 +601,7 @@
         el("div", { class: "change-foot" }, actions));
     });
     const decided = changes.length - pending;
-    return assistant(e, head, lookedAt(e), e.summary ? markdown(e.summary, e) : null,
+    return [
       pending && changes.length > 1 ? el("p", { class: "muted" }, t("{0} of {1} files decided", decided, changes.length)) : null,
       changes.length ? el("ul", { class: "changes" }, rows) : el("p", { class: "muted" }, t("No changes.")),
       pending ? el("div", { class: "row" },
@@ -534,7 +613,7 @@
         s.check && changes.some((c) => c.status === "applied")
           ? button(t("Run the check ({0})", s.check), () => post("runCheck"), { class: "secondary small", disabled: Boolean(s.busy), title: t("Save the changed files and run the project's tests or build") })
           : null,
-        undoLink(e)) : null);
+        undoLink(e)) : null];
   }
 
   function reviewEntry(s, e) {
@@ -590,7 +669,7 @@
 
   /** What a message shows besides itself, to know when to draw it again. */
   function around(s, e) {
-    if (e.role === "user") return [openClips.has(e.id), Boolean(s.busy)];
+    if (e.role === "user") return [openClips.has(e.id), Boolean(s.busy), Boolean(editing && editing.id === e.id)];
     if (e.kind === "proposal") return e.live ? [s.proposal, Boolean(s.busy), s.check] : [];
     if (e.kind === "job") return e.live ? [s.job] : [];
     return [Boolean(s.busy)];
@@ -598,18 +677,25 @@
 
   const chatBox = el("main", { id: "chat", class: "chat", "aria-live": "polite" });
   function chat(s) {
+    place(chatBox, s.listing ? taskList(s) : s.tab === "agent" ? taskDetail(s) : chatList(s));
+    return chatBox;
+  }
+
+  const drawn = (s, e) => keep(`entry ${e.id}`, [e, around(s, e)], () => entry(s, e));
+
+  function chatList(s) {
     const list = [];
     if (!s.history.length && !s.busy) {
       list.push(keep("welcome", [s.context.active && s.context.active.path, s.connection.connected, s.guide], () => welcome(s)));
     }
-    for (const e of s.history) list.push(keep(`entry ${e.id}`, [e, around(s, e)], () => entry(s, e)));
-    if (s.jobs) {
-      list.push(keep("jobs", s.jobs, () => el("div", { class: "msg assistant" }, duck(), el("div", { class: "body" }, byline("Patogramer"), el("div", { class: "bubble" },
-        el("div", { class: "title" }, t("My tasks")),
-        s.jobs.length ? el("ul", { class: "jobs" }, s.jobs.map((j) => el("li", {},
-          link((j.prompt || j.id).slice(0, 80), () => post("followJob", { id: j.id, prompt: j.prompt || "" })),
-          el("span", { class: `badge ${j.status}` }, j.status)))) : el("p", { class: "muted" }, t("None.")))))));
-    }
+    for (const e of s.history) list.push(drawn(s, e));
+    list.push(...atTheEnd(s));
+    return list;
+  }
+
+  /** What goes after the messages: what it is doing, what it asks and whether it can go on. */
+  function atTheEnd(s) {
+    const list = [];
     const last = s.history[s.history.length - 1];
     if (s.busy && !(last && last.streaming)) {
       list.push(keep("busy", s.busy, () => el("div", { class: "msg assistant busy", role: "status" }, duck(),
@@ -617,10 +703,122 @@
           el("span", { class: "typing" }, el("i"), el("i"), el("i")), el("span", { class: "muted" }, s.busy),
           button(t("Cancel"), () => post("cancel"), { class: "secondary small" }))))));
     }
-    if (s.prompt) list.push(keep("prompt", s.prompt, () => (s.prompt.kind === "plan" ? planCard(s.prompt) : promptCard(s.prompt))));
+    if (s.waiting) {
+      list.push(keep("waiting", s.waiting, () => el("div", { class: "row" }, el("span", { class: "muted" }, s.waiting.paused ? t("It waits for you to start it.") : t("In the queue: it starts when there is room for it.")), el("span", { class: "grow" }),
+        s.waiting.paused ? button(t("Start"), () => post("startQueue"), { class: "small" }) : null,
+        button(t("Take it out of the queue"), () => post("unqueue", { id: s.waiting.id }), { class: "secondary small" }))));
+    }
+    if (s.prompt) list.push(prompted(s));
     if (s.resume) list.push(keep("resume", 0, resumeCard));
-    place(chatBox, list);
-    return chatBox;
+    return list;
+  }
+
+  const prompted = (s) => keep("prompt", s.prompt, () => (s.prompt.kind === "plan" ? planCard(s.prompt) : promptCard(s.prompt)));
+
+  // --- The Agent tab -----------------------------------------------------------------------------
+  /** How a task is, in words. */
+  function taskState(task) {
+    switch (task.state) {
+      case "asking": return t("needs your answer");
+      case "decide": return t("changes to decide");
+      case "working": return t("working");
+      case "waiting": return task.paused ? t("waiting for you to start it") : t("in the queue ({0})", task.place);
+      case "stopped": return t("half way");
+      case "failed": return t("failed");
+      default: return t("finished");
+    }
+  }
+
+  function taskList(s) {
+    const tasks = s.agentTasks;
+    return [
+      tasks.length ? null : keep("no tasks", s.connection.connected, () => el("div", { class: "welcome" }, duck("big"),
+        el("h2", {}, t("What shall I take care of?")),
+        el("p", { class: "hint" }, t("Describe a whole task below. The agent works in a separate copy of your project: it looks for what it needs, changes files, runs the tests and fixes what fails. At the end you decide what stays.")),
+        el("p", { class: "hint" }, t("You can leave several: they are done in order, and you go on with your work meanwhile.")),
+        s.connection.connected ? null : el("p", { class: "hint" }, t("Without a server, try demo mode.")))),
+      tasks.length ? keep("tasks", tasks, () => el("section", { class: "tasks" }, el("h2", {}, t("Tasks")),
+        tasks.some((task) => task.paused) ? el("div", { class: "row" }, button(t("Start those that wait"), () => post("startQueue"), { class: "small" })) : null,
+        el("ul", { class: "task-list" }, tasks.map(taskRow)))) : null,
+      s.jobs ? keep("jobs", s.jobs, () => el("section", { class: "tasks" }, el("h2", {}, t("My tasks on the server")),
+        s.jobs.length ? el("ul", { class: "jobs" }, s.jobs.map((j) => el("li", {},
+          link((j.prompt || j.id).slice(0, 80), () => post("followJob", { id: j.id, prompt: j.prompt || "" })),
+          el("span", { class: `badge ${j.status}` }, j.status)))) : el("p", { class: "muted" }, t("None.")))) : null,
+      s.busy ? keep("busy", s.busy, () => el("p", { class: "muted", role: "status" }, s.busy)) : null,
+    ];
+  }
+
+  function taskRow(task) {
+    const open = () => post("openConversation", { id: task.id });
+    return el("li", { class: `task ${task.state}` },
+      el("button", { type: "button", class: "task-open", onclick: open, "aria-label": `${task.title}: ${taskState(task)}` },
+        el("span", { class: "task-title" }, task.title || t("(no name)")),
+        el("span", { class: "task-under" },
+          task.state === "working" ? el("span", { class: "typing", "aria-hidden": "true" }, el("i"), el("i"), el("i")) : null,
+          el("span", { class: "state" }, taskState(task)),
+          el("span", { class: "muted doing" }, task.label && task.state === "working" ? task.label : [time(task.updated), tokensOf(task.tokens)].filter(Boolean).join(" · ")))),
+      task.state === "waiting" ? button("✕", () => post("unqueue", { id: task.id }), { class: "clip", title: t("Take it out of the queue"), "aria-label": t("Take it out of the queue") })
+        : ["working", "asking"].includes(task.state) ? (task.label === t("On the server") ? null : button("■", () => post("cancelTask", { id: task.id }), { class: "clip", title: t("Stop"), "aria-label": t("Stop") }))
+          : button(bin(), () => post("deleteConversation", { id: task.id }), { class: "clip", title: t("Delete this task"), "aria-label": t("Delete this task") }));
+  }
+
+  /** A part of a task, with its title. */
+  const part = (name, title, className, ...body) => el("section", { class: `part ${className || ""}`, "aria-label": title }, el("h3", {}, title), ...body);
+
+  /** A task: what was asked, its plan, what it needs, what it is doing and the files it changed, each in its place. */
+  function taskDetail(s) {
+    const all = s.history;
+    const start = all.reduce((found, e, i) => (e.role === "user" && ["agent", "job"].includes(e.mode) ? i : found), 0);
+    const round = all.slice(start);
+    const agent = round.find((e) => e.kind === "agent");
+    if (!agent) return chatList(s); // a task of the server, or one that has not started
+    const proposal = [...round].reverse().find((e) => e.kind === "proposal");
+    const done = agent.plan.filter((step) => step.status === "done").length;
+    const others = round.filter((e) => e !== agent && e !== proposal && e !== round[0]);
+    const busy = s.busy && !agent.streaming && !(others.length && others[others.length - 1].streaming);
+    return [
+      start ? keep("earlier", [all.slice(0, start), s.busy, s.job, [...openClips], editing, openEarlier], () => el("details", { class: "earlier", open: openEarlier, ontoggle: (event) => (openEarlier = event.target.open) },
+        el("summary", {}, t("Before ({0} messages)", start)), all.slice(0, start).map((e) => entry(s, e)))) : null,
+      drawn(s, round[0]),
+      agent.plan.length ? keep("part plan", agent.plan, () => part("plan", agent.plan.some((step) => step.status !== "pending") ? t("Plan ({0} of {1})", done, agent.plan.length) : t("Plan"), "", planList(agent))) : null,
+      s.prompt ? prompted(s) : null,
+      keep("part work", [{ ...agent, plan: 0, points: 0 }], () => part("work", agent.streaming ? t("What it is doing") : t("What it did"), agent.streaming ? "working" : "",
+        agentLog(agent), liveCommand(agent), agent.text ? markdown(agent.text, agent) : null, agentFoot(agent))),
+      proposal ? keep("part files", [proposal, around(s, proposal)], () => el("div", { "data-id": proposal.id }, part("files", t("Changed files ({0})", (proposal.live && s.proposal ? s.proposal.changes : proposal.files).length), "",
+        proposal.summary ? markdown(proposal.summary, proposal) : null, ...proposedFiles(s, proposal)))) : null,
+      agent.points && agent.points.length ? keep("part points", [agent.points, Boolean(s.busy), goingBack], () => pointsOf(s, agent)) : null,
+      ...others.map((e) => drawn(s, e)),
+      busy ? keep("busy", s.busy, () => el("p", { class: "muted", role: "status" }, s.busy, " ", link(t("Cancel"), () => post("cancel")))) : null,
+      s.resume ? keep("resume", 0, resumeCard) : null,
+    ];
+  }
+
+  /** The moments of a task it can go back to, to do something else from there. */
+  function pointsOf(s, e) {
+    return el("details", { class: "points", open: Boolean(goingBack && goingBack.id === e.id) || outputs.get(`${e.id} points`), ontoggle: (event) => outputs.set(`${e.id} points`, event.target.open) },
+      el("summary", {}, t("Go back to a step ({0})", e.points.length)),
+      el("ol", {}, e.points.map((label, index) => {
+        const chosen = goingBack && goingBack.id === e.id && goingBack.index === index;
+        const text = chosen ? el("textarea", { id: "go-back", class: "comment", rows: "2", "aria-label": t("What to do from here"), placeholder: t("What should it do instead, from here?") }) : null;
+        const go = () => {
+          if (!text.value.trim()) {
+            text.focus();
+            return;
+          }
+          post("goBack", { id: e.id, index, text: text.value });
+          chooseStep(null);
+        };
+        return el("li", {}, el("div", { class: "change-head" }, el("span", { class: "grow" }, label),
+          chosen ? null : button(t("Go back here"), () => chooseStep({ id: e.id, index }), { class: "secondary small", disabled: Boolean(s.busy) })),
+        chosen ? el("div", {}, text, el("div", { class: "row end" }, button(t("Cancel"), () => chooseStep(null), { class: "secondary small" }), button(t("Go on from here"), go, { class: "small" }))) : null);
+      })));
+  }
+
+  function chooseStep(step) {
+    goingBack = step;
+    render();
+    const box = step && document.getElementById("go-back");
+    if (box) box.focus();
   }
 
   // --- Composer ----------------------------------------------------------------------------------
@@ -699,25 +897,28 @@
 
   function composer(s) {
     const mode = s.modes.find((m) => m.id === s.mode) || s.modes[0];
-    const refining = Boolean(s.proposal && s.proposal.changes.some((c) => c.status === "pending") && CHANGE_MODES.includes(s.mode));
+    const refining = Boolean(s.proposal && s.proposal.changes.some((c) => c.status === "pending") && (CHANGE_MODES.includes(s.mode) || (s.tab === "agent" && !s.listing)));
     const suggesting = Boolean(mention && mention.items.length);
-    textarea.placeholder = refining ? t("Write another instruction to refine the proposal…") : mode.placeholder;
-    textarea.setAttribute("aria-label", t("Message (@ adds a file, / a command of the team)"));
+    textarea.placeholder = refining ? t("Write another instruction to refine the proposal…") : s.tab === "agent" && !s.listing ? t("What else should it do in this task?") : mode.placeholder;
+    textarea.setAttribute("aria-label", t("Message (@ adds files, folders, changes or errors; / is a command of the team)"));
     textarea.setAttribute("aria-expanded", String(suggesting));
     if (suggesting) textarea.setAttribute("aria-activedescendant", `mention-${mention.index}`);
     else textarea.removeAttribute("aria-activedescendant");
 
     const sends = !["review", "job"].includes(s.mode);
     place(box, [
-      sends ? keep("chips", [s.context.active, s.context.includeActive, s.context.files, s.related, s.failure, s.guide, s.explore, s.mode, s.agentPlan, s.agentPermissions], () => contextChips(s)) : null,
+      sends ? keep("chips", [s.context.active, s.context.includeActive, s.context.files, s.related, s.failure, s.guide, s.explore, s.mode], () => contextChips(s)) : null,
       suggesting ? keep("mentions", [mention.items, mention.index], mentionList) : null,
       textarea,
       sends ? keep("meter", [s.context.size, s.related], () => sizeMeter(s) || el("span", { hidden: true })) : null,
-      keep("bar", [s.modes, s.mode, s.proposalMode, s.agentPermissions, Boolean(s.busy), refining], () => bar(s, refining)),
+      keep("bar", [s.modes, s.mode, s.tab, s.listing, s.proposalMode, Boolean(s.busy), refining], () => bar(s, refining)),
     ]);
     place(footer, [
       s.error ? keep("error", s.error, () => el("p", { class: "error", role: "alert" }, s.error)) : null,
       keep("status", s.status, () => el("p", { class: "status", role: "status", "aria-live": "polite" }, s.status || "")),
+      s.tab === "agent"
+        ? s.mode === "agent" ? keep("agent settings", [s.agentPermissions, s.agentPlan, s.agentReview, s.agentMaxTokens, Boolean(s.busy)], () => agentSettings(s)) : null
+        : keep("quick", [s.modes, Boolean(s.context.active || s.context.files.length), Boolean(s.history.length), Boolean(s.busy)], () => quickButtons(s)),
       box,
     ]);
     return footer;
@@ -766,16 +967,6 @@
         onclick: () => post("explore", { value: !on }),
       }, el("span", { "aria-hidden": "true" }, on ? "◉ " : "○ "), t("explore the project")));
     }
-    if (s.mode === "agent" && s.agentPlan.available && s.agentPermissions === "ask") {
-      const { on } = s.agentPlan;
-      chips.append(el("button", {
-        type: "button",
-        class: `chip extra ${on ? "on" : "off"}`,
-        "aria-pressed": on ? "true" : "false",
-        title: on ? t("The agent shows you its plan and waits for your yes before it changes anything (click to let it start at once)") : t("The agent starts at once (click to see its plan first)"),
-        onclick: () => post("agentPlan", { value: !on }),
-      }, el("span", { "aria-hidden": "true" }, on ? "◉ " : "○ "), t("plan first")));
-    }
     if (s.guide.exists) {
       const on = s.guide.include;
       chips.append(el("button", {
@@ -798,11 +989,47 @@
     return chips;
   }
 
+  /** What is asked for most, for the open file: a click, with or without something written. And the way to the agent. */
+  function quickButtons(s) {
+    const file = Boolean(s.context.active || s.context.files.length);
+    const quick = (m) => {
+      if (m.optional || draft.trim()) {
+        post("quick", { mode: m.id, text: draft });
+        setDraft("");
+      } else {
+        post("mode", { mode: m.id }); // it needs to know what is wrong
+        textarea.focus();
+      }
+    };
+    return el("div", { class: "quick", role: "group", "aria-label": t("Quick actions") },
+      file ? s.modes.filter((m) => m.quick).map((m) => button(m.label, () => quick(m), { class: `quick-button mode-${m.id}`, disabled: Boolean(s.busy) })) : null,
+      el("span", { class: "grow" }),
+      button(t("Give it to the agent →"), () => {
+        post("toAgent", { text: draft });
+        setDraft("");
+      }, { class: "quick-button mode-agent", disabled: Boolean(s.busy), title: s.history.length ? t("The agent does what you have written, or what you have talked about here, and knows the whole chat") : t("The agent does the whole task on its own, in a copy of your project") }));
+  }
+
+  /** How the agent works, always in view. */
+  function agentSettings(s) {
+    const toggle = (on, label, title, change) => el("button", { type: "button", class: `chip extra ${on ? "on" : "off"}`, "aria-pressed": on ? "true" : "false", title, onclick: change }, el("span", { "aria-hidden": "true" }, on ? "◉ " : "○ "), label);
+    const limits = [...new Set([250_000, 500_000, 1_000_000, 2_000_000, 5_000_000, 10_000_000, s.agentMaxTokens])].sort((a, b) => a - b);
+    return el("div", { class: "agent-settings", role: "group", "aria-label": t("How the agent works") },
+      permissionChoice(s),
+      s.agentPlan.available && s.agentPermissions === "ask" ? toggle(s.agentPlan.on, t("plan first"), s.agentPlan.on ? t("The agent shows you its plan and waits for your yes before it changes anything (click to let it start at once)") : t("The agent starts at once (click to see its plan first)"), () => post("agentPlan", { value: !s.agentPlan.on })) : null,
+      toggle(s.agentReview, t("reviews itself"), s.agentReview ? t("Before it finishes, it reviews its own changes and fixes what it finds: it uses more tokens (click to skip it)") : t("It finishes without reviewing its changes (click to make it review them)"), () => post("setting", { name: "agentReview", value: !s.agentReview })),
+      el("select", { "aria-label": t("Tokens a task may use"), title: t("Tokens a task may use"), onchange: (e) => post("setting", { name: "agentMaxTokens", value: Number(e.target.value) }) },
+        limits.map((n) => el("option", { value: String(n), selected: n === s.agentMaxTokens }, t("up to {0} tokens", compact(n))))));
+  }
+
   /** The mode, who decides on its changes and the send button. */
   function bar(s, refining) {
-    const select = el("select", { class: `mode-select mode-${s.mode}`, "aria-label": t("Mode"), title: t("Mode"), onchange: (e) => post("mode", { mode: e.target.value }), disabled: Boolean(s.busy) },
-      s.modes.map((m) => el("option", { value: m.id, selected: m.id === s.mode }, m.label)));
-    const actions = el("div", { class: "bar" }, select, CHANGE_MODES.includes(s.mode) ? acceptChoice(s) : s.mode === "agent" ? permissionChoice(s) : null, el("span", { class: "grow" }));
+    const choices = s.tab === "agent" ? s.modes.filter((m) => m.agent) : s.modes.filter((m) => !m.agent && (!m.quick || m.id === s.mode));
+    const names = { agent: t("On this computer"), job: t("On the server, from scratch") };
+    const label = s.tab === "agent" ? t("Where it works") : t("Mode");
+    const select = s.tab === "agent" && !s.listing ? null : el("select", { class: `mode-select mode-${s.mode}`, "aria-label": label, title: label, onchange: (e) => post("mode", { mode: e.target.value }), disabled: Boolean(s.busy) },
+      choices.map((m) => el("option", { value: m.id, selected: m.id === s.mode }, names[m.id] || m.label)));
+    const actions = el("div", { class: "bar" }, select, CHANGE_MODES.includes(s.mode) ? acceptChoice(s) : null, el("span", { class: "grow" }));
     if (s.mode === "job") actions.append(button(t("My tasks"), () => post("listJobs"), { class: "secondary small" }));
     actions.append(s.busy
       ? button("■", () => post("cancel"), { class: "send", title: t("Cancel"), "aria-label": t("Cancel") })
@@ -878,7 +1105,7 @@
 
   function mentionList() {
     if (!mention || !mention.items.length) return null;
-    return el("ul", { id: "mentions", class: "mentions", role: "listbox", "aria-label": mention.command ? t("Commands of the team") : t("Files and symbols") },
+    return el("ul", { id: "mentions", class: "mentions", role: "listbox", "aria-label": mention.command ? t("Commands of the team") : t("Files, folders, symbols and what a message can bring") },
       mention.items.map((item, i) => el("li", {
         id: `mention-${i}`,
         role: "option",
@@ -889,7 +1116,7 @@
           chooseMention(item);
         },
       },
-      el("span", { class: `kind ${item.kind}`, "aria-hidden": "true" }, { file: "📄", command: "/" }[item.kind] || "ƒ"),
+      el("span", { class: `kind ${item.kind}`, "aria-hidden": "true" }, { file: "📄", folder: "📁", special: "@", command: "/" }[item.kind] || "ƒ"),
       el("span", { class: "name" }, item.label),
       el("span", { class: "where" }, item.detail))));
   }
@@ -958,7 +1185,7 @@
         button("←", () => {
           writing = null;
           post("page", { page: "" });
-        }, { class: "icon", title: t("Back to the chat"), "aria-label": t("Back to the chat") }), el("h2", {}, title))),
+        }, { class: "icon", title: t("Back"), "aria-label": t("Back") }), el("h2", {}, title))),
       s.connection.demo ? keep("page demo", p.id, () => el("p", { class: "hint" }, p.id === "usage" ? t("Demo mode: these people and numbers are invented.") : t("Demo mode: what you add here is forgotten when you close the editor."))) : null,
       p.error ? keep("page error", p.error, () => el("p", { class: "error", role: "alert" }, p.error)) : null,
       ...(p.id === "team" ? teamPage(s, p) : usagePage(s, p)),
@@ -999,7 +1226,7 @@
     if (first) first.focus();
   }
 
-  const modeName = (s, id) => (s.modes.find((m) => m.id === id) || { label: { guide: t("Project guide"), commit: t("Commit"), pr: t("Pull request") }[id] || id }).label;
+  const modeName = (s, id) => (s.modes.find((m) => m.id === id) || { label: { guide: t("Project guide"), commit: t("Commit"), pr: t("Pull request"), complete: t("Suggestions while typing") }[id] || id }).label;
 
   /** A rule or a command being written. It is not drawn again while it is, so nothing typed is lost. */
   function teamForm(s, p) {
@@ -1035,7 +1262,9 @@
         date("from", t("From")), date("to", t("To")),
         p.manager ? el("label", {}, t("Whose"), el("select", { onchange: (e) => ask({ everybody: e.target.value === "all" }) },
           el("option", { value: "all", selected: p.everybody }, t("Everybody's")), el("option", { value: "own", selected: !p.everybody }, t("Mine")))) : null)),
-      report ? keep("usage report", [report, s.modes], () => el("div", {},
+      report && report.allowance ? keep("usage allowance", report.allowance, () => allowanceBar(report.allowance)) : null,
+      report && p.limits && report.users ? keep("usage limits", [report.limit, report.limits], () => limitForm("", t("Limit of each person in a month"), report.limit, t("Whoever reaches it cannot use Patogramer until the first of the next month. You can give each person another one, below."))) : null,
+      report ? keep("usage report", [report, s.modes, p.limits], () => el("div", {},
         el("p", { class: "total" }, el("strong", {}, tokensOf(report.tokens) || t("{0} tokens", 0)), " · ", t("{0} message(s)", numbers(report.messages))),
         report.kinds.length ? kindBars(s, report) : el("p", { class: "muted" }, t("Nothing was used in these days.")),
         report.users && report.users.length ? el("section", {},
@@ -1043,8 +1272,47 @@
           el("ul", { class: "findings" }, report.users.map((u) => el("li", {}, el("details", {},
             el("summary", {}, el("span", { class: "person" }, el("strong", { title: u.user }, u.user), el("span", { class: "counts" }, tokensOf(u.tokens) || t("{0} tokens", 0))),
               el("div", { class: "muted small-text" }, [u.kinds.length ? t("Mostly {0} ({1})", modeName(s, u.kinds[0].kind), share(u.kinds[0].tokens, u.tokens)) : "", t("{0} message(s)", numbers(u.messages)), t("last on {0}", u.last)].filter(Boolean).join(" · "))),
-            kindBars(s, u)))))) : null)) : null,
+            kindBars(s, u), p.limits ? personLimit(report, u.user) : null)))),
+          p.limits ? otherLimits(report) : null) : null)) : null,
     ];
+  }
+
+  /** What is used of this month's limit. */
+  function allowanceBar({ tokens, used }) {
+    const part = Math.min(1, used / tokens);
+    return el("section", { class: "allowance" }, el("p", {}, t("This month: {0} of {1} tokens", numbers(used), numbers(tokens))),
+      el("span", { class: `track ${part >= 1 ? "over" : part >= 0.8 ? "high" : ""}`, role: "meter", "aria-label": t("Used of this month's limit"), "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": String(Math.round(100 * part)) }, el("span", { class: "fill", style: `width:${Math.round(100 * part)}%` })));
+  }
+
+  /** Those who have a limit of their own. */
+  const ownLimit = (report, user) => (report.limits || []).find((l) => l.user.toLowerCase() === user.toLowerCase());
+
+  function personLimit(report, user) {
+    const own = ownLimit(report, user);
+    return el("div", {}, own && own.tokens ? allowanceBar(own) : null,
+      limitForm(user, t("Their limit in a month"), own ? own.tokens : null, own ? (own.tokens ? "" : t("0: no limit for this person.")) : report.limit ? t("Now they have everybody's. Write 0 for no limit.") : t("Now they have no limit.")));
+  }
+
+  /** The people with a limit who used nothing in these days, and a way to limit anybody. */
+  function otherLimits(report) {
+    const others = (report.limits || []).filter((l) => !report.users.some((u) => u.user.toLowerCase() === l.user.toLowerCase()));
+    const name = el("input", { type: "email", placeholder: "ana@example.com", "aria-label": t("E-mail address") });
+    const tokens = el("input", { type: "number", min: "0", step: "1000", "aria-label": t("Tokens a month") });
+    return el("details", { class: "others" }, el("summary", {}, t("Limit somebody who is not in the list")),
+      others.map((l) => el("div", {}, el("strong", {}, l.user), limitForm(l.user, t("Their limit in a month"), l.tokens, ""))),
+      el("form", { class: "row limit", onsubmit: (e) => {
+        e.preventDefault();
+        if (name.value.trim() && tokens.value) post("setLimit", { user: name.value.trim(), tokens: Number(tokens.value) });
+      } }, name, tokens, el("button", { type: "submit", class: "small" }, t("Save"))));
+  }
+
+  function limitForm(user, label, value, hint) {
+    const input = el("input", { type: "number", min: "0", step: "1000", value: value === null || value === undefined ? "" : String(value), placeholder: t("No limit") });
+    return el("form", { class: "limit", onsubmit: (e) => {
+      e.preventDefault();
+      post("setLimit", { user, tokens: input.value === "" ? null : Number(input.value) });
+    } }, el("label", {}, label, el("span", { class: "row" }, input, el("button", { type: "submit", class: "small" }, t("Save")))),
+    hint ? el("p", { class: "hint" }, hint) : null);
   }
 
   const share = (part, whole) => numbers(whole ? part / whole : 0, { style: "percent" });
@@ -1076,8 +1344,9 @@
     shown = new Set();
     place(app, [
       keep("connection", state.connection, () => connection(state)),
-      keep("thread", [state.thread, Boolean(state.history.length), Boolean(state.busy), state.pages, menuOpen], () => threadBar(state)),
-      menuOpen ? keep("menu", [state.pages, state.connection.manager], () => menu(state)) : null,
+      keep("tabs", [state.tab, Boolean(state.page), state.agentTasks.map((task) => task.state), state.pages, state.completions, menuOpen], () => tabs(state)),
+      menuOpen ? keep("menu", [state.pages, state.connection.manager, state.completions], () => menu(state)) : null,
+      state.page || state.listing ? null : keep("thread", [state.thread, state.tab, Boolean(state.history.length), Boolean(state.busy)], () => threadBar(state)),
       state.elsewhere.length ? keep("elsewhere", state.elsewhere, () => elsewhere(state)) : null,
       ...(state.page ? [page(state)] : [chat(state), composer(state)]),
     ]);
@@ -1085,13 +1354,23 @@
       if (!shown.has(name)) pieces.delete(name);
     }
     if (first) grow(textarea);
+    if (focusTab === state.tab) {
+      focusTab = "";
+      document.getElementById(`tab-${state.tab}`).focus();
+    }
 
     for (const output of chatBox.querySelectorAll(".live .output, .check .output")) {
       if (output.closest("details") === null) output.scrollTop = output.scrollHeight;
     }
     const count = state.history.length + (state.busy ? 1 : 0) + (state.prompt ? 1 : 0) + (state.resume ? 1 : 0);
-    if (atBottom || count !== lastCount) chatBox.scrollTop = chatBox.scrollHeight;
+    const where = `${state.tab} ${state.listing}`;
+    if (state.listing) {
+      if (where !== lastPlace) chatBox.scrollTop = 0;
+    } else if (atBottom || count !== lastCount || where !== lastPlace) {
+      chatBox.scrollTop = chatBox.scrollHeight;
+    }
     lastCount = count;
+    lastPlace = where;
     if (state.focus) {
       const target = chatBox.querySelector(`[data-id="${CSS.escape(state.focus)}"]`);
       state.focus = undefined; // once: not again when only the panel redraws

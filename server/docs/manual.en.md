@@ -1,6 +1,6 @@
 # DevFactory server — Installation and operation manual
 
-*Version 0.8.0 · [Versión en español](manual.es.md)*
+*Version 0.9.0 · [Versión en español](manual.es.md)*
 
 The DevFactory server runs the agents that the VS Code and Visual Studio extensions use. It receives a
 question or an instruction together with some files, calls a language model and returns an answer, a proposal
@@ -270,6 +270,11 @@ Everybody else sees only their own usage. On a server with neither sign-in nor t
 server keeps, per day, person and kind of task, the number of messages and tokens; never what is asked nor the code.
 Tell the team that this is recorded with their e-mail.
 
+**The token limit.** On that same page, the manager sets how many tokens a month each person may use: one limit for everybody
+and, if needed, a different one for somebody (`0`: no limit). With nothing set, there is no limit. Whoever reaches it is told, and cannot use
+the models until the first of the month. The runner's token has no limit. A request already started finishes, so somebody
+may go slightly over.
+
 ### 4.5 Programs that cannot sign in
 
 GitHub Actions and the command line use `DEVFACTORY_API_TOKEN`, which `install.sh` generates. Whoever has it can
@@ -353,6 +358,7 @@ On a server they go in `config/devfactory.env`; on your PC, in `server/.env`. Af
 | `DEVFACTORY_MAX_CONTEXT_CHARS` | `400000` | Characters of all the files in a request |
 | `DEVFACTORY_TOOLS` | `true` | Let the model ask to look at the developer's project (their editor does it, never the server) |
 | `DEVFACTORY_AGENT` | `true` | Offer the Agent mode, which changes files and runs commands in a copy of the project, on the developer's PC. Needs `DEVFACTORY_TOOLS` |
+| `DEVFACTORY_COMPLETIONS` | `true` | Let the extensions suggest code while typing, with the `fast` model. Each developer turns it on in theirs. They are many small requests: set it to `false` if the model cannot keep up |
 | `DEVFACTORY_MCP_ALLOWED` | `*` | The MCP servers the Agent may use. By default any: it warns the developer and asks. To limit them, write them separated by commas: the beginning of the command (`npx -y @company/issues`) or of the address (`https://mcp.company.com`), or `none` for none |
 | `DEVFACTORY_GUIDE_CHARS` | `60000` | Characters of code read at a time when reading a whole repository, and what each message may bring when looking at the project (four times more with Palantir). It has to fit in the model's context: `16000` for one of 8k tokens, `60000` for one of 32k |
 | `DEVFACTORY_MAX_OUTPUT_TOKENS` | `16000` | Longest model answer |
@@ -432,8 +438,10 @@ All routes except `/healthz` and `/v1/info` need `Authorization: Bearer <token>`
 | `POST /v1/assist/propose` | `instruction`, `kind`, `files`, `selection`, `history`, `guide` | `summary`, `changes`, `tokens` |
 | `POST /v1/assist/review` | `diff`, `request`, `files` | `summary`, `findings`, `tokens` |
 | `POST /v1/assist/guide` | `part` (`area` or `overview`), `name`, `files` | `text`, `tokens`: one part of the project guide |
+| `POST /v1/assist/complete` | `path`, `before`, `after` | `text`, `tokens`: what goes at the cursor |
 | `GET /v1/usage?from=…&to=…` | Days like `2026-01-31` | Your tokens, by day and kind of task |
 | `GET /v1/usage/team?from=…&to=…` | The same; `format=csv` for a spreadsheet | Each person's. Managers only |
+| `PUT /v1/usage/limits` | `user` (empty: everybody), `tokens` (`0`: no limit; `null`: removes it) | Sets the limit a month. Managers only |
 | `GET /v1/team` | | The rules and commands of the team |
 | `PUT /v1/team/{kind}/{name}` | `text`, `project`, `mode`, `new` | Saves a rule (`rule`) or a command (`command`) |
 | `DELETE /v1/team/{kind}/{name}` | | Deletes it |
@@ -472,7 +480,7 @@ Invoke-RestMethod -Method Post -Uri http://localhost:8080/v1/assist/ask -Content
 | 401 | Sign-in missing, expired or rejected |
 | 403 | The model service does not let the server use that model, or that is only for the managers |
 | 413 | The request is too large, does not fit in the model's context or used up its tokens |
-| 429 | The model service's usage limit, or 20 tasks already waiting |
+| 429 | You have used this month's tokens, reached the model service's usage limit, or 20 tasks already waiting |
 | 502 | The model or the sign-in service failed or could not be reached, or the answer could not be used |
 | 503 | The agents are switched off, or a setting is missing |
 

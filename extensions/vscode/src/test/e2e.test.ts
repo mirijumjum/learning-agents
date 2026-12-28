@@ -135,6 +135,19 @@ describe("against a DevFactory server", { skip: server ? false : "DEVFACTORY_TES
     }
   });
 
+  it("limits the tokens of a person", async () => {
+    await client.setLimit("somebody@example.com", 1000);
+    const { limits } = await client.usage("2026-01-01", "2026-01-02", true);
+    assert.deepEqual(limits!.find((l) => l.user === "somebody@example.com"), { user: "somebody@example.com", tokens: 1000, used: 0 });
+    await client.setLimit("somebody@example.com", null);
+    assert.ok(!(await client.usage("2026-01-01", "2026-01-02", true)).limits!.some((l) => l.user === "somebody@example.com"));
+  });
+
+  it("completes the code at the cursor", async () => {
+    const { text } = await client.complete({ path: "src/Calc.cs", before: CS.slice(0, 80), after: CS.slice(80) });
+    assert.ok(text.length > 0);
+  });
+
   it("runs a full task and downloads its result", async () => {
     const created = await client.createJob({ prompt: "A function that adds two numbers", languages: ["en"] });
     let job = await client.getJob(created.id);

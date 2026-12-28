@@ -4,6 +4,7 @@ import { DiagnosticActions, DiagnosticRequest } from "./codeActions";
 import { Controller, ModeId } from "./controller";
 import { Language, pickLanguage, setLanguage } from "./core/i18n";
 import { ProposalContentProvider } from "./editorOps";
+import { Completions } from "./completions";
 import { explainText } from "./host";
 import { InlineChat } from "./inlineChat";
 import { PanelView } from "./panelView";
@@ -40,12 +41,18 @@ export function activate(context: vscode.ExtensionContext): DevFactoryExtension 
 
   /** Opens the panel in a mode; `send` runs it at once with `text`. */
   const open = (mode: ModeId, text: () => string = () => "", send = false) => async () => {
-    controller.setMode(mode);
+    await controller.setMode(mode);
     await panel.reveal({ text: text(), send });
   };
 
   context.subscriptions.push(
     controller,
+    new Completions(controller.connection),
+    vscode.commands.registerCommand("devfactory.toggleCompletions", () => controller.toggleCompletions()),
+    vscode.commands.registerCommand("devfactory.handToAgent", async () => {
+      await controller.toAgent("");
+      await panel.reveal();
+    }),
     panel,
     inlineChat,
     vscode.window.registerWebviewViewProvider(PanelView.id, panel, { webviewOptions: { retainContextWhenHidden: true } }),

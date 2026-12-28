@@ -64,7 +64,7 @@ export async function run(): Promise<void> {
     await waitFor(() => state().context.active?.path === "src/Calc.cs", "the active file");
 
     await step("a proposal is shown in the file, as a green block with Keep and Discard", async () => {
-      controller.setMode("edit");
+      await controller.setMode("edit");
       await controller.run("Make Add add");
       const lines = lf(document).split("\n");
       assert.match(lines[4], /^ {4}\/\/ Patogramer demo: .*\(Make Add add\)$/);
@@ -222,7 +222,7 @@ export async function run(): Promise<void> {
     });
 
     await step("answers appear while they are written", async () => {
-      controller.setMode("ask");
+      await controller.setMode("ask");
       let seen = false;
       const running = controller.run("What does Add do?");
       await waitFor(() => {
@@ -346,7 +346,7 @@ export async function run(): Promise<void> {
 
     await step("changing file: the next message is about the open file, and proposes there", async () => {
       await controller.newConversation();
-      controller.setMode("edit");
+      await controller.setMode("edit");
       const one = vscode.Uri.file(path.join(folder, "src", "One.cs"));
       const two = vscode.Uri.file(path.join(folder, "src", "Two.cs"));
       fs.writeFileSync(one.fsPath, "class One\n{\n}\n");
@@ -455,13 +455,13 @@ export async function run(): Promise<void> {
       await vscode.window.showTextDocument(vscode.Uri.file(path.join(folder, "src", "One.cs")));
       await waitFor(() => state().context.active?.path === "src/One.cs", "One.cs");
       await controller.newConversation();
-      controller.setMode("edit");
+      await controller.setMode("edit");
       const running = controller.run("send me twice");
       await new Promise((r) => setTimeout(r, 200)); // the demo takes 600 ms
       controller.cancel();
       await running;
       assert.equal(entries().at(-1)!.retry, true);
-      controller.setMode("ask");
+      await controller.setMode("ask");
       await controller.handle({ type: "retry" });
       assert.deepEqual(entries().map((e) => e.kind ?? `${e.mode}: ${e.text}`), ["edit: send me twice", "proposal"]);
       await controller.handle({ type: "retry" });
@@ -471,7 +471,7 @@ export async function run(): Promise<void> {
 
     await step("a follow-up question carries what was said before, and a new chat starts clean", async () => {
       await controller.newConversation();
-      controller.setMode("ask");
+      await controller.setMode("ask");
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const client = (controller as any).connection.client;
       const real = client.askStream;
@@ -498,7 +498,7 @@ export async function run(): Promise<void> {
 
     await step("an answer can be turned into a change, in the file it was about", async () => {
       await controller.newConversation();
-      controller.setMode("ask");
+      await controller.setMode("ask");
       await controller.run("How do I improve this?");
       const answer = entries().at(-1)!;
       assert.equal(answer.doable, true);
@@ -520,7 +520,7 @@ export async function run(): Promise<void> {
       const real = client.askStream;
       client.askStream = async () => ({ answer: "See `src/Two.cs:2`, One.cs and src/Missing.cs:4.", tokens: 0 });
       try {
-        controller.setMode("ask");
+        await controller.setMode("ask");
         await controller.run("Where?");
       } finally {
         client.askStream = real;
@@ -540,7 +540,7 @@ export async function run(): Promise<void> {
       await vscode.window.showTextDocument(vscode.Uri.file(path.join(folder, "src", "One.cs")));
       const kinds = (chat: Thread) => chat.entries.map((e) => (e.role === "user" ? "user" : e.kind));
       for (const [mode, reply] of [["ask", "answer"], ["edit", "proposal"]] as const) {
-        controller.setMode(mode);
+        await controller.setMode(mode);
         const running = controller.run("Asked in the first chat");
         const first = controller.history.current;
         await controller.newConversation();
@@ -567,13 +567,13 @@ export async function run(): Promise<void> {
 
     await step("one chat works while another one answers", async () => {
       await controller.newConversation();
-      controller.setMode("edit");
+      await controller.setMode("edit");
       const first = controller.history.current;
       const working = controller.run("Slow change");
       await controller.newConversation();
       assert.equal(state().busy, "");
       assert.deepEqual(state().elsewhere.map((o: { id: string; title: string }) => [o.id, o.title]), [[first.id, "Slow change"]]);
-      controller.setMode("ask");
+      await controller.setMode("ask");
       await Promise.all([working, controller.run("Meanwhile")]);
       assert.deepEqual(entries().map((e) => e.kind ?? e.text), ["Meanwhile", "answer"]);
       assert.deepEqual(state().elsewhere, []);
@@ -589,7 +589,7 @@ export async function run(): Promise<void> {
       await vscode.window.showTextDocument(doc);
       await waitFor(() => state().context.active?.path === "src/Later.cs", "Later.cs");
       await controller.newConversation();
-      controller.setMode("edit");
+      await controller.setMode("edit");
       await controller.run("to be undone");
       const { id } = entries().at(-1)!;
       await controller.applyAll();
@@ -642,7 +642,7 @@ export async function run(): Promise<void> {
       assert.equal(state().page, undefined);
 
       await controller.newConversation();
-      controller.setMode("edit");
+      await controller.setMode("edit");
       const client = await controller.ensureConnected() as any; // eslint-disable-line @typescript-eslint/no-explicit-any
       const stream = client.askStream.bind(client);
       const asked: string[] = [];
@@ -757,7 +757,7 @@ export async function run(): Promise<void> {
         sent.push(request);
         return stream.call(client, request, ...rest);
       };
-      controller.setMode("ask");
+      await controller.setMode("ask");
       await controller.run("What is this project?");
       assert.equal(state().history.at(-1).kind, "answer");
       assert.deepEqual(sent[0].files, []);
@@ -797,7 +797,7 @@ export async function run(): Promise<void> {
         }
       }, 50);
       try {
-        controller.setMode("agent");
+        await controller.setMode("agent");
         await controller.run(task);
         return { requests, prompts, last: (n: number) => requests.at(-1).steps.at(n).results.map((r: { text: string }) => r.text) };
       } finally {
@@ -807,6 +807,7 @@ export async function run(): Promise<void> {
     };
     const act = (name: string, args: object = {}) => ({ id: `${name}-${Math.random()}`, name, arguments: args });
     const config = () => vscode.workspace.getConfiguration("devfactory");
+    await config().update("agentReview", false, vscode.ConfigurationTarget.Global); // the demo always finds something: see its own step
 
     await step("the agent asks for permission, works in a copy and leaves its changes to decide", async () => {
       await controller.newConversation();
@@ -948,6 +949,145 @@ export async function run(): Promise<void> {
       }
     });
 
+    await step("the agent reviews its own changes, and goes back to a step", async () => {
+      await controller.newConversation();
+      await config().update("agentReview", true, vscode.ConfigurationTarget.Global);
+      await config().update("checkCommand", "git --version", vscode.ConfigurationTarget.Workspace);
+      const reviewer = await controller.ensureConnected() as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+      const asked: any[] = []; // eslint-disable-line @typescript-eslint/no-explicit-any
+      reviewer.review = async (request: unknown) => (asked.push(request), { summary: "", findings: [{ path: "src/one.txt", line: 1, severity: "warning", message: "One is little" }], tokens: 5 });
+      try {
+        const { requests } = await runAgentTask("Two files", [
+          { calls: [act("write_file", { path: "src/one.txt", content: "1\n" })] },
+          { calls: [act("write_file", { path: "src/two.txt", content: "2\n" })] },
+          { answer: "Written." },
+          { answer: "The finding is fine as it is." },
+        ], [{ value: "always" }, { value: "always" }]);
+        assert.match(JSON.stringify(requests[3].steps.at(-1)), /One is little/);
+        assert.equal(asked.length, 1, "it is reviewed once");
+        assert.match(asked[0].diff, /two\.txt/);
+        assert.match(state().history.at(-1).summary, /reviewed its own changes/);
+      } finally {
+        delete reviewer.review;
+        await config().update("agentReview", false, vscode.ConfigurationTarget.Global);
+      }
+      const work = state().history.at(-2);
+      assert.equal(work.points.length, 3, "before, and each file");
+      await controller.applyAll();
+      const one = path.join(folder, "src", "one.txt");
+      const two = path.join(folder, "src", "two.txt");
+      assert.ok(fs.existsSync(one) && fs.existsSync(two));
+
+      const client = await controller.ensureConnected() as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+      const requests: any[] = []; // eslint-disable-line @typescript-eslint/no-explicit-any
+      client.agentStream = async (request: unknown) => (requests.push(structuredClone(request)), { answer: "Only one.", tokens: 1 });
+      const warning = vscode.window.showWarningMessage;
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      (vscode.window as any).showWarningMessage = async (_text: string, _options: object, undo: string) => undo;
+      try {
+        await controller.handle({ type: "goBack", id: work.id, index: 1, text: "leave it with one" });
+      } finally {
+        vscode.window.showWarningMessage = warning;
+        delete client.agentStream;
+      }
+      assert.match(requests[0].question, /gone back[^]*leave it with one/);
+      assert.equal(requests[0].steps.length, 1);
+      assert.ok(!fs.existsSync(two), "what came after is undone");
+      assert.deepEqual(state().proposal.changes.map((c: { path: string }) => c.path), ["src/one.txt"]);
+      await controller.handle({ type: "discardAll" });
+    });
+
+    await step("the tasks have their tab, wait in a queue and take over from a chat", async () => {
+      await controller.handle({ type: "tab", tab: "chat" });
+      await controller.newConversation();
+      assert.deepEqual([state().tab, state().listing], ["chat", false]);
+      await controller.setMode("ask");
+      await controller.run("How does Calc work?");
+      const client = await controller.ensureConnected() as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+      const requests: any[] = []; // eslint-disable-line @typescript-eslint/no-explicit-any
+      const go: Array<() => void> = [];
+      client.agentStream = async (request: unknown) => {
+        requests.push(structuredClone(request));
+        await new Promise<void>((resolve) => go.push(resolve));
+        return { answer: "Done.", tokens: 1 };
+      };
+      try {
+        const first = controller.handle({ type: "toAgent", text: "" });
+        await waitFor(() => go.length === 1, "the first task");
+        assert.equal(state().tab, "agent");
+        assert.match(JSON.stringify(requests[0]), /How does Calc work\?/);
+        await controller.handle({ type: "tab", tab: "agent" });
+        assert.equal(state().listing, true);
+        const second = controller.run("The second one");
+        await waitFor(() => state().agentTasks.some((task: { state: string }) => task.state === "waiting"), "the queue");
+        await second;
+        assert.equal(state().listing, true, "back to the list, to write another");
+        await controller.run("The third one");
+        const waiting = () => state().agentTasks.filter((task: { state: string }) => task.state === "waiting");
+        assert.deepEqual(waiting().map((task: { title: string; place: number }) => [task.title, task.place]).sort(), [["The second one", 1], ["The third one", 2]]);
+        await controller.handle({ type: "unqueue", id: waiting().find((task: { title: string }) => task.title === "The third one").id });
+        go[0]();
+        await first;
+        await waitFor(() => go.length === 2, "the second task");
+        assert.equal(requests[1].question.includes("The second one"), true);
+        go[1]();
+        await waitFor(() => state().agentTasks.find((task: { title: string }) => task.title === "The second one").state === "finished", "its end");
+        assert.equal(go.length, 2);
+      } finally {
+        go.forEach((resolve) => resolve());
+        delete client.agentStream;
+        await controller.handle({ type: "tab", tab: "chat" });
+      }
+      assert.equal(state().tab, "chat");
+      assert.equal(state().mode, "ask");
+    });
+
+    await step("a sent message is changed and sent again, and brings what it names with @", async () => {
+      await controller.newConversation();
+      await controller.setMode("ask");
+      await controller.run("First");
+      await controller.run("Second");
+      const client = await controller.ensureConnected() as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+      const stream = client.askStream;
+      const requests: any[] = []; // eslint-disable-line @typescript-eslint/no-explicit-any
+      client.askStream = async (request: unknown, ...rest: unknown[]) => (requests.push(structuredClone(request)), stream.call(client, request, ...rest));
+      try {
+        await controller.handle({ type: "resend", id: state().history[0].id, text: "Look at @changes and @errors" });
+      } finally {
+        delete client.askStream;
+      }
+      assert.deepEqual(state().history.map((e: { role: string }) => e.role), ["user", "assistant"]);
+      assert.match(requests[0].question, /not committed yet/);
+      assert.match(requests[0].question, /Problems|no errors/);
+      const found = await controller.context.suggest("cha", 8);
+      assert.equal(found[0].kind, "special");
+      assert.ok((await controller.context.suggest("src", 8)).some((m) => m.kind === "folder" && m.label === "src/"));
+    });
+
+    await step("a quick button does its thing and leaves the mode ready to refine", async () => {
+      await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(calc));
+      await controller.newConversation();
+      await controller.handle({ type: "quick", mode: "document", text: "" });
+      assert.deepEqual([state().history[0].mode, state().mode], ["document", "edit"]);
+      await controller.handle({ type: "discardAll" });
+    });
+
+    await step("code is suggested while typing, only when it is on", async () => {
+      const { Completions } = await import("../completions");
+      const provider = new Completions(controller.connection);
+      const document = await vscode.workspace.openTextDocument(calc);
+      const line = document.lineAt(2);
+      const ask = () => provider.provideInlineCompletionItems(document, line.range.end, { triggerKind: vscode.InlineCompletionTriggerKind.Invoke, selectedCompletionInfo: undefined }, new vscode.CancellationTokenSource().token);
+      try {
+        assert.equal((await ask()).length, 0);
+        await controller.handle({ type: "setting", name: "completions", value: true });
+        assert.match(String((await ask())[0].insertText), /Patogramer demo/);
+      } finally {
+        await config().update("completions", undefined, vscode.ConfigurationTarget.Global);
+        provider.dispose();
+      }
+    });
+
     await step("the helpers and the tools of an MCP server work for the agent", async () => {
       const script = path.join(folder, "..", "mcp.js");
       fs.writeFileSync(script, `require("readline").createInterface({ input: process.stdin }).on("line", (line) => {
@@ -978,7 +1118,7 @@ export async function run(): Promise<void> {
       fs.writeFileSync(path.join(folder, "src", "Looked.cs"), original);
       fs.writeFileSync(path.join(folder, ".env"), "KEY=Looked\n");
       await vscode.commands.executeCommand("workbench.action.closeAllEditors");
-      controller.setMode("ask");
+      await controller.setMode("ask");
       await controller.run("Is Looked used?");
       assert.deepEqual(state().history.at(-1).looked, ["Searched for “Looked”"]);
 
@@ -1000,7 +1140,7 @@ export async function run(): Promise<void> {
           ] };
       };
       try {
-        controller.setMode("edit");
+        await controller.setMode("edit");
         await controller.run("Rename the class");
         const [first, second] = requests;
         assert.ok(first.tools.includes("find_references") && first.steps.length === 0);

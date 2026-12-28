@@ -3,10 +3,10 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import * as vscode from "vscode";
-import { Problem, failedCommandText, problemsText } from "./core/context";
+import { Problem, changesText, failedCommandText, problemsText, terminalText } from "./core/context";
 import { t } from "./core/i18n";
 import type { Selection, SourceFile } from "./core/models";
-import { MAX_CONTEXT_CHARS, MAX_FILES, findRoot, isTextFile, mayHoldSecrets, samePath, toFull, toRelative } from "./core/workspace";
+import { MAX_CONTEXT_CHARS, MAX_FILES, findRoot, gitDiff, isTextFile, mayHoldSecrets, samePath, toFull, toRelative } from "./core/workspace";
 import { readCurrent, readProject } from "./editorOps";
 import { Host, settings } from "./host";
 import { relatedFiles } from "./related";
@@ -30,14 +30,31 @@ export interface ReadContext {
   problems: Problem[];
 }
 
-/** One suggestion for an @mention: a file, or a symbol (its file is what is added). */
+/** One suggestion for an @mention: a file, a folder, a symbol (its file is what is added) or one of `Special`. */
 export interface Mention {
-  kind: "file" | "symbol";
+  kind: "file" | "folder" | "symbol" | "special";
   label: string;
   detail: string;
-  /** The file, absolute. */
-  full: string;
+  /** The file or folder, absolute. */
+  full?: string;
   line?: number;
+}
+
+/** What a message can bring by naming it: "@changes". It is read when the message is sent. */
+type Special = "changes" | "terminal" | "errors";
+
+/** Their names, in the panel's language and in English. */
+function specials(): Array<{ id: Special; label: string; detail: string }> {
+  return [
+    { id: "changes", label: t("changes"), detail: t("What you have not committed yet") },
+    { id: "terminal", label: t("terminal"), detail: t("The last command of the terminal and its output") },
+    { id: "errors", label: t("errors"), detail: t("The errors and warnings of the whole project") },
+  ];
+}
+
+function namedIn(text: string): Special[] {
+  const words = new Set([...text.matchAll(/(?:^|\s)@([\p{L}]+)(?![\p{L}\p{N}_./\\-])/gu)].map((m) => m[1].toLowerCase()));
+  return specials().filter(({ id, label }) => words.has(id) || words.has(label.toLowerCase())).map(({ id }) => id);
 }
 
 /** How much the next message would send, before related files. */
@@ -137,13 +154,13 @@ export class ContextFiles implements vscode.Disposable {
     }
     let added = 0;
     let status = "";
-    for (const uri of uris) {
+    for (const uri of await this.withFolders(uris)) {
       if (uri.scheme !== "file") {
         continue;
       }
       const full = uri.fsPath;
       if (!fs.existsSync(full) || fs.statSync(full).isDirectory()) {
-        continue; // folders, and what is not a file (a dropped link or text)
+        continue; // what is not a file (a dropped link or text)
       }
       const root = this.rootFor(full);
       const current = this.root;
@@ -173,6 +190,16 @@ export class ContextFiles implements vscode.Disposable {
       this.host.say(status);
     }
     this.host.notify();
+  }
+
+  /** With the files of the folders, instead of the folders. */
+  private async withFolders(uris: vscode.Uri[]): Promise<vscode.Uri[]> {
+    const isFolder = (uri: vscode.Uri) => uri.scheme === "file" && fs.statSync(uri.fsPath, { throwIfNoEntry: false })?.isDirectory();
+    if (!uris.some(isFolder)) {
+      return uris;
+    }
+    const all = await this.listWorkspace();
+    return uris.flatMap((uri) => (isFolder(uri) ? all.filter((f) => f.fsPath.toLowerCase().startsWith(uri.fsPath.replace(/[\\/]*$/, path.sep).toLowerCase()) && isTextFile(f.fsPath)) : [uri]));
   }
 
   /** The open tabs that are files. */
@@ -241,10 +268,28 @@ export class ContextFiles implements vscode.Disposable {
     this.host.notify();
   }
 
-  /** Files and symbols whose name matches what follows an @ in the message box (files first). */
+  /** The folders whose path has this text, the shortest first. */
+  private folders(files: vscode.Uri[], query: string, max: number): Mention[] {
+    const found = new Map<string, string>();
+    for (const uri of files) {
+      let relative = path.posix.dirname(vscode.workspace.asRelativePath(uri, false).replace(/\\/g, "/"));
+      let full = path.dirname(uri.fsPath);
+      while (relative !== "." && relative !== "/" && !path.isAbsolute(relative) && !found.has(relative)) {
+        found.set(relative, full);
+        relative = path.posix.dirname(relative);
+        full = path.dirname(full);
+      }
+    }
+    return [...found].filter(([relative]) => `${relative.toLowerCase()}/`.includes(query)).sort(([a], [b]) => a.length - b.length).slice(0, max)
+      .map(([relative, full]) => ({ kind: "folder", label: `${relative}/`, detail: t("folder"), full }));
+  }
+
+  /** What matches what follows an @ in the message box: changes, terminal and errors, files, folders and symbols. */
   async suggest(query: string, max = 8): Promise<Mention[]> {
     const q = query.toLowerCase();
     const files = await this.listWorkspace();
+    const first = specials().filter(({ id, label }) => id.startsWith(q) || label.toLowerCase().startsWith(q)).map<Mention>(({ label, detail }) => ({ kind: "special", label, detail }));
+    const folders = q ? this.folders(files, q, 3) : [];
     const rank = (name: string) => (name === q ? 0 : name.startsWith(q) ? 1 : name.includes(q) ? 2 : 3);
     const fileMatches = files
       .map((uri) => ({ uri, name: path.basename(uri.fsPath).toLowerCase() }))
@@ -252,8 +297,9 @@ export class ContextFiles implements vscode.Disposable {
       .sort((a, b) => rank(a.name) - rank(b.name) || a.name.length - b.name.length)
       .slice(0, max)
       .map<Mention>(({ uri }) => ({ kind: "file", label: path.basename(uri.fsPath), detail: path.dirname(vscode.workspace.asRelativePath(uri, false)).replace(/^\.$/, ""), full: uri.fsPath }));
-    if (q.length < 2 || fileMatches.length >= max) {
-      return fileMatches;
+    const found = [...first, ...fileMatches.slice(0, max - folders.length), ...folders];
+    if (q.length < 2 || found.length >= max) {
+      return found;
     }
     const symbols = await Promise.race([
       vscode.commands.executeCommand<vscode.SymbolInformation[]>("vscode.executeWorkspaceSymbolProvider", query).then((s) => s ?? [], () => []),
@@ -261,7 +307,7 @@ export class ContextFiles implements vscode.Disposable {
     ]);
     const symbolMatches = symbols
       .filter((s) => s.location.uri.scheme === "file" && !/[\\/](node_modules|\.git)[\\/]/.test(s.location.uri.fsPath))
-      .slice(0, max - fileMatches.length)
+      .slice(0, max - found.length)
       .map<Mention>((s) => ({
         kind: "symbol",
         label: s.name,
@@ -269,7 +315,7 @@ export class ContextFiles implements vscode.Disposable {
         full: s.location.uri.fsPath,
         line: s.location.range.start.line + 1,
       }));
-    return [...fileMatches, ...symbolMatches];
+    return [...found, ...symbolMatches];
   }
 
   /** The characters the next message would send (open documents as they are now; others by their size). */
@@ -352,17 +398,7 @@ export class ContextFiles implements vscode.Disposable {
       const endLine = end.character === 0 && end.line > start.line ? end.line : end.line + 1;
       selection = { path: active.relative, text: editor.document.getText(editor.selection), start_line: start.line + 1, end_line: endLine };
     }
-    const problems: Problem[] = [];
-    if (settings().sendProblems) {
-      for (const file of files) {
-        for (const d of vscode.languages.getDiagnostics(vscode.Uri.file(path.join(root, file.path)))) {
-          if (d.severity === vscode.DiagnosticSeverity.Error || d.severity === vscode.DiagnosticSeverity.Warning) {
-            const code = typeof d.code === "object" ? String(d.code.value) : d.code === undefined ? undefined : String(d.code);
-            problems.push({ path: file.path, line: d.range.start.line + 1, severity: d.severity === vscode.DiagnosticSeverity.Error ? "error" : "warning", message: d.message, source: d.source, code });
-          }
-        }
-      }
-    }
+    const problems = settings().sendProblems ? files.flatMap((f) => problemsOf(f.path, vscode.languages.getDiagnostics(vscode.Uri.file(path.join(root, f.path))))) : [];
     return { root, active: activeSent ? active!.relative : undefined, files, selection, problems };
   }
 
@@ -387,6 +423,28 @@ export class ContextFiles implements vscode.Disposable {
       this.terminalSentAt = failure.time;
     }
     return extras;
+  }
+
+  /** What the message brings by naming it: @changes, @terminal and @errors. */
+  async named(text: string, root: string, signal: AbortSignal): Promise<string[]> {
+    return Promise.all(namedIn(text).map(async (id) => {
+      switch (id) {
+        case "changes":
+          return gitDiff(root, Infinity, signal).then(changesText, (error: Error) => {
+            signal.throwIfAborted();
+            return `The changes not committed yet could not be read: ${error.message}`; // no commits, or not a repository
+          });
+        case "terminal":
+          return this.terminal.latest ? terminalText(this.terminal.latest) : "Nothing is known of the developer's terminal: no command has ended there since the editor was opened.";
+        case "errors":
+          return problemsText(projectProblems(root), "in the project") || "The IDE shows no errors or warnings.";
+      }
+    }));
+  }
+
+  /** The message brings something of its own, so it needs no file. */
+  namesSomething(text: string): boolean {
+    return namedIn(text).length > 0;
   }
 
   /** What the user message shows as attached. */
@@ -417,4 +475,24 @@ export class ContextFiles implements vscode.Disposable {
       related: this.includeRelated,
     };
   }
+}
+
+/** The errors and warnings of a file. */
+function problemsOf(relative: string, diagnostics: readonly vscode.Diagnostic[]): Problem[] {
+  return diagnostics.filter((d) => d.severity <= vscode.DiagnosticSeverity.Warning).map((d) => ({
+    path: relative, line: d.range.start.line + 1, severity: d.severity === vscode.DiagnosticSeverity.Error ? "error" : "warning", message: d.message, source: d.source,
+    code: typeof d.code === "object" ? String(d.code.value) : d.code === undefined ? undefined : String(d.code),
+  }));
+}
+
+/** Those of the whole project, the errors first. */
+function projectProblems(root: string): Problem[] {
+  const all = vscode.languages.getDiagnostics().flatMap(([uri, diagnostics]) => {
+    try {
+      return uri.scheme === "file" ? problemsOf(toRelative(root, uri.fsPath), diagnostics) : [];
+    } catch {
+      return []; // of another folder
+    }
+  });
+  return all.sort((a, b) => a.severity.localeCompare(b.severity));
 }

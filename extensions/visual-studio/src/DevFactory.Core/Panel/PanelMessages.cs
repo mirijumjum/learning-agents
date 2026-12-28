@@ -28,14 +28,19 @@ internal static class PanelMessages
         ["agentPlan"] = Do((c, m) => c.SetAgentPlan(On(m))),
 
         // The message box
-        ["mode"] = Do((c, m) => c.SetMode(Text(m, "mode"))),
+        ["setting"] = Do((c, m) => c.SetSetting(Text(m, "name"), m["value"])),
+        ["toggleCompletions"] = Do((c, _) => c.ToggleCompletions()),
+        ["mode"] = (c, m) => c.SetModeAsync(Text(m, "mode")),
         ["send"] = (c, m) => c.RunAsync(Text(m, "text")),
+        ["quick"] = (c, m) => c.RunAsync(Text(m, "text"), mode: Text(m, "mode")),
+        ["toAgent"] = (c, m) => c.ToAgentAsync(Text(m, "text")),
+        ["resend"] = (c, m) => c.ResendAsync(Id(m), Text(m, "text")),
         ["cancel"] = Do((c, _) => c.Tasks.Cancel()),
         ["pickFiles"] = (c, _) => c.Context.PickAsync(),
         ["addOpenFiles"] = Do((c, _) => c.Context.Add(c.Ide.OpenFiles())),
         ["removeFile"] = Do((c, m) => c.Context.Remove(Text(m, "path"))),
-        ["addMention"] = Do((c, m) => c.Context.Add([Text(m, "full")])),
-        ["dropFiles"] = Do((c, m) => c.Context.Add(DroppedPaths(m["uris"] as JArray))),
+        ["addMention"] = (c, m) => c.Context.AddAsync([Text(m, "full")]),
+        ["dropFiles"] = (c, m) => c.Context.AddAsync(DroppedPaths(m["uris"] as JArray).ToList()),
         ["commands"] = (c, _) => c.Pages.RefreshCommandsAsync(),
         ["includeActive"] = Switch((c, on) => c.Context.IncludeActive = on),
         ["includeRelated"] = Switch((c, on) => c.Context.IncludeRelated = on),
@@ -48,6 +53,7 @@ internal static class PanelMessages
         ["answer"] = Do((c, m) => c.Tasks.Answer(Id(m), Text(m, "value"), Text(m, "text"))),
         ["retry"] = (c, _) => c.RetryAsync(),
         ["resume"] = (c, _) => c.ResumeAsync(),
+        ["goBack"] = (c, m) => c.GoBackAsync(Id(m), m.Value<int?>("index") ?? -1, Text(m, "text")),
         ["doIt"] = (c, m) => c.DoItAsync(Id(m)),
         ["finding"] = (c, m) => c.OpenFindingAsync(Id(m), m.Value<int?>("index") ?? -1),
         ["fixFindings"] = (c, m) => c.FixFindingsAsync(Id(m), m.Value<int?>("index")),
@@ -78,9 +84,15 @@ internal static class PanelMessages
         ["reviewProposal"] = (c, _) => c.ReviewProposalAsync(),
         ["undoRound"] = (c, m) => c.Proposals.UndoRoundAsync(Id(m)),
 
+        // The tabs and the queue of the agent
+        ["tab"] = (c, m) => c.ShowTabAsync(Text(m, "tab")),
+        ["startQueue"] = (c, _) => c.Queue.StartAllAsync(),
+        ["unqueue"] = Do((c, m) => c.Unqueue(Id(m))),
+        ["cancelTask"] = Do((c, m) => c.Tasks.Cancel(Id(m))),
+
         // The conversations
         ["newConversation"] = (c, _) => c.NewConversationAsync(),
-        ["deleteConversation"] = (c, _) => c.DeleteConversationAsync(),
+        ["deleteConversation"] = (c, m) => c.DeleteConversationAsync(m["id"] is null ? null : Id(m)),
         ["clearHistory"] = (c, _) => c.ClearHistoryAsync(),
         ["conversations"] = (c, _) => c.PickConversationAsync(),
         ["openConversation"] = (c, m) => c.Conversations.OpenAsync(Id(m)),
@@ -105,6 +117,7 @@ internal static class PanelMessages
         ["page"] = (c, m) => c.Pages.ShowAsync(Text(m, "page")),
         ["deleteTeam"] = (c, m) => c.Pages.DeleteAsync(Text(m, "kind"), Text(m, "name")),
         ["usage"] = (c, m) => c.Pages.SetUsageAsync(Text(m, "from"), Text(m, "to"), On(m, "everybody")),
+        ["setLimit"] = (c, m) => c.Pages.SetLimitAsync(Text(m, "user"), m.Value<long?>("tokens")),
         ["saveUsage"] = (c, _) => c.Pages.SaveUsageAsync(),
     };
 

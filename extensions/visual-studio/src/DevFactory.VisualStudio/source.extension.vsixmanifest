@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <PackageManifest Version="2.0.0" xmlns="http://schemas.microsoft.com/developer/vsx-schema/2011" xmlns:d="http://schemas.microsoft.com/developer/vsx-schema-design/2011">
   <Metadata>
-    <Identity Id="DevFactory.VisualStudio.4f7c1f0e-5d0a-4a7b-9a51-0d2b8f6c9e21" Version="3.1.0" Language="en-US" Publisher="DevFactory" />
+    <Identity Id="DevFactory.VisualStudio.4f7c1f0e-5d0a-4a7b-9a51-0d2b8f6c9e21" Version="3.2.0" Language="en-US" Publisher="DevFactory" />
     <DisplayName>Patogramer</DisplayName>
     <Description xml:space="preserve">Patogramer in Visual Studio: ask, propose changes, let the agent do a task, review and full tasks, with your company's DevFactory server and its models: your own on vLLM, or Palantir's. Includes a demo mode that needs no server.</Description>
     <Icon>media\icon.png</Icon>

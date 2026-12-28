@@ -10,7 +10,7 @@ using Task = System.Threading.Tasks.Task;
 namespace DevFactory.VisualStudio;
 
 [PackageRegistration(UseManagedResourcesOnly = true, AllowsBackgroundLoading = true)]
-[InstalledProductRegistration("#110", "#112", "3.1.0")]
+[InstalledProductRegistration("#110", "#112", "3.2.0")]
 [ProvideMenuResource("Menus.ctmenu", 1)]
 [ProvideToolWindow(typeof(PanelWindow), Style = VsDockStyle.Tabbed, Window = ToolWindowGuids.SolutionExplorer)]
 [ProvideOptionPage(typeof(OptionsPage), "Patogramer", "General", 0, 0, true)]
@@ -108,7 +108,7 @@ public sealed class DevFactoryPackage : AsyncPackage, IVsUpdateSolutionEvents
         await JoinableTaskFactory.SwitchToMainThreadAsync();
         if (mode is not null)
         {
-            Controller.SetMode(mode);
+            await Controller.SetModeAsync(mode);
         }
         var window = (PanelWindow)await ShowToolWindowAsync(typeof(PanelWindow), 0, true, DisposalToken);
         if (text is not null)
@@ -153,14 +153,18 @@ public sealed class DevFactoryPackage : AsyncPackage, IVsUpdateSolutionEvents
     int IVsUpdateSolutionEvents.UpdateSolution_Done(int succeeded, int modified, int cancelled)
     {
         ThreadHelper.ThrowIfNotOnUIThread();
-        if (succeeded != 0 && cancelled == 0)
+        if (cancelled != 0)
         {
-            Controller.Context.BuildPassed();
+            return VSConstants.S_OK;
         }
-        else if (cancelled == 0)
+        var build = new FailedCommand(T("Build"), succeeded != 0 ? 0 : 1, Check.Tail(Ide.BuildOutput().Trim()), DateTime.UtcNow);
+        if (build.ExitCode == 0)
         {
-            var output = Ide.BuildOutput();
-            Controller.Context.BuildFailed(new FailedCommand(T("Build"), 1, Check.Tail(output.Trim()), DateTime.UtcNow));
+            Controller.Context.BuildPassed(build);
+        }
+        else
+        {
+            Controller.Context.BuildFailed(build);
         }
         return VSConstants.S_OK;
     }

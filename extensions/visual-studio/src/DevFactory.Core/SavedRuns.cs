@@ -13,9 +13,12 @@ namespace DevFactory.Core;
 /// <param name="Active">The file the developer had open.</param>
 /// <param name="Changes">What it had changed in its copy.</param>
 /// <param name="Approved">The developer has said yes to the plan.</param>
+/// <param name="Reviewed">It has reviewed its own changes.</param>
+/// <param name="Back">The moments it can go back to.</param>
 public sealed record SavedRun(
     string Root, string Task, string Question, IReadOnlyList<string> Files, Selection? Selection, string? Guide, string? Active,
-    IReadOnlyList<ToolStep> Steps, IReadOnlyList<WorkChange> Changes, IReadOnlyList<PlanStep> Plan, bool Approved);
+    IReadOnlyList<ToolStep> Steps, IReadOnlyList<WorkChange> Changes, IReadOnlyList<PlanStep> Plan, bool Approved,
+    bool Reviewed = false, Checkpoints? Back = null);
 
 /// <summary>One file per item, in a folder of the extension's own data. The old ones are deleted.</summary>
 public sealed class FileStore<T> where T : class

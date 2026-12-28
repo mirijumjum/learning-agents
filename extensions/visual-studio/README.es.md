@@ -12,7 +12,9 @@ mismo panel, los mismos modos y los cambios dentro del archivo, en colores. En e
 - **Que conozca tu proyecto**: busca en él por su cuenta, o lee el repositorio entero y escribe una guía.
 - **Genera tests, corrige errores, refactoriza y documenta**, desde el panel, el clic derecho o la bombilla.
 - **Revisa** tus cambios sin confirmar, y escribe mensajes de commit y descripciones de pull request.
-- **Sigue en otro chat** mientras el agente trabaja: te enseña antes su plan, y continúa donde se quedó si se para.
+- **Déjale varias tareas** en la pestaña Agente: las hace en orden mientras tú sigues. Enseña antes su plan, se revisa a sí
+  mismo, continúa donde se quedó y puede volver a un paso anterior.
+- **Código sugerido** en gris mientras escribes, si lo enciendes.
 - **Comparte con el equipo** normas y comandos (`/nuevo-endpoint`), y mira cuántos tokens gastas.
 - **Pruébala sin servidor** en modo demo: pulsa **Probar el modo demo** en el panel.
 
@@ -40,7 +42,7 @@ carga de trabajo. Para depurar con F5, instala la carga **Desarrollo de extensio
 | `src/DevFactory.Core/Panel` | El panel y sus acciones; habla con Visual Studio solo a través de `IIde` |
 | `src/DevFactory.Core/l10n` | Los textos propios en español; el resto son los de `extensions/vscode/l10n`. Un test comprueba que no falte ninguno |
 | `src/DevFactory.VisualStudio/Shell` | Ventana, menús, opciones, diálogos y la implementación de `IIde` |
-| `src/DevFactory.VisualStudio/Editor` | Los cambios dentro del archivo, la bombilla y Alt+I |
+| `src/DevFactory.VisualStudio/Editor` | Los cambios dentro del archivo, la bombilla, Alt+I y el código sugerido al escribir |
 | `tests/DevFactory.Core.Tests` | Tests del núcleo y del panel, con un Visual Studio simulado |
 
 La página del panel (`panel.js` y `panel.css`) es la de `extensions/vscode/media`: un cambio allí llega a las dos

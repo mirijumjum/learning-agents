@@ -48,6 +48,11 @@ internal static class Commands
         Add(0x102, () => T("Ask about this code"), Open("ask"));
         Add(0x103, () => T("Explain this code"), Open("ask", true, () => T("Explain what this code does, step by step, and point out possible problems.")));
         Add(0x10E, () => T("Give the agent a task"), Open("agent"));
+        Add(0x10F, () => T("Give the agent what the chat has talked about"), async () =>
+        {
+            await package.ShowPanelAsync();
+            await controller.ToAgentAsync("");
+        });
         Add(0x104, () => T("Propose a change"), Open("edit"));
         Add(0x105, () => T("Generate tests"), Open("tests", true));
         Add(0x106, () => T("Fix a bug"), Open("fix"));
@@ -94,11 +99,12 @@ internal static class Commands
         Add(0x125, () => T("Forget what the agent may do in this project"), Do(controller.ForgetPermissions));
         Add(0x126, () => T("Rules and commands of the team"), () => Then(() => controller.Pages.ShowAsync("team")));
         Add(0x127, () => T("Token usage"), () => Then(() => controller.Pages.ShowAsync("usage")));
+        Add(0x128, () => T("Suggest code while typing: on or off"), Do(controller.ToggleCompletions));
         Add(0x130, () => T("New conversation"), () => Then(controller.NewConversationAsync));
         Add(0x131, () => T("Conversations…"), controller.PickConversationAsync);
         Add(0x132, () => T("Search the conversations…"), controller.SearchHistoryAsync);
         Add(0x133, () => T("Export the conversation to Markdown"), controller.ExportConversationAsync);
-        Add(0x134, () => T("Delete this chat"), controller.DeleteConversationAsync);
+        Add(0x134, () => T("Delete this chat"), () => controller.DeleteConversationAsync());
         Add(0x135, () => T("Delete every conversation"), controller.ClearHistoryAsync);
         Add(0x140, () => T("Connect to the server"), () => Then(() => controller.Connection.ConnectAsync()));
         Add(0x141, () => T("Turn demo mode on or off"), Do(controller.ToggleDemo));

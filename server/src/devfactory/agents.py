@@ -33,6 +33,7 @@ ASSIST_ROLES = {
     # The project guide: many readings of plain notes, then one page that has to make sense of them all.
     "assist_guide_area": "fast",
     "assist_guide_overview": "strong",
+    "assist_complete": "fast",  # while the developer types: it has to be quick
 }
 TIERS = {**ROLES, **ASSIST_ROLES}
 
@@ -99,18 +100,23 @@ class Team:
         return text
 
 
-def agent_options(settings: Settings) -> dict[str, object]:
-    options: dict[str, object] = {"max_tokens": settings.max_output_tokens}
+def agent_options(settings: Settings, max_tokens: int | None = None) -> dict[str, object]:
+    options: dict[str, object] = {"max_tokens": min(max_tokens or settings.max_output_tokens, settings.max_output_tokens)}
     if settings.reasoning_effort:
         options["reasoning_effort"] = settings.reasoning_effort
     return options
 
 
 def make_agent(
-    settings: Settings, client_factory: ClientFactory, role: str, tools: Sequence[FunctionTool] = (), last: bool = False
+    settings: Settings,
+    client_factory: ClientFactory,
+    role: str,
+    tools: Sequence[FunctionTool] = (),
+    last: bool = False,
+    max_tokens: int | None = None,
 ) -> Agent:
     """The agent of a role. With `tools` it may ask the IDE for them, unless it is its `last` chance to answer."""
-    instructions, options = load_instructions(role), agent_options(settings)
+    instructions, options = load_instructions(role), agent_options(settings, max_tokens)
     if tools:
         if role != "assist_agent":  # its own instructions already say how to use them
             instructions += "\n" + load_instructions("assist_tools")

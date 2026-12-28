@@ -28,6 +28,13 @@ public sealed class Agent(Controller host, string folder)
         "(This task stopped half way and the developer now wants you to go on with it. The steps below are what you had done. They may have changed files " +
         "since, or kept only part of your changes: read a file again before changing it.)";
 
+    /// <summary>Tells the model that some of what it did is gone.</summary>
+    private const string GoesBack =
+        "(The developer has gone back to this moment of your work: what you did after the steps below no longer exists. From here they want something else: {0})";
+
+    /// <summary>A longer diff is not reviewed.</summary>
+    private const int MaxReviewChars = 300_000;
+
     private const int MaxHelpers = 4;
     private const int HelpersAtOnce = 2;
     private const int MaxActivity = 200;
@@ -38,17 +45,40 @@ public sealed class Agent(Controller host, string folder)
     /// <summary>What each run was doing, to go on if it stops.</summary>
     private FileStore<SavedRun> runs = new(folder, KeepRuns, RunLife);
 
+    /// <summary>Those that finished, to go back to one of their steps.</summary>
+    private FileStore<SavedRun> finished = new(FinishedIn(folder), KeepRuns, RunLife);
+
+    private static string FinishedIn(string folder) => Path.Combine(folder, "finished");
+
+    /// <summary>A task has its copy of the project: the developer's files are free again.</summary>
+    public event Action<string>? Copied;
+
     private IIde Ide => host.Ide;
 
     /// <summary>Another solution: its own runs.</summary>
-    public void Use(string otherFolder) => runs = new(otherFolder, KeepRuns, RunLife);
+    public void Use(string otherFolder)
+    {
+        runs = new(otherFolder, KeepRuns, RunLife);
+        finished = new(FinishedIn(otherFolder), KeepRuns, RunLife);
+    }
 
     /// <summary>What a message of the agent was doing when it stopped, if it can go on.</summary>
     public SavedRun? Stopped(string entryId) => runs.Load(entryId);
 
     public bool CanResume(string entryId) => runs.Has(entryId);
 
-    public void ForgetRuns() => runs.Clear();
+    /// <summary>Whether a message of the agent can go back to one of its steps.</summary>
+    public bool CanGoBack(string entryId) => runs.Has(entryId) || finished.Has(entryId);
+
+    /// <summary>The task of a message as it was at one of its steps.</summary>
+    public SavedRun? At(string entryId, int index) =>
+        (runs.Has(entryId) ? runs : finished).Load(entryId) is { } run ? Checkpoints.RunAt(run, index) : null;
+
+    public void ForgetRuns()
+    {
+        runs.Clear();
+        finished.Clear();
+    }
 
     private static string AllowedKey(string root) => $"agentAllowed|{Workspace.HexHash(root.ToLowerInvariant()).Substring(0, 16)}";
 
@@ -65,11 +95,13 @@ public sealed class Agent(Controller host, string folder)
     }
 
     /// <summary>
-    /// Goes on with a task that stopped. <paramref name="undecided"/> are its changes still to be decided in the chat;
-    /// null if the chat no longer has them (Visual Studio was closed), and then those it had saved are used.
+    /// Goes on with a task that stopped, or from one of its steps if <paramref name="instead"/> says what to do now.
+    /// <paramref name="undecided"/> are its changes still to be decided in the chat; null if the chat no longer has them
+    /// (Visual Studio was closed), and then those it had saved are used.
     /// </summary>
+    /// <param name="from">The message where it stopped, if it goes on from there.</param>
     public async Task<AgentResult> ResumeAsync(
-        IDevFactoryApi client, ServerInfo info, ChatTask task, SavedRun saved, string from, IReadOnlyList<WantedFile>? undecided)
+        IDevFactoryApi client, ServerInfo info, ChatTask task, SavedRun saved, string? from, IReadOnlyList<WantedFile>? undecided, string? instead = null)
     {
         var files = new List<SourceFile>();
         foreach (var name in saved.Files)
@@ -88,19 +120,25 @@ public sealed class Agent(Controller host, string folder)
                 proposed.Add(new WantedFile(change.Path, (await MergeWithAsync(current, change)).Content));
             }
         }
-        var run = saved.Question.EndsWith(GoesOn, StringComparison.Ordinal) ? saved : saved with { Question = $"{saved.Question}\n\n{GoesOn}" };
+        var note = instead is null ? GoesOn : string.Format(GoesBack, instead);
+        var run = saved with { Question = $"{saved.Question.Replace(GoesOn, "").TrimEnd()}\n\n{note}" };
         var store = runs;
         var result = await RunAsync(client, info, task, new AgentStart(run, files, proposed));
-        store.Remove(from);
+        if (from is not null)
+        {
+            store.Remove(from);
+        }
         return result;
     }
 
     private async Task<AgentResult> RunAsync(IDevFactoryApi client, ServerInfo info, ChatTask task, AgentStart start)
     {
-        var state = start.Run;
+        var back = start.Run.Back ?? new Checkpoints();
+        var state = start.Run with { Back = back };
         var root = state.Root;
         var ct = task.Ct;
         var store = runs;
+        var ended = finished;
         var settings = host.Settings;
         var autonomy = settings.AgentPermissions;
         var configured = settings.McpServerList();
@@ -117,6 +155,7 @@ public sealed class Agent(Controller host, string folder)
             entry.Text = text;
             entry.Streaming = null;
             entry.Live = null;
+            entry.Points = back.Points.Select(p => p.Label).ToList();
             task.History.Persist();
         }
         var tokens = 0;
@@ -139,9 +178,11 @@ public sealed class Agent(Controller host, string folder)
         }
         WorkCopy? copy = null;
         IReadOnlyList<McpServer> servers = [];
+        var reviewed = "";
         try
         {
             copy = await WorkCopy.CreateAsync(root, ProjectTools.Unsaved(host.Previews, root), start.Proposed, ct);
+            Copied?.Invoke(task.Thread);
             var check = settings.CheckCommand.Length > 0 ? settings.CheckCommand : Check.Detect(copy.Folder, InCopy(copy, root));
             servers = await ConnectAsync(configured, info.McpAllowed ?? ["*"], Did, ct);
             var external = McpServer.NameAll(servers);
@@ -188,9 +229,32 @@ public sealed class Agent(Controller host, string folder)
                 if (tools.Touched || (start.Proposed.Count > 0 && state.Changes.Count == 0))
                 {
                     tools.Touched = false;
-                    state = state with { Changes = (await copy!.ChangesAsync()).Changes };
+                    var changes = (await copy!.ChangesAsync()).Changes;
+                    if (back.Points.Count == 0 && changes.Count > 0)
+                    {
+                        back.Add(T("Before changing anything"), steps.Count - 1, start.Run.Plan.Count > 0 ? start.Run.Plan : state.Plan, state.Changes);
+                    }
+                    state = state with { Changes = changes };
+                    back.Add(activity.LastOrDefault() ?? "", steps.Count, state.Plan, changes);
                 }
                 store.Save(entry.Id, state);
+            }
+            async Task<(ToolCall, string)?> ReviewAsync()
+            {
+                if (!settings.AgentReview || state.Reviewed)
+                {
+                    return null;
+                }
+                var findings = await ReviewOwnAsync(client, copy!, state.Task, project, Did, Spent, ct);
+                state = state with { Reviewed = true };
+                if (findings is null)
+                {
+                    return null;
+                }
+                reviewed = findings.Count > 0
+                    ? T("It reviewed its own changes, and went over {0} thing(s) that it found.", findings.Count)
+                    : T("It reviewed its own changes and found nothing wrong.");
+                return findings.Count > 0 ? (new ToolCall($"review-{activity.Count}", "review_changes", []), ContextText.SelfReview(findings)) : null;
             }
             var done = await AgentLoop.RunAsync(new AgentWork(
                 use =>
@@ -215,12 +279,16 @@ public sealed class Agent(Controller host, string folder)
                     // It passes, or the developer does not want it to run: nothing to go on from.
                     return tools.Checked?.ExitCode == 0 || tools.CheckRefused ? null : (call, found.Text);
                 },
-                own, info.ToolChars ?? DefaultToolChars, settings.AgentMaxRounds, settings.AgentMaxTokens, Spent, state.Steps, KeepAsync), ct);
+                own, info.ToolChars ?? DefaultToolChars, settings.AgentMaxRounds, settings.AgentMaxTokens, Spent, state.Steps, KeepAsync, ReviewAsync), ct);
             var sound = done.Stopped is null && (check is null || (tools.Checked?.ExitCode == 0 && !await tools.NeedsCheckAsync()));
-            var result = await CollectAsync(root, copy, CheckText(check, tools), sound, tokens, null);
+            var result = await CollectAsync(root, copy, $"{CheckText(check, tools)} {reviewed}".TrimEnd(), sound, tokens, null);
             if (done.Stopped is null)
             {
                 store.Remove(entry.Id); // finished: nothing to go on with
+                if (back.Points.Count > 0)
+                {
+                    ended.Save(entry.Id, state);
+                }
             }
             End(EndText(done));
             return result;
@@ -260,6 +328,34 @@ public sealed class Agent(Controller host, string folder)
             }
             copy?.Dispose();
             task.Say(host.IsDemo ? "" : T("{0} tokens.", tokens));
+        }
+    }
+
+    /// <summary>Another model reads what the agent changed. Null: there is nothing to review, or it could not be.</summary>
+    private static async Task<IReadOnlyList<Finding>?> ReviewOwnAsync(
+        IDevFactoryApi client, WorkCopy copy, string request, string project, Action<string> did, Action<int> spent, CancellationToken ct)
+    {
+        var diff = string.Concat((await copy.ChangesAsync()).Changes.Select(c => LineDiff.Unified(c.Path, c.Before, c.After)));
+        if (diff.Length == 0)
+        {
+            return null;
+        }
+        did(T("Reviewing its own changes"));
+        try
+        {
+            if (diff.Length > MaxReviewChars)
+            {
+                throw new InvalidOperationException(T("there are too many"));
+            }
+            var what = request.Length > 10_000 ? request.Substring(0, 10_000) : request;
+            var review = await client.ReviewAsync(new ReviewRequest(diff, what, []) { Project = project, Activity = "helper" }, ct);
+            spent(review.Tokens);
+            return review.Findings.Where(f => f.Severity != "info").ToList();
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            did(T("It could not review its changes: {0}", ex.Message));
+            return null;
         }
     }
 

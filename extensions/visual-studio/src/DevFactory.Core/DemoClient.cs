@@ -31,6 +31,9 @@ public sealed class DemoClient(int delayMs = 600, int stepMs = 1500) : IDevFacto
 
     private readonly Dictionary<string, DemoJob> jobs = [];
 
+    /// <summary>The tokens a month of each person; "" is everybody's.</summary>
+    private readonly Dictionary<string, long> limits = new(StringComparer.OrdinalIgnoreCase) { [""] = 2_000_000, ["ana@example.com"] = 5_000_000 };
+
     /// <summary>Rules and commands: they last until Visual Studio closes.</summary>
     private readonly List<TeamItem> items =
     [
@@ -45,7 +48,7 @@ public sealed class DemoClient(int delayMs = 600, int stepMs = 1500) : IDevFacto
 
     public Task<ServerInfo> InfoAsync(CancellationToken ct) =>
         Task.FromResult(new ServerInfo(
-            "DevFactory", "demo", "demo", "demo", true, Kinds.All, Features: ["ask_stream", "project_guide", "tools", "agent", "agent_plan", "usage", "team"], McpAllowed: ["*"]));
+            "DevFactory", "demo", "demo", "demo", true, Kinds.All, Features: ["ask_stream", "project_guide", "tools", "agent", "agent_plan", "usage", "limits", "team", "complete"], McpAllowed: ["*"]));
 
     public Task<WhoAmI> WhoAmIAsync(CancellationToken ct) => Task.FromResult(new WhoAmI(T("demo"), "demo", "demo", null, Manager: true));
 
@@ -161,6 +164,31 @@ public sealed class DemoClient(int delayMs = 600, int stepMs = 1500) : IDevFacto
             where is { } at ? [new Finding(at.Path, at.Line, "info", T("Example finding: click it to go to this line."))] : [], 0);
     }
 
+    /// <summary>A comment that says where it comes from, at the end of the line.</summary>
+    public async Task<Completion> CompleteAsync(CompleteRequest request, CancellationToken ct)
+    {
+        await Task.Delay(delayMs / 4, ct);
+        if (request.Before.Trim().Length == 0 || CommentSyntax(request.Path) is not { } syntax)
+        {
+            return new Completion("", 0);
+        }
+        var space = char.IsWhiteSpace(request.Before[request.Before.Length - 1]) ? "" : " ";
+        return new Completion($"{space}{syntax.Start} {Marker}{(syntax.End.Length > 0 ? $" {syntax.End}" : "")}", 0);
+    }
+
+    public Task SetLimitAsync(string? user, long? tokens, CancellationToken ct)
+    {
+        if (tokens is { } most)
+        {
+            limits[user ?? ""] = most;
+        }
+        else
+        {
+            limits.Remove(user ?? "");
+        }
+        return Task.CompletedTask;
+    }
+
     /// <summary>Invented people and numbers, to see what the page looks like.</summary>
     public Task<UsageReport> UsageAsync(string from, string to, bool everybody, CancellationToken ct)
     {
@@ -184,13 +212,16 @@ public sealed class DemoClient(int delayMs = 600, int stepMs = 1500) : IDevFacto
         if (!everybody)
         {
             var own = users[0];
-            return Task.FromResult(new UsageReport(from, to, own.Messages, own.Tokens, own.Kinds, own.Days));
+            var most = limits.TryGetValue(own.User, out var mine) || limits.TryGetValue("", out mine) ? mine : 0;
+            return Task.FromResult(new UsageReport(from, to, own.Messages, own.Tokens, own.Kinds, own.Days, Allowance: most > 0 ? new Allowance(most, own.Tokens) : null));
         }
         return Task.FromResult(new UsageReport(
             from, to, users.Sum(u => u.Messages), users.Sum(u => u.Tokens),
             users.SelectMany(u => u.Kinds).GroupBy(k => k.Kind).Select(g => new KindUsage(g.Key, g.Sum(k => k.Messages), g.Sum(k => k.Tokens))).OrderByDescending(k => k.Tokens).ToList(),
             days.Select((day, i) => new DayUsage(day, users.Sum(u => u.Days[i].Tokens))).ToList(),
-            users));
+            users,
+            Limit: limits.TryGetValue("", out var everybodys) ? everybodys : null,
+            Limits: limits.Where(l => l.Key.Length > 0).Select(l => new PersonLimit(l.Key, l.Value, users.FirstOrDefault(u => string.Equals(u.User, l.Key, StringComparison.OrdinalIgnoreCase))?.Tokens ?? 0)).ToList()));
     }
 
     public Task<TeamItems> TeamAsync(CancellationToken ct) => Task.FromResult(new TeamItems(items.ToList()));

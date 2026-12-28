@@ -112,6 +112,13 @@ export class Connection {
     }
   }
 
+  /** Counts what was used, for the limit of the month. */
+  spent(tokens: number): void {
+    if (this.who?.allowance) {
+      this.who.allowance.used += tokens;
+    }
+  }
+
   async ensureConnected(): Promise<DevFactoryApi> {
     if (!this.client && !(await this.connect())) {
       throw new Error(this.error || t("There is no connection to the server."));
@@ -201,6 +208,7 @@ export class Connection {
       signIn: Boolean(this.session),
       user: this.who?.user ?? "",
       manager: Boolean(this.who?.manager),
+      allowance: this.who?.allowance ?? null,
       enabled: this.info?.enabled ?? true,
     };
   }

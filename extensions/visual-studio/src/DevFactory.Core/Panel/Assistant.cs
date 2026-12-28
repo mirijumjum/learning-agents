@@ -8,9 +8,22 @@ public sealed record Question(string Text, string Full, ReadContext Context, str
 /// What is asked of the models: a question, a change, a task for the agent or a review. Each one runs as a task of a
 /// chat and leaves there an answer, a proposal or a list of findings.
 /// </summary>
-public sealed class Assistant(Controller host, Agent agent)
+public sealed class Assistant
 {
     private const int DefaultToolChars = 60_000;
+    private readonly Controller host;
+    private readonly Agent agent;
+
+    public Assistant(Controller host, Agent agent)
+    {
+        this.host = host;
+        this.agent = agent;
+        agent.Copied += thread => _ = GiveBackAsync(thread);
+    }
+
+    /// <summary>The files go back to showing what is proposed in the open chat, when a task of another one took it out.</summary>
+    private Task GiveBackAsync(string thread) =>
+        host.History.Current.Id is var open && open != thread ? Proposals.ShowAgainAsync(open) : Task.CompletedTask;
 
     private LiveProposals Proposals => host.Proposals;
 
@@ -133,6 +146,10 @@ public sealed class Assistant(Controller host, Agent agent)
     public Task ResumeAsync(IDevFactoryApi client, ChatTask task, SavedRun saved, string from) => WorkAsync(
         task, saved.Root, saved.Active, saved.Task, true, (info, proposed) => agent.ResumeAsync(client, info, task, saved, from, proposed));
 
+    /// <summary>Goes back to one of the steps of a task (<paramref name="saved"/> is how it was then), to do something else.</summary>
+    public Task GoBackAsync(IDevFactoryApi client, ChatTask task, SavedRun saved, string instead) => WorkAsync(
+        task, saved.Root, saved.Active, saved.Task, true, (info, _) => agent.ResumeAsync(client, info, task, saved, null, null, instead));
+
     /// <param name="run">Is given the changes of this chat still to be decided, or null if the chat has no proposal.</param>
     private async Task WorkAsync(
         ChatTask task, string root, string? active, string text, bool resumes, Func<ServerInfo, IReadOnlyList<WantedFile>?, Task<AgentResult>> run)
@@ -152,6 +169,7 @@ public sealed class Assistant(Controller host, Agent agent)
         catch
         {
             await Proposals.ShowAgainAsync(task.Thread);
+            await GiveBackAsync(task.Thread);
             throw;
         }
         if (result.Failure is { } failure)

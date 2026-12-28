@@ -1,7 +1,7 @@
 import { withoutContext } from "./context";
 import { t } from "./i18n";
 import {
-  AgentRequest, AskRequest, AskResponse, GuidePart, GuideRequest, Job, JobRequest, JobSummary, KINDS, Proposal, ProposeRequest, Review, ReviewRequest, ServerInfo, TeamItem, ToolStep, UsageReport, WhoAmI,
+  AgentRequest, AskRequest, AskResponse, CompleteRequest, Completion, GuidePart, GuideRequest, Job, JobRequest, JobSummary, KINDS, Proposal, ProposeRequest, Review, ReviewRequest, ServerInfo, TeamItem, ToolStep, UsageReport, WhoAmI,
 } from "./models";
 import { CancelledError, DevFactoryApi } from "./serverClient";
 import { COMMITS_FILE, COMMIT_PROMPT, DIFF_FILE, PR_PROMPT, demoCommitMessage, demoPrDescription } from "./gitText";
@@ -175,6 +175,8 @@ export class DemoClient implements DevFactoryApi {
   private nextJob = 1;
   /** Rules and commands: they last until VS Code closes. */
   private items: TeamItem[] | undefined;
+  /** The tokens a month of each person; "" is everybody's. */
+  private readonly limits = new Map<string, number>([["", 2_000_000], ["ana@example.com", 5_000_000]]);
 
   constructor(
     private readonly delayMs = 600,
@@ -182,7 +184,7 @@ export class DemoClient implements DevFactoryApi {
   ) {}
 
   async info(): Promise<ServerInfo> {
-    return { name: "DevFactory", version: "demo", mode: "demo", auth: "demo", enabled: true, kinds: [...KINDS], languages: ["en"], features: ["ask_stream", "project_guide", "tools", "agent", "agent_plan", "usage", "team"], mcp_allowed: ["*"] };
+    return { name: "DevFactory", version: "demo", mode: "demo", auth: "demo", enabled: true, kinds: [...KINDS], languages: ["en"], features: ["ask_stream", "project_guide", "tools", "agent", "agent_plan", "usage", "limits", "team", "complete"], mcp_allowed: ["*"] };
   }
 
   async whoami(): Promise<WhoAmI> {
@@ -291,6 +293,21 @@ export class DemoClient implements DevFactoryApi {
     return { text: `${t("**Demo mode**: no model read these files. The real notes explain what each one does and how they work together.")}\n\n## Files\n\n${files}`, tokens: 0 };
   }
 
+  /** A comment that says where it comes from, at the end of the line. */
+  async complete({ path, before }: CompleteRequest, signal?: AbortSignal): Promise<Completion> {
+    await pause(this.delayMs / 4, signal);
+    const comment = commentSyntax(path);
+    return { text: comment && before.trim() ? `${/\s$/.test(before) ? "" : " "}${comment.start} ${DEMO_MARKER}${comment.end ? ` ${comment.end}` : ""}` : "", tokens: 0 };
+  }
+
+  async setLimit(user: string | undefined, tokens: number | null): Promise<void> {
+    if (tokens === null) {
+      this.limits.delete(user ?? "");
+    } else {
+      this.limits.set(user ?? "", tokens);
+    }
+  }
+
   /** Invented people and numbers, to see what the page looks like. */
   async usage(from: string, to: string, everybody: boolean): Promise<UsageReport> {
     const days: string[] = [];
@@ -306,7 +323,7 @@ export class DemoClient implements DevFactoryApi {
     });
     if (!everybody) {
       const { messages, tokens, kinds, days: each } = users[0];
-      return { from, to, messages, tokens, kinds, days: each };
+      return { from, to, messages, tokens, kinds, days: each, allowance: { tokens: this.limits.get("ana@example.com") ?? 2_000_000, used: tokens } };
     }
     const kinds = new Map<string, { kind: string; messages: number; tokens: number }>();
     for (const k of users.flatMap((u) => u.kinds)) {
@@ -314,7 +331,10 @@ export class DemoClient implements DevFactoryApi {
       kinds.set(k.kind, { kind: k.kind, messages: sum.messages + k.messages, tokens: sum.tokens + k.tokens });
     }
     return {
-      from, to, users, kinds: [...kinds.values()].sort((a, b) => b.tokens - a.tokens),
+      from, to, users,
+      limit: this.limits.get("") ?? null,
+      limits: [...this.limits].filter(([user]) => user).map(([user, tokens]) => ({ user, tokens, used: users.find((u) => u.user === user)?.tokens ?? 0 })),
+      kinds: [...kinds.values()].sort((a, b) => b.tokens - a.tokens),
       messages: users.reduce((sum, u) => sum + u.messages, 0), tokens: users.reduce((sum, u) => sum + u.tokens, 0),
       days: days.map((day, i) => ({ day, tokens: users.reduce((sum, u) => sum + u.days[i].tokens, 0) })),
     };

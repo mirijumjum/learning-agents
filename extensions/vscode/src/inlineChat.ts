@@ -90,6 +90,7 @@ export class InlineChat implements vscode.Disposable {
     if (!text) {
       return;
     }
+    await this.controller.setMode(mode); // in the chat, if the Agent tab was open
     if (this.controller.isBusy) {
       void vscode.window.showInformationMessage(t("Patogramer is already working in this chat: wait, press Cancel or open a new one."));
       return;
