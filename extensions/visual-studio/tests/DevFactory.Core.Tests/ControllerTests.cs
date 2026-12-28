@@ -1026,6 +1026,94 @@ public sealed class ControllerTests : IDisposable
     }
 
     [Fact]
+    public async Task Tells_the_model_about_the_project_and_suggests_the_next_edit()
+    {
+        server.Features = ["ask_stream", "complete", "next_edit"];
+        settings.Completions = true;
+        await Send(new { type = "connect" });
+        Panel.Completions.Pause = TimeSpan.Zero;
+        ide.OpenFile(temp.Write("src/Shop.cs", "class Shop { Calc calc; int Total(int amount) => calc.Add(amount, 1); }\n"));
+        ide.OpenFile(calc, 2);
+        Panel.Notify();
+        Assert.Null(await Panel.NextEdits.AskAsync(calc, Calc, 2, default)); // nothing was changed
+
+        var changed = Calc.Replace("int Add(", "int Sum(");
+        ide.Type(calc, changed);
+        var place = await Panel.NextEdits.AskAsync(calc, changed, 2, default);
+        Assert.Equal((3, "    int Older() => 0;"), (place!.Line, place.New.Single()));
+        Assert.Equal([new RecentEdit("src/Calc.cs", "    int Add(int a, int b) => a - b;", "    int Sum(int a, int b) => a - b;")], server.NextAsked.Single().Edits);
+        Assert.Null(await Panel.NextEdits.AskAsync(calc, changed, 2, default)); // the same question
+        Panel.NextEdits.Dismiss(place);
+        ide.Type(calc, changed + "\n");
+        Assert.Null(await Panel.NextEdits.AskAsync(calc, changed + "\n", 2, default)); // they said no
+        Assert.Equal(2, server.NextAsked.Count);
+
+        const string Writing = "class Calc { Shop shop; int All() => shop.Total(";
+        Assert.Equal(" = 1;", await Panel.Completions.SuggestAsync(calc, Writing, Writing.Length, false, default));
+        Panel.Completions.Accepted();
+        Assert.Equal("src/Shop.cs", server.Completed.Single().Context!.Single().Path);
+        Assert.NotEmpty(server.Completed.Single().Edits!);
+        var week = State()["typing"]!["week"]!;
+        Assert.Equal((1, 1, 1, 11), (week.Value<int>("shown"), week.Value<int>("accepted"), week.Value<int>("nextShown"), week.Value<int>("tokens")));
+
+        await Send(new { type = "setting", name = "completionsContext", value = false });
+        await Panel.Completions.SuggestAsync(calc, Writing + "1, ", Writing.Length + 3, false, default);
+        Assert.Null(server.Completed.Last().Context);
+    }
+
+    [Fact]
+    public async Task Suggestions_are_paused_or_off_in_a_language_from_their_page()
+    {
+        server.Features = ["ask_stream", "complete", "next_edit"];
+        await Send(new { type = "connect" });
+        await Send(new { type = "setting", name = "completions", value = true });
+        await Send(new { type = "page", page = "suggestions" });
+        Assert.Equal("suggestions", State()["page"]!.Value<string>("id"));
+        bool Asks() => Panel.Typing.ClientFor(calc, "complete") is not null;
+        Assert.True(Asks());
+        await Send(new { type = "pauseSuggestions", value = true });
+        Assert.False(Asks());
+        Assert.NotNull(State()["typing"]!.Value<long?>("pausedUntil"));
+        await Send(new { type = "pauseSuggestions", value = false });
+        Assert.Equal(".cs", State()["typing"]!.Value<string>("language"));
+        await Send(new { type = "suggestIn", language = ".cs", value = false });
+        Assert.False(Asks());
+        Assert.NotNull(Panel.Typing.ClientFor(calc, "complete", asked: true));
+        await Send(new { type = "suggestIn", language = ".cs", value = true });
+        Assert.True(Asks());
+        await Send(new { type = "setting", name = "nextEdits", value = false });
+        Assert.False(Panel.NextEdits.Ready(calc));
+    }
+
+    [Fact]
+    public async Task Shows_the_delicate_files_first_and_learns_from_the_corrections()
+    {
+        await Send(new { type = "connect" });
+        for (var i = 1; i <= 2; i++)
+        {
+            var folder = $"fix{i}";
+            server.Propose = _ => new Proposal("Adds",
+                [new Change($"{folder}/a.txt", "create", "text\n", ""), new Change($"{folder}/Login.cs", "create", "var total = 1;\n", ""), new Change($"{folder}/Shop.cs", "create", "var total = 1;\n", "")], 5);
+            await Send(new { type = "newConversation" });
+            await ProposeAsync();
+            var changes = State()["proposal"]!["changes"]!;
+            Assert.Equal([$"{folder}/Login.cs", $"{folder}/Shop.cs", $"{folder}/a.txt"], changes.Select(c => c.Value<string>("path")));
+            Assert.Equal("security", changes[0]!["risk"]!.Value<string>("reason"));
+            await Panel.Proposals.ApplyAllAsync();
+            foreach (var name in new[] { "Login.cs", "Shop.cs" })
+            {
+                var path = temp.Full($"{folder}/{name}");
+                ide.Type(path, ide.Open[path].Replace("var", "int"));
+                await ide.SaveAsync(path);
+            }
+        }
+        Assert.Equal(4, State()["lesson"]!.Value<int>("times"));
+        await Send(new { type = "lesson", value = true });
+        Assert.Null(State()["lesson"]?.Value<string>("from"));
+        Assert.Contains("- Write `int` instead of `var`.", ProjectNotes.Read(temp.Path));
+    }
+
+    [Fact]
     public async Task Counts_what_is_used_of_the_limit_and_a_manager_sets_it()
     {
         server.Features = ["ask_stream", "usage", "limits"];
@@ -1189,6 +1277,15 @@ public sealed class ControllerTests : IDisposable
         {
             Completed.Add(request);
             return CompletionFails ? throw new InvalidOperationException("no luck") : Task.FromResult(new Completion(" = 1;", 3));
+        }
+
+        public List<NextEditRequest> NextAsked { get; } = [];
+
+        /// <summary>It always says to change line 4 too.</summary>
+        public Task<NextEdit> NextEditAsync(NextEditRequest request, CancellationToken ct)
+        {
+            NextAsked.Add(request);
+            return Task.FromResult(new NextEdit(3, ["    int Old() => 0;"], ["    int Older() => 0;"], 4));
         }
 
         /// <summary>What a question waits for before it is answered.</summary>

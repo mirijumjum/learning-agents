@@ -1,6 +1,6 @@
 # Servidor DevFactory: manual de instalación y operación
 
-*Versión 0.12.0 · [English version](manual.en.md)*
+*Versión 0.13.0 · [English version](manual.en.md)*
 
 El servidor DevFactory ejecuta los agentes que usan las extensiones de VS Code y Visual Studio. Recibe una
 pregunta o una instrucción junto con unos archivos, llama a un modelo de lenguaje y devuelve una respuesta, una
@@ -187,6 +187,31 @@ También sirven LM Studio, llama.cpp (con `--jinja` para las herramientas) y Oll
 `:11434/v1`, hay que hacer que escuche fuera de `127.0.0.1` (`OLLAMA_HOST=0.0.0.0`), subir su contexto
 (`OLLAMA_CONTEXT_LENGTH`) y cerrar su puerto en el cortafuegos, porque no tiene contraseña.
 
+#### Un modelo propio para completar código
+
+El código sugerido al escribir necesita respuestas en menos de un segundo. Un modelo pequeño hecho para eso lo hace mejor y más barato que el
+del chat, y sirve en todos los modos, también con Palantir:
+
+```bash
+docker run -d --name vllm-fill --restart unless-stopped --gpus all --ipc=host -p 8001:8000 \
+  -v ~/.cache/huggingface:/root/.cache/huggingface \
+  vllm/vllm-openai:latest \
+  --model Qwen/Qwen2.5-Coder-1.5B --served-model-name qwen-fill --max-model-len 8192 \
+  --gpu-memory-utilization 0.2 --api-key <otra-clave>
+```
+
+```ini
+DEVFACTORY_COMPLETION_MODEL=qwen-fill
+DEVFACTORY_COMPLETION_URL=http://host.docker.internal:8001/v1
+DEVFACTORY_COMPLETION_API_KEY=<otra-clave>
+```
+
+- Usa el modelo **base**, no el *Instruct*: es el que sabe rellenar un hueco. Las familias que sirven son Qwen-Coder, DeepSeek-Coder y
+  StarCoder2.
+- Si comparte la GPU con el otro modelo, tienen que caber los dos: baja también el `--gpu-memory-utilization` del primero.
+- `devfactory check` le pide completar una línea y dice cuánto ha tardado.
+- La **siguiente edición** la sigue sugiriendo el modelo `fast`, porque no es rellenar un hueco.
+
 ### 3.3 El certificado en los PC
 
 Caddy crea su propia autoridad de certificación y cada PC tiene que confiar en ella. En el servidor:
@@ -371,6 +396,10 @@ En un servidor van en `config/devfactory.env`; en tu PC, en `server/.env`. Despu
 | `DEVFACTORY_WEB_PAGES` | `true` | Dejar que el Agente lea páginas web, como documentación. Las lee el PC del desarrollador, nunca el servidor, y le pregunta por cada sitio |
 | `DEVFACTORY_EXTENSIONS_URL` | | Dónde se descargan las extensiones (`https://…`): el enlace del aviso de versión nueva. Vacío: el aviso no lleva enlace |
 | `DEVFACTORY_COMPLETIONS` | `true` | Dejar que las extensiones sugieran código mientras se escribe, con el modelo `fast`. Cada desarrollador lo enciende en la suya. Son muchas peticiones pequeñas: ponlo a `false` si el modelo no da abasto |
+| `DEVFACTORY_COMPLETION_MODEL` | | Un modelo pequeño hecho para completar código, solo para eso. Vacío: lo hace el `fast` |
+| `DEVFACTORY_COMPLETION_URL` | la de `DEVFACTORY_LOCAL_URL` | Dónde está ese modelo |
+| `DEVFACTORY_COMPLETION_API_KEY` | | Su clave. La de `DEVFACTORY_LOCAL_API_KEY` solo se usa si la dirección también es esa |
+| `DEVFACTORY_COMPLETION_FORMAT` | `auto` | Cómo marca el hueco: `qwen`, `deepseek`, `starcoder` o `auto` (por su nombre) |
 | `DEVFACTORY_MCP_ALLOWED` | `*` | Los servidores MCP que puede usar el Agente. Por defecto, cualquiera: avisa al desarrollador y le pregunta. Para limitarlos, sepáralos por comas: el principio del comando (`npx -y @empresa/incidencias`) o de la dirección (`https://mcp.empresa.com`), o `none` para ninguno |
 | `DEVFACTORY_GUIDE_CHARS` | `60000` | Caracteres de código que se leen de una vez al leer un repositorio entero, y lo que puede traer cada mensaje al mirar en el proyecto (con Palantir, cuatro veces más). Tiene que caber en el contexto del modelo: `16000` para uno de 8k tokens, `60000` para uno de 32k |
 | `DEVFACTORY_MAX_OUTPUT_TOKENS` | `16000` | Longitud máxima de una respuesta del modelo |

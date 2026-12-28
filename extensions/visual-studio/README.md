@@ -15,6 +15,8 @@ same modes, and the changes inside the file, in colors. In English and Spanish.
 - **Leave it several tasks** in the Agent tab: it does them in order while you go on. It shows its plan first, reviews
   itself, goes on from where it was and can go back to an earlier step.
 - **Code suggested** in grey while you type, if you turn it on.
+- **The next edit**: change a name and it shows where else in the file it should change; Tab takes you there and accepts it.
+- **What is delicate, first**: security, prices and data at the top of each proposal. And if you always correct the same thing, it offers to learn it.
 - **Share with the team** rules and commands (`/new-endpoint`), and see how many tokens you use.
 - **Choose the model**, powerful or fast, and rate the answers with 👍 and 👎.
 - **Trust its fixes**: it proves them with a test that fails without the fix and passes with it, and starts your application to try it.

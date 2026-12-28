@@ -10,33 +10,28 @@ public sealed class Completions(Controller host)
     private const int AfterChars = 2000;
     private const int Remembered = 50;
 
-    /// <summary>After an error, it does not insist for a while.</summary>
-    private static readonly TimeSpan Rest = TimeSpan.FromMinutes(5);
-
     /// <summary>The latest answers, the newest at the end: going back and forth asks nothing again.</summary>
     private readonly List<(string Path, string Before, string After, string Text)> known = [];
-    private DateTime restUntil;
 
     /// <summary>The developer has stopped typing.</summary>
     public TimeSpan Pause { get; set; } = TimeSpan.FromMilliseconds(300);
 
-    public bool Available => host.Connection.Info?.Can("complete") == true;
-
-    public bool On => host.Settings.Completions && Available && host.Connection.Client is not null && host.Connection.Who is not null;
+    /// <summary>The code in grey is now in the file.</summary>
+    public void Accepted() => host.Typing.Log.Count(new SuggestionCounts(Accepted: 1));
 
     /// <summary>What goes at a place of a file; empty if there is nothing to suggest.</summary>
     /// <param name="asked">The developer asked for it, instead of just typing.</param>
     public async Task<string> SuggestAsync(string path, string text, int position, bool asked, CancellationToken ct)
     {
-        if (!On || (!asked && DateTime.UtcNow < restUntil) || text.Length > Workspace.MaxFileBytes)
+        if (host.Typing.ClientFor(path, "complete", asked) is not { } client || text.Length > Workspace.MaxFileBytes)
         {
             return "";
         }
-        var name = Workspace.ToRelative(host.Context.RootFor(path), path);
+        var name = host.Typing.NameOf(path);
         var lineEnd = text.IndexOfAny(['\r', '\n'], position);
         var rest = text.Substring(position, (lineEnd < 0 ? text.Length : lineEnd) - position);
         // In the middle of a word or of a line with more code there is little to add.
-        if (Workspace.MayHoldSecrets(name) || (!asked && System.Text.RegularExpressions.Regex.IsMatch(rest, @"^\w|\w.*\w")))
+        if (!asked && System.Text.RegularExpressions.Regex.IsMatch(rest, @"^\w|\w.*\w"))
         {
             return "";
         }
@@ -58,16 +53,20 @@ public sealed class Completions(Controller host)
         ct.ThrowIfCancellationRequested();
         try
         {
-            var answer = await host.Connection.Client!.CompleteAsync(new CompleteRequest(name, before, after), ct);
-            host.Connection.Spent(answer.Tokens);
+            var (context, edits) = host.Typing.ContextAt(path, text, position);
+            var answer = await client.CompleteAsync(new CompleteRequest(name, before, after, context, edits), ct);
+            host.Typing.Spent(answer.Tokens);
+            if (answer.Text.Length > 0)
+            {
+                host.Typing.Log.Count(new SuggestionCounts(Shown: 1));
+            }
             known.Add((name, before, after, answer.Text));
             known.RemoveRange(0, Math.Max(0, known.Count - Remembered));
             return answer.Text;
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
-            restUntil = DateTime.UtcNow + Rest;
-            host.Ide.Announce(T("Patogramer could not suggest code: {0}", ex.Message));
+            host.Typing.Failed(ex);
             return "";
         }
     }

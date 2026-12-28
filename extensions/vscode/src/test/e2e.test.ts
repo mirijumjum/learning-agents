@@ -52,6 +52,14 @@ describe("against a DevFactory server", { skip: server ? false : "DEVFACTORY_TES
     assert.ok(response.answer.length > 0);
   });
 
+  it("completes code, and says what else to change", async () => {
+    const edits = [{ path: "src/Calc.cs", before: "F(price);", after: "F(cost);" }];
+    const completion = await client.complete({ path: "src/Calc.cs", before: "int a", after: "", context: [{ path: "src/My shop.cs", text: "class Shop {}" }], edits });
+    assert.equal(typeof completion.text, "string");
+    const next = await client.nextEdit({ path: "src/Calc.cs", text: "F(cost);\nG(price);", line: 0, edits });
+    assert.ok(next.old === null || next.old.length > 0);
+  });
+
   it("lets the model look at the project before it answers", async () => {
     const seen: string[] = [];
     const tools: Tools = {

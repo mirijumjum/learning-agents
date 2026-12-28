@@ -47,7 +47,7 @@ function project(files: Record<string, string>): string {
 const signal = () => new AbortController().signal;
 const node = (script: string) => `"${process.execPath}" ${script}`;
 
-async function workbench(root: string, { autonomy = "auto" as Autonomy, answers = [] as Answer[], check = undefined as string | undefined, approvePlan = undefined as AgentToolsOptions["approvePlan"], proposed = [] as Array<{ path: string; content: string | undefined }> } = {}) {
+async function workbench(root: string, { autonomy = "auto" as Autonomy, answers = [] as Answer[], check = undefined as string | undefined, approvePlan = undefined as AgentToolsOptions["approvePlan"], narrow = undefined as AgentToolsOptions["narrow"], proposed = [] as Array<{ path: string; content: string | undefined }> } = {}) {
   const copy = await WorkCopy.create(root, [], proposed, undefined, folder());
   const box = new Toolbox(copy.folder, { read: async (name) => copy.read(name), unsaved: () => [] });
   const asked: PermissionRequest[] = [];
@@ -59,7 +59,7 @@ async function workbench(root: string, { autonomy = "auto" as Autonomy, answers 
   const plans: PlanStep[][] = [];
   const outputs: Array<string | undefined> = [];
   const tools = new AgentTools(copy, box, permissions, {
-    check, changed: proposed.length > 0, approvePlan, onPlan: (plan) => plans.push(plan), onOutput: (_, output) => outputs.push(output),
+    check, narrow, changed: proposed.length > 0, approvePlan, onPlan: (plan) => plans.push(plan), onOutput: (_, output) => outputs.push(output),
   });
   const run = async (name: string, args: Record<string, unknown> = {}) => (await box.run({ id: "1", name, arguments: args }, 5000, signal())).text;
   return { copy, box, tools, run, asked, plans, outputs, remembered };
@@ -385,4 +385,25 @@ test("a service that speaks MCP can be used, with JSON or events", async () => {
     server.closeAllConnections();
     server.close();
   }
+});
+
+test("the related tests run while it works, and the whole check when it finishes", async () => {
+  const root = project({ "a.txt": "1\n", "related.js": "process.exit(require('fs').readFileSync('a.txt', 'utf8') === '2\\n' ? 0 : 3);\n" });
+  const whole = node('-e "console.log(\'everything\')"');
+  const asked: string[][] = [];
+  const { copy, tools, run, asked: permissions } = await workbench(root, { autonomy: "ask", answers: ["always"], check: whole, narrow: async (changed) => (asked.push(changed), node("related.js")) });
+  copy.write("a.txt", "3\n");
+  assert.match(await run("run_check"), /^Only the tests of what you changed ran\.[^]*exit code 3/);
+  copy.write("a.txt", "2\n");
+  const passed = await run("run_check");
+  assert.match(passed, /by themselves when you finish/);
+  assert.doesNotMatch(passed, /everything/);
+  assert.deepEqual(asked, [["a.txt"], ["a.txt"]]);
+  assert.equal(permissions.length, 1, "it is the same permission");
+  assert.equal(await tools.needsCheck(), true, "all of them are still to run");
+  assert.match(await run("run_check"), /everything/, "asked again with nothing changed");
+  copy.write("a.txt", "4\n");
+  tools.finishing = true;
+  assert.match(await run("run_check"), /everything/);
+  assert.equal(await tools.needsCheck(), false);
 });

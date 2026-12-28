@@ -10,9 +10,11 @@ from devfactory.assist import clean_text
 from devfactory.backends import create_client_factory
 from devfactory.config import Settings
 from devfactory.errors import describe_failure
+from devfactory.fill import create_fill_model
 from devfactory.signin import CompanySignIn, SignInUnavailable
 from devfactory.tools import READING, Call, Step, ToolAgent, ToolUse
 
+SLOW_SECONDS = 1.5  # for code suggested while typing
 # One role per tier, so both models are tried.
 SAMPLE_ROLES = {"strong": "assist_ask", "fast": "translator"}
 
@@ -27,7 +29,7 @@ async def check(settings: Settings, say: Callable[[str], None] = print) -> bool:
     settings.check_server()
     client_factory = create_client_factory(settings)
     say(f"ok    settings: {settings.mode} mode, listening on {settings.host}:{settings.port}")
-    results = [await _check_sign_in(settings, say)]
+    results = [await _check_sign_in(settings, say), await _check_filling(settings, say)]
     models = settings.models
     answers = await _check_model(settings, client_factory, "strong", models.strong, say)
     results.append(answers)
@@ -60,6 +62,28 @@ async def _check_model(settings: Settings, client_factory, tier: str, model: str
         say(f"FAIL  {tier} model {model}: {describe_failure(exc)[1]}")
         return False
     say(f"ok    {tier} model {model}: answered in {time.monotonic() - started:.1f} s")
+    return True
+
+
+async def _check_filling(settings: Settings, say: Callable[[str], None]) -> bool:
+    """The model that completes code while typing, if there is one for that."""
+    model = create_fill_model(settings)
+    if model is None:
+        say(f"--    code while typing: {'the fast model (DEVFACTORY_COMPLETION_MODEL sets one made for it)' if settings.completions else 'switched off (DEVFACTORY_COMPLETIONS)'}")
+        return True
+    started = time.monotonic()
+    try:
+        text, _ = await model.fill("sample.py", "def add(first, second):\n    return first", "\n")
+    except Exception as exc:
+        say(f"FAIL  code while typing, {model.model}: {describe_failure(exc)[1]}")
+        return False
+    seconds = time.monotonic() - started
+    if "second" not in text:
+        say(f"WARN  code while typing, {model.model}: it did not complete an easy line. Look at DEVFACTORY_COMPLETION_FORMAT ({settings.filling.style}).")
+    elif seconds > SLOW_SECONDS:
+        say(f"WARN  code while typing, {model.model}: {seconds:.1f} s is too slow to be of use while typing.")
+    else:
+        say(f"ok    code while typing, {model.model}: answered in {seconds:.1f} s")
     return True
 
 

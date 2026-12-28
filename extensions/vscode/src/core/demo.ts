@@ -2,7 +2,7 @@ import { conflictsIn, keepBoth } from "./conflicts";
 import { withoutContext } from "./context";
 import { t } from "./i18n";
 import {
-  AgentRequest, AskRequest, AskResponse, CompleteRequest, Completion, GuidePart, GuideRequest, Job, JobRequest, JobSummary, KINDS, Proposal, ProposeRequest, Rating, Review, ReviewRequest, ServerInfo, Summary, SummaryRequest, TeamItem, ToolStep, UsageReport, WeekSummary, WhoAmI,
+  AgentRequest, AskRequest, AskResponse, CompleteRequest, Completion, NextEdit, NextEditRequest, GuidePart, GuideRequest, Job, JobRequest, JobSummary, KINDS, Proposal, ProposeRequest, Rating, Review, ReviewRequest, ServerInfo, Summary, SummaryRequest, TeamItem, ToolStep, UsageReport, WeekSummary, WhoAmI,
 } from "./models";
 import { CancelledError, DevFactoryApi } from "./serverClient";
 import { COMMITS_FILE, COMMIT_PROMPT, DIFF_FILE, PR_PROMPT, demoCommitMessage, demoPrDescription } from "./gitText";
@@ -187,7 +187,7 @@ export class DemoClient implements DevFactoryApi {
   ) {}
 
   async info(): Promise<ServerInfo> {
-    return { name: "DevFactory", version: "demo", mode: "demo", auth: "demo", enabled: true, kinds: [...KINDS], languages: ["en"], features: ["ask_stream", "project_guide", "tools", "agent", "agent_plan", "usage", "limits", "summary", "team", "complete", "model_choice", "feedback"], mcp_allowed: ["*"] };
+    return { name: "DevFactory", version: "demo", mode: "demo", auth: "demo", enabled: true, kinds: [...KINDS], languages: ["en"], features: ["ask_stream", "project_guide", "tools", "agent", "agent_plan", "usage", "limits", "summary", "team", "complete", "next_edit", "model_choice", "feedback"], mcp_allowed: ["*"] };
   }
 
   async whoami(): Promise<WhoAmI> {
@@ -316,6 +316,25 @@ export class DemoClient implements DevFactoryApi {
     await pause(this.delayMs / 4, signal);
     const comment = commentSyntax(path);
     return { text: comment && before.trim() ? `${/\s$/.test(before) ? "" : " "}${comment.start} ${DEMO_MARKER}${comment.end ? ` ${comment.end}` : ""}` : "", tokens: 0 };
+  }
+
+  /** If the latest edit changed one word for another, the next line that still has the old one. */
+  async nextEdit({ text, line, edits }: NextEditRequest, signal?: AbortSignal): Promise<NextEdit> {
+    await pause(this.delayMs / 4, signal);
+    const words = (code = ""): string[] => code.match(/[\p{L}\p{N}_]+/gu) ?? [];
+    const last = edits.at(-1);
+    const [before, after] = [words(last?.before), words(last?.after)];
+    const changed = new Set(before.length === after.length ? before.flatMap((word, i) => (word === after[i] ? [] : [`${word}\n${after[i]}`])) : []);
+    const lines = text.split("\n");
+    if (changed.size === 1) {
+      const [was, is] = [...changed][0].split("\n");
+      const has = (code: string) => words(code).includes(was);
+      const at = [...lines.keys()].find((i) => i >= line && has(lines[i])) ?? lines.findIndex(has);
+      if (at >= 0) {
+        return { line: at, old: [lines[at]], new: [lines[at].replace(/[\p{L}\p{N}_]+/gu, (word) => (word === was ? is : word))], tokens: 0 };
+      }
+    }
+    return { line: 0, old: null, new: null, tokens: 0 };
   }
 
   async rate({ kind, good, before }: Rating): Promise<void> {

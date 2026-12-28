@@ -1,6 +1,6 @@
 # Manual de usuario de Patogramer para Visual Studio
 
-*Versión 3.5.0 · [English version](manual.en.md)*
+*Versión 3.6.0 · [English version](manual.en.md)*
 
 Patogramer es un asistente de programación dentro de Visual Studio. Le preguntas por tu código o le pides un
 cambio, y él te propone las modificaciones **dentro del propio archivo**, en colores, para que te quedes con
@@ -248,6 +248,13 @@ Se para solo a los 60 pasos o a los 2 millones de tokens (**Agente: máximo de p
 **Si se queda a medias** (llegó al límite, falló la conexión, lo paraste o cerraste Visual Studio), pulsa **Continuar** al final del
 chat: sigue desde donde estaba, con lo que ya sabía y lo que ya había cambiado. Se puede durante 14 días, si no has
 escrito otra cosa después en ese chat.
+
+**Lo que suele gastar.** Cuando ha terminado tres tareas en un proyecto con el mismo nivel, la pestaña dice lo que gastaron las últimas:
+*suele gastar 42 mil–118 mil tokens, 3 min – 7 min*. Es lo que gastaron, no una promesa: una tarea más grande gasta más.
+
+**Primero los tests afectados.** Mientras trabaja lanza solo los tests de lo que ha cambiado, que es mucho más rápido, y **todos al terminar**: ese es
+el resultado que ves. Funciona con `dotnet test`, pytest, Jest, Vitest, Go y Maven; con otros, o si algún cambio no tiene tests, los lanza
+todos cada vez. **Agente: primero los tests afectados** lo apaga.
 
 **Demuestra sus arreglos.** Ante un fallo, escribe primero un test que lo enseñe. Patogramer lanza ese test dos veces: con tu código como
 estaba, donde tiene que fallar, y con el arreglo, donde tiene que pasar. El resultado te dice qué ha ocurrido, diga lo que diga el modelo,
@@ -501,6 +508,14 @@ Los archivos de CI (como `.github/workflows/tests.yml`), configuración, depende
 muestran sus cambios en el archivo como cualquier otro, con un **aviso** junto al primer cambio y la etiqueta
 **sensible** en el panel. **Quedarme con todo**, en el panel, pide confirmar cada uno.
 
+**Primero lo delicado.** En una propuesta de varios archivos, los que cambian contraseñas, precios, la base de datos o ejecutan comandos van
+primero, con una etiqueta que dice por qué; la documentación, los tests y los comentarios van al final. Son reglas sencillas sobre los nombres y las
+líneas que cambian: un archivo sin etiqueta también puede estar mal. **Primero los archivos delicados** lo apaga.
+
+**Aprende de tus correcciones.** Si siempre corriges lo mismo en lo que propone (escribe `var` y tú lo cambias por `int`), a la tercera vez te
+pregunta si lo escribe siempre así. Con **Sí** va a las notas del proyecto, que van con todos los mensajes; con **No**, no vuelve a
+preguntarlo. Se detecta en tu PC, sin ningún modelo. **Aprender de tus correcciones** lo apaga.
+
 ## 7. Human in the loop, Auto o solo el diff
 
 En los modos que cambian código, la lista a la derecha del modo (o la opción **Cambios propuestos**)
@@ -558,8 +573,17 @@ Patogramer puede sugerir en gris cómo sigue lo que estás escribiendo: **Tab** 
 **apagado**, porque pregunta al modelo cada vez que paras de escribir: necesita un modelo rápido y gasta muchos más tokens.
 Se enciende en **Extensiones → Patogramer → Sugerir código al escribir**, con el botón **⋯** del panel o en los ajustes.
 
-Se envía el código de alrededor del cursor, nunca el de archivos que pueden tener secretos. Si el servidor falla, deja de
-intentarlo cinco minutos.
+**La siguiente edición.** Cuando cambias algo, como un nombre o un parámetro, busca el siguiente sitio del mismo archivo que también
+debería cambiar, y lo enseña allí: la línea vieja marcada y la nueva en gris al lado. **Tab** te lleva, otro **Tab** lo acepta y busca el
+siguiente, y **Esc** lo quita. Necesita el servidor 0.13 o posterior. **Sugerir la siguiente edición** lo apaga.
+
+**Lo que sabe de tu proyecto.** Además del código de alrededor del cursor, envía trozos de los archivos que usa el tuyo o que tienes
+abiertos, y tus últimas ediciones, para que use los nombres que existen. **Sugerencias: mirar otros archivos** lo apaga.
+Nunca se envía nada de los archivos que pueden tener secretos.
+
+**Sugerencias mientras escribes** (el botón **⋯** del panel, o **Extensiones → Patogramer**) es donde se controla todo esto: enciende o apaga
+cada cosa, **pausa una hora**, deja fuera la extensión del archivo abierto y mira cuántas sugerencias has aceptado en los últimos 7 días y
+los tokens que han gastado. Esos números se quedan en tu PC. Si el servidor falla, deja de intentarlo cinco minutos.
 
 ## 11. Comprobar el proyecto (tests o compilación)
 
@@ -666,6 +690,7 @@ Para salir: **Salir del modo demo** arriba del panel.
 | Mayús+Enter | Salto de línea | En la caja de mensaje |
 | Alt+Y | Quedarme con el cambio del cursor | Con cambios propuestos en el archivo |
 | Alt+N | Descartar el cambio del cursor | Con cambios propuestos en el archivo |
+| Tab / Esc | Ir a la siguiente edición y aceptarla / quitarla | Mientras se enseña una en el archivo |
 | Ctrl+S | Decidir los cambios y guardar | Con cambios propuestos en el archivo |
 | Alt+] | Ir al siguiente cambio | Con cambios propuestos en el archivo |
 | Alt+[ | Ir al cambio anterior | Con cambios propuestos en el archivo |
@@ -699,11 +724,17 @@ En **Herramientas → Opciones → Patogramer**, o **Extensiones → Patogramer 
 | **Agente: enseñar antes el plan** | Sí | El agente enseña su plan y espera tu sí. Solo con `ask` |
 | **Agente: revisar sus propios cambios** | Sí | El agente revisa lo que ha hecho y arregla lo que encuentra |
 | **Agente: primero el test** | Sí | Un fallo se arregla con un test que falla sin el arreglo y pasa con él |
+| **Agente: primero los tests afectados** | Sí | Mientras trabaja lanza solo los tests de lo que ha cambiado, y todos al final |
 | **Agente: ayudantes que escriben** | No | En cambios grandes, varios ayudantes pueden escribir a la vez |
 | **Agente: cada modelo lo suyo** | Sí | Con dos modelos, cada uno hace lo que se le da mejor |
 | **Agente: modelo** | `strong` | Qué modelo trabaja para el agente, si el servidor tiene dos |
 | **Agente: tareas a la vez** | `1` | Cuántas tareas hace a la vez, de 1 a 4; las demás esperan |
 | **Sugerir código al escribir** | No | Sugerir código en gris mientras escribes |
+| **Sugerencias: mirar otros archivos** | Sí | Para sugerir código, enviar también trozos de otros archivos y tus últimas ediciones |
+| **Sugerencias: no en** |  | Extensiones sin sugerencias mientras escribes: .md .txt |
+| **Sugerir la siguiente edición** | Sí | Enseñar en qué otro sitio del archivo debería cambiar algo |
+| **Primero los archivos delicados** | Sí | En una propuesta, primero los archivos delicados y al final los triviales |
+| **Aprender de tus correcciones** | Sí | Ofrecer apuntar como regla lo que siempre corriges |
 | **Agente: máximo de pasos** | `60` | Pasos como máximo en una tarea del agente |
 | **Agente: máximo de tokens** | `2000000` | Tokens como máximo en una tarea del agente |
 | **Agente: servidores MCP** | *(vacío)* | Servidores MCP que puede usar el agente, en JSON |
@@ -756,6 +787,8 @@ resumen de la semana y los ajustes. El resto tiene pruebas automáticas, y no se
   `appsettings.<entorno>.json`) **no se envían sin tu confirmación**.
 - El servidor apunta **cuántos tokens gastas y en qué tipo de tarea**, con tu correo; lo ven los gestores. No guarda lo que
   preguntas ni tu código.
+- Con las **sugerencias mientras escribes** encendidas, cada vez que paras de escribir se envía el código de alrededor del cursor, trozos de
+  archivos relacionados o abiertos y tus últimas ediciones, nunca los de archivos que pueden tener secretos.
 - Tus **👍 y 👎** se suman por tipo de tarea, sin tu nombre.
 - **Leer el repositorio entero** envía todo su código a ese servidor y a su modelo, menos los archivos con posibles
   secretos. Se reconocen por el nombre, y las claves privadas también por el contenido; una contraseña escrita

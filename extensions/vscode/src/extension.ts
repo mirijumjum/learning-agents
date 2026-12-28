@@ -8,6 +8,7 @@ import { Completions } from "./completions";
 import { FunctionButtonsProvider } from "./functionButtons";
 import { explainText } from "./host";
 import { InlineChat } from "./inlineChat";
+import { NextEdits } from "./nextEdits";
 import { PanelView } from "./panelView";
 
 /** Loads the panel's language: the devfactory.language setting, or VS Code's display language. */
@@ -31,6 +32,7 @@ export function loadLanguage(extensionUri: vscode.Uri): { language: Language; bu
 export interface DevFactoryExtension {
   controller: Controller;
   inlineChat: InlineChat;
+  nextEdits: NextEdits;
 }
 
 export function activate(context: vscode.ExtensionContext): DevFactoryExtension {
@@ -40,6 +42,8 @@ export function activate(context: vscode.ExtensionContext): DevFactoryExtension 
   controller.isPanelVisible = () => panel.visible;
   const inlineChat = new InlineChat(controller, context.extensionUri);
 
+  const nextEdits = new NextEdits(controller.typing);
+
   /** Opens the panel in a mode; `send` runs it at once with `text`. */
   const open = (mode: ModeId, text: () => string = () => "", send = false) => async () => {
     await controller.setMode(mode);
@@ -48,11 +52,17 @@ export function activate(context: vscode.ExtensionContext): DevFactoryExtension 
 
   context.subscriptions.push(
     controller,
-    new Completions(controller.connection),
+    new Completions(controller.typing),
+    nextEdits,
     new FunctionButtonsProvider(controller, (text) => panel.reveal(text === undefined ? undefined : { text, send: false })),
     vscode.commands.registerCommand("devfactory.explainFailure", async () => {
       await panel.reveal();
       await controller.helpWithFailure(false);
+    }),
+    vscode.commands.registerCommand("devfactory.completionAccepted", () => controller.typing.log.count("accepted")),
+    vscode.commands.registerCommand("devfactory.suggestions", async () => {
+      await panel.reveal();
+      await controller.pages.show("suggestions");
     }),
     vscode.commands.registerCommand("devfactory.toggleCompletions", () => controller.toggleCompletions()),
     vscode.commands.registerCommand("devfactory.handToAgent", async () => {
@@ -143,7 +153,7 @@ export function activate(context: vscode.ExtensionContext): DevFactoryExtension 
     vscode.commands.registerCommand("devfactory.signOut", () => controller.signOut()),
     vscode.commands.registerCommand("devfactory.setApiToken", () => controller.setApiToken()),
   );
-  return { controller, inlineChat };
+  return { controller, inlineChat, nextEdits };
 }
 
 export function deactivate(): void {}

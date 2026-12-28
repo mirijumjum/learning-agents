@@ -3,12 +3,12 @@ using System.Text;
 namespace DevFactory.Core;
 
 /// <summary>
-/// The pages of the panel besides the chat: the rules and commands of the team, and the tokens used. Both live on
-/// the server.
+/// The pages of the panel besides the chat: the rules and commands of the team and the tokens used, that live on the
+/// server, and the suggestions while typing (see <see cref="TypingHelp"/>).
 /// </summary>
 public sealed class Pages(Controller host)
 {
-    private const string TeamPage = "team", UsagePage = "usage", SummaryPage = "summary";
+    private const string TeamPage = "team", UsagePage = "usage", SummaryPage = "summary", SuggestionsPage = "suggestions";
     private const int MaxHint = 120;
 
     /// <summary>What others may have changed on the server is read again after this.</summary>
@@ -35,7 +35,7 @@ public sealed class Pages(Controller host)
 
     private bool IsManager => host.Connection.Who?.Manager == true;
 
-    private bool Has(string page) => host.Connection.Info?.Can(page) == true && (page != SummaryPage || IsManager);
+    private bool Has(string page) => host.Connection.Info?.Can(page == SuggestionsPage ? "complete" : page) == true && (page != SummaryPage || IsManager);
 
     /// <summary>Another server or another person: nothing of the one before is kept.</summary>
     public void Reset()
@@ -59,14 +59,14 @@ public sealed class Pages(Controller host)
 
     public async Task ShowAsync(string page)
     {
-        open = page is TeamPage or UsagePage or SummaryPage ? page : null;
+        open = page is TeamPage or UsagePage or SummaryPage or SuggestionsPage ? page : null;
         error = "";
         if (open is null)
         {
             host.Notify();
             return;
         }
-        await LoadAsync(open switch { TeamPage => ReadTeamAsync, SummaryPage => ReadWeekAsync, _ => ReadUsageAsync });
+        await LoadAsync(open switch { TeamPage => ReadTeamAsync, SummaryPage => ReadWeekAsync, SuggestionsPage => () => Task.CompletedTask, _ => ReadUsageAsync });
     }
 
     /// <summary>Runs something of the open page: what goes wrong is said there. True if nothing did.</summary>
@@ -242,6 +242,7 @@ public sealed class Pages(Controller host)
         TeamPage => new { id = open, loading, error, items, project },
         UsagePage => new { id = open, loading, error, from = range.From, to = range.To, manager = IsManager, everybody = everybody && IsManager, limits = IsManager && Has("limits"), report },
         SummaryPage => new { id = open, loading, error, weeksAgo, week },
+        SuggestionsPage => new { id = open, loading, error },
         _ => null,
     };
 }

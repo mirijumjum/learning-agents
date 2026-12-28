@@ -197,7 +197,18 @@ public sealed record WeekSummary(
     IReadOnlyList<KindRatings> Ratings, IReadOnlyList<PersonLimit> Near);
 
 /// <summary>Asks for the text at the cursor (servers with "complete").</summary>
-public sealed record CompleteRequest(string Path, string Before, string After);
+/// <param name="Context">Code of other files that may help; <paramref name="Edits"/>, what the developer has just changed. Older servers ignore them.</param>
+public sealed record CompleteRequest(string Path, string Before, string After, IReadOnlyList<Snippet>? Context = null, IReadOnlyList<RecentEdit>? Edits = null);
+
+public sealed record Snippet(string Path, string Text);
+
+public sealed record RecentEdit(string Path, string Before, string After);
+
+/// <summary>Asks what else to change after some edits (servers with "next_edit"). <paramref name="Line"/> is that of the caret, from 0.</summary>
+public sealed record NextEditRequest(string Path, string Text, int Line, IReadOnlyList<RecentEdit> Edits);
+
+/// <summary>Lines [Line, Line + Old.Count) become <paramref name="New"/>. Without <paramref name="Old"/> there is nothing to suggest.</summary>
+public sealed record NextEdit(int Line, IReadOnlyList<string>? Old, IReadOnlyList<string>? New, int Tokens);
 
 public sealed record Completion(string Text, int Tokens);
 

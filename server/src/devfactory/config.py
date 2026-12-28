@@ -15,6 +15,7 @@ from urllib.parse import urlsplit
 
 MODES = ("demo", "local", "palantir")
 PALANTIR_APIS = ("openai", "anthropic")
+FILL_FORMATS = ("qwen", "deepseek", "starcoder")  # the families of models devfactory.fill knows
 SANDBOX_MODES = ("off", "local", "docker")
 MIN_API_TOKEN_CHARS = 24
 MIN_GUIDE_CHARS = 4_000
@@ -195,6 +196,41 @@ class LocalSettings:
 
 
 @dataclass(frozen=True)
+class FillSettings:
+    """A small model made to complete code (devfactory.fill), in any server with the OpenAI API. It works in every mode."""
+
+    url: str = LocalSettings.url
+    model: str = ""  # none: the "fast" model of the mode completes the code
+    format_or_auto: str = "auto"
+    api_key: str = field(default="", repr=False)
+
+    @classmethod
+    def from_env(cls, env: Env, local: LocalSettings) -> FillSettings:
+        prefix = "DEVFACTORY_COMPLETION"
+        own_server = env.is_set(f"{prefix}_URL")
+        return cls(
+            url=_with_path(env.text(f"{prefix}_URL").rstrip("/")) if own_server else local.url,
+            model=env.text(f"{prefix}_MODEL"),
+            format_or_auto=env.choice(f"{prefix}_FORMAT", cls.format_or_auto, ("auto", *FILL_FORMATS)),
+            api_key=env.text(f"{prefix}_API_KEY", "" if own_server else local.api_key),  # a key never goes to another server
+        )
+
+    @property
+    def style(self) -> str:
+        """How the model marks the gap: as it was set, or by its name. Empty if it is not known."""
+        if self.format_or_auto != "auto":
+            return self.format_or_auto
+        return next((name for name in FILL_FORMATS if name in self.model.lower()), "")
+
+    def check(self) -> None:
+        parts = urlsplit(self.url)
+        if parts.scheme not in ("http", "https") or not parts.hostname:
+            raise ConfigError("DEVFACTORY_COMPLETION_URL must be an address such as http://127.0.0.1:8001/v1")
+        if not self.style:
+            raise ConfigError(f"Set DEVFACTORY_COMPLETION_FORMAT to the family of the model that completes code: {', '.join(FILL_FORMATS)}.")
+
+
+@dataclass(frozen=True)
 class SignInSettings:
     """The developers' sign-in with their company account (OpenID Connect). Off if there is no issuer."""
 
@@ -237,6 +273,7 @@ class Settings:
     mode: str = "demo"
     palantir: PalantirSettings = PalantirSettings()
     local: LocalSettings = LocalSettings()
+    filling: FillSettings = FillSettings()  # the model that completes code while typing, if there is one for that
     reasoning_effort: str = ""  # optional, e.g. "none" to skip "thinking" on some local models
     # Who can use the server
     sign_in: SignInSettings = SignInSettings()
@@ -277,10 +314,12 @@ class Settings:
             if env.is_set(old):
                 raise ConfigError(f"{old} is no longer used. Use {new} instead.")
         translate_to = values.get("DEVFACTORY_TRANSLATE_TO")  # present but empty means "no translations"
+        local = LocalSettings.from_env(env)
         return cls(
             mode=env.choice("DEVFACTORY_MODE", cls.mode, MODES),
             palantir=PalantirSettings.from_env(env),
-            local=LocalSettings.from_env(env),
+            local=local,
+            filling=FillSettings.from_env(env, local),
             reasoning_effort=env.text("DEVFACTORY_REASONING_EFFORT"),
             sign_in=SignInSettings.from_env(env),
             managers=env.items("DEVFACTORY_MANAGERS", lower=True),

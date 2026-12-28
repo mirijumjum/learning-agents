@@ -1,5 +1,6 @@
 import type { Change, Proposal, ProposeRequest, Round, Selection, SourceFile } from "./models";
 import { countChanges, diffLines, unifiedDiff } from "./lineDiff";
+import { Risk, riskOf } from "./risk";
 import { hash, isSensitive } from "./workspace";
 
 export type ChangeStatus = "pending" | "applied" | "discarded" | "failed";
@@ -13,6 +14,7 @@ export class PendingChange {
   error: string | undefined;
   /** Why it is not shown in its file, when it should be. */
   note: string | undefined;
+  private known: Risk | undefined;
 
   constructor(
     readonly change: Change,
@@ -34,6 +36,11 @@ export class PendingChange {
 
   get sensitive(): boolean {
     return isSensitive(this.change.path);
+  }
+
+  /** How closely it deserves to be looked at. */
+  get risk(): Risk {
+    return (this.known ??= riskOf(this.path, this.action, this.baseline, this.after));
   }
 
   counts(): { added: number; removed: number } {

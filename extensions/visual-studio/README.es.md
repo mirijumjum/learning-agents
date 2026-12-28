@@ -15,6 +15,8 @@ mismo panel, los mismos modos y los cambios dentro del archivo, en colores. En e
 - **Déjale varias tareas** en la pestaña Agente: las hace en orden mientras tú sigues. Enseña antes su plan, se revisa a sí
   mismo, continúa donde se quedó y puede volver a un paso anterior.
 - **Código sugerido** en gris mientras escribes, si lo enciendes.
+- **La siguiente edición**: cambias un nombre y te enseña en qué otro sitio del archivo debería cambiar; Tab te lleva y lo acepta.
+- **Lo delicado, primero**: seguridad, precios y datos arriba en cada propuesta. Y si siempre corriges lo mismo, te ofrece aprenderlo.
 - **Comparte con el equipo** normas y comandos (`/nuevo-endpoint`), y mira cuántos tokens gastas.
 - **Elige el modelo**, potente o rápido, y valora las respuestas con 👍 y 👎.
 - **Fíate de sus arreglos**: los demuestra con un test que falla sin el arreglo y pasa con él, y arranca tu aplicación para probarla.

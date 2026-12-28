@@ -11,6 +11,7 @@
     POST /v1/assist/agent/summary     its first steps, when they no longer fit     (immediate)
     POST /v1/assist/guide             write one part of the project guide          (immediate)
     POST /v1/assist/complete          complete the code at the cursor              (immediate)
+    POST /v1/assist/next-edit         what else to change after some edits         (immediate)
     POST /v1/jobs                     {"prompt": "...", "languages": ["en", "fr"]}  (queued)
     GET  /v1/jobs                     your latest jobs
     GET  /v1/jobs/{id}                status, progress and result
@@ -36,17 +37,19 @@ import contextlib
 import dataclasses
 import json
 import logging
+from functools import partial
 from importlib import resources
 
 from aiohttp import web
 
-from devfactory import assist, completion, project_guide
+from devfactory import assist, completion, next_edit, project_guide
 from devfactory.agents import ClientFactory, Meter
 from devfactory.auth import CALLER, auth_kind, authentication, is_manager, json_error
 from devfactory.backends import create_client_factory
 from devfactory.config import ConfigError, Settings, parse_languages
 from devfactory.errors import describe_failure
 from devfactory.files import AssistError
+from devfactory.fill import create_fill_model
 from devfactory.jobs import FINISHED, JobQueue, JobStore, zip_job
 from devfactory.signin import CompanySignIn, SignInUnavailable
 from devfactory.team import NotYours, TeamLibrary
@@ -75,7 +78,7 @@ async def read_json(request: web.Request) -> dict:
 def features(settings: Settings) -> list[str]:
     """What this server can do, for the IDEs."""
     models = settings.models
-    optional = {"model_choice": models.strong != models.fast, "tools": settings.tools, "agent": settings.tools and settings.agent, "agent_summary": settings.tools and settings.agent, "complete": settings.completions}
+    optional = {"model_choice": models.strong != models.fast, "tools": settings.tools, "agent": settings.tools and settings.agent, "agent_summary": settings.tools and settings.agent, "complete": settings.completions, "next_edit": settings.completions}
     return ["ask_stream", "project_guide", "usage", "limits", "summary", "team", "agent_plan", "feedback", *(name for name, on in optional.items() if on)]
 
 
@@ -158,6 +161,7 @@ class AssistApi:
         self.usage = usage
         self.team = team
         self.client_factory = client_factory
+        self.fill = create_fill_model(settings)
         self.slots = asyncio.Semaphore(max(1, settings.assist_concurrency))
         self.quick_slots = asyncio.Semaphore(max(1, settings.assist_concurrency))  # completions cannot wait for a long answer
 
@@ -171,6 +175,7 @@ class AssistApi:
             web.post("/v1/assist/review", self.review),
             web.post("/v1/assist/guide", self.guide),
             web.post("/v1/assist/complete", self.complete),
+            web.post("/v1/assist/next-edit", self.next_edit),
         ]
 
     async def ask(self, request: web.Request) -> web.Response:
@@ -192,7 +197,12 @@ class AssistApi:
     async def complete(self, request: web.Request) -> web.Response:
         if not self.settings.completions:
             return json_error(403, "Completing code while typing is switched off on this server.")
-        return await self._answer(request, "complete", self._as_dict(completion.complete), self.quick_slots)
+        return await self._answer(request, "complete", self._as_dict(partial(completion.complete, fill=self.fill)), self.quick_slots)
+
+    async def next_edit(self, request: web.Request) -> web.Response:
+        if not self.settings.completions:
+            return json_error(403, "Completing code while typing is switched off on this server.")
+        return await self._answer(request, "complete", self._as_dict(next_edit.suggest), self.quick_slots)
 
     async def agent_stream(self, request: web.Request) -> web.StreamResponse:
         """One turn of the agent mode. As ask_stream, with the tools that act (devfactory.tools)."""

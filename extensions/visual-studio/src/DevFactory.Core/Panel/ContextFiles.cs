@@ -333,7 +333,7 @@ public sealed class ContextFiles(Controller host)
     /// Files the code around the caret (or the selection) uses: where its names are defined (C# and Visual Basic),
     /// plus relative imports. Most used first.
     /// </summary>
-    private async Task<List<string>> RelatedAsync(ActiveEditor editor, ContextFile active, CancellationToken ct)
+    public async Task<List<string>> RelatedAsync(ActiveEditor editor, ContextFile active, CancellationToken ct)
     {
         var scores = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         void Score(string full, int score)

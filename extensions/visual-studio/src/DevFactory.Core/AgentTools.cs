@@ -12,9 +12,10 @@ public sealed record PlanReply(bool Approved, IReadOnlyList<string> Steps, strin
 /// <param name="ApprovePlan">Shows the plan (its steps and some notes) and waits, when nothing may be done before the developer approves it.</param>
 /// <param name="Web">How to read web pages, in the tests.</param>
 /// <param name="Proves">A bug is fixed with a test that shows it.</param>
+/// <param name="Narrow">The check, only for the tests of these files. Null: it has to be the whole one.</param>
 public sealed record AgentToolsOptions(
     string? Check, bool Changed, Action<IReadOnlyList<PlanStep>> OnPlan, Action<string, string?> OnOutput, Func<IReadOnlyList<string>, string?, Task<PlanReply>>? ApprovePlan = null,
-    HttpMessageHandler? Web = null, bool Proves = false);
+    HttpMessageHandler? Web = null, bool Proves = false, Func<IReadOnlyList<string>, Task<string?>>? Narrow = null);
 
 /// <summary>A test that shows a bug: it fails with the project as it was, and passes with the changes.</summary>
 /// <param name="State">The copy it was tried on.</param>
@@ -37,6 +38,9 @@ public sealed class AgentTools : IDisposable
     private readonly Apps apps = new();
     private bool planPending;
     private string? checkedState;
+
+    /// <summary>The state of the copy where the related tests passed, but not all of them were tried.</summary>
+    private string? relatedPassed;
 
     private AgentTools(WorkCopy copy, Toolbox box, Permissions permissions, AgentToolsOptions options, string start)
     {
@@ -81,6 +85,9 @@ public sealed class AgentTools : IDisposable
 
     /// <summary>The developer does not want the check to run.</summary>
     public bool CheckRefused { get; private set; }
+
+    /// <summary>It says it has finished: the whole check counts now.</summary>
+    public bool Finishing { get; set; }
 
     /// <summary>Something ran or changed since this was last set to false.</summary>
     public bool Touched { get; set; }
@@ -200,12 +207,15 @@ public sealed class AgentTools : IDisposable
         return Describe(await ExecuteAsync(command, Math.Min(arguments.Number("minutes") ?? DefaultMinutes, MaxMinutes), ct), limit);
     }
 
+    /// <summary>Runs the related tests while it works, and all of them when it finishes or if it asks again.</summary>
     private async Task<string> CheckAsync(int limit, CancellationToken ct)
     {
-        var command = options.Check!;
+        var related = Finishing || options.Narrow is null || await copy.StateAsync() == relatedPassed
+            ? null : await options.Narrow((await copy.ChangesAsync()).Changes.Select(c => c.Path).ToList());
+        var command = related ?? options.Check!;
         try
         {
-            await AllowAsync(new PermissionRequest("command", T("Run the project's check"), command, command, Chosen: true));
+            await AllowAsync(new PermissionRequest("command", T("Run the project's check"), command, options.Check!, Chosen: true));
         }
         catch (ToolException)
         {
@@ -213,6 +223,13 @@ public sealed class AgentTools : IDisposable
             throw;
         }
         var result = await ExecuteAsync(command, MaxMinutes, ct);
+        if (related is not null)
+        {
+            var passed = result.ExitCode == 0;
+            relatedPassed = passed ? await copy.StateAsync() : null;
+            var note = $"Only the tests of what you changed ran{(passed ? ". All of them run by themselves when you finish: you do not need to ask for it" : "")}. ({related})";
+            return $"{note}\n{Describe(result, limit - note.Length)}";
+        }
         checkedState = await copy.StateAsync();
         Checked = result;
         return Describe(result, limit);

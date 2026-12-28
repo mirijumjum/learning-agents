@@ -133,6 +133,10 @@ public class ServerEndToEndTests
             Assert.DoesNotContain((await client.UsageAsync(Day(-1), Day(1), true, default)).Limits!, l => l.User == "e2e@example.com");
         }
 
+        RecentEdit[] edits = [new("src/Calc.cs", "F(price);", "F(cost);")];
+        Assert.NotNull((await client.CompleteAsync(new CompleteRequest("src/Calc.cs", "int a", "", [new Snippet("src/My shop.cs", "class Shop {}")], edits), default)).Text);
+        Assert.Equal(1, (await client.NextEditAsync(new NextEditRequest("src/Calc.cs", "F(cost);\nG(price);", 0, edits), default)).Line);
+
         var job = await client.CreateJobAsync(new JobRequest("An adder", ["en"]), default);
         Assert.Equal("queued", job.Status);
         Assert.Contains((await client.ListJobsAsync(default)).Jobs, j => j.Id == job.Id);

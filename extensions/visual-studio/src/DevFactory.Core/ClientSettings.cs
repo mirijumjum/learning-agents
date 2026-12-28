@@ -71,6 +71,24 @@ public sealed class ClientSettings
     /// <summary>Suggest code while typing. It asks the model very often.</summary>
     public bool Completions { get; set; }
 
+    /// <summary>To suggest code, send also pieces of the files that the open one uses, and the latest edits.</summary>
+    public bool CompletionsContext { get; set; } = true;
+
+    /// <summary>The extensions without suggestions while typing: ".md .txt".</summary>
+    public string CompletionsOffFor { get; set; } = "";
+
+    /// <summary>When something is changed, show where else in the file it should change.</summary>
+    public bool NextEdits { get; set; } = true;
+
+    /// <summary>In a proposal, the delicate files go first and the trivial ones last.</summary>
+    public bool RiskFirst { get; set; } = true;
+
+    /// <summary>Offer to write down as a rule what the developer always corrects.</summary>
+    public bool LearnCorrections { get; set; } = true;
+
+    /// <summary>While it works, the agent runs only the tests of what it has changed, and all of them at the end.</summary>
+    public bool AgentRelatedTests { get; set; } = true;
+
     /// <summary>Which model answers when the server has two: strong or fast.</summary>
     public string Model { get; set; } = "strong";
 
@@ -123,6 +141,11 @@ public sealed class ClientSettings
 
     public IReadOnlyList<string> LanguageList() => Languages.Split([',', ' ', ';'], StringSplitOptions.RemoveEmptyEntries);
 
+    public IReadOnlyList<string> CompletionsOffList() => CompletionsOffFor.Split([',', ' ', ';'], StringSplitOptions.RemoveEmptyEntries)
+        .Select(e => $".{e.TrimStart('*', '.').ToLowerInvariant()}").Distinct().ToList();
+
+    public bool CompletionsOffIn(string path) => CompletionsOffList().Contains(Path.GetExtension(path).ToLowerInvariant());
+
     public static string CleanMode(string? mode) => mode is "auto" or "diff" ? mode : "review";
 
     public static string CleanAutonomy(string? value) => value == "auto" ? "auto" : "ask";
@@ -152,6 +175,7 @@ public sealed class ClientSettings
         ProposalMode = CleanMode(ProposalMode);
         Language = Language is "en" or "es" ? Language : "auto";
         Languages ??= "en";
+        CompletionsOffFor = (CompletionsOffFor ?? "").Trim();
         CheckCommand = (CheckCommand ?? "").Trim();
         AgentPermissions = CleanAutonomy(AgentPermissions);
         Model = CleanModel(Model);

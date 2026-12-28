@@ -1,6 +1,6 @@
 # Patogramer for VS Code — User manual
 
-*Version 0.18.0 · [Versión en español](manual.es.md)*
+*Version 0.19.0 · [Versión en español](manual.es.md)*
 
 Patogramer is a coding assistant inside VS Code. You ask about your code or ask for a change, and it
 proposes the edits **inside the file itself**, in colors, so you keep what you want and discard the rest.
@@ -258,6 +258,13 @@ It stops by itself after 60 steps or 2 million tokens (`devfactory.agentMaxRound
 the end of the chat: it goes on from where it was, with what it already knew and had changed. You can for 14 days, if you
 have written nothing else in that chat since.
 
+**What it usually takes.** Once it has finished three tasks in a project with the same level, the tab says what the latest ones took:
+*usually 42K–118K tokens, 3 min – 7 min*. It is what they took, not a promise: a larger task takes more.
+
+**Related tests first.** While it works it runs only the tests of what it has changed, which is much quicker, and **all of them when it finishes**: that
+is the result you see. It works with `dotnet test`, pytest, Jest, Vitest, Go and Maven; with others, or if some change has no tests, it
+runs them all each time. `devfactory.agentRelatedTests` turns it off.
+
 **It proves its fixes.** For a bug it first writes a test that shows it. Patogramer runs that test twice: with your code as it was, where it
 must fail, and with the fix, where it must pass. The result tells you which of the two happened, whatever the model says, and a fix
 that is not proven waits for you even with *Without asking*. It takes longer: the **test first** chip turns it off.
@@ -511,6 +518,14 @@ secrets show their changes in the file like any other, with a **warning** on the
 If VS Code's auto save (`files.autoSave`) is on, showing the change would write it to disk before you decide.
 In that case the **diff** opens instead, and the panel says why.
 
+**The delicate ones first.** In a proposal of several files, those that change passwords, prices, the database or run commands go
+first, with a label that says why; documentation, tests and comments go last. They are simple rules over the names and the lines that change: a file
+without a label can also be wrong. `devfactory.riskFirst` turns it off.
+
+**It learns from your corrections.** If you always correct the same thing in what it proposes (it writes `var` and you change it to `int`),
+after three times it asks whether to always write it like that. With **Yes** it goes to the project notes, which go with every message; with
+**No** it does not ask again. It is found on your PC, with no model. `devfactory.learnCorrections` turns it off.
+
 ## 7. Human in the loop, Auto, or only the diff
 
 In the modes that change code, the list to the right of the mode (or the `devfactory.proposalMode` setting)
@@ -566,10 +581,19 @@ right click or assign another shortcut to **Patogramer: Ask here, in the editor*
 
 Patogramer can suggest in grey how what you are writing goes on: **Tab** accepts it and **Esc** dismisses it. It is
 **off** by default, because it asks the model every time you stop typing: it needs a fast model and uses many more tokens.
-Turn it on with the panel's **⋯** button → **Suggest code while I type**, or in the settings.
+Turn it on with the panel's **⋯** button → **Suggestions while typing**, or in the settings.
 
-The code around the cursor is sent, never that of files that may hold secrets. If the server fails, it stops trying for
-five minutes.
+**The next edit.** When you change something, such as a name or a parameter, it looks for the next place of the same file that should
+change too, and shows it there: the old line marked, and the new one in grey next to it. **Tab** takes you there, **Tab** again accepts it
+and looks for the next one, and **Esc** takes it away. It needs server 0.13 or later. `devfactory.nextEdits` turns it off.
+
+**What it knows of your project.** Besides the code around the cursor, it sends pieces of the files that yours uses or that you have
+open, and your latest edits, so it uses the names that exist. `devfactory.completionsContext` turns it off.
+Nothing of files that may hold secrets is ever sent.
+
+**Suggestions while typing** (the icon in the bar at the bottom, or the panel's **⋯** button) is where you control all this: turn each thing
+on or off, **pause for an hour**, leave out the language of the open file, and see how many suggestions you accepted in the last 7 days and
+the tokens they took. Those numbers stay on your PC. If the server fails, it stops trying for five minutes.
 
 ## 11. Checking the project (tests or build)
 
@@ -677,6 +701,7 @@ To leave it: **Leave demo mode** at the top of the panel.
 | Shift+Enter | Line break | In the message box |
 | Alt+Y | Keep the change at the cursor | With proposed changes in the file |
 | Alt+N | Discard the change at the cursor | With proposed changes in the file |
+| Tab / Esc | Go to the next edit and accept it / dismiss it | While one is shown in the file |
 | Ctrl+S | Decide the changes and save | With proposed changes in the file |
 | Alt+] | Go to the next change | With proposed changes in the file |
 | Ctrl+I | Ask or ask for a change here, in the editor | In a file (if Copilot does not use it) |
@@ -708,11 +733,17 @@ Change them in **File → Preferences → Keyboard Shortcuts** by searching for 
 | `devfactory.agentPlan` | `true` | The agent shows its plan and waits for your yes. Only with `ask` |
 | `devfactory.agentReview` | `true` | The agent reviews its own changes and fixes what it finds |
 | `devfactory.agentTestFirst` | `true` | A bug is fixed with a test that fails without the fix and passes with it |
+| `devfactory.agentRelatedTests` | `true` | While it works, it runs only the tests of what it has changed, and all of them at the end |
 | `devfactory.agentHelpers` | `false` | In large changes, several helpers may write at the same time |
 | `devfactory.agentMixModels` | `true` | With two models, each one does what suits it |
 | `devfactory.agentModel` | `strong` | Which model works for the agent, if the server has two |
 | `devfactory.agentsAtOnce` | `1` | How many tasks it does at once, 1 to 4; the others wait |
 | `devfactory.completions` | `false` | Suggest code in grey while you type |
+| `devfactory.completionsContext` | `true` | To suggest code, send also pieces of other files and your latest edits |
+| `devfactory.completionsOffFor` | `[]` | Languages without suggestions while typing |
+| `devfactory.nextEdits` | `true` | Show where else in the file something should change |
+| `devfactory.riskFirst` | `true` | In a proposal, the delicate files first and the trivial ones last |
+| `devfactory.learnCorrections` | `true` | Offer to write down as a rule what you always correct |
 | `devfactory.agentMaxRounds` | `60` | The most steps in one of the agent's tasks |
 | `devfactory.agentMaxTokens` | `2000000` | The most tokens in one of the agent's tasks |
 | `devfactory.mcpServers` | `{}` | MCP servers the agent may use |
@@ -781,6 +812,8 @@ animate anything.
   **are not sent without your confirmation**.
 - The server writes down **how many tokens you use and on what kind of task**, with your e-mail; the managers see it. It does
   not keep what you ask or your code.
+- With the **suggestions while typing** on, the code around the cursor, pieces of related or open files and your latest edits are
+  sent each time you stop typing, never those of files that may hold secrets.
 - Your **👍 and 👎** are added up by kind of work, without your name.
 - **Reading the whole repository** sends all its code to that server and its model, except the files that may hold
   secrets. They are recognised by their name, and private keys also by their content; a password written inside

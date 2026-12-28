@@ -36,6 +36,7 @@ ASSIST_ROLES = {
     "assist_guide_area": "fast",
     "assist_guide_overview": "strong",
     "assist_complete": "fast",  # while the developer types: it has to be quick
+    "assist_next_edit": "fast",
 }
 TIERS = {**ROLES, **ASSIST_ROLES}
 

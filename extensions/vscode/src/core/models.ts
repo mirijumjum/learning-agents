@@ -271,6 +271,36 @@ export interface CompleteRequest {
   path: string;
   before: string;
   after: string;
+  /** Code of other files that may help, and what the developer has just changed. Older servers ignore them. */
+  context?: Snippet[];
+  edits?: RecentEdit[];
+}
+
+export interface Snippet {
+  path: string;
+  text: string;
+}
+
+export interface RecentEdit {
+  path: string;
+  before: string;
+  after: string;
+}
+
+/** Asks what else to change after some edits (servers with "next_edit"). `line` is that of the cursor, from 0. */
+export interface NextEditRequest {
+  path: string;
+  text: string;
+  line: number;
+  edits: RecentEdit[];
+}
+
+/** Lines [line, line + old.length) become `new`. Without `old` there is nothing to suggest. */
+export interface NextEdit {
+  line: number;
+  old: string[] | null;
+  new: string[] | null;
+  tokens: number;
 }
 
 export interface Completion {

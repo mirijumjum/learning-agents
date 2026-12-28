@@ -211,6 +211,11 @@
         <CommandFlag>TextChanges</CommandFlag>
         <Strings><ButtonText>Suggest code while typing: on or off</ButtonText><LocCanonicalName>.DevFactory.ToggleCompletions</LocCanonicalName></Strings>
       </Button>
+      <Button guid="guidCommands" id="Suggestions" priority="0x00C0" type="Button">
+        <Parent guid="guidCommands" id="MainWork" />
+        <CommandFlag>TextChanges</CommandFlag>
+        <Strings><ButtonText>Suggestions while typing...</ButtonText><LocCanonicalName>.DevFactory.Suggestions</LocCanonicalName></Strings>
+      </Button>
       <Button guid="guidCommands" id="NewConversation" priority="0x0010" type="Button">
         <Parent guid="guidCommands" id="MainChats" />
         <CommandFlag>TextChanges</CommandFlag>
@@ -358,6 +363,7 @@
       <IDSymbol name="Team" value="0x0126" />
       <IDSymbol name="Usage" value="0x0127" />
       <IDSymbol name="ToggleCompletions" value="0x0128" />
+      <IDSymbol name="Suggestions" value="0x0129" />
       <IDSymbol name="NewConversation" value="0x0130" />
       <IDSymbol name="Conversations" value="0x0131" />
       <IDSymbol name="SearchHistory" value="0x0132" />

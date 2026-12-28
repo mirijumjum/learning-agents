@@ -115,6 +115,38 @@ public sealed class Agent(Controller host, string folder)
 
     private static string AllowedKey(string root) => $"agentAllowed|{Workspace.HexHash(root.ToLowerInvariant()).Substring(0, 16)}";
 
+    private static string DoneKey(string root) => $"agentDone|{Workspace.HexHash(root.ToLowerInvariant()).Substring(0, 16)}";
+
+    private List<DoneTask> Done(string root) => host.Memory.Get<List<DoneTask>>(DoneKey(root)) ?? [];
+
+    /// <summary>What a task usually takes in this project, with how much the agent puts into it now.</summary>
+    public object? EstimateView()
+    {
+        if (host.Context.AnyRoot is not { } root || Estimate.From(Done(root), Effort.LevelOf(host.Settings)) is not { } usual)
+        {
+            return null;
+        }
+        string from = ProjectGuide.Duration(usual.Seconds.From), to = ProjectGuide.Duration(usual.Seconds.To);
+        return new { tasks = usual.Tasks, tokens = new[] { usual.Tokens.From, usual.Tokens.To }, time = from == to ? from : $"{from} – {to}" };
+    }
+
+    /// <summary>How to run only the tests of what changed in a copy, unless the developer always wants all of them.</summary>
+    private Func<IReadOnlyList<string>, Task<string?>>? Narrower(WorkCopy copy, string? check) => check is null || !host.Settings.AgentRelatedTests ? null : async changed =>
+    {
+        var files = (await Repository.FilesAsync(copy.Folder, CancellationToken.None)).Select(f => f.Path).ToList();
+        var tests = RelatedTests.Find(changed, files, copy.Read);
+        var script = "";
+        try
+        {
+            script = JObject.Parse(copy.Read("package.json") ?? "{}")["scripts"]?["test"]?.ToString() ?? "";
+        }
+        catch (JsonException)
+        {
+            // it is broken: only the whole check can say so
+        }
+        return RelatedTests.Narrow(check, tests, script);
+    };
+
     /// <summary>Forgets what was allowed for good in a project.</summary>
     public void ForgetPermissions(string root) => host.Memory.Set(AllowedKey(root), null);
 
@@ -173,6 +205,8 @@ public sealed class Agent(Controller host, string folder)
         var store = runs;
         var ended = finished;
         var settings = host.Settings;
+        var level = Effort.LevelOf(settings);
+        var began = DateTime.UtcNow;
         var autonomy = settings.AgentPermissions;
         var configured = settings.McpServerList();
         var said = (state.Unread ?? []).Select(text => new SaidMeanwhile(text, false)).ToList();
@@ -269,7 +303,7 @@ public sealed class Agent(Controller host, string folder)
                     var reply = await ApprovePlanAsync(task, steps, notes);
                     state = state with { Approved = reply.Approved };
                     return reply;
-                }, Proves: settings.AgentTestFirst));
+                }, Proves: settings.AgentTestFirst, Narrow: Narrower(copy, check)));
             AddIdeTools(box, acting, copy, root);
             AddTalkingTools(box, acting, job);
             if (settings.AgentHelpers)
@@ -334,7 +368,9 @@ public sealed class Agent(Controller host, string folder)
                 if (await acting.NeedsCheckAsync())
                 {
                     var call = new ToolCall($"check-{activity.Count}", "run_check", []);
+                    acting.Finishing = true;
                     var found = await Run(call, 12_000);
+                    acting.Finishing = false;
                     if (acting.Checked?.ExitCode != 0 && !acting.CheckRefused)
                     {
                         return (call, found.Text);
@@ -379,6 +415,10 @@ public sealed class Agent(Controller host, string folder)
                 }
             }
             End(EndText(done));
+            if (done.Stopped is null && start.Run.Steps.Count == 0 && tokens > 0) // one that went on did only a part here
+            {
+                host.Memory.Set(DoneKey(root), Estimate.Add(Done(root), new DoneTask(level, tokens, (DateTime.UtcNow - began).TotalSeconds)));
+            }
             return result;
         }
         catch (Exception error)
@@ -641,7 +681,7 @@ public sealed class Agent(Controller host, string folder)
     }
 
     /// <summary>Several parts of the changes at once, each done by a helper in a copy of its own.</summary>
-    private static async Task<string> ShareAsync(AgentTools tools, Toolbox box, WorkCopy copy, JObject arguments, AgentJob job, int maxRounds, int maxTokens)
+    private async Task<string> ShareAsync(AgentTools tools, Toolbox box, WorkCopy copy, JObject arguments, AgentJob job, int maxRounds, int maxTokens)
     {
         var parts = SharedWork.PartsOf(arguments);
         if (tools.IsPlanning)
@@ -654,7 +694,7 @@ public sealed class Agent(Controller host, string folder)
             return await SharedWork.ShareAsync(copy, parts, async (part, own) =>
             {
                 var mine = MakeToolbox(job.Root, own);
-                using var acting = await AgentTools.CreateAsync(own, mine, job.Permissions, new AgentToolsOptions(job.Check, false, _ => { }, (_, _) => { }));
+                using var acting = await AgentTools.CreateAsync(own, mine, job.Permissions, new AgentToolsOptions(job.Check, false, _ => { }, (_, _) => { }, Narrow: Narrower(own, job.Check)));
                 var request = new AgentRequest(part.Task, [], null, job.Guide, Environment(job.Check, job.Autonomy), [])
                 {
                     Project = job.Project, Activity = "helper", Model = job.Model(part.Simple ? Part.Simple : Part.Work),

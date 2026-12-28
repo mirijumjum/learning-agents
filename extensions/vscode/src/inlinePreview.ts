@@ -180,6 +180,11 @@ export class InlinePreviews implements vscode.CodeLensProvider, vscode.Disposabl
     return preview ? preview.model.withoutUndecided(text.split(/\r?\n/)).join(document.eol === vscode.EndOfLine.CRLF ? "\r\n" : "\n") : text;
   }
 
+  /** Whether a file shows changes to be decided. */
+  shows(uri: vscode.Uri): boolean {
+    return this.previews.has(uri.toString());
+  }
+
   /** Blocks left to review for a change, or undefined if it is not shown in its file. */
   blocksLeft(pending: PendingChange): number | undefined {
     for (const preview of this.previews.values()) {

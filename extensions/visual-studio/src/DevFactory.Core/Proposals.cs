@@ -7,6 +7,7 @@ public sealed class PendingChange(Change change, string? baseline)
 {
     private static int nextId = 1;
     private (int Added, int Removed)? counts;
+    private Risk? risk;
 
     public string Id { get; } = $"c{nextId++}";
 
@@ -31,6 +32,9 @@ public sealed class PendingChange(Change change, string? baseline)
     public bool Sensitive => Workspace.IsSensitive(Change.Path);
 
     public (int Added, int Removed) Counts => counts ??= LineDiff.Count(LineDiff.Compute(Baseline, After));
+
+    /// <summary>How closely it deserves to be looked at.</summary>
+    public Risk Risk => risk ??= Risk.Of(Path, Action, Baseline, After);
 
     public string UnifiedDiff() => LineDiff.Unified(Path, Baseline, After);
 
@@ -115,6 +119,9 @@ public sealed class ProposalConversation
         }
         Changes = Recompute();
     }
+
+    /// <summary>The delicate changes first, and the trivial ones last.</summary>
+    public void SortByRisk() => Changes = Risk.Sort(Changes);
 
     /// <summary>The change was written: the editor now has it.</summary>
     public void MarkApplied(PendingChange pending)

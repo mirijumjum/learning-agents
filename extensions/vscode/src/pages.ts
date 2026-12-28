@@ -1,5 +1,5 @@
-// The pages of the panel besides the chat: the rules and commands of the team, and the tokens used. Both live on
-// the server.
+// The pages of the panel besides the chat: the rules and commands of the team and the tokens used, that live on the
+// server, and the suggestions while typing (see TypingHelp).
 import * as path from "node:path";
 import * as vscode from "vscode";
 import type { Connection } from "./connection";
@@ -11,8 +11,8 @@ import { dayRange, thisMonth, usageCsv, weekEnd } from "./core/usage";
 import { projectName } from "./core/workspace";
 import { Host, describe } from "./host";
 
-export type PageId = "team" | "usage" | "summary";
-const PAGES: readonly string[] = ["team", "usage", "summary"] satisfies PageId[];
+export type PageId = "team" | "usage" | "summary" | "suggestions";
+const PAGES: readonly string[] = ["team", "usage", "summary", "suggestions"] satisfies PageId[];
 
 /** What others may have changed on the server is read again after this. */
 const FRESH_MS = 60_000;
@@ -37,7 +37,7 @@ export class Pages {
   constructor(private readonly host: Host, private readonly connection: Connection, private readonly context: ContextFiles) {}
 
   private has(feature: PageId): boolean {
-    return Boolean(this.connection.info?.features?.includes(feature)) && (feature !== "summary" || this.isManager);
+    return Boolean(this.connection.info?.features?.includes(feature === "suggestions" ? "complete" : feature)) && (feature !== "summary" || this.isManager);
   }
 
   private get isManager(): boolean {
@@ -70,8 +70,8 @@ export class Pages {
     }
   }
 
-  private read(): Promise<void> {
-    return this.open === "team" ? this.readTeam() : this.open === "summary" ? this.readWeek() : this.readUsage();
+  private async read(): Promise<void> {
+    return this.open === "suggestions" ? undefined : this.open === "team" ? this.readTeam() : this.open === "summary" ? this.readWeek() : this.readUsage();
   }
 
   /** Runs something of the open page: what goes wrong is said there. */
@@ -213,7 +213,7 @@ export class Pages {
       page: this.open === "team" ? { ...page, items: this.items, project: this.project }
         : this.open === "usage" ? { ...page, ...this.range, manager: this.isManager, everybody: this.everybody && this.isManager, limits: this.isManager && Boolean(this.connection.info?.features?.includes("limits")), report: this.report }
         : this.open === "summary" ? { ...page, weeksAgo: this.weeksAgo, week: this.week }
-        : undefined,
+        : page,
     };
   }
 }

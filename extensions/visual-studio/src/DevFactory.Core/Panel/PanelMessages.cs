@@ -34,6 +34,9 @@ internal static class PanelMessages
         // The message box
         ["setting"] = Do((c, m) => c.SetSetting(Text(m, "name"), m["value"])),
         ["agentLevel"] = Do((c, m) => c.SetAgentLevel(Text(m, "value"))),
+        ["pauseSuggestions"] = Do((c, m) => c.Typing.Pause(On(m))),
+        ["suggestIn"] = Do((c, m) => c.SuggestIn(Text(m, "language"), On(m))),
+        ["lesson"] = Do((c, m) => c.Corrections.Answer(On(m))),
         ["resolveConflicts"] = (c, _) => c.ResolveConflictsAsync([]),
         ["toggleCompletions"] = Do((c, _) => c.ToggleCompletions()),
         ["mode"] = (c, m) => c.SetModeAsync(Text(m, "mode")),

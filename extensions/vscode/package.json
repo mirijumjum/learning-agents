@@ -2,7 +2,7 @@
   "name": "devfactory",
   "displayName": "%displayName%",
   "description": "%description%",
-  "version": "0.18.0",
+  "version": "0.19.0",
   "publisher": "devfactory-local",
   "private": true,
   "license": "UNLICENSED",
@@ -79,6 +79,21 @@
       {
         "command": "devfactory.toggleCompletions",
         "title": "%command.toggleCompletions%",
+        "category": "Patogramer"
+      },
+      {
+        "command": "devfactory.suggestions",
+        "title": "%command.suggestions%",
+        "category": "Patogramer"
+      },
+      {
+        "command": "devfactory.nextEdit",
+        "title": "%command.nextEdit%",
+        "category": "Patogramer"
+      },
+      {
+        "command": "devfactory.dismissNextEdit",
+        "title": "%command.dismissNextEdit%",
         "category": "Patogramer"
       },
       {
@@ -543,6 +558,14 @@
         {
           "command": "devfactory.inlineChat.close",
           "when": "false"
+        },
+        {
+          "command": "devfactory.nextEdit",
+          "when": "devfactory.nextEdit"
+        },
+        {
+          "command": "devfactory.dismissNextEdit",
+          "when": "devfactory.nextEdit"
         }
       ],
       "editor/title": [
@@ -703,6 +726,12 @@
           "scope": "application",
           "description": "%config.agentTestFirst%"
         },
+        "devfactory.agentRelatedTests": {
+          "type": "boolean",
+          "default": true,
+          "scope": "application",
+          "description": "%config.agentRelatedTests%"
+        },
         "devfactory.agentHelpers": {
           "type": "boolean",
           "default": false,
@@ -777,6 +806,39 @@
           "default": false,
           "scope": "application",
           "description": "%config.completions%"
+        },
+        "devfactory.completionsContext": {
+          "type": "boolean",
+          "default": true,
+          "scope": "application",
+          "description": "%config.completionsContext%"
+        },
+        "devfactory.completionsOffFor": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "scope": "application",
+          "description": "%config.completionsOffFor%"
+        },
+        "devfactory.nextEdits": {
+          "type": "boolean",
+          "default": true,
+          "scope": "application",
+          "description": "%config.nextEdits%"
+        },
+        "devfactory.riskFirst": {
+          "type": "boolean",
+          "default": true,
+          "scope": "application",
+          "description": "%config.riskFirst%"
+        },
+        "devfactory.learnCorrections": {
+          "type": "boolean",
+          "default": true,
+          "scope": "application",
+          "description": "%config.learnCorrections%"
         },
         "devfactory.agentMaxRounds": {
           "type": "integer",
@@ -934,6 +996,16 @@
         "key": "ctrl+i",
         "mac": "cmd+i",
         "when": "editorTextFocus && !inlineChatHasProvider"
+      },
+      {
+        "command": "devfactory.nextEdit",
+        "key": "tab",
+        "when": "devfactory.nextEdit && editorTextFocus && !suggestWidgetVisible && !inlineSuggestionVisible && !editorReadonly && !editorHasSelection && !editorHasMultipleSelections && !inSnippetMode && !editorTabMovesFocus"
+      },
+      {
+        "command": "devfactory.dismissNextEdit",
+        "key": "escape",
+        "when": "devfactory.nextEdit && editorTextFocus && !suggestWidgetVisible && !inlineSuggestionVisible && !findWidgetVisible"
       }
     ]
   },

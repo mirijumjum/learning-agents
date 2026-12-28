@@ -10,6 +10,7 @@ import { Connection } from "./connection";
 import { Conversations } from "./conversations";
 import { MAX_TEXT, answerText, checkFailedText, conversationText, failedCommandText, findingsText, fitExtras, openFileText, withContext } from "./core/context";
 import { conflictText, conflictedFiles, conflictsIn } from "./core/conflicts";
+import { duration } from "./core/duration";
 import { LEVELS, isLevel, levelOf } from "./core/effort";
 import { FirstSteps, FirstStepsRecord } from "./core/firstSteps";
 import { ChatHistory, Entry, Thread, WaitingTask } from "./core/history";
@@ -20,8 +21,10 @@ import { FileStore, SavedRun } from "./core/savedRuns";
 import { ratedKind } from "./core/ratings";
 import { newVersion } from "./core/releases";
 import { ApiError, DevFactoryApi } from "./core/serverClient";
+import { SuggestionDays, Suggestions } from "./core/suggestions";
 import { mayHoldSecrets, samePath, toFull, toRelative } from "./core/workspace";
 import { openAtLine, readCurrent } from "./editorOps";
+import { CorrectionWatch } from "./correctionWatch";
 import { GitWriter } from "./gitWriter";
 import { AGENT_MODES, Host, MODES, ModeId, QUICK_MODES, Task, autonomy, describe, explainText, modeText, proposalMode, settings } from "./host";
 import { Jobs } from "./jobs";
@@ -32,6 +35,7 @@ import { ProjectGuide } from "./projectGuide";
 import { Proposals } from "./proposals";
 import { TaskQueue } from "./taskQueue";
 import { Tasks } from "./tasks";
+import { TypingHelp } from "./typingHelp";
 
 export { MODES, describe } from "./host";
 export type { ModeId, ProposalMode } from "./host";
@@ -44,6 +48,8 @@ const UNATTENDED_KEY = "devfactory.unattendedAgreed";
 /** The new version that the developer does not want to hear about again. */
 const DISMISSED_KEY = "devfactory.dismissedVersion";
 
+/** How many suggestions while typing were accepted, by day. */
+const SUGGESTIONS_KEY = "devfactory.suggestionCounts";
 /** How far the developer is in the first steps. */
 const FIRST_STEPS_KEY = "devfactory.firstSteps";
 
@@ -51,7 +57,7 @@ const FIRST_STEPS_KEY = "devfactory.firstSteps";
 const MAX_FROM_GIT = 13_000;
 
 /** What the panel can change with `setSetting`, and what it is. */
-const PANEL_SETTINGS: Record<string, string> = { agentReview: "boolean", agentTestFirst: "boolean", agentHelpers: "boolean", agentMixModels: "boolean", agentModel: "string", agentMaxTokens: "number", completions: "boolean", model: "string" };
+const PANEL_SETTINGS: Record<string, string> = { agentReview: "boolean", agentTestFirst: "boolean", agentHelpers: "boolean", agentMixModels: "boolean", agentModel: "string", agentMaxTokens: "number", completions: "boolean", completionsContext: "boolean", nextEdits: "boolean", model: "string" };
 
 /** Extra context for one message, and how the chat names it. */
 interface Attachment {
@@ -79,6 +85,8 @@ export class Controller implements Host, vscode.Disposable {
   readonly git: GitWriter;
   readonly jobs: Jobs;
   readonly pages: Pages;
+  readonly typing: TypingHelp;
+  private readonly corrections: CorrectionWatch;
   private readonly assistant: Assistant;
   private readonly agent: Agent;
   private readonly check: ProjectCheck;
@@ -127,6 +135,7 @@ export class Controller implements Host, vscode.Disposable {
       fail: (error, thread) => this.tasks.fail(error, thread),
       notify: () => this.notify(),
       guard: (action) => this.guard(action),
+      kept: (entry, root, file, before, after) => this.corrections.kept(entry, root, file, before, after),
       decided: (thread) => this.decided(thread),
     }, path.join(storage, "rounds"));
     this.conversations = new Conversations(this, (thread) => this.proposals.drop(thread), () => this.chatOpened(), this.tasks);
@@ -140,6 +149,12 @@ export class Controller implements Host, vscode.Disposable {
     this.git = new GitWriter(this, this.context);
     this.jobs = new Jobs(this, this.context);
     this.pages = new Pages(this, this.connection, this.context);
+    this.corrections = new CorrectionWatch(extension.workspaceState, () => this.notify());
+    this.typing = new TypingHelp(
+      this.connection,
+      new Suggestions(() => extension.globalState.get<SuggestionDays>(SUGGESTIONS_KEY), (days) => void extension.globalState.update(SUGGESTIONS_KEY, days)),
+      (full) => this.context.rootFor(full), (document) => this.proposals.inline.shows(document.uri), () => this.notify(),
+    );
     this.statusItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 50);
     this.statusItem.command = "devfactory.openPanel";
     this.disposables.push(
@@ -148,6 +163,8 @@ export class Controller implements Host, vscode.Disposable {
       this.context,
       this.proposals,
       this.jobs,
+      this.corrections,
+      this.typing,
       this.statusItem,
       vscode.workspace.onDidChangeConfiguration((event) => {
         if (event.affectsConfiguration("devfactory.serverUrl") || event.affectsConfiguration("devfactory.demoMode")) {
@@ -316,6 +333,28 @@ export class Controller implements Host, vscode.Disposable {
     void vscode.window.showInformationMessage(on
       ? t("Patogramer now suggests code in grey while you type: Tab accepts it. It asks the model very often, so it uses many more tokens.")
       : t("Patogramer no longer suggests code while you type."));
+  }
+
+  /** No suggestions while typing for an hour, or again now. */
+  pauseSuggestions(on: boolean): void {
+    this.typing.pause(on);
+    this.notify();
+  }
+
+  /** Whether to suggest code while typing in a language. */
+  async suggestIn(language: string, on: boolean): Promise<void> {
+    if (language) {
+      await this.typing.useLanguage(language, on);
+      this.notify();
+    }
+  }
+
+  /** The developer wants what they always correct to be a rule of the project, or does not want to hear about it. */
+  async answerLesson(yes: boolean): Promise<void> {
+    if (await this.corrections.answer(yes, this.context.anyRoot)) {
+      this.tasks.say(t("Written in the notes of the project: they go with every message."));
+    }
+    this.notify();
   }
 
   async forgetPermissions(): Promise<void> {
@@ -1010,6 +1049,7 @@ export class Controller implements Host, vscode.Disposable {
     this.statusItem.text = text;
     this.statusItem.tooltip = tooltip;
     this.statusItem.show();
+    this.typing.refresh();
   }
 
   /** What the webview draws. Only data: no tokens. */
@@ -1035,6 +1075,9 @@ export class Controller implements Host, vscode.Disposable {
       agentMixModels,
       agentModel,
       agentLevel: levelOf(now, [...(this.connection.choosesModel ? [] : ["agentModel", "agentMixModels"] as const), ...(agentPermissions === "auto" || !features.includes("agent_plan") ? ["agentPlan"] as const : [])]),
+      agentEstimate: this.estimateView(),
+      lesson: this.corrections.lesson,
+      typing: this.typing.view(),
       listens: this.agent.listens(current.id),
       agentMaxTokens,
       completions: { available: features.includes("complete"), on: completions },
@@ -1058,6 +1101,13 @@ export class Controller implements Host, vscode.Disposable {
       job: this.jobs.current,
       jobs: this.jobs.list,
     };
+  }
+
+  /** What a task usually takes here, for the Agent tab. */
+  private estimateView() {
+    const usual = this.agent.estimate();
+    const [from, to] = usual?.seconds.map(duration) ?? [];
+    return usual && { tasks: usual.tasks, tokens: usual.tokens, time: from === to ? from : `${from} – ${to}` };
   }
 
   /** The tasks of the agent, those that need the developer first, and what each one is at. */

@@ -45,7 +45,7 @@ export async function run(): Promise<void> {
   try {
     const extension = vscode.extensions.getExtension("devfactory-local.devfactory");
     assert.ok(extension, "the extension is loaded");
-    const { controller, inlineChat } = (await extension.activate()) as DevFactoryExtension;
+    const { controller, inlineChat, nextEdits } = (await extension.activate()) as DevFactoryExtension;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const state = () => controller.state() as any;
     debug = () => { const { prompt, busy, history, proposal, error, status } = state(); return { proposal, error, status, busy, history: history.slice(-3), prompt }; };
@@ -1312,7 +1312,7 @@ export async function run(): Promise<void> {
 
     await step("code is suggested while typing, only when it is on", async () => {
       const { Completions } = await import("../completions");
-      const provider = new Completions(controller.connection);
+      const provider = new Completions(controller.typing);
       const document = await vscode.workspace.openTextDocument(calc);
       const line = document.lineAt(2);
       const ask = () => provider.provideInlineCompletionItems(document, line.range.end, { triggerKind: vscode.InlineCompletionTriggerKind.Invoke, selectedCompletionInfo: undefined }, new vscode.CancellationTokenSource().token);
@@ -1323,6 +1323,81 @@ export async function run(): Promise<void> {
       } finally {
         await config().update("completions", undefined, vscode.ConfigurationTarget.Global);
         provider.dispose();
+      }
+    });
+
+    await step("the next edit is shown where it goes, and Tab goes there and accepts it", async () => {
+      const file = path.join(folder, "src", "next.ts");
+      fs.writeFileSync(file, "f(price);\nconst other = 1;\ng(price);\n");
+      const editor = await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(file));
+      const type = () => editor.edit((edit) => edit.replace(new vscode.Range(0, 2, 0, 7), "cost"));
+      try {
+        await type();
+        await new Promise((resolve) => setTimeout(resolve, 1200));
+        assert.equal(nextEdits.current, undefined, "nothing while it is off");
+        await vscode.commands.executeCommand("undo");
+        await controller.handle({ type: "setting", name: "completions", value: true });
+        editor.selection = new vscode.Selection(0, 2, 0, 2);
+        await type();
+        await waitFor(() => nextEdits.current !== undefined, "the next edit");
+        assert.deepEqual([nextEdits.current!.line, nextEdits.current!.new], [2, ["g(cost);"]]);
+        await vscode.commands.executeCommand("devfactory.nextEdit");
+        assert.equal(editor.selection.active.line, 2);
+        await vscode.commands.executeCommand("devfactory.nextEdit");
+        assert.equal(editor.document.getText().replace(/\r/g, ""), "f(cost);\nconst other = 1;\ng(cost);\n");
+        assert.equal(state().typing.week.nextAccepted, 1);
+
+        await controller.handle({ type: "pauseSuggestions", value: true });
+        assert.ok(state().typing.pausedUntil);
+        assert.equal(controller.typing.clientFor(editor.document, "complete"), undefined);
+        await controller.handle({ type: "pauseSuggestions", value: false });
+        assert.ok(controller.typing.clientFor(editor.document, "complete"));
+        await controller.handle({ type: "suggestIn", language: "typescript", value: false });
+        assert.deepEqual(state().typing.off, ["typescript"]);
+        assert.equal(controller.typing.clientFor(editor.document, "complete"), undefined);
+        await controller.handle({ type: "suggestIn", language: "typescript", value: true });
+        await vscode.commands.executeCommand("devfactory.suggestions");
+        assert.equal(state().page.id, "suggestions");
+        await controller.handle({ type: "page", page: "" });
+      } finally {
+        await config().update("completions", undefined, vscode.ConfigurationTarget.Global);
+        await config().update("completionsOffFor", undefined, vscode.ConfigurationTarget.Global);
+        await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
+        fs.rmSync(file);
+      }
+    });
+
+    await step("the delicate files go first, and what is always corrected becomes a note", async () => {
+      const client = await controller.ensureConnected() as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+      const names = ["a.txt", "Login.cs", "Shop.cs"];
+      const proposal = (n: number) => ({ summary: "Done.", tokens: 0, changes: names.map((name) => ({ path: `fix${n}/${name}`, action: "create", content: name.endsWith(".cs") ? "var total = 1;\n" : "text\n", explanation: "" })) });
+      try {
+        await controller.setMode("edit");
+        for (const n of [1, 2]) {
+          client.propose = async () => proposal(n);
+          await controller.newConversation();
+          await controller.run("Make them");
+          assert.deepEqual(state().proposal.changes.map((c: { path: string }) => path.posix.basename(c.path)), ["Login.cs", "Shop.cs", "a.txt"]);
+          assert.equal(state().proposal.changes[0].risk.reason, "security");
+          await controller.handle({ type: "applyAll" });
+          for (const name of ["Login.cs", "Shop.cs"]) {
+            const document = await vscode.workspace.openTextDocument(path.join(folder, `fix${n}`, name));
+            const edit = new vscode.WorkspaceEdit();
+            edit.replace(document.uri, new vscode.Range(0, 0, 0, 3), "int");
+            await vscode.workspace.applyEdit(edit);
+            await document.save();
+          }
+        }
+        assert.deepEqual(state().lesson, { from: "var", to: "int", times: 4 });
+        await controller.handle({ type: "lesson", value: true });
+        assert.equal(state().lesson, undefined);
+        assert.match(fs.readFileSync(path.join(folder, ".patogramer", "notes.md"), "utf8"), /`int`.*`var`/);
+      } finally {
+        delete client.propose;
+        await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+        fs.rmSync(path.join(folder, ".patogramer", "notes.md"), { force: true });
+        [1, 2].forEach((n) => fs.rmSync(path.join(folder, `fix${n}`), { recursive: true, force: true }));
+        await controller.newConversation();
       }
     });
 

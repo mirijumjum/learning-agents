@@ -1,6 +1,6 @@
 import { t } from "./i18n";
 import type {
-  About, AgentRequest, AskRequest, AskResponse, CompleteRequest, Completion, GuidePart, GuideRequest, Job, JobRequest, JobSummary, ModelTier, Proposal, ProposeRequest, Rating, Review, ReviewRequest, ServerInfo, Summary, SummaryRequest, TeamItem, ToolCall, UsageReport, WeekSummary, WhoAmI,
+  About, AgentRequest, AskRequest, AskResponse, CompleteRequest, Completion, NextEdit, NextEditRequest, GuidePart, GuideRequest, Job, JobRequest, JobSummary, ModelTier, Proposal, ProposeRequest, Rating, Review, ReviewRequest, ServerInfo, Summary, SummaryRequest, TeamItem, ToolCall, UsageReport, WeekSummary, WhoAmI,
 } from "./models";
 
 export class ApiError extends Error {
@@ -47,6 +47,8 @@ export interface DevFactoryApi {
   rate(rating: Rating): Promise<unknown>;
   /** What goes at the cursor (servers with "complete"). */
   complete(request: CompleteRequest, signal?: AbortSignal): Promise<Completion>;
+  /** What else to change after some edits (servers with "next_edit"). */
+  nextEdit(request: NextEditRequest, signal?: AbortSignal): Promise<NextEdit>;
   /** The rules and commands of the team (servers with "team"). */
   team(signal?: AbortSignal): Promise<{ items: TeamItem[] }>;
   /** Adds one (`isNew`: there must be none with that name) or changes it. */
@@ -212,6 +214,10 @@ export class ServerClient implements DevFactoryApi {
 
   complete(request: CompleteRequest, signal?: AbortSignal): Promise<Completion> {
     return this.json("POST", "v1/assist/complete", request, signal);
+  }
+
+  nextEdit(request: NextEditRequest, signal?: AbortSignal): Promise<NextEdit> {
+    return this.json("POST", "v1/assist/next-edit", request, signal);
   }
 
   team(signal?: AbortSignal): Promise<{ items: TeamItem[] }> {

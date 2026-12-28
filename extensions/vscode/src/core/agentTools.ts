@@ -33,6 +33,8 @@ export interface AgentToolsOptions {
   approvePlan?(steps: string[], notes: string | undefined): Promise<PlanReply>;
   /** The output of the command that is running; undefined when it ends. */
   onOutput(command: string, output: string | undefined): void;
+  /** The check, only for the tests of these files. Undefined: it has to be the whole one. */
+  narrow?(changed: string[]): Promise<string | undefined>;
   /** A bug is fixed with a test that shows it. */
   proves?: boolean;
   /** To read web pages, in the tests. */
@@ -61,6 +63,10 @@ export class AgentTools {
   checked: Checked | undefined;
   /** The developer does not want the check to run. */
   checkRefused = false;
+  /** The state of the copy where the related tests passed, but not all of them were tried. */
+  private relatedPassed = "";
+  /** It says it has finished: the whole check counts now. */
+  finishing = false;
   /** Something ran or changed since this was last set to false. */
   touched = false;
   private planPending: boolean;
@@ -257,15 +263,23 @@ export class AgentTools {
     ].join("\n\n");
   }
 
+  /** Runs the related tests while it works, and all of them when it finishes or if it asks again. */
   async check(limit: number, signal: AbortSignal): Promise<string> {
-    const command = this.options.check!;
+    const related = this.finishing || (await this.copy.state()) === this.relatedPassed ? undefined : await this.options.narrow?.((await this.copy.changes()).changes.map((c) => c.path));
+    const command = related ?? this.options.check!;
     try {
-      await this.allow({ kind: "command", key: command, title: t("Run the project's check"), detail: command, chosen: true });
+      await this.allow({ kind: "command", key: this.options.check!, title: t("Run the project's check"), detail: command, chosen: true });
     } catch (error) {
       this.checkRefused = true;
       throw error;
     }
     const result = await this.execute(command, MAX_MINUTES, signal);
+    if (related) {
+      const passed = result.exitCode === 0;
+      this.relatedPassed = passed ? await this.copy.state() : "";
+      const note = passed ? "Only the tests of what you changed ran. All of them run by themselves when you finish: you do not need to ask for it." : "Only the tests of what you changed ran.";
+      return `${note} (${related})\n${resultText(result, limit - note.length - related.length - 4)}`;
+    }
     this.checked = { state: await this.copy.state(), result };
     return resultText(result, limit);
   }

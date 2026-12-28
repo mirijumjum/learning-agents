@@ -1701,3 +1701,27 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) .page input[type="dat
   padding: 0;
   list-style: none;
 }
+.badge.risk.high {
+  color: var(--vscode-foreground);
+  background: none;
+  border: 1px solid var(--vscode-editorWarning-foreground);
+}
+.badge.risk.low {
+  color: var(--vscode-descriptionForeground);
+  background: none;
+  border: 1px solid var(--vscode-widget-border, currentColor);
+}
+.usual {
+  flex-basis: 100%;
+}
+.choice .hint {
+  margin: 2px 0 10px 22px;
+}
+.off-languages {
+  padding: 0;
+  list-style: none;
+}
+.failure-help.lesson {
+  border-left-color: var(--vscode-focusBorder);
+  background: color-mix(in srgb, var(--vscode-focusBorder) 10%, transparent);
+}

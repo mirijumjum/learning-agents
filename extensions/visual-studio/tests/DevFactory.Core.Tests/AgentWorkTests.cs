@@ -33,12 +33,35 @@ public sealed class AgentWorkTests : IDisposable
         }
     }
 
-    private async Task<Bench> WorkAsync()
+    private async Task<Bench> WorkAsync(string? check = null, Func<IReadOnlyList<string>, Task<string?>>? narrow = null)
     {
         var copy = await WorkCopy.CreateAsync(temp.Path, [], [], default, parent.Path);
         var box = new Toolbox(copy.Folder, new ProjectEditor(name => Task.FromResult(copy.Read(name)), () => []));
         var permissions = new Permissions("auto", (_, _, _) => Task.FromResult(new PermissionReply("no")), _ => false, _ => { });
-        return new Bench(copy, await AgentTools.CreateAsync(copy, box, permissions, new AgentToolsOptions(null, false, _ => { }, (_, _) => { }, Proves: true)), box);
+        return new Bench(copy, await AgentTools.CreateAsync(copy, box, permissions, new AgentToolsOptions(check, false, _ => { }, (_, _) => { }, Proves: true, Narrow: narrow)), box);
+    }
+
+    [Fact]
+    public async Task The_related_tests_run_while_it_works_and_the_whole_check_when_it_finishes()
+    {
+        await temp.CommitAsync(("a.txt", "1\n"));
+        var asked = new List<string>();
+        using var work = await WorkAsync("echo everything", changed =>
+        {
+            asked.AddRange(changed);
+            return Task.FromResult<string?>("findstr 2 a.txt");
+        });
+        work.Copy.Write("a.txt", "3\n");
+        Assert.Matches("(?s)^Only the tests of what you changed ran\\..*exit code 1", await work.RunAsync("run_check"));
+        work.Copy.Write("a.txt", "2\n");
+        Assert.Contains("by themselves when you finish", await work.RunAsync("run_check"));
+        Assert.Equal(["a.txt", "a.txt"], asked);
+        Assert.True(await work.Tools.NeedsCheckAsync()); // all of them are still to run
+        Assert.Contains("everything", await work.RunAsync("run_check")); // asked again with nothing changed
+        work.Copy.Write("a.txt", "4\n");
+        work.Tools.Finishing = true;
+        Assert.Contains("everything", await work.RunAsync("run_check"));
+        Assert.False(await work.Tools.NeedsCheckAsync());
     }
 
     // --- Old encodings ----------------------------------------------------------------------------------------

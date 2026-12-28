@@ -5,6 +5,7 @@ import type { ChatHistory, Entry } from "./core/history";
 import { conflictsIn, hasMarks } from "./core/conflicts";
 import { t } from "./core/i18n";
 import type { Proposal } from "./core/models";
+import { byRisk } from "./core/risk";
 import { PendingChange, ProposalConversation } from "./core/proposal";
 import { samePath, toFull } from "./core/workspace";
 import { ProposalContentProvider, applyChange, confirmSensitive, readCurrent, showDiff } from "./editorOps";
@@ -47,6 +48,8 @@ export interface ProposalsHost {
   fail(error: string, thread?: string): void;
   notify(): void;
   guard(action: () => Promise<unknown>): Promise<void>;
+  /** A change is in its file, by the developer's choice: the whole file before and after. */
+  kept(entry: string, root: string, path: string, before: string | undefined, after: string | undefined): void;
   /** Every change of the round of a chat is decided, and some were kept. */
   decided(thread: string): void;
 }
@@ -197,6 +200,9 @@ export class Proposals implements vscode.Disposable {
       }
     }
     conversation.accept(instruction, proposal);
+    if (settings().riskFirst) {
+      conversation.changes = byRisk(conversation.changes);
+    }
     const live: Live = {
       conversation, root, thread: task.thread, entry: "", hidden: [], unseen: !this.isOpen(task.thread),
       number: refines ? before.number : ++this.number, round: refines ? before.round + 1 : 1,
@@ -277,7 +283,7 @@ export class Proposals implements vscode.Disposable {
       return;
     }
     if (accepted) {
-      this.snapshots.remember(live.entry, live.root, pending.path, original, content);
+      this.keep(live, pending.path, original, content);
     }
     if (pending.action === "create" && !accepted) {
       live.conversation.discard(pending);
@@ -289,6 +295,12 @@ export class Proposals implements vscode.Disposable {
       : t("{0} is as it was.", pending.path), live.thread);
     this.roundDecided(live);
     this.host.notify();
+  }
+
+  /** Remembers what a file was, to undo it, and what it is now. */
+  private keep(live: Live, relative: string, before: string | undefined, after: string | undefined): void {
+    this.snapshots.remember(live.entry, live.root, relative, before, after);
+    this.host.kept(live.entry, live.root, relative, before, after);
   }
 
   private roundDecided({ conversation: { changes }, thread }: Live): void {
@@ -326,7 +338,7 @@ export class Proposals implements vscode.Disposable {
       const uri = vscode.Uri.file(toFull(live.root, change.path));
       const before = await readCurrent(uri);
       if (await applyChange(live.root, change, save, this.isOpen(live.thread))) {
-        this.snapshots.remember(live.entry, live.root, change.path, before, await readCurrent(uri));
+        this.keep(live, change.path, before, await readCurrent(uri));
         live.conversation.markApplied(change);
         this.host.say(save ? t("Applied and saved: {0}.", change.path) : t("Applied: {0}. Save with Ctrl+S (Ctrl+Z undoes it).", change.path), live.thread);
       }
@@ -410,7 +422,7 @@ export class Proposals implements vscode.Disposable {
   view() {
     return this.current && {
       changes: this.changes.map((c) => ({
-        id: c.id, path: c.path, action: c.action, status: c.status, sensitive: c.sensitive, error: c.error ?? "", note: c.note ?? "",
+        id: c.id, path: c.path, action: c.action, status: c.status, sensitive: c.sensitive, risk: settings().riskFirst ? c.risk : undefined, error: c.error ?? "", note: c.note ?? "",
         blocks: this.inline.blocksLeft(c) ?? null, ...c.counts(),
       })),
     };

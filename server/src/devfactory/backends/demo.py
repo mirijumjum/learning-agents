@@ -154,11 +154,30 @@ class DemoClient(BaseChatClient):
             return prompt.split("\n", 1)[0] + "\n\n(demo translation)"
         return f"# Demo {self.role}\n\nUsage: `python -m app 2 3`"
 
+    @staticmethod
+    def _next_edit(prompt: str) -> str:
+        """If the latest edit changed one word for another, the next line that still has the old one."""
+        edits, file = prompt.split("\n\nTHE DEVELOPER IS AT LINE ", 1)
+        number, text = file.split("\n", 1)
+        last = edits.rsplit("--- ", 1)[-1].split("\n")[1:]
+        words = [re.findall(r"\w+", "\n".join(line[1:] for line in last if line.startswith(sign))) for sign in "-+"]
+        changed = {(a, b) for a, b in zip(*words) if a != b} if len(words[0]) == len(words[1]) else set()
+        lines = text.split("\n")[2:-1]
+        if len(changed) == 1:
+            (old, new), = changed
+            word = re.compile(rf"\b{old}\b")
+            for line in [*lines[int(number) - 1:], *lines]:
+                if word.search(line):
+                    return f"=== OLD ===\n{line}\n=== NEW ===\n{word.sub(new, line)}\n=== END ==="
+        return "NONE"
+
     def _assist(self, prompt: str) -> str:
         if self.role == "assist_ask":
             return f"Demo answer{' of the fast model' if self.tier == 'fast' else ''} to: " + prompt.split("\n")[1]
         if self.role == "assist_complete":
             return "demo completion"
+        if self.role == "assist_next_edit":
+            return self._next_edit(prompt)
         if self.role == "assist_agent":
             return "Demo task: I wrote `demo-agent.md`. No model was used."
         if self.role == "assist_summary":

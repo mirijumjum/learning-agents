@@ -52,7 +52,7 @@ public sealed class DemoClient(int delayMs = 600, int stepMs = 1500) : IDevFacto
 
     public Task<ServerInfo> InfoAsync(CancellationToken ct) =>
         Task.FromResult(new ServerInfo(
-            "DevFactory", "demo", "demo", "demo", true, Kinds.All, Features: ["ask_stream", "project_guide", "tools", "agent", "agent_plan", "usage", "limits", "summary", "team", "complete", "model_choice", "feedback"], McpAllowed: ["*"]));
+            "DevFactory", "demo", "demo", "demo", true, Kinds.All, Features: ["ask_stream", "project_guide", "tools", "agent", "agent_plan", "usage", "limits", "summary", "team", "complete", "next_edit", "model_choice", "feedback"], McpAllowed: ["*"]));
 
     public Task<WhoAmI> WhoAmIAsync(CancellationToken ct) => Task.FromResult(new WhoAmI(T("demo"), "demo", "demo", null, Manager: true));
 
@@ -195,6 +195,28 @@ public sealed class DemoClient(int delayMs = 600, int stepMs = 1500) : IDevFacto
         }
         var space = char.IsWhiteSpace(request.Before[request.Before.Length - 1]) ? "" : " ";
         return new Completion($"{space}{syntax.Start} {Marker}{(syntax.End.Length > 0 ? $" {syntax.End}" : "")}", 0);
+    }
+
+    /// <summary>If the latest edit changed one word for another, the next line that still has the old one.</summary>
+    public async Task<NextEdit> NextEditAsync(NextEditRequest request, CancellationToken ct)
+    {
+        await Task.Delay(delayMs / 4, ct);
+        static List<string> Words(string code) => Regex.Matches(code, @"[\p{L}\p{N}_]+").Cast<Match>().Select(m => m.Value).ToList();
+        var last = request.Edits.LastOrDefault();
+        List<string> before = Words(last?.Before ?? ""), after = Words(last?.After ?? "");
+        var changed = before.Count == after.Count ? before.Zip(after, (was, now) => (Was: was, Now: now)).Where(w => w.Was != w.Now).Distinct().ToList() : [];
+        if (changed.Count == 1)
+        {
+            var (was, now) = changed[0];
+            var lines = request.Text.Split('\n');
+            var places = Enumerable.Range(0, lines.Length).Where(i => Words(lines[i]).Contains(was)).ToList();
+            if (places.Count > 0)
+            {
+                var at = places.Any(i => i >= request.Line) ? places.First(i => i >= request.Line) : places[0];
+                return new NextEdit(at, [lines[at]], [Regex.Replace(lines[at], $@"(?<!\w){Regex.Escape(was)}(?!\w)", now.Replace("$", "$$"))], 0);
+            }
+        }
+        return new NextEdit(0, null, null, 0);
     }
 
     public Task SetLimitAsync(string? user, long? tokens, CancellationToken ct)

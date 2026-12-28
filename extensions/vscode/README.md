@@ -15,6 +15,8 @@ A coding assistant inside VS Code that works with your company's DevFactory serv
 - **Leave it several tasks** in the Agent tab: it does them in order while you go on. It shows its plan first, reviews
   itself, goes on from where it was and can go back to an earlier step.
 - **Code suggested** in grey while you type, if you turn it on.
+- **The next edit**: change a name and it shows where else in the file it should change; Tab takes you there and accepts it.
+- **What is delicate, first**: security, prices and data at the top of each proposal. And if you always correct the same thing, it offers to learn it.
 - **Share with the team** rules and commands (`/new-endpoint`), and see how many tokens you use.
 - **Choose the model**, powerful or fast, and rate the answers with 👍 and 👎.
 - **Trust its fixes**: it proves them with a test that fails without the fix and passes with it, and starts your application to try it.
@@ -60,6 +62,8 @@ To debug, open `extensions/vscode` in VS Code and press F5. Two more test suites
 | `src/core/` | Everything that does not depend on VS Code: server client, sign-in, demo, diff, proposals, history |
 | `src/controller.ts`, `panelMessages.ts` | What the panel shows and its actions, and which action each of its messages is |
 | `src/taskQueue.ts`, `completions.ts` | The agent's tasks that wait their turn, and the code suggested while typing |
+| `src/typingHelp.ts`, `nextEdits.ts`, `src/core/snippets.ts`, `recentEdits.ts`, `suggestions.ts` | What the suggestions while typing share, the next edit, and what they tell the model and count |
+| `src/correctionWatch.ts`, `src/core/corrections.ts`, `risk.ts`, `estimate.ts`, `relatedTests.ts` | What the developer always corrects, the order of the changes, what a task usually takes, and which tests to run first |
 | `src/tasks.ts`, `assistant.ts`, `proposals.ts`, `pages.ts` | What is running in each chat, what is asked of the models, the proposed changes, and the team and usage pages |
 | `src/inlinePreview.ts`, `src/inlineChat.ts` | Changes inside the file, and Ctrl+I |
 | `src/connection.ts`, `contextFiles.ts`, `conversations.ts`, `rounds.ts`, `projectCheck.ts`, `projectGuide.ts`, `projectTools.ts`, `gitWriter.ts`, `jobs.ts` | One responsibility each |

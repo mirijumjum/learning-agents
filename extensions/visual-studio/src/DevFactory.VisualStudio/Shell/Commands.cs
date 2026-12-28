@@ -110,6 +110,7 @@ internal static class Commands
         Add(0x126, () => T("Rules and commands of the team"), () => Then(() => controller.Pages.ShowAsync("team")));
         Add(0x127, () => T("Token usage"), () => Then(() => controller.Pages.ShowAsync("usage")));
         Add(0x128, () => T("Suggest code while typing: on or off"), Do(controller.ToggleCompletions));
+        Add(0x129, () => T("Suggestions while typing…"), () => Then(() => controller.Pages.ShowAsync("suggestions")));
         Add(0x130, () => T("New conversation"), () => Then(controller.NewConversationAsync));
         Add(0x131, () => T("Conversations…"), controller.PickConversationAsync);
         Add(0x132, () => T("Search the conversations…"), controller.SearchHistoryAsync);

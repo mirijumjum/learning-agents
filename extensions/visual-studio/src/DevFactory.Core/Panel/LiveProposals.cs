@@ -203,6 +203,10 @@ public sealed class LiveProposals : IDisposable
             task.Reply(Entry.Note(T("Withdrawn without deciding: {0} (from another repository).", string.Join(", ", left.Select(c => c.Path)))));
         }
         what.Conversation.Accept(what.Instruction, what.Proposal);
+        if (host.Settings.RiskFirst)
+        {
+            what.Conversation.SortByRisk();
+        }
         var one = new LiveProposal(what.Conversation, what.Root, task.Thread, refines ? before!.Number : ++lastNumber, refines ? before!.Round + 1 : 1) { Unseen = !IsOpen(task.Thread) };
         one.Entry = task.Reply(new Entry
         {
@@ -299,7 +303,7 @@ public sealed class LiveProposals : IDisposable
         }
         if (settled.Accepted)
         {
-            Snapshots.Remember(one.Entry, one.Root, pending.Path, settled.Original, settled.Content);
+            Keep(one, pending.Path, settled.Original, settled.Content);
         }
         if (pending.Action == "create" && !settled.Accepted)
         {
@@ -314,6 +318,13 @@ public sealed class LiveProposals : IDisposable
             : T("{0} is as it was.", pending.Path), one.Thread);
         RoundDecided(one);
         host.Notify();
+    }
+
+    /// <summary>Remembers what a file was, to undo it, and what it is now.</summary>
+    private void Keep(LiveProposal one, string relative, string? before, string? after)
+    {
+        Snapshots.Remember(one.Entry, one.Root, relative, before, after);
+        host.Corrections.Kept(one.Entry, one.Root, relative, before, after);
     }
 
     private void RoundDecided(LiveProposal one)
@@ -365,7 +376,7 @@ public sealed class LiveProposals : IDisposable
             var before = await Ide.ReadAsync(path);
             if (await WriteAsync(path, pending, before))
             {
-                Snapshots.Remember(one.Entry, one.Root, pending.Path, before, await Ide.ReadAsync(path));
+                Keep(one, pending.Path, before, await Ide.ReadAsync(path));
                 one.Conversation.MarkApplied(pending);
                 host.Tasks.Say(host.Settings.SaveAfterApply || pending.Action == "delete"
                     ? T("Applied and saved: {0}.", pending.Path)
@@ -496,6 +507,7 @@ public sealed class LiveProposals : IDisposable
             action = c.Action,
             status = c.Status.ToString().ToLowerInvariant(),
             sensitive = c.Sensitive,
+            risk = host.Settings.RiskFirst ? c.Risk : null,
             error = c.Error ?? "",
             note = c.Note ?? "",
             blocks = Previews.BlocksLeft(c),

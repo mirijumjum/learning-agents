@@ -52,7 +52,10 @@ public sealed class Controller : IDisposable
         firstSteps = new FirstSteps(Memory, experienced: History.All.Any() || History.Chats.Count > 1);
         Tasks = new Tasks(this);
         Queue = new TaskQueue(this, StartTaskAsync);
+        Typing = new TypingHelp(this);
         Completions = new Completions(this);
+        NextEdits = new NextEdits(this);
+        Corrections = new CorrectionWatch(this);
         Context = new ContextFiles(this);
         Links = new ChatLinks(this);
         Connection = new Connection(this);
@@ -90,7 +93,13 @@ public sealed class Controller : IDisposable
 
     public TaskQueue Queue { get; }
 
+    public TypingHelp Typing { get; }
+
     public Completions Completions { get; }
+
+    public NextEdits NextEdits { get; }
+
+    public CorrectionWatch Corrections { get; }
 
     public ContextFiles Context { get; }
 
@@ -131,12 +140,18 @@ public sealed class Controller : IDisposable
         Settings.Saved -= OnSettingsSaved;
         Tasks.CancelAll();
         Jobs.Stop();
+        Typing.Dispose();
+        Corrections.Dispose();
         Proposals.Dispose();
     }
 
     // --- What the parts use ----------------------------------------------------------------------------
     /// <summary>Redraws the panel.</summary>
-    public void Notify() => Changed?.Invoke();
+    public void Notify()
+    {
+        Typing.Look();
+        Changed?.Invoke();
+    }
 
     public string SessionPath(string issuer) => Path.Combine(dataFolder, Path.GetFileName(SignInSession.DefaultStorePath(issuer)));
 
@@ -226,6 +241,15 @@ public sealed class Controller : IDisposable
             case ("agentTestFirst", JValue { Value: bool on }):
                 Settings.AgentTestFirst = on;
                 break;
+            case ("completions", JValue { Value: bool on }):
+                Settings.Completions = on;
+                break;
+            case ("completionsContext", JValue { Value: bool on }):
+                Settings.CompletionsContext = on;
+                break;
+            case ("nextEdits", JValue { Value: bool on }):
+                Settings.NextEdits = on;
+                break;
             case ("agentHelpers", JValue { Value: bool on }):
                 Settings.AgentHelpers = on;
                 break;
@@ -304,7 +328,7 @@ public sealed class Controller : IDisposable
     /// <summary>Completing code while typing: it asks the model very often, so it says so.</summary>
     public void ToggleCompletions()
     {
-        if (!Settings.Completions && !Completions.Available)
+        if (!Settings.Completions && !Typing.Available)
         {
             _ = Ide.NoticeAsync(T("This server does not complete code while you type: it is an old version, or it is switched off there."));
             return;
@@ -314,6 +338,17 @@ public sealed class Controller : IDisposable
         _ = Ide.NoticeAsync(Settings.Completions
             ? T("Patogramer now suggests code in grey while you type: Tab accepts it. It asks the model very often, so it uses many more tokens.")
             : T("Patogramer no longer suggests code while you type."));
+    }
+
+    /// <summary>Whether to suggest code while typing in the files with an extension.</summary>
+    public void SuggestIn(string extension, bool on)
+    {
+        if (extension.Length > 0)
+        {
+            var others = Settings.CompletionsOffList().Where(e => e != extension);
+            Settings.CompletionsOffFor = string.Join(" ", on ? others : others.Append(extension));
+            Settings.Save();
+        }
     }
 
     public void ForgetPermissions()
@@ -1027,9 +1062,12 @@ public sealed class Controller : IDisposable
         agentMixModels = Settings.AgentMixModels,
         agentModel = Settings.AgentModel,
         agentLevel = Effort.LevelOf(Settings, plans: Settings.AgentPermissions == "ask" && Connection.Info?.Can("agent_plan") == true, Connection.ChoosesModel),
+        agentEstimate = agent.EstimateView(),
+        lesson = Corrections.Lesson,
+        typing = Typing.View(),
         listens = agent.Listens(History.Current.Id),
         agentMaxTokens = Settings.AgentMaxTokens,
-        completions = new { available = Completions.Available, on = Settings.Completions },
+        completions = new { available = Typing.Available, on = Settings.Completions },
         model = new { available = Connection.ChoosesModel, chosen = Settings.Model, names = Connection.Who?.Models ?? new Dictionary<string, string>() },
         rates = Connection.Info?.Can("feedback") == true,
         update = NewVersion(),

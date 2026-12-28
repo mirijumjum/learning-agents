@@ -18,13 +18,34 @@ internal sealed class GreyTextProvider : ProposalSourceProviderBase
     public override Task<ProposalSourceBase?> GetProposalSourceAsync(ITextView view, CancellationToken cancel) =>
         Task.FromResult<ProposalSourceBase?>(EditorViews.PathOf(view) is null ? null : view.Properties.GetOrCreateSingletonProperty(() => new Source(view)));
 
-    private sealed class Source(ITextView view) : ProposalSourceBase
+    private sealed class Source : ProposalSourceBase
     {
+        private readonly ITextView view;
+
+        /// <summary>What is in grey: if it goes into the file at once, it was accepted.</summary>
+        private string offered = "";
+
+        public Source(ITextView view)
+        {
+            this.view = view;
+            view.TextBuffer.Changed += OnChanged;
+            view.Closed += (_, _) => view.TextBuffer.Changed -= OnChanged;
+        }
+
+        private void OnChanged(object sender, TextContentChangedEventArgs e)
+        {
+            if (offered.Length > 1 && e.Changes.Count == 1 && e.Changes[0].NewText.EndsWith(offered, StringComparison.Ordinal))
+            {
+                offered = "";
+                DevFactoryPackage.Current?.Controller.Completions.Accepted();
+            }
+        }
+
         public override async Task<ProposalCollectionBase?> RequestProposalsAsync(
             VirtualSnapshotPoint caret, CompletionState? completionState, ProposalScenario scenario, char triggeringCharacter, CancellationToken cancel)
         {
             await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync(cancel);
-            if (DevFactoryPackage.Current?.Controller.Completions is not { On: true } completions || EditorViews.PathOf(view) is not { } path || caret.IsInVirtualSpace)
+            if (DevFactoryPackage.Current?.Controller is not { Typing.On: true, Completions: { } completions } || EditorViews.PathOf(view) is not { } path || caret.IsInVirtualSpace)
             {
                 return null;
             }
@@ -53,6 +74,7 @@ internal sealed class GreyTextProvider : ProposalSourceProviderBase
             }
             var proposal = Proposal.TryCreateProposal(
                 SourceName, [new ProposedEdit(new SnapshotSpan(caret.Position, 0), suggested)], caret, completionState, ProposalFlags.SingleTabToAccept);
+            offered = proposal is null ? "" : suggested;
             return proposal is null ? null : new ProposalCollection(SourceName, [proposal]);
         }
     }

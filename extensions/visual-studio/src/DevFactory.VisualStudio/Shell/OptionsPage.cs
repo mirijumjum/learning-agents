@@ -63,6 +63,9 @@ public sealed class OptionsPage : DialogPage
     [TSection("Agent"), TName("Agent: test first"), TText("To fix a bug, the agent first writes a test that fails because of it, and Patogramer checks that it fails without the fix and passes with it. It takes longer.")]
     public bool AgentTestFirst { get; set; }
 
+    [TSection("Agent"), TName("Agent: related tests first"), TText("While it works, the agent runs only the tests of what it has changed, and all of them when it finishes. It works with dotnet, pytest, Jest, Vitest, Go and Maven.")]
+    public bool AgentRelatedTests { get; set; }
+
     [TSection("Agent"), TName("Agent: helpers that write"), TText("In large changes, the agent may give parts to helpers that write at the same time, each in its own copy. It uses more tokens.")]
     public bool AgentHelpers { get; set; }
 
@@ -93,6 +96,21 @@ public sealed class OptionsPage : DialogPage
     [TSection("Editor"), TName("Suggest code while typing"), TText("Suggests code in grey while you type (Tab accepts it). It asks the model very often: it needs a fast model and uses many more tokens.")]
     public bool Completions { get; set; }
 
+    [TSection("Editor"), TName("Suggestions: look at other files"), TText("To suggest code, it also sends pieces of the files yours uses or that are open, and your latest edits. Never files that may hold secrets.")]
+    public bool CompletionsContext { get; set; }
+
+    [TSection("Editor"), TName("Suggestions: not in"), TText("Extensions without suggestions while typing, separated by spaces: .md .txt")]
+    public string CompletionsOffFor { get; set; } = "";
+
+    [TSection("Editor"), TName("Suggest the next edit"), TText("When you change something, it shows where else in the file it should change: Tab goes there and then accepts it. It needs the suggestions while typing to be on.")]
+    public bool NextEdits { get; set; }
+
+    [TSection("Changes"), TName("Delicate files first"), TText("In a proposal, the delicate files go first (security, money, data, commands) and the trivial ones last, with a label that says why.")]
+    public bool RiskFirst { get; set; }
+
+    [TSection("Changes"), TName("Learn from your corrections"), TText("If you always correct the same thing in what it proposes, it offers to write it in the notes of the project. It is found on this computer, with no model.")]
+    public bool LearnCorrections { get; set; }
+
     [TSection("Check"), TName("Check command"), TText("Command that checks the project after a change (for example dotnet test or npm test). Empty: found from the repository.")]
     public string CheckCommand { get; set; } = "";
 
@@ -121,6 +139,8 @@ public sealed class OptionsPage : DialogPage
         (FirstSteps, FunctionButtons, FailureHelp) = (from.FirstSteps, from.FunctionButtons, from.FailureHelp);
         (AgentTestFirst, AgentHelpers, AgentMixModels, AgentModel) = (from.AgentTestFirst, from.AgentHelpers, from.AgentMixModels, from.AgentModel);
         (AgentReview, AgentsAtOnce, Completions, Model) = (from.AgentReview, from.AgentsAtOnce, from.Completions, from.Model);
+        (CompletionsContext, CompletionsOffFor, NextEdits) = (from.CompletionsContext, from.CompletionsOffFor, from.NextEdits);
+        (RiskFirst, LearnCorrections, AgentRelatedTests) = (from.RiskFirst, from.LearnCorrections, from.AgentRelatedTests);
     }
 
     public override void SaveSettingsToStorage()
@@ -134,6 +154,8 @@ public sealed class OptionsPage : DialogPage
         (to.FirstSteps, to.FunctionButtons, to.FailureHelp) = (FirstSteps, FunctionButtons, FailureHelp);
         (to.AgentTestFirst, to.AgentHelpers, to.AgentMixModels, to.AgentModel) = (AgentTestFirst, AgentHelpers, AgentMixModels, AgentModel);
         (to.AgentReview, to.AgentsAtOnce, to.Completions, to.Model) = (AgentReview, AgentsAtOnce, Completions, Model);
+        (to.CompletionsContext, to.CompletionsOffFor, to.NextEdits) = (CompletionsContext, CompletionsOffFor, NextEdits);
+        (to.RiskFirst, to.LearnCorrections, to.AgentRelatedTests) = (RiskFirst, LearnCorrections, AgentRelatedTests);
         to.Save();
     }
 

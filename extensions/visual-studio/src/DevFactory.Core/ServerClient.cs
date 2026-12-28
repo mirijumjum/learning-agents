@@ -56,6 +56,9 @@ public interface IDevFactoryApi : IDisposable
     /// <summary>What goes at the cursor (servers with "complete").</summary>
     Task<Completion> CompleteAsync(CompleteRequest request, CancellationToken ct);
 
+    /// <summary>What else to change after some edits (servers with "next_edit").</summary>
+    Task<NextEdit> NextEditAsync(NextEditRequest request, CancellationToken ct);
+
     /// <summary>The rules and commands of the team (servers with "team").</summary>
     Task<TeamItems> TeamAsync(CancellationToken ct);
 
@@ -144,6 +147,8 @@ public sealed class ServerClient : IDevFactoryApi
         SendAsync<JObject>(HttpMethod.Post, "v1/feedback", new JObject { ["kind"] = rating.Kind, ["good"] = rating.Good, ["before"] = rating.Before }, ct);
 
     public Task<Completion> CompleteAsync(CompleteRequest request, CancellationToken ct) => SendAsync<Completion>(HttpMethod.Post, "v1/assist/complete", request, ct);
+
+    public Task<NextEdit> NextEditAsync(NextEditRequest request, CancellationToken ct) => SendAsync<NextEdit>(HttpMethod.Post, "v1/assist/next-edit", request, ct);
 
     public Task<TeamItems> TeamAsync(CancellationToken ct) => SendAsync<TeamItems>(HttpMethod.Get, "v1/team", null, ct);
 

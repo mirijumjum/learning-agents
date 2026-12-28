@@ -8,6 +8,8 @@ import { AgentTools, PlanReply, Proof, PlanStep, applyTextEdits } from "./core/a
 import { Finished, Memory, runAgent } from "./core/agentLoop";
 import { addPoint, runAt } from "./core/checkpoints";
 import { selfReviewText } from "./core/context";
+import { levelOf } from "./core/effort";
+import { DoneTask, Estimate, addDone, estimate } from "./core/estimate";
 import type { Entry } from "./core/history";
 import { t } from "./core/i18n";
 import { unifiedDiff } from "./core/lineDiff";
@@ -18,6 +20,8 @@ import { addProjectNote } from "./core/notes";
 import { Autonomy, PermissionRequest, Permissions } from "./core/permissions";
 import type { FileStore, SavedRun } from "./core/savedRuns";
 import { CancelledError, DevFactoryApi } from "./core/serverClient";
+import { narrowCheck, relatedTests } from "./core/relatedTests";
+import { repositoryFiles } from "./core/repository";
 import { partsOf, shareWork } from "./core/sharedWork";
 import { Tool, ToolError, Toolbox, numberArg, required, textArg } from "./core/toolbox";
 import { askWithTools } from "./core/toolLoop";
@@ -28,6 +32,8 @@ import { Host, Prompt, Task, describe, settings } from "./host";
 import { describeCall, projectTools, unsavedFiles } from "./projectTools";
 
 const ALLOWED_KEY = "devfactory.agentAllowed";
+/** What the tasks done in this project took. */
+const DONE_KEY = "devfactory.agentDone";
 const MAX_HELPERS = 4;
 const HELPERS_AT_ONCE = 2;
 const MAX_ACTIVITY = 200;
@@ -136,6 +142,15 @@ export class Agent {
   /** Told when a task has its copy of the project: the developer's files are free again. */
   copied: (thread: string) => void = () => undefined;
 
+  private get done(): DoneTask[] {
+    return this.memory.get<DoneTask[]>(DONE_KEY, []);
+  }
+
+  /** What a task usually takes in this project, with how much the agent puts into it now. */
+  estimate(): Estimate | undefined {
+    return estimate(this.done, levelOf(settings(), []));
+  }
+
   /** Forgets what was allowed for good in this project. */
   async forgetPermissions(): Promise<void> {
     await this.memory.update(ALLOWED_KEY, undefined);
@@ -196,7 +211,9 @@ export class Agent {
   private async run(client: DevFactoryApi, info: ServerInfo, task: Task, start: Start): Promise<AgentResult> {
     const { root } = start;
     const { signal } = task;
-    const { agentPermissions: autonomy, checkCommand, agentMaxRounds, agentMaxTokens, agentPlan, agentReview, agentTestFirst, agentHelpers, agentMixModels, agentModel } = settings();
+    const started = settings();
+    const { agentPermissions: autonomy, checkCommand, agentMaxRounds, agentMaxTokens, agentPlan, agentReview, agentTestFirst, agentRelatedTests, agentHelpers, agentMixModels, agentModel } = started;
+    const began = Date.now();
     const said = (start.unread ?? []).map((what) => ({ text: what, read: false }));
     const entry = task.reply({ role: "assistant", kind: "agent", text: "", streaming: true, looked: [t("Copying the project…")], plan: start.plan, said });
     const show = (change: Partial<AgentEntry>) => {
@@ -256,7 +273,7 @@ export class Agent {
         show({ plan });
       };
       const acting = tools = new AgentTools(copy, box, job.permissions, {
-        check, proves: agentTestFirst, changed: start.proposed.length > 0, onPlan: setPlan,
+        check, narrow: agentRelatedTests ? narrower(copy, check) : undefined, proves: agentTestFirst, changed: start.proposed.length > 0, onPlan: setPlan,
         onOutput: (command, output) => show({ live: output === undefined ? undefined : { command, output } }),
         ...(agentPlan && autonomy === "ask" && !start.approved && info.features?.includes("agent_plan") && {
           approvePlan: async (steps, notes) => {
@@ -299,7 +316,8 @@ export class Agent {
         verify: async () => {
           if (await acting.needsCheck()) {
             const call: ToolCall = { id: `check-${activity.length}`, name: "run_check", arguments: {} };
-            const { text: found } = await run(call, 12_000);
+            acting.finishing = true;
+            const { text: found } = await run(call, 12_000).finally(() => (acting.finishing = false));
             if (acting.checked?.result.exitCode !== 0 && !acting.checkRefused) {
               return { call, text: found };
             } // It passes, or the developer does not want it to run: nothing to go on from.
@@ -368,6 +386,9 @@ export class Agent {
         }
       }
       end({ text: endText(done), tokens, points: points() });
+      if (!done.stopped && !start.steps.length && tokens) { // one that went on did only a part here
+        void this.memory.update(DONE_KEY, addDone(this.done, { level: levelOf(started, []), tokens, seconds: (Date.now() - began) / 1000 }));
+      }
       return result;
     } catch (error) {
       end({ text, tokens, points: points() });
@@ -530,7 +551,7 @@ export class Agent {
     try {
       return await shareWork(copy, parts, async (part, own) => {
         const mine = this.toolbox(root, own);
-        const acting = new AgentTools(own, mine, permissions, { check, changed: false, onPlan: () => undefined, onOutput: () => undefined });
+        const acting = new AgentTools(own, mine, permissions, { check, narrow: settings().agentRelatedTests ? narrower(own, check) : undefined, changed: false, onPlan: () => undefined, onOutput: () => undefined });
         const request = { question: part.task, files: [], guide, project, environment: environmentText(check, autonomy), external: [], activity: "helper", model: job.model(part.simple ? "simple" : "work") };
         try {
           const { text, stopped } = await runAgent({
@@ -573,6 +594,19 @@ export class Agent {
     return connected.filter((server) => server !== undefined);
   }
 }
+
+/** How to run only the tests of what changed in a copy. */
+const narrower = (copy: WorkCopy, check: string | undefined) => async (changed: string[]): Promise<string | undefined> => {
+  const files = (await repositoryFiles(copy.folder)).map((f) => f.path);
+  const tests = await relatedTests(changed, files, (file) => copy.read(file));
+  let script = "";
+  try {
+    script = String((JSON.parse(copy.read("package.json") ?? "{}") as { scripts?: { test?: string } }).scripts?.test ?? "");
+  } catch {
+    // it is broken: only the whole check can say so
+  }
+  return check && narrowCheck(check, tests, script);
+};
 
 function permissionPrompt(request: PermissionRequest, always: boolean, risk: string | undefined): Prompt {
   const lasting = request.kind === "edit" ? t("Allow all changes in this task") : request.kind === "page" ? t("Always this site, in this project") : t("Always in this project");

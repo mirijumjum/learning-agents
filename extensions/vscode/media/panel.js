@@ -328,11 +328,7 @@
       s.pages.team ? item("team", t("Rules and commands of the team")) : null,
       s.pages.usage ? item("usage", s.connection.manager ? t("Token usage of the team") : t("My token usage")) : null,
       s.pages.summary ? item("summary", t("Summary of the week")) : null,
-      s.completions.available ? el("li", {}, button(s.completions.on ? t("Stop suggesting code while I type") : t("Suggest code while I type"), () => {
-        menuOpen = false;
-        post("toggleCompletions");
-        render();
-      })) : null);
+      s.completions.available ? item("suggestions", t("Suggestions while typing")) : null);
   }
 
   /** What goes on in the other chats, while this one is open. */
@@ -380,6 +376,15 @@
         button(t("Explain it"), () => post("explainFailure"), { class: "small" }),
         button(t("Fix it"), () => post("fixFailure"), { class: "secondary small" }),
         button("✕", () => post("dismissFailure"), { class: "icon", title: t("Dismiss"), "aria-label": t("Dismiss") })));
+  }
+
+  /** Something the developer always corrects: maybe a rule of the project. */
+  function lessonOffer({ from, to, times }) {
+    return el("aside", { class: "failure-help lesson", "aria-label": t("Something you always correct") },
+      el("span", { class: "label" }, t("You have changed {0} to {1} {2} times. Should I always write it like that?", `“${from}”`, `“${to}”`, times)),
+      el("div", { class: "row" },
+        button(t("Yes, in this project"), () => post("lesson", { value: true }), { class: "small", title: t("It is written in the notes of the project (.patogramer/notes.md), that go with every message") }),
+        button(t("No"), () => post("lesson", { value: false }), { class: "secondary small" })));
   }
 
   function welcome(s) {
@@ -655,6 +660,7 @@
           el("span", { class: `badge ${c.action}` }, action[c.action]),
           link(c.path, () => post(inFile ? "showInFile" : "diff", { id: c.id }), { title: c.path }),
           c.sensitive ? el("span", { class: "badge warn", title: t("CI, settings, dependencies or secrets: never accepted without you") }, t("sensitive")) : null,
+          riskBadge(c),
           el("span", { class: "counts" }, el("span", { class: "add" }, `+${c.added}`), " ", el("span", { class: "del" }, `−${c.removed}`))),
         c.status === "pending" && !inFile && c.note ? el("p", { class: "hint why" }, c.note) : null,
         el("div", { class: "change-foot" }, actions));
@@ -673,6 +679,21 @@
           ? button(t("Run the check ({0})", s.check), () => post("runCheck"), { class: "secondary small", disabled: Boolean(s.busy), title: t("Save the changed files and run the project's tests or build") })
           : null,
         undoLink(e)) : null];
+  }
+
+  /** Why to look at a change first, or that it needs little. */
+  function riskBadge({ risk, sensitive }) {
+    const why = risk && {
+      security: [t("security"), t("Look at it well: it changes passwords, permissions or sign-in")],
+      money: [t("money"), t("Look at it well: it changes prices or payments")],
+      data: [t("data"), t("Look at it well: it changes the database or deletes data")],
+      commands: [t("runs things"), t("Look at it well: it runs commands or code")],
+      deleted: [t("deletes a file"), t("Look at it well: the whole file goes")],
+      docs: [t("docs"), t("Only documentation: it needs little review")],
+      tests: [t("tests"), t("Only tests: it needs little review")],
+      comments: [t("comments"), t("Only comments: it needs little review")],
+    }[risk.reason];
+    return why && !sensitive ? el("span", { class: `badge risk ${risk.level}`, title: why[1] }, why[0]) : null;
   }
 
   function reviewEntry(s, e) {
@@ -1009,7 +1030,7 @@
       s.error ? keep("error", s.error, () => el("p", { class: "error", role: "alert" }, s.error)) : null,
       keep("status", s.status, () => el("p", { class: "status", role: "status", "aria-live": "polite" }, s.status || "")),
       s.tab === "agent"
-        ? s.mode === "agent" ? keep("agent settings", [s.agentPermissions, s.agentLevel, s.agentPlan, s.agentReview, s.agentTestFirst, s.agentHelpers, s.agentMixModels, s.agentModel, s.agentMaxTokens, s.model, Boolean(s.busy), tuning], () => agentSettings(s)) : null
+        ? s.mode === "agent" ? keep("agent settings", [s.agentPermissions, s.agentLevel, s.agentPlan, s.agentReview, s.agentTestFirst, s.agentHelpers, s.agentMixModels, s.agentModel, s.agentMaxTokens, s.model, s.agentEstimate, Boolean(s.busy), tuning], () => agentSettings(s)) : null
         : keep("quick", [s.modes, Boolean(s.context.active && s.context.active.conflicts), Boolean(s.context.active || s.context.files.length), Boolean(s.history.length), Boolean(s.busy)], () => quickButtons(s)),
       box,
     ]);
@@ -1108,6 +1129,7 @@
 
   /** How the agent works: who decides and how much it puts into the task, and the details for who wants them. */
   function agentSettings(s) {
+    const usual = s.agentEstimate;
     return el("div", { class: "agent-settings", role: "group", "aria-label": t("How the agent works") },
       permissionChoice(s),
       levelChoice(s),
@@ -1115,6 +1137,8 @@
         tuning = !tuning;
         render();
       }, { class: `chip extra tune ${tuning ? "on" : "off"}`, title: t("Details: choose each thing yourself"), "aria-label": t("Details: choose each thing yourself"), "aria-expanded": String(tuning) }),
+      usual ? el("span", { class: "hint usual", title: t("What your latest {0} tasks with this level took in this project. A larger one takes more.", usual.tasks) },
+        t("usually {0}–{1} tokens, {2}", compact(usual.tokens[0]), compact(usual.tokens[1]), usual.time)) : null,
       tuning ? agentDetails(s) : null);
   }
 
@@ -1313,19 +1337,48 @@
   const pageBox = el("main", { class: "page" });
   function page(s) {
     const p = s.page;
-    const title = p.id === "team" ? t("Rules and commands of the team") : p.id === "summary" ? t("Summary of the week") : p.everybody ? t("Token usage of the team") : t("My token usage");
+    const title = p.id === "suggestions" ? t("Suggestions while typing") : p.id === "team" ? t("Rules and commands of the team") : p.id === "summary" ? t("Summary of the week") : p.everybody ? t("Token usage of the team") : t("My token usage");
     place(pageBox, [
       keep("page head", [p.id, title], () => el("div", { class: "row page-head" },
         button("←", () => {
           writing = null;
           post("page", { page: "" });
         }, { class: "icon", title: t("Back"), "aria-label": t("Back") }), el("h2", {}, title))),
-      s.connection.demo ? keep("page demo", p.id, () => el("p", { class: "hint" }, p.id !== "team" ? t("Demo mode: these people and numbers are invented.") : t("Demo mode: what you add here is forgotten when you close the editor."))) : null,
+      s.connection.demo && p.id !== "suggestions" ? keep("page demo", p.id, () => el("p", { class: "hint" }, p.id !== "team" ? t("Demo mode: these people and numbers are invented.") : t("Demo mode: what you add here is forgotten when you close the editor."))) : null,
       p.error ? keep("page error", p.error, () => el("p", { class: "error", role: "alert" }, p.error)) : null,
-      ...(p.id === "team" ? teamPage(s, p) : p.id === "summary" ? summaryPage(s, p) : usagePage(s, p)),
+      ...(p.id === "suggestions" ? suggestionsPage(s) : p.id === "team" ? teamPage(s, p) : p.id === "summary" ? summaryPage(s, p) : usagePage(s, p)),
       p.loading ? keep("page loading", 0, () => el("p", { class: "muted", role: "status" }, t("Loading…"))) : null,
     ]);
     return pageBox;
+  }
+
+  /** The code in grey and the next edit: what is on, where, and how it goes. */
+  function suggestionsPage(s) {
+    const { on, next, nextAvailable, context, pausedUntil, language, off, week } = s.typing;
+    const choice = (checked, name, label, hint, disabled) => el("div", { class: "choice" },
+      el("label", { class: "check" }, el("input", { type: "checkbox", checked, disabled, onchange: (e) => post("setting", { name, value: e.target.checked }) }), label),
+      el("p", { class: "hint" }, hint));
+    const rate = (accepted, shown) => (shown ? t("{0} of {1} accepted ({2}%)", numbers(accepted), numbers(shown), Math.min(100, Math.round((100 * accepted) / shown))) : t("none yet"));
+    const here = language && !off.includes(language);
+    return [
+      keep("typing choices", [on, next, nextAvailable, context], () => el("section", {},
+        choice(on, "completions", t("Suggest code in grey while I type"), t("Tab accepts it and Esc takes it away. It asks the model very often, so it uses many more tokens.")),
+        nextAvailable ? choice(next, "nextEdits", t("Suggest the next edit"), t("When you change something, it shows where else in the file it should change. Tab goes there, and Tab again accepts it."), !on) : null,
+        choice(context, "completionsContext", t("Look at other files too"), t("It also sends pieces of the files yours uses or that are open, and your latest edits, so it uses the names that exist. Never files that may hold secrets."), !on))),
+      on ? keep("typing where", [pausedUntil, language, off], () => el("section", {},
+        el("h4", {}, t("When and where")),
+        pausedUntil ? el("p", {}, t("Paused until {0}.", time(pausedUntil))) : null,
+        el("div", { class: "row" },
+          pausedUntil ? button(t("Resume now"), () => post("pauseSuggestions", { value: false }), { class: "small" }) : button(t("Pause for an hour"), () => post("pauseSuggestions", { value: true }), { class: "secondary small" }),
+          here ? button(t("Not in {0}", language), () => post("suggestIn", { language, value: false }), { class: "secondary small" }) : null),
+        off.length ? el("ul", { class: "off-languages" }, off.map((id) => el("li", {}, t("Off in {0}", id), " ", link(t("Turn on"), () => post("suggestIn", { language: id, value: true }))))) : null)) : null,
+      keep("typing week", week, () => el("section", {},
+        el("h4", {}, t("Your last 7 days")),
+        el("p", {}, t("Code in grey"), ": ", el("strong", {}, rate(week.accepted, week.shown))),
+        nextAvailable ? el("p", {}, t("Next edits"), ": ", el("strong", {}, rate(week.nextAccepted, week.nextShown))) : null,
+        week.tokens ? el("p", {}, tokensOf(week.tokens)) : null,
+        el("p", { class: "hint" }, t("Only you see this: it is counted on this computer. If you accept few, turn it off or pause it, and save tokens.")))),
+    ];
   }
 
   function teamPage(s, p) {
@@ -1522,6 +1575,7 @@
       ...(state.page ? [page(state)] : [
         chat(state),
         state.failure && state.failure.help && !state.busy ? keep("failure help", state.failure.command, () => failureHelp(state)) : null,
+        state.lesson && !state.failure?.help && !state.busy ? keep("lesson", state.lesson, () => lessonOffer(state.lesson)) : null,
         composer(state)]),
     ]);
     for (const name of [...pieces.keys()]) {
