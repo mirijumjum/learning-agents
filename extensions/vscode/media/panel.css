@@ -188,7 +188,7 @@ pre code {
 }
 
 .dot.on::before {
-  background: var(--vscode-gitDecoration-addedResourceForeground, #81b88b);
+  background: var(--vscode-testing-iconPassed, #3fb950);
 }
 
 .dot.warn::before,
@@ -197,7 +197,7 @@ pre code {
 }
 
 .dot.off::before {
-  background: var(--vscode-errorForeground, #f85149);
+  background: var(--vscode-testing-iconFailed, #f85149);
 }
 
 /* --- Chat ------------------------------------------------------------------------------------ */
@@ -1032,17 +1032,30 @@ body.vscode-high-contrast-light .meter .track {
 
 /* What each message and conversation used. */
 /* --- Menu and other chats ------------------------------------------------------------------------ */
+/* It takes no room: the menu floats over what comes next. */
+.menu-place {
+  position: relative;
+  z-index: 10;
+  height: 0;
+}
 .menu {
-  list-style: none;
-  max-height: 60vh;
+  position: absolute;
+  top: 2px;
+  right: 6px;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: calc(100% - 12px);
+  max-height: 70vh;
   overflow-y: auto;
-  margin: 0;
   padding: 4px;
-  border-bottom: 1px solid var(--vscode-panel-border);
+  border: 1px solid var(--vscode-menu-border, var(--vscode-panel-border));
+  border-radius: 6px;
+  box-shadow: 0 2px 8px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.36));
   background: var(--vscode-menu-background, var(--vscode-dropdown-background));
 }
 .menu button {
   width: 100%;
+  padding: 2px 8px;
   text-align: left;
   color: var(--vscode-menu-foreground, var(--vscode-foreground));
   background: none;
@@ -1801,21 +1814,37 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) .page input[type="dat
   padding: 0;
 }
 
+.menu .more {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
 .menu h3 {
-  margin: 6px 10px 2px;
+  margin: 6px 9px 1px;
   font-size: 0.85em;
   font-weight: 600;
   color: var(--vscode-descriptionForeground);
 }
 
-.menu .account {
+.connection-state {
   display: flex;
-  flex-direction: column;
-  gap: 1px;
-  padding: 4px 10px 8px;
+  align-items: baseline;
+  overflow-wrap: anywhere;
+}
+
+.connection-state .dot {
+  flex: none;
+}
+
+.menu .account {
+  max-width: 280px;
+  padding: 2px 9px 5px;
   margin-bottom: 4px;
   border-bottom: 1px solid var(--vscode-panel-border);
-  overflow-wrap: anywhere;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .menu .account .muted {

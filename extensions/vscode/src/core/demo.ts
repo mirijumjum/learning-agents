@@ -363,6 +363,19 @@ export class DemoClient implements DevFactoryApi {
     };
   }
 
+  /** The demo has no model to choose: it does not offer it. */
+  async modelSettings(): Promise<never> {
+    throw new Error(t("Demo mode has no model."));
+  }
+
+  findModels(): Promise<never> {
+    return this.modelSettings();
+  }
+
+  saveModel(): Promise<never> {
+    return this.modelSettings();
+  }
+
   async serverStatus(): Promise<ServerStatus> {
     const now = Date.now();
     const hours = Array.from({ length: 24 }, (_, i) => {

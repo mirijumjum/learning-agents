@@ -7,6 +7,20 @@ namespace DevFactory.Core.Tests;
 public class ConnectionTests
 {
     private const string Info = """{"name":"DevFactory","version":"9","mode":"local","auth":"token","enabled":true,"kinds":[]}""";
+    [Fact]
+    public async Task Says_at_once_that_the_model_is_not_there()
+    {
+        Dictionary<string, (HttpStatusCode, string)> With(string state) => new()
+        {
+            ["/v1/info"] = (HttpStatusCode.OK, $$"""{"name":"DevFactory","version":"3","mode":"local","auth":"none","enabled":true,"model_state":"{{state}}"}"""),
+            ["/v1/whoami"] = (HttpStatusCode.OK, """{"user":"ana","auth":"none","mode":"local"}"""),
+            ["/v1/assist/ask"] = (HttpStatusCode.OK, """{"answer":"OK","tokens":1}"""),
+        };
+        Assert.EndsWith("ok", await StatesAsync(With("ok")));
+        Assert.EndsWith("fail", await StatesAsync(With("down")));
+        Assert.EndsWith("fail", await StatesAsync(With("missing")));
+    }
+
     private const string Address = "http://127.0.0.1:8080";
 
     /// <summary>Diagnoses a server that answers this; what is not here is not found.</summary>

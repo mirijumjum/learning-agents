@@ -27,6 +27,8 @@ KINDS = {
     "document": "Add or improve documentation comments and, if asked, documentation files. Do not change behaviour.",
 }
 MAX_FILES = 60
+# Not just "none": a small model takes that as the files not existing, and does not look for them.
+NO_FILES = "(none sent with this message; the project has more: if you have tools, look there for what you need)"
 MAX_HISTORY = 10
 MAX_GUIDE_CHARS = 60_000
 RULES = "_rules"  # where the server puts the team's rules in the body of a request
@@ -212,7 +214,7 @@ def _known_text(files: list[SourceFile], guide: str, rules: str, title: str) -> 
 
     So: the rules, the files, the notes chosen for this message and, at the end, what is asked.
     """
-    return f"{_guide_text('', rules)}{title}:\n{render_files(files) or '(none sent)'}\n\n{_guide_text(guide)}"
+    return f"{_guide_text('', rules)}{title}:\n{render_files(files) or NO_FILES}\n\n{_guide_text(guide)}"
 
 
 def ask_prompt(question: str, files: list[SourceFile], selection: Selection | None, guide: str = "", rules: str = "") -> str:
@@ -378,7 +380,7 @@ def _parse_task(settings: Settings, body: dict) -> str:
     environment = parse_text(body, "environment", required=False)
     return (
         f"TASK:\n{task}\n\nENVIRONMENT:\n{environment or '(unknown)'}\n\n{_guide_text(parse_guide(body), rules_of(body))}"
-        f"{_selection_text(parse_selection(body))}FILES THE DEVELOPER SENT:\n{render_files(files) or '(none)'}"
+        f"{_selection_text(parse_selection(body))}FILES THE DEVELOPER SENT:\n{render_files(files) or NO_FILES}"
     )
 
 

@@ -10,8 +10,9 @@ import { describe, it } from "node:test";
 import { DiagnosisStep, diagnose, troubleOf } from "../core/diagnosis";
 import { t } from "../core/i18n";
 import { countStatus, momentOf } from "../core/moment";
+import { Pulse } from "../core/pulse";
 import { reportOf } from "../core/report";
-import { ServerClient } from "../core/serverClient";
+import { ApiError, ServerClient } from "../core/serverClient";
 import { noticeCommand } from "../core/systemNotice";
 
 const cases = <T>(name: string) => JSON.parse(fs.readFileSync(path.join(__dirname, "..", "..", "..", "shared-tests", name), "utf8")) as T[];
@@ -70,6 +71,17 @@ describe("what is wrong with the connection", () => {
   });
 });
 
+it("the server is lost when nobody is there, or when it fails twice", () => {
+  const pulse = new Pulse();
+  assert.equal(pulse.lost(undefined), false);
+  assert.equal(pulse.lost(new ApiError(0, "refused")), true);
+  assert.equal(pulse.lost(undefined), false, "it came back");
+  assert.equal(pulse.lost(new ApiError(408, "slow")), false, "only slow once");
+  assert.equal(pulse.lost(new ApiError(503, "down")), true);
+  pulse.reset();
+  assert.equal(pulse.lost(new ApiError(503, "down")), false);
+});
+
 it("one or several, as the number says", () => {
   for (const { text, args, result } of cases<{ text: string; args: Array<string | number>; result: string }>("plurals.json")) {
     assert.equal(t(text, ...args), result);
@@ -126,4 +138,25 @@ it("the texts of a system notice are never part of the command", () => {
     assert.equal(noticeCommand(platform, "Patogramer", text)!.args.at(-1), text);
   }
   assert.equal(noticeCommand("aix", "Patogramer", text), undefined);
+});
+
+it("a model that is not there is said without waiting for it, and one that loads has more time", async () => {
+  const good: Answers = { "/v1/whoami": [200, { user: "ana" }], "/v1/assist/ask": [200, { answer: "OK", tokens: 3 }] };
+  assert.equal((await diagnosis({ ...good, "/v1/info": [200, { ...INFO, model_state: "down" }] })).model, "fail");
+  assert.equal((await diagnosis({ ...good, "/v1/info": [200, { ...INFO, model_state: "missing" }] })).model, "fail");
+  assert.equal((await diagnosis({ ...good, "/v1/info": [200, { ...INFO, model_state: "ok" }] })).model, "ok");
+
+  const slow = http.createServer((request, response) => {
+    const answer = request.url === "/v1/info" ? INFO : request.url === "/v1/whoami" ? { user: "ana" } : { answer: "OK", tokens: 1 };
+    setTimeout(() => response.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(answer)), request.method === "POST" ? 900 : 0);
+  });
+  await new Promise<void>((done) => slow.listen(0, "127.0.0.1", done));
+  const address = `http://127.0.0.1:${(slow.address() as AddressInfo).port}`;
+  const client = (ms: number) => () => new ServerClient(address, async () => "x", fetch, ms);
+  try {
+    const steps = await diagnose({ address, client: client(500), patient: client(5000), signedIn: async () => true, onSteps: () => undefined });
+    assert.equal(states(steps).model, "ok");
+  } finally {
+    slow.close();
+  }
 });

@@ -6,14 +6,14 @@ import type { Connection } from "./connection";
 import type { ContextFiles } from "./contextFiles";
 import type { DiagnosisStep } from "./core/diagnosis";
 import { t } from "./core/i18n";
-import type { ServerStatus, TeamItem, UsageReport, WeekSummary } from "./core/models";
+import type { ModelSettings, ServerStatus, TeamItem, UsageReport, WeekSummary } from "./core/models";
 import { cleanName, commandsFor, expandCommand } from "./core/team";
 import { dayRange, thisMonth, usageCsv, weekEnd } from "./core/usage";
 import { projectName } from "./core/workspace";
-import { Host, describe } from "./host";
+import { Host, describe, settings } from "./host";
 
-export type PageId = "team" | "usage" | "summary" | "status" | "suggestions" | "diagnosis";
-const PAGES: readonly string[] = ["team", "usage", "summary", "status", "suggestions"] satisfies PageId[]; // "diagnosis" opens with diagnose()
+export type PageId = "team" | "usage" | "summary" | "status" | "suggestions" | "connection" | "diagnosis";
+const PAGES: readonly string[] = ["team", "usage", "summary", "status", "suggestions", "connection"] satisfies PageId[]; // "diagnosis" opens with diagnose()
 const FOR_MANAGERS: readonly PageId[] = ["summary", "status"];
 
 /** What others may have changed on the server is read again after this. */
@@ -34,6 +34,10 @@ export class Pages {
   private weeksAgo = 0;
   private week: WeekSummary | undefined;
   private status: ServerStatus | undefined;
+  private model: ModelSettings | undefined;
+  /** The models of the server whose address was written, before choosing one. */
+  private found: { url: string; models: string[] } | undefined;
+  private saved = false;
   private steps: DiagnosisStep[] = [];
   private diagnosing: AbortController | undefined;
   /** The last question to the server: an answer to an earlier one is not shown. */
@@ -42,7 +46,7 @@ export class Pages {
   constructor(private readonly host: Host, private readonly connection: Connection, private readonly context: ContextFiles) {}
 
   private has(feature: PageId): boolean {
-    return feature === "diagnosis" || Boolean(this.connection.info?.features?.includes(feature === "suggestions" ? "complete" : feature)) && (!FOR_MANAGERS.includes(feature) || this.isManager);
+    return feature === "diagnosis" || feature === "connection" || Boolean(this.connection.info?.features?.includes(feature === "suggestions" ? "complete" : feature)) && (!FOR_MANAGERS.includes(feature) || this.isManager);
   }
 
   private get isManager(): boolean {
@@ -58,7 +62,11 @@ export class Pages {
     this.status = undefined;
     this.asked++;
     this.loading = false;
-    if (this.open === "diagnosis") {
+    this.model = undefined;
+    this.found = undefined;
+    if (this.open === "connection") {
+      void this.load(() => this.readModel()); // it stays: it is where the connection is changed
+    } else if (this.open === "diagnosis") {
       void this.refreshCommands(); // it stays: it may say why there is no connection
     } else if (this.open && this.connection.client && this.has(this.open)) {
       void this.show(this.open);
@@ -72,6 +80,8 @@ export class Pages {
     this.diagnosing?.abort();
     this.open = PAGES.includes(page) ? (page as PageId) : undefined;
     this.error = "";
+    this.saved = false;
+    this.found = undefined;
     if (this.open) {
       await this.load(() => this.read());
     } else {
@@ -89,6 +99,8 @@ export class Pages {
         return this.readStatus();
       case "usage":
         return this.readUsage();
+      case "connection":
+        return this.readModel();
     }
   }
 
@@ -231,6 +243,39 @@ export class Pages {
     }
   }
 
+  /** The model can be changed from here: the server is of this computer alone. */
+  private get choosesModel(): boolean {
+    return Boolean(this.connection.info?.features?.includes("model_settings"));
+  }
+
+  private async readModel(): Promise<void> {
+    const { client } = this.connection; // it does not connect: the page is also for when that fails
+    const model = client && this.choosesModel ? await client.modelSettings() : undefined;
+    if (client === this.connection.client) {
+      this.model = model;
+    }
+  }
+
+  async setServer(address: string): Promise<void> {
+    this.saved = false;
+    await this.load(() => this.connection.setServer(address));
+  }
+
+  async findModels(url: string): Promise<void> {
+    this.saved = false;
+    await this.load(async () => {
+      this.found = await (await this.host.ensureConnected()).findModels(url);
+    });
+  }
+
+  async saveModel(url: string, strong: string, fast: string): Promise<void> {
+    this.saved = await this.load(async () => {
+      await (await this.host.ensureConnected()).saveModel(url, strong, fast);
+      await this.connection.connect(true); // what the server can do depends on the model
+    });
+    this.host.notify();
+  }
+
   /** Looks at the connection step by step, and shows it. If it works after all, it connects. */
   async diagnose(): Promise<void> {
     this.diagnosing?.abort();
@@ -265,6 +310,7 @@ export class Pages {
         : this.open === "usage" ? { ...page, ...this.range, manager: this.isManager, everybody: this.everybody && this.isManager, limits: this.isManager && Boolean(this.connection.info?.features?.includes("limits")), report: this.report }
         : this.open === "summary" ? { ...page, weeksAgo: this.weeksAgo, week: this.week }
         : this.open === "status" ? { ...page, report: this.status }
+        : this.open === "connection" ? { ...page, server: settings().serverUrl, choosesModel: this.choosesModel, model: this.model, found: this.found, saved: this.saved }
         : this.open === "diagnosis" ? { ...page, steps: this.steps }
         : page,
     };

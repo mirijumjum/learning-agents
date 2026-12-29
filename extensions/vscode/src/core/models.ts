@@ -34,6 +34,22 @@ export interface ServerInfo {
   tool_chars?: number;
   /** The MCP servers the company allows: the beginning of a command or an address, or "*" (servers with "agent"). */
   mcp_allowed?: string[];
+  /** Of a local model: "ok", "down", "missing" (its server does not have it) or "" (not known). */
+  model_state?: string;
+}
+
+/** The local model of a server of this computer (servers with "model_settings"). */
+export interface ModelSettings {
+  mode: string;
+  url: string;
+  strong: string;
+  fast: string;
+  state: string;
+  /** Those its model server has. */
+  models: string[];
+  /** The tokens it takes, or 0 if it is not known. */
+  context: number;
+  max_output_tokens: number;
 }
 
 /** The tokens somebody may use in a month, and those already used. */

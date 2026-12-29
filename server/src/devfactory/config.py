@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -19,6 +19,7 @@ FILL_FORMATS = ("qwen", "deepseek", "starcoder")  # the families of models devfa
 SANDBOX_MODES = ("off", "local", "docker")
 MIN_API_TOKEN_CHARS = 24
 MIN_GUIDE_CHARS = 4_000
+CHARS_PER_TOKEN = 2  # of code, prudently: what does not fit is lost without a warning in some model servers
 
 LANGUAGES = {
     "es": "Spanish",
@@ -166,7 +167,7 @@ class PalantirSettings:
             )
 
 
-def _with_path(url: str) -> str:
+def with_path(url: str) -> str:
     """"/v1" is easy to forget: it is added to an address without a path."""
     parts = urlsplit(url)
     return f"{url}/v1" if parts.hostname and not parts.path else url
@@ -192,11 +193,11 @@ class LocalSettings:
         prefix = "DEVFACTORY_LOCAL"
         other_server = env.is_set(f"{prefix}_RESERVE_URL")
         return cls(
-            url=_with_path(env.text(f"{prefix}_URL", cls.url).rstrip("/")),
+            url=with_path(env.text(f"{prefix}_URL", cls.url).rstrip("/")),
             models=ModelNames.from_env(env, prefix),
             api_key=env.text(f"{prefix}_API_KEY"),
             reserve_model=env.text(f"{prefix}_MODEL_RESERVE"),
-            reserve_url_or_none=_with_path(env.text(f"{prefix}_RESERVE_URL").rstrip("/")) if other_server else "",
+            reserve_url_or_none=with_path(env.text(f"{prefix}_RESERVE_URL").rstrip("/")) if other_server else "",
             reserve_api_key=env.text(f"{prefix}_RESERVE_API_KEY", "" if other_server else env.text(f"{prefix}_API_KEY")),  # a key never goes to another server
         )
 
@@ -227,7 +228,7 @@ class FillSettings:
         prefix = "DEVFACTORY_COMPLETION"
         own_server = env.is_set(f"{prefix}_URL")
         return cls(
-            url=_with_path(env.text(f"{prefix}_URL").rstrip("/")) if own_server else local.url,
+            url=with_path(env.text(f"{prefix}_URL").rstrip("/")) if own_server else local.url,
             model=env.text(f"{prefix}_MODEL"),
             format_or_auto=env.choice(f"{prefix}_FORMAT", cls.format_or_auto, ("auto", *FILL_FORMATS)),
             api_key=env.text(f"{prefix}_API_KEY", "" if own_server else local.api_key),  # a key never goes to another server
@@ -315,6 +316,8 @@ class Settings:
     completions: bool = True  # let the IDEs complete code while the developer types (devfactory.completion)
     guide_chars: int = 60_000  # code read at a time for the project guide: it has to fit in the model
     max_output_tokens: int = 16_000
+    fits_guide: bool = False  # nobody has set guide_chars: it is worked out from the context of a local model
+    fits_output: bool = False  # the same, of max_output_tokens
     max_tokens_per_job: int = 600_000
     request_timeout_seconds: int = 1800
     # Full tasks
@@ -360,6 +363,8 @@ class Settings:
             completions=env.flag("DEVFACTORY_COMPLETIONS", cls.completions),
             guide_chars=env.number("DEVFACTORY_GUIDE_CHARS", cls.guide_chars),
             max_output_tokens=env.number("DEVFACTORY_MAX_OUTPUT_TOKENS", cls.max_output_tokens),
+            fits_guide=not env.is_set("DEVFACTORY_GUIDE_CHARS"),
+            fits_output=not env.is_set("DEVFACTORY_MAX_OUTPUT_TOKENS"),
             max_tokens_per_job=env.number("DEVFACTORY_MAX_TOKENS_PER_JOB", cls.max_tokens_per_job),
             request_timeout_seconds=env.number("DEVFACTORY_REQUEST_TIMEOUT", cls.request_timeout_seconds),
             keep_jobs_days=env.number("DEVFACTORY_KEEP_JOBS_DAYS", cls.keep_jobs_days),
@@ -383,6 +388,15 @@ class Settings:
         if not self.sign_in.enabled:
             return self.assist_concurrency
         return self.assist_per_person_or_auto or max(1, self.assist_concurrency - 1)
+
+    def fitted(self, context: int) -> Settings:
+        """With the limits that fit in a model of `context` tokens (0: not known), except those set by hand."""
+        if not context:
+            return self
+        output = min(self.max_output_tokens, max(500, context // 4)) if self.fits_output else self.max_output_tokens
+        room = CHARS_PER_TOKEN * (context - output)
+        guide = min(self.guide_chars, max(MIN_GUIDE_CHARS, room)) if self.fits_guide else self.guide_chars
+        return replace(self, max_output_tokens=output, guide_chars=guide)
 
     @property
     def tool_chars(self) -> int:

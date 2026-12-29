@@ -6,10 +6,10 @@ import time
 from collections.abc import Callable
 
 from devfactory.agents import Meter, ask_agent, make_agent
-from devfactory.assist import clean_text
-from devfactory.backends import create_client_factory
+from devfactory.assist import ask_prompt, clean_text
 from devfactory.config import Settings
 from devfactory.errors import describe_failure
+from devfactory.model_link import ModelLink
 from devfactory.fill import create_fill_model
 from devfactory.signin import CompanySignIn, SignInUnavailable
 from devfactory.tools import READING, Call, Step, ToolAgent, ToolUse
@@ -20,20 +20,25 @@ SAMPLE_ROLES = {"strong": "assist_ask", "fast": "translator"}
 
 # A question that can only be answered with a tool, and what the tool finds.
 TOOL = "read_file"
-TOOL_QUESTION = "QUESTION:\nWhat is the code written in notes/code.txt? Answer only with the code.\n\nFILES:\n(none)"
+TOOL_QUESTION = ask_prompt("What is the code written in notes/code.txt? Answer only with the code.", [], None)
 TOOL_CODE = "DUCK-4711"
 
 
 async def check(settings: Settings, say: Callable[[str], None] = print) -> bool:
     """Prints what works and what does not. Raises ConfigError if a setting is missing or wrong."""
     settings.check_server()
-    client_factory = create_client_factory(settings)
+    link = ModelLink(settings)
+    settings, client_factory = link.settings, link.client_factory
     say(f"ok    settings: {settings.mode} mode, listening on {settings.host}:{settings.port}")
     results = [await _check_sign_in(settings, say), await _check_filling(settings, say)]
     models = settings.models
     answers = await _check_model(settings, client_factory, "strong", models.strong, say)
     results.append(answers)
     if answers:
+        found = await link.look()  # now that it is loaded, some model servers say how much it reads
+        if found.context:
+            settings = link.settings
+            say(f"ok    context: {found.context} tokens; answers of up to {settings.max_output_tokens}, and {settings.guide_chars} characters of code at a time")
         results.append(await _check_tools(settings, client_factory, say))
     if models.fast != models.strong:
         results.append(await _check_model(settings, client_factory, "fast", models.fast, say))
@@ -57,7 +62,7 @@ async def _check_model(settings: Settings, client_factory, tier: str, model: str
     started = time.monotonic()
     agent = make_agent(settings, client_factory, SAMPLE_ROLES[tier])
     try:
-        await ask_agent(agent, "QUESTION:\nAnswer with the word: ready\n\nFILES:\n(none)", Meter(settings.max_tokens_per_job))
+        await ask_agent(agent, ask_prompt("Answer with the word: ready", [], None), Meter(settings.max_tokens_per_job))
     except Exception as exc:
         say(f"FAIL  {tier} model {model}: {describe_failure(exc)[1]}")
         return False

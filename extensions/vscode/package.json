@@ -153,6 +153,11 @@
         "category": "Patogramer"
       },
       {
+        "command": "devfactory.connection",
+        "title": "%command.connection%",
+        "category": "Patogramer"
+      },
+      {
         "command": "devfactory.diagnose",
         "title": "%command.diagnose%",
         "category": "Patogramer"

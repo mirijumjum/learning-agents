@@ -60,7 +60,6 @@
   "Learn from your corrections": "Aprender de tus correcciones",
   "Let the model explore the project": "Dejar que el modelo explore el proyecto",
   "MCP servers whose tools the agent may use, by name, as JSON: {\"issues\": {\"command\": \"npx\", \"args\": [\"-y\", \"some-server\"], \"env\": {\"TOKEN\": \"${env:MY_TOKEN}\"}}, \"docs\": {\"url\": \"https://...\"}}. Write secrets as ${env:NAME}, not here.": "Servidores MCP cuyas herramientas puede usar el agente, por nombre, en JSON: {\"issues\": {\"command\": \"npx\", \"args\": [\"-y\", \"un-servidor\"], \"env\": {\"TOKEN\": \"${env:MI_TOKEN}\"}}, \"docs\": {\"url\": \"https://...\"}}. Escribe los secretos como ${env:NOMBRE}, no aquí.",
-  "Model": "Modelo",
   "No tests or build found to run: set the command in Tools > Options > Patogramer.": "No se han encontrado pruebas ni compilación que ejecutar: indica el comando en Herramientas > Opciones > Patogramer.",
   "Not tried: no tests or build were found in the project (Tools > Options > Patogramer, Check command), so you decide.": "Sin probar: no se han encontrado pruebas ni compilación en el proyecto (Herramientas > Opciones > Patogramer, Comando de comprobación), así que decides tú.",
   "Notices of the system": "Avisos del sistema",

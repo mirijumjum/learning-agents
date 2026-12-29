@@ -8,6 +8,8 @@
   test      Runs the automated tests of the three pieces.
   build     Builds both extensions and leaves the installers in dist\.
   install   Installs the VS Code extension built before (dist\devfactory-vscode.vsix).
+  local     Starts Ollama (if it is not running) and the server, both together. Ctrl+C stops what it started.
+            Lines of server\.env that begin with OLLAMA_ (OLLAMA_MODELS, OLLAMA_CONTEXT_LENGTH...) are for Ollama.
   serve     Starts the server on this PC: with server\.env if it exists, or with the simulated model.
   pdf       Regenerates the PDF of every manual from its Markdown.
 
@@ -21,7 +23,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true, Position = 0)]
-    [ValidateSet("check", "setup", "test", "build", "install", "serve", "pdf")]
+    [ValidateSet("check", "setup", "test", "build", "install", "local", "serve", "pdf")]
     [string]$Command,
 
     [Parameter(Position = 1)]
@@ -105,6 +107,51 @@ function Show-Tool([string]$Name, [bool]$Found, [string]$Purpose) {
     Write-Host ("{0,-24}{1}" -f $Name, $Purpose)
 }
 
+# The settings of server\.env, by name.
+function Read-ServerSettings {
+    $found = @{}
+    $file = Join-Path $server ".env"
+    if (Test-Path $file) {
+        foreach ($line in Get-Content $file -Encoding UTF8) {
+            if ($line -match '^\s*([A-Z_]+)\s*=\s*(.*?)\s*$') { $found[$Matches[1]] = $Matches[2].Trim('"', "'") }
+        }
+    }
+    $found
+}
+
+# The names of the models Ollama has, or $null if it does not answer.
+function Get-OllamaModels {
+    try { , @((Invoke-RestMethod "http://127.0.0.1:11434/api/tags" -TimeoutSec 3).models | ForEach-Object { $_.name }) }
+    catch { $null }
+}
+
+# Starts Ollama with the settings of server\.env and waits for it. Returns its process.
+function Start-Ollama($Settings) {
+    if (-not (Test-Tool "ollama")) { throw "Install Ollama (https://ollama.com), or start your model server and run '.\dev.ps1 serve'." }
+    $names = @($Settings.Keys | Where-Object { $_ -like "OLLAMA_*" })
+    if (-not $Settings["OLLAMA_CONTEXT_LENGTH"] -and -not $env:OLLAMA_CONTEXT_LENGTH) {
+        $Settings["OLLAMA_CONTEXT_LENGTH"] = "16384" # what it takes by itself is too little for code
+        $names += "OLLAMA_CONTEXT_LENGTH"
+    }
+    $before = @{}
+    $log = Join-Path ([IO.Path]::GetTempPath()) "devfactory-ollama.log"
+    try {
+        foreach ($name in $names) {
+            $before[$name] = [Environment]::GetEnvironmentVariable($name)
+            [Environment]::SetEnvironmentVariable($name, $Settings[$name])
+        }
+        $process = Start-Process "ollama" "serve" -WindowStyle Hidden -PassThru -RedirectStandardError $log
+    }
+    finally { foreach ($name in $before.Keys) { [Environment]::SetEnvironmentVariable($name, $before[$name]) } }
+    for ($i = 0; $i -lt 30 -and -not $process.HasExited; $i++) {
+        if ($null -ne (Get-OllamaModels)) { return $process }
+        Start-Sleep -Seconds 1
+    }
+    if (-not $process.HasExited) { & taskkill /PID $process.Id /T /F | Out-Null }
+    $said = (Get-Content $log -Tail 3 -ErrorAction SilentlyContinue) -join "`n"
+    throw "Ollama does not start. Its last words, in ${log}:`n$said"
+}
+
 $node = "Node.js 20 or later"
 $dotnet = "the .NET 8 SDK or later"
 
@@ -152,6 +199,31 @@ switch ($Command) {
         if (-not (Test-Tool "code")) { throw "The 'code' command is missing: in VS Code, install the .vsix from the Extensions view." }
         Invoke-In $PSScriptRoot "code" @("--install-extension", $vsix, "--force")
         Write-Host "Reload VS Code. For Visual Studio, close it and double-click dist\devfactory-visual-studio.vsix."
+    }
+    "local" {
+        if (-not (Test-Path $venvPython)) { throw "Run '.\dev.ps1 setup server' first." }
+        $settings = Read-ServerSettings
+        $ollama = $null
+        try {
+            if ($null -eq (Get-OllamaModels)) {
+                Write-Host "Starting Ollama..."
+                $ollama = Start-Ollama $settings
+            }
+            else { Write-Host "Ollama was already running: it keeps its own settings." }
+            $models = Get-OllamaModels
+            $wanted = $settings["DEVFACTORY_LOCAL_MODEL_STRONG"]
+            if (-not $models) { Write-Warning "Ollama has no models yet. In another terminal: ollama pull qwen3:8b" }
+            elseif ($wanted -and $wanted -notin $models -and "${wanted}:latest" -notin $models) { Write-Warning "Ollama does not have $wanted. It has: $($models -join ', ')" }
+            if (-not $wanted) { Write-Host "Choose the model in the panel of Patogramer: menu, More, Connection and model." }
+            if ($ollama -and -not $env:OLLAMA_CONTEXT_LENGTH) { $env:OLLAMA_CONTEXT_LENGTH = $settings["OLLAMA_CONTEXT_LENGTH"] } # the server fits its limits to it
+            & $PSCommandPath serve
+        }
+        finally {
+            if ($ollama -and -not $ollama.HasExited) {
+                & taskkill /PID $ollama.Id /T /F | Out-Null # with the program that runs the model
+                Write-Host "Ollama stopped."
+            }
+        }
     }
     "serve" {
         if (-not (Test-Path $venvPython)) { throw "Run '.\dev.ps1 setup server' first." }

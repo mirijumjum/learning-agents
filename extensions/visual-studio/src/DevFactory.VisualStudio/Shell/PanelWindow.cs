@@ -44,6 +44,7 @@ internal sealed class PanelControl : Grid, IDisposable
     private readonly StateSender states = new();
     private bool ready;
     private bool drawing;
+    private readonly DispatcherTimer pulse = new(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(10) };
     private (string Text, bool Send)? pending;
 
     public PanelControl()
@@ -62,6 +63,7 @@ internal sealed class PanelControl : Grid, IDisposable
             package.LanguageChanged -= OnLanguageChanged;
         }
         ready = false;
+        pulse.Stop();
         web.Dispose();
     }
 
@@ -143,6 +145,8 @@ internal sealed class PanelControl : Grid, IDisposable
             }
         };
         core.WebMessageReceived += OnMessage;
+        pulse.Tick += (_, _) => package.Run(package.Controller.Connection.LookAsync);
+        pulse.Start();
         package.Controller.Changed += Draw;
         package.LanguageChanged += OnLanguageChanged;
         VSColorTheme.ThemeChanged += OnThemeChanged;

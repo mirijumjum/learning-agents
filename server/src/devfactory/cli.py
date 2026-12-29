@@ -51,9 +51,10 @@ def _prompt(args: argparse.Namespace) -> str:
 
 def _run_here(args: argparse.Namespace) -> int:
     from devfactory.backends import create_client_factory
+    from devfactory.model_link import with_saved_model
     from devfactory.workflow import run_job
 
-    settings = Settings.from_env()
+    settings = with_saved_model(Settings.from_env())
     if args.languages is not None:
         settings = dataclasses.replace(settings, translate_to=parse_languages(args.languages))
     job_dir = Path(args.out) if args.out else settings.data_dir / "local" / uuid.uuid4().hex[:8]
@@ -115,11 +116,12 @@ def _usage(args: argparse.Namespace) -> int:
 def _measure(args: argparse.Namespace) -> int:
     from devfactory.backends import create_client_factory
     from devfactory.measure import compare, measure, task_names
+    from devfactory.model_link import with_saved_model
 
     if args.list:
         print("\n".join(task_names()))
         return 0
-    settings = Settings.from_env()
+    settings = with_saved_model(Settings.from_env())
     if args.compare:
         print(compare(settings))
         return 0

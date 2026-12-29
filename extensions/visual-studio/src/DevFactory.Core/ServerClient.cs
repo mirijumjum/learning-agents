@@ -54,6 +54,15 @@ public interface IDevFactoryApi : IDisposable
     /// <summary>How the server is doing, for the managers (servers with "status").</summary>
     Task<ServerStatus> StatusAsync(CancellationToken ct);
 
+    /// <summary>The local model in use (servers with "model_settings").</summary>
+    Task<ModelSettings> ModelSettingsAsync(CancellationToken ct);
+
+    /// <summary>The models of a model server.</summary>
+    Task<FoundModels> FindModelsAsync(string url, CancellationToken ct);
+
+    /// <summary>Uses another model from now on.</summary>
+    Task<ModelSettings> SaveModelAsync(string url, string strong, string fast, CancellationToken ct);
+
     /// <summary>The tokens a month of somebody, or of everybody (null) (servers with "limits"). Null tokens take the limit away.</summary>
     Task SetLimitAsync(string? user, long? tokens, CancellationToken ct);
 
@@ -124,6 +133,13 @@ public sealed class ServerClient : IDevFactoryApi
     }
 
     public Task<ServerStatus> StatusAsync(CancellationToken ct) => SendAsync<ServerStatus>(HttpMethod.Get, "v1/status", null, ct);
+
+    public Task<ModelSettings> ModelSettingsAsync(CancellationToken ct) => SendAsync<ModelSettings>(HttpMethod.Get, "v1/model", null, ct);
+
+    public Task<FoundModels> FindModelsAsync(string url, CancellationToken ct) => SendAsync<FoundModels>(HttpMethod.Post, "v1/model/find", new { url }, ct);
+
+    public Task<ModelSettings> SaveModelAsync(string url, string strong, string fast, CancellationToken ct) =>
+        SendAsync<ModelSettings>(HttpMethod.Put, "v1/model", new { url, strong, fast }, ct);
 
     public Task<ServerInfo> InfoAsync(CancellationToken ct) => SendAsync<ServerInfo>(HttpMethod.Get, "v1/info", null, ct, authenticate: false);
 

@@ -15,6 +15,8 @@
   let mentionSeq = 0;
   /** The menu of the top bar is open. */
   let menuOpen = false;
+  /** With all it has, not only what is used every day. */
+  let menuMore = false;
   /** The tab to put the focus on when it opens: it was chosen with the arrows. */
   let focusTab = "";
   /** The rule or command being written in its page: {kind, name, text, mode, here, isNew}. */
@@ -255,14 +257,20 @@
   function connection(s) {
     const c = s.connection;
     if (c.demo) return null;
-    if (!c.connected) {
+    if (isOff(c)) {
       return el("header", { class: "top off" },
-        el("span", { class: "dot off", title: c.error || "" }, c.error ? t("Not connected: {0}", c.error) : t("Not connected to {0}", c.server)),
+        el("span", { class: "dot off", title: c.error || c.server }, c.lost ? t("The server does not answer. Trying again…") : c.error ? t("Not connected: {0}", c.error) : t("Not connected to {0}", c.server)),
         el("span", { class: "row" },
           button(t("Connect"), () => post("connect"), { class: "small" }),
           button(t("What is wrong?"), () => post("diagnose"), { class: "secondary small", title: t("Checks the connection step by step and says how to fix it") }),
-          button(t("Server…"), () => post("settings"), { class: "secondary small" }),
+          button(t("Server…"), () => post("page", { page: "connection" }), { class: "secondary small" }),
           button(t("Try demo mode"), () => post("demo", { value: true }), { class: "secondary small", title: t("Without a server or a model: example answers and changes") })));
+    }
+    if (c.user && badModel(c)) {
+      return el("header", { class: "top off" }, el("span", { class: "dot warn" }, badModel(c)),
+        el("span", { class: "row" },
+          button(t("Connection and model"), () => post("page", { page: "connection" }), { class: "small" }),
+          button(t("What is wrong?"), () => post("diagnose"), { class: "secondary small", title: t("Checks the connection step by step and says how to fix it") })));
     }
     if (c.user) {
       const near = allowanceNote(c.allowance);
@@ -336,22 +344,39 @@
 
   const needYou = (count) => t("{0} task(s) waiting for you", count);
 
-  /** The menu, with a dot that says how the connection is. */
+  /** There is no server, or it no longer answers. */
+  const isOff = (c) => !c.demo && (!c.connected || c.lost);
+
+  /** What is wrong with the model, if the server works. */
+  const badModel = (c) => (c.demo ? "" : c.modelState === "down" ? t("The server works, but its model server does not answer.") : c.modelState === "missing" ? t("The model server does not have the model that is set.") : "");
+
+  /** The menu, with a dot that says how the connection is: green if the server answers, red if not. */
   function menuButton(s) {
     const c = s.connection;
-    const how = c.demo ? t("Demo mode: no server or model. The answers and changes are examples.") : c.user ? t("Connected as {0}", c.user) : t("Not connected or not signed in");
+    const how = c.demo ? t("Demo mode: no server or model. The answers and changes are examples.") : isOff(c) ? t("Not connected to {0}", c.server) : badModel(c) || (c.user ? t("Connected as {0}", c.user) : t("Not connected or not signed in"));
     const label = `${t("Menu")}. ${how}`;
     return el("button", { type: "button", id: "menu-button", class: "menu-button", onclick: () => toggleMenu(!menuOpen), title: label, "aria-label": label, "aria-expanded": menuOpen ? "true" : "false" },
-      el("span", { class: `dot ${c.demo ? "demo" : c.user ? "on" : c.connected ? "warn" : "off"}` }), c.demo ? t("Demo") : null, el("span", { "aria-hidden": "true" }, "⋯"));
+      el("span", { class: `dot ${c.demo ? "demo" : isOff(c) ? "off" : c.user && !badModel(c) ? "on" : "warn"}` }), c.demo ? t("Demo") : null, el("span", { "aria-hidden": "true" }, "⋯"));
   }
 
   function toggleMenu(open) {
     menuOpen = open;
+    menuMore = false;
     render();
     const target = document.getElementById(open ? "menu" : "menu-button");
     if (target) (open ? target.querySelector("button") : target).focus();
   }
 
+  /** A click anywhere else, or in the editor, closes the menu and leaves the focus where it went. */
+  function closeMenu() {
+    if (!menuOpen) return;
+    menuOpen = false;
+    render();
+  }
+  document.addEventListener("click", (e) => e.target.closest("#menu, #menu-button") || closeMenu());
+  window.addEventListener("blur", closeMenu);
+
+  /** What is used every day; the rest, in groups, under "More…". It floats over the chat. */
   function menu(s) {
     const c = s.connection;
     const does = (label, type, extra) => el("li", {}, button(label, () => {
@@ -361,33 +386,47 @@
     }));
     const item = (page, label) => does(label, "page", { page });
     const group = (id, title, ...items) => (items.some(Boolean) ? el("section", { "aria-labelledby": `menu-${id}` }, el("h3", { id: `menu-${id}` }, title), el("ul", {}, items)) : null);
-    return el("div", { id: "menu", class: "menu", onkeydown: (e) => e.key === "Escape" && toggleMenu(false) },
-      c.user || c.demo ? el("div", { class: "account" },
-        el("strong", {}, c.demo ? t("Demo mode") : c.user),
-        el("span", { class: "muted" }, c.demo ? t("The answers and changes are examples.") : [modelsOf(c.mode), c.model, c.server].filter(Boolean).join(" · ")),
-        c.allowance ? el("span", { class: "muted" }, t("{0} of this month's tokens used", share(c.allowance.used, c.allowance.tokens))) : null) : null,
-      group("project", t("Project"),
-        s.check ? does(t("Run the project check (tests or build)"), "runCheck") : null,
+    const more = () => {
+      menuMore = !menuMore;
+      render();
+      document.getElementById("menu-more").focus();
+    };
+    const about = c.demo ? t("The answers and changes are examples.") : [modelsOf(c.mode), c.model, c.server].filter(Boolean).join(" · ");
+    const spent = c.allowance ? t("{0} of this month's tokens used", share(c.allowance.used, c.allowance.tokens)) : "";
+    return el("div", { class: "menu-place" }, el("div", { id: "menu", class: "menu", onkeydown: (e) => e.key === "Escape" && toggleMenu(false) },
+      c.user || c.demo ? el("button", { type: "button", class: "account", onclick: () => {
+        menuOpen = false;
+        post("page", { page: "connection" });
+        render();
+      }, title: [c.user, about, spent].filter(Boolean).join("\n") },
+        el("strong", {}, c.demo ? t("Demo mode") : c.user), " ", el("span", { class: "muted" }, about)) : null,
+      el("ul", {},
         does(t("Review my changes (Git)"), "quick", { mode: "review", text: "" }),
         does(t("Write the commit message"), "commitMessage"),
-        does(t("Write the pull request description"), "prDescription"),
-        does(t("Read the whole repository (project guide)…"), "learnProject"),
-        does(t("Open the project notes"), "projectNotes")),
-      group("team", t("Team and server"),
-        s.pages.team ? item("team", t("Rules and commands of the team")) : null,
-        s.pages.usage ? item("usage", c.manager ? t("Token usage of the team") : t("My token usage")) : null,
-        s.pages.summary ? item("summary", t("Summary of the week")) : null,
-        s.pages.status ? item("status", t("How the server is doing")) : null,
-        c.demo ? null : does(t("Check the connection"), "diagnose")),
-      group("conversations", t("Conversations"),
-        s.history.length ? does(t("Export the conversation to Markdown"), "exportConversation") : null,
-        s.history.length || (s.thread && s.thread.count > 1) ? does(t("Delete every conversation"), "clearHistory") : null),
-      group("settings", t("Settings"),
+        s.check ? does(t("Run the project check (tests or build)"), "runCheck") : null,
         does(t("All the settings"), "settings"),
-        s.completions.available ? item("suggestions", t("Suggestions while typing")) : null,
-        does(t("Forget what the agent may do in this project"), "forgetPermissions"),
-        does(c.demo ? t("Leave demo mode") : t("Try demo mode"), "demo", { value: !c.demo }),
-        c.signIn && c.user ? does(t("Sign out"), "signOut") : null));
+        el("li", {}, button([t("More…"), el("span", { "aria-hidden": "true" }, menuMore ? "▴" : "▾")], more, { id: "menu-more", class: "more", "aria-expanded": menuMore ? "true" : "false" }))),
+      menuMore ? [
+        group("project", t("Project"),
+          does(t("Write the pull request description"), "prDescription"),
+          does(t("Read the whole repository (project guide)…"), "learnProject"),
+          does(t("Open the project notes"), "projectNotes")),
+        group("team", t("Team and server"),
+          s.pages.team ? item("team", t("Rules and commands of the team")) : null,
+          s.pages.usage ? item("usage", c.manager ? t("Token usage of the team") : t("My token usage")) : null,
+          s.pages.summary ? item("summary", t("Summary of the week")) : null,
+          s.pages.status ? item("status", t("How the server is doing")) : null,
+          item("connection", t("Connection and model")),
+          c.demo ? null : does(t("Check the connection"), "diagnose")),
+        group("conversations", t("Conversations"),
+          s.history.length ? does(t("Export the conversation to Markdown"), "exportConversation") : null,
+          s.history.length || (s.thread && s.thread.count > 1) ? does(t("Delete every conversation"), "clearHistory") : null),
+        group("settings", t("Settings"),
+          s.completions.available ? item("suggestions", t("Suggestions while typing")) : null,
+          does(t("Forget what the agent may do in this project"), "forgetPermissions"),
+          does(c.demo ? t("Leave demo mode") : t("Try demo mode"), "demo", { value: !c.demo }),
+          c.signIn && c.user ? does(t("Sign out"), "signOut") : null),
+      ] : null));
   }
 
   /** What goes on in the other chats, while this one is open. */
@@ -412,7 +451,7 @@
     const steps = [
       [connected, t("Connect"), t("To your team's server, or to the demo: it needs nothing."), () => (s.connection.signIn ? [button(t("Sign in with your company account"), () => post("signIn"), { class: "small" })] : [
         button(t("Connect"), () => post("connect"), { class: "small" }),
-        button(t("Server…"), () => post("settings"), { class: "secondary small" }),
+        button(t("Server…"), () => post("page", { page: "connection" }), { class: "secondary small" }),
         button(t("Try demo mode"), () => post("demo", { value: true }), { class: "secondary small" })])],
       [asked, t("Ask something"), t("About the open file, or anything of your project. Write it below, or try this:"), () => [starter("explain", t("Explain this file"))]],
       [kept, t("Keep a change"), t("Patogramer proposes it in the file, in colors. Nothing stays until you press Keep."), () => [starter("document", t("Document this file"))]],
@@ -1480,16 +1519,16 @@
   const pageBox = el("main", { class: "page" });
   function page(s) {
     const p = s.page;
-    const title = p.id === "suggestions" ? t("Suggestions while typing") : p.id === "team" ? t("Rules and commands of the team") : p.id === "summary" ? t("Summary of the week") : p.id === "status" ? t("How the server is doing") : p.id === "diagnosis" ? t("Check the connection") : p.everybody ? t("Token usage of the team") : t("My token usage");
+    const title = p.id === "suggestions" ? t("Suggestions while typing") : p.id === "team" ? t("Rules and commands of the team") : p.id === "summary" ? t("Summary of the week") : p.id === "status" ? t("How the server is doing") : p.id === "diagnosis" ? t("Check the connection") : p.id === "connection" ? t("Connection and model") : p.everybody ? t("Token usage of the team") : t("My token usage");
     place(pageBox, [
       keep("page head", [p.id, title], () => el("div", { class: "row page-head" },
         button("←", () => {
           writing = null;
           post("page", { page: "" });
         }, { class: "icon", title: t("Back"), "aria-label": t("Back") }), el("h2", {}, title))),
-      s.connection.demo && !["suggestions", "status", "diagnosis"].includes(p.id) ? keep("page demo", p.id, () => el("p", { class: "hint" }, p.id !== "team" ? t("Demo mode: these people and numbers are invented.") : t("Demo mode: what you add here is forgotten when you close the editor."))) : null,
+      s.connection.demo && !["suggestions", "status", "diagnosis", "connection"].includes(p.id) ? keep("page demo", p.id, () => el("p", { class: "hint" }, p.id !== "team" ? t("Demo mode: these people and numbers are invented.") : t("Demo mode: what you add here is forgotten when you close the editor."))) : null,
       p.error ? keep("page error", p.error, () => el("p", { class: "error", role: "alert" }, p.error)) : null,
-      ...(p.id === "suggestions" ? suggestionsPage(s) : p.id === "team" ? teamPage(s, p) : p.id === "summary" ? summaryPage(s, p) : p.id === "status" ? statusPage(s, p) : p.id === "diagnosis" ? diagnosisPage(p) : usagePage(s, p)),
+      ...(p.id === "suggestions" ? suggestionsPage(s) : p.id === "team" ? teamPage(s, p) : p.id === "summary" ? summaryPage(s, p) : p.id === "status" ? statusPage(s, p) : p.id === "diagnosis" ? diagnosisPage(p) : p.id === "connection" ? connectionPage(s, p) : usagePage(s, p)),
       p.loading ? keep("page loading", 0, () => el("p", { class: "muted", role: "status" }, t("Loading…"))) : null,
     ]);
     return pageBox;
@@ -1673,9 +1712,56 @@
         el("span", { class: "mark", role: "img", "aria-label": signs[step.state][1] }, signs[step.state][0]),
         el("div", {}, el("strong", {}, step.title), step.detail ? el("div", { class: "muted pre" }, step.detail) : null, step.fix ? el("p", {}, step.fix) : null)))),
       el("div", { class: "row" }, button(t("Check again"), () => post("diagnose"), { class: "small", disabled: running }),
-        button(t("Server…"), () => post("settings"), { class: "secondary small" }),
+        button(t("Connection and model"), () => post("page", { page: "connection" }), { class: "secondary small" }),
         button(t("Copy"), () => navigator.clipboard.writeText(p.steps.map((step) => [`${signs[step.state][0]} ${step.title}`, step.detail, step.fix].filter(Boolean).join("\n   ")).join("\n")), { class: "secondary small", disabled: running, title: t("To send it to whoever takes care of the server") })),
       el("p", { class: "hint" }, t("The last step asks the model for one word, so it uses a few tokens."))))];
+  }
+
+  /** Where the usual model servers listen. */
+  const MODEL_SERVERS = [["Ollama", "http://127.0.0.1:11434/v1"], ["vLLM", "http://127.0.0.1:8000/v1"], ["LM Studio", "http://127.0.0.1:1234/v1"]];
+
+  /** The two addresses: that of the server and, if it is of this computer, that of its model. */
+  function connectionPage(s, p) {
+    const c = s.connection;
+    const sends = (action) => (e) => {
+      e.preventDefault();
+      action();
+    };
+    const [dot, how] = c.demo ? ["demo", t("Demo mode: no server or model. The answers and changes are examples.")]
+      : isOff(c) ? ["off", c.lost ? t("The server does not answer. Trying again…") : c.error ? t("Not connected: {0}", c.error) : t("Not connected to {0}", c.server)]
+      : badModel(c) ? ["warn", badModel(c)] : c.user ? ["on", t("Connected to {0}", c.server)] : ["warn", t("Not connected or not signed in")];
+    const model = p.model;
+    const at = p.found || model;
+    return [
+      keep("connection state", [dot, how], () => el("p", { class: "connection-state", role: "status" }, el("span", { class: `dot ${dot}` }), how)),
+      keep("connection server", p.server, () => {
+        const input = el("input", { type: "url", value: p.server, required: true, spellcheck: "false" });
+        return el("form", { onsubmit: sends(() => post("server", { url: input.value })) },
+          el("h4", {}, t("Patogramer server")), el("label", {}, t("Address"), input),
+          el("p", { class: "hint" }, t("https:// for a server of your company; http:// only for this computer.")),
+          el("div", { class: "row" }, el("button", { type: "submit", class: "small" }, t("Save and connect")), button(t("Check the connection"), () => post("diagnose"), { class: "secondary small" })));
+      }),
+      model ? keep("connection model", [at.url, at.models, model.url, model.strong, model.fast], () => {
+        const url = el("input", { type: "url", value: at.url, required: true, spellcheck: "false", oninput: () => { use.disabled = url.value !== at.url; } });
+        const mine = at.url === model.url;
+        const names = [...new Set([...(mine && model.strong ? [model.strong] : []), ...(mine && model.fast ? [model.fast] : []), ...at.models])];
+        const options = (chosen) => names.map((name) => el("option", { value: name, selected: name === chosen }, name));
+        const strong = el("select", {}, options(model.strong));
+        const fast = el("select", {}, el("option", { value: "" }, t("The same one")), options(mine ? model.fast : ""));
+        const use = el("button", { type: "submit", class: "small", disabled: !names.length }, t("Use this model"));
+        return el("section", {}, el("h4", {}, t("The model")),
+          el("form", { onsubmit: sends(() => post("findModels", { url: url.value })) },
+            el("label", {}, t("Address of the model server"), url),
+            el("div", { class: "row" }, MODEL_SERVERS.map(([name, address]) => button(name, () => post("findModels", { url: address }), { class: "secondary small", title: address })),
+              el("button", { type: "submit", class: "small" }, t("Look for models")))),
+          names.length ? el("form", { onsubmit: sends(() => post("saveModel", { url: at.url, strong: strong.value, fast: fast.value })) },
+            el("label", {}, t("Model"), strong),
+            el("label", {}, t("Fast model, for simple things"), fast),
+            use) : el("p", { class: "hint" }, t("There are no models there yet: look for them, or download one in the model server.")));
+      }) : c.connected && !p.loading && !p.choosesModel ? keep("connection model", 0, () => el("p", { class: "hint" }, c.demo ? t("To choose a model, leave demo mode and connect to a server of this computer.") : t("Whoever takes care of this server chooses its model."))) : null,
+      model && model.context ? keep("connection context", [model.context, model.max_output_tokens], () => el("p", { class: "hint" }, t("This model takes {0} tokens at a time. Its answers have up to {1}.", numbers(model.context), numbers(model.max_output_tokens)))) : null,
+      p.saved ? keep("connection saved", 0, () => el("p", { role: "status" }, t("Saved. The first answer may take a few minutes, while the model loads."))) : null,
+    ];
   }
 
   /** "+20 %" from one week to the next. */
@@ -1765,7 +1851,7 @@
       keep("connection", state.connection, () => connection(state) || el("span", { hidden: true })),
       state.update ? keep("update", state.update, () => updateNotice(state.update)) : null,
       keep("tabs", [state.tab, Boolean(state.page), state.agentTasks.map((task) => task.state), state.connection, menuOpen], () => tabs(state)),
-      menuOpen ? keep("menu", [state.pages, state.connection, state.completions, state.check, state.thread, Boolean(state.history.length)], () => menu(state)) : null,
+      menuOpen ? keep("menu", [state.pages, state.connection, state.completions, state.check, state.thread, Boolean(state.history.length), menuMore], () => menu(state)) : null,
       state.page || state.listing ? null : keep("thread", [state.thread, state.tab, Boolean(state.history.length), Boolean(state.busy)], () => threadBar(state)),
       state.elsewhere.length ? keep("elsewhere", state.elsewhere, () => elsewhere(state)) : null,
       ...(state.page ? [page(state)] : [

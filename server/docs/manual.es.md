@@ -76,6 +76,21 @@ servidor `http://localhost:8080` y pulsa **Conectar**.
 
 El inicio de sesión de empresa es opcional mientras el servidor solo escuche en tu PC.
 
+### Con Ollama, en un solo paso
+
+```powershell
+.\dev.ps1 local
+```
+
+Arranca Ollama, si no está en marcha, y el servidor; Ctrl+C para lo que haya arrancado. Las líneas de `server/.env` que empiezan por
+`OLLAMA_` son para Ollama: `OLLAMA_MODELS` (la carpeta de los modelos) u `OLLAMA_CONTEXT_LENGTH` (`16384` si no lo pones).
+
+### Elegir el modelo desde el editor
+
+En un servidor que solo escucha en este PC, sin inicio de sesión ni token, **Conexión y modelo**, en el panel, cambia el modelo
+sin reiniciar. Se guarda en `model.json`, en la carpeta de datos, y vale hasta que cambies el modelo en `server/.env`. La clave
+de `server/.env` solo se envía a la dirección para la que se escribió.
+
 > `server/.env` guarda secretos y no se sube nunca: `.gitignore` lo excluye.
 
 ### Sin el script de ayuda
@@ -173,7 +188,7 @@ DEVFACTORY_MAX_OUTPUT_TOKENS=8000
 la dirección de esa máquina.
 
 - **Contexto.** `--max-model-len` es lo que cabe entre lo que se envía y la respuesta. Con 32768 tokens valen
-  `DEVFACTORY_MAX_OUTPUT_TOKENS=8000` y `DEVFACTORY_GUIDE_CHARS=60000`. El modo Agente agradece más contexto.
+  `DEVFACTORY_MAX_OUTPUT_TOKENS=8000` y `DEVFACTORY_GUIDE_CHARS=60000`. Si no pones ninguno, los dos se calculan con el contexto cuando el servidor de modelos lo dice (vLLM, u Ollama con el modelo ya cargado). El modo Agente agradece más contexto.
 - **Herramientas.** Para buscar y leer en el proyecto, y para el modo Agente, el modelo tiene que admitir *tool
   calling*. vLLM necesita `--enable-auto-tool-choice` y el `--tool-call-parser` de ese modelo: `hermes` es el de
   Qwen3; su documentación dice el de los demás. `devfactory check` comprueba que funciona.
@@ -411,8 +426,8 @@ En un servidor van en `config/devfactory.env`; en tu PC, en `server/.env`. Despu
 | `DEVFACTORY_COMPLETION_API_KEY` | | Su clave. La de `DEVFACTORY_LOCAL_API_KEY` solo se usa si la dirección también es esa |
 | `DEVFACTORY_COMPLETION_FORMAT` | `auto` | Cómo marca el hueco: `qwen`, `deepseek`, `starcoder` o `auto` (por su nombre) |
 | `DEVFACTORY_MCP_ALLOWED` | `*` | Los servidores MCP que puede usar el Agente. Por defecto, cualquiera: avisa al desarrollador y le pregunta. Para limitarlos, sepáralos por comas: el principio del comando (`npx -y @empresa/incidencias`) o de la dirección (`https://mcp.empresa.com`), o `none` para ninguno |
-| `DEVFACTORY_GUIDE_CHARS` | `60000` | Caracteres de código que se leen de una vez al leer un repositorio entero, y lo que puede traer cada mensaje al mirar en el proyecto (con Palantir, cuatro veces más). Tiene que caber en el contexto del modelo: `16000` para uno de 8k tokens, `60000` para uno de 32k |
-| `DEVFACTORY_MAX_OUTPUT_TOKENS` | `16000` | Longitud máxima de una respuesta del modelo |
+| `DEVFACTORY_GUIDE_CHARS` | `60000`, o menos si el contexto del modelo local es pequeño | Caracteres de código que se leen de una vez al leer un repositorio entero, y lo que puede traer cada mensaje al mirar en el proyecto (con Palantir, cuatro veces más). Tiene que caber en el contexto del modelo: `16000` para uno de 8k tokens, `60000` para uno de 32k |
+| `DEVFACTORY_MAX_OUTPUT_TOKENS` | `16000`, o un cuarto del contexto del modelo local | Longitud máxima de una respuesta del modelo |
 | `DEVFACTORY_MAX_TOKENS_PER_JOB` | `600000` | Tope de tokens por petición o tarea |
 | `DEVFACTORY_REQUEST_TIMEOUT` | `1800` | Segundos que espera al modelo |
 | `HTTPS_PROXY`, `NO_PROXY` | | Proxy corporativo |
@@ -500,6 +515,9 @@ Todas las rutas, salvo `/healthz` y `/v1/info`, necesitan `Authorization: Bearer
 | `GET /v1/status` | | Lo mismo que `/v1/metrics`, en JSON y con las últimas 24 horas, para la página de los gestores. Los mismos permisos |
 | `GET /v1/metrics` | | Cómo va el servidor, en el formato de Prometheus. Solo gestores y el token de la API |
 | `GET /v1/info` | | Qué modelos responden, cómo iniciar sesión y qué admite |
+| `GET /v1/model` | | El modelo local, cómo está y los que tiene su servidor. Estas tres, solo en un servidor de este PC sin inicio de sesión |
+| `POST /v1/model/find` | `url` | Los modelos de un servidor de modelos |
+| `PUT /v1/model` | `url`, `strong`, `fast` | Usa otro modelo, sin reiniciar |
 | `GET /v1/whoami` | | Tu usuario, si eres gestor y los modelos |
 | `POST /v1/assist/ask` | `question`, `files`, `selection`, `guide` | `answer`, `tokens` |
 | `POST /v1/assist/ask/stream` | Lo mismo | La respuesta a medida que se escribe, un objeto JSON por línea |

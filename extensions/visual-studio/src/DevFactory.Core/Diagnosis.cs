@@ -20,7 +20,9 @@ public sealed record DiagnosisStep(string Id, string Title, string State, string
 /// <param name="client">Makes a client that gives up soon.</param>
 /// <param name="signedIn">Whether there is a session of the company sign-in.</param>
 /// <param name="onSteps">Called every time a step changes.</param>
-public sealed class Diagnosis(string address, Func<IDevFactoryApi> client, Func<ServerInfo, bool> signedIn, Action<IReadOnlyList<DiagnosisStep>> onSteps)
+/// <param name="patient">Makes one that waits for longer, for the model: a local one may have to load first.</param>
+public sealed class Diagnosis(string address, Func<IDevFactoryApi> client, Func<ServerInfo, bool> signedIn, Action<IReadOnlyList<DiagnosisStep>> onSteps,
+    Func<IDevFactoryApi>? patient = null)
 {
     private const int SlowSeconds = 20;
 
@@ -211,11 +213,20 @@ public sealed class Diagnosis(string address, Func<IDevFactoryApi> client, Func<
         {
             return Failed("model", T("The agents are switched off on the server."), T("Whoever takes care of the server has switched them off. Ask when they will be back."));
         }
-        Set("model", "running");
+        if (info.ModelState == "down")
+        {
+            return Failed("model", T("The server works, but its model server does not answer."), T("Start it (Ollama, vLLM, LM Studio…), or change its address in “Connection and model”."));
+        }
+        if (info.ModelState == "missing")
+        {
+            return Failed("model", T("The model server does not have the model that is set."), T("Download that model there, or choose another in “Connection and model”."));
+        }
+        Set("model", "running", info.Mode == "local" ? T("If it has to load first, it can take a few minutes.") : null);
+        using var loading = (patient ?? client)();
         try
         {
             var began = DateTime.UtcNow;
-            await api.AskAsync(new AskRequest("Reply only with the word OK.", []) { Activity = "helper" }, ct);
+            await loading.AskAsync(new AskRequest("Reply only with the word OK.", []) { Activity = "helper" }, ct);
             var seconds = Math.Max(1, (int)Math.Round((DateTime.UtcNow - began).TotalSeconds));
             var slow = seconds > SlowSeconds;
             Set("model", slow ? "warn" : "ok", T("It answers in {0} s.", seconds), slow ? T("It is slow: there may be many people using it, or it was asleep. Try again in a while.") : null);

@@ -32,6 +32,7 @@ company sign-in and GitHub.
 | `src/devfactory/auth.py`, `signin.py` | Who is calling: the company sign-in and the API token |
 | `src/devfactory/assist.py` | Ask, propose and review: what is sent to the model and how its answer is checked |
 | `src/devfactory/backends/` | One file per mode: `palantir.py`, `local.py`, `demo.py`. A new kind of model is a new file here |
+| `src/devfactory/model_link.py` | Whether the local model is there, how much fits in it, and changing it from the editor |
 | `src/devfactory/agents.py`, `errors.py` | Agents, token ceilings and what each failure of a model means |
 | `src/devfactory/turns.py`, `metrics.py` | Whose turn it is when many ask, and how the server is doing |
 | `src/devfactory/usage.py`, `team.py` | What each person uses, and the rules and commands of the team |

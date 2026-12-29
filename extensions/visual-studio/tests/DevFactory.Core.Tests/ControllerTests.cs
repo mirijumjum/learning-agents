@@ -1308,6 +1308,60 @@ public sealed class ControllerTests : IDisposable
     }
 
     [Fact]
+    public async Task The_server_and_its_model_are_changed_from_the_panel()
+    {
+        JObject Page() => (JObject)State()["page"]!;
+        await Send(new { type = "page", page = "connection" });
+        Assert.Equal((settings.ServerUrl, false), (Page().Value<string>("server"), Page().Value<bool>("choosesModel"))); // it opens without a connection
+        await Send(new { type = "server", url = "http://somewhere.lan" });
+        Assert.Contains("https://", Page().Value<string>("error"));
+
+        server.Features = ["model_settings"];
+        settings.DemoMode = true;
+        await Send(new { type = "server", url = "http://127.0.0.1:9000/" });
+        Assert.Equal(("http://127.0.0.1:9000", false), (settings.ServerUrl, settings.DemoMode));
+        Assert.Equal("old", Page()["model"]!.Value<string>("strong"));
+
+        await Send(new { type = "findModels", url = "http://127.0.0.1:2" });
+        Assert.Equal(["new", "small"], Page()["found"]!["models"]!.Values<string>());
+        await Send(new { type = "saveModel", url = "http://127.0.0.1:2/v1", strong = "new", fast = "" });
+        Assert.Equal(("new", true), (Page()["model"]!.Value<string>("strong"), Page().Value<bool>("saved")));
+
+        server.ModelState = "down";
+        await Panel.Connection.LookAsync();
+        Assert.Equal("down", State()["connection"]!.Value<string>("modelState"));
+    }
+
+    [Fact]
+    public async Task Knows_when_the_server_is_lost_and_when_it_comes_back()
+    {
+        (bool Connected, bool Lost) Now() => (State()["connection"]!.Value<bool>("connected"), State()["connection"]!.Value<bool>("lost"));
+        await Panel.Connection.LookAsync();
+        Assert.Equal((false, false), Now()); // nobody has tried to connect yet
+
+        server.Down = new ApiException(0, "refused");
+        await Panel.Connection.ConnectAsync(quiet: true);
+        await Panel.Connection.LookAsync();
+        Assert.Equal((false, false), Now());
+        server.Down = null;
+        await Panel.Connection.LookAsync();
+        Assert.Equal((true, false), Now()); // it connects by itself
+
+        server.Down = new ApiException(0, "refused");
+        await Panel.Connection.LookAsync();
+        Assert.Equal((true, true), Now());
+        server.Down = null;
+        await Panel.Connection.LookAsync();
+        Assert.Equal((true, false), Now());
+
+        server.Down = new ApiException(System.Net.HttpStatusCode.RequestTimeout, "slow");
+        await Panel.Connection.LookAsync();
+        Assert.Equal((true, false), Now()); // only slow once
+        await Panel.Connection.LookAsync();
+        Assert.Equal((true, true), Now());
+    }
+
+    [Fact]
     public async Task Chooses_the_model_and_tells_of_a_new_version()
     {
         server.Features = ["ask_stream", "model_choice"];
@@ -1396,6 +1450,17 @@ public sealed class ControllerTests : IDisposable
             return Task.FromResult(new WeekSummary(Usage.AddDays(to, -6), to, 2, 30, 1, [new("ask", 2, 30)], new WeekTotals(0, 0, 0), [], [new PersonLimit("ana", 100, 90)]));
         }
 
+        public ModelSettings Model { get; private set; } = new("local", "http://127.0.0.1:1/v1", "old", "", "ok", ["old"], 16384, 4096);
+
+        public string? ModelState { get; set; }
+
+        public Task<ModelSettings> ModelSettingsAsync(CancellationToken ct) => Task.FromResult(Model);
+
+        public Task<FoundModels> FindModelsAsync(string url, CancellationToken ct) => Task.FromResult(new FoundModels(url + "/v1", ["new", "small"]));
+
+        public Task<ModelSettings> SaveModelAsync(string url, string strong, string fast, CancellationToken ct) =>
+            Task.FromResult(Model = Model with { Url = url, Strong = strong, Fast = fast });
+
         public Task<ServerStatus> StatusAsync(CancellationToken ct) =>
             Task.FromResult(new ServerStatus("2026-01-02T03:04:05+00:00", 1, 0, 0, [new("ask", 4, 1, 2.5, 0)], [new("big", 5, 0, 2, 1)], []));
 
@@ -1452,7 +1517,10 @@ public sealed class ControllerTests : IDisposable
 
         public string BaseUrl => "http://test/";
 
-        public Task<ServerInfo> InfoAsync(CancellationToken ct) => Task.FromResult(new ServerInfo("DevFactory", "1", "local", "token", true, Kinds.All, Features: Features));
+        public Task<ServerInfo> InfoAsync(CancellationToken ct) => Down is { } down ? throw down : Task.FromResult(new ServerInfo("DevFactory", "1", "local", "token", true, Kinds.All, Features: Features, ModelState: ModelState));
+
+        /// <summary>What goes wrong when it is asked whether it is there.</summary>
+        public Exception? Down { get; set; }
 
         public Task<WhoAmI> WhoAmIAsync(CancellationToken ct) => Task.FromResult(Who());
 

@@ -18,6 +18,9 @@ internal static class PanelMessages
 
         // The connection and the settings
         ["connect"] = (c, _) => c.Connection.ConnectAsync(),
+        ["server"] = (c, m) => c.Pages.SetServerAsync(Text(m, "url")),
+        ["findModels"] = (c, m) => c.Pages.FindModelsAsync(Text(m, "url")),
+        ["saveModel"] = (c, m) => c.Pages.SaveModelAsync(Text(m, "url"), Text(m, "strong"), Text(m, "fast")),
         ["diagnose"] = (c, _) => c.Pages.DiagnoseAsync(),
         ["settings"] = Do((c, _) => c.Ide.OpenSettings()),
         ["demo"] = Do((c, m) => c.SetDemo(On(m))),

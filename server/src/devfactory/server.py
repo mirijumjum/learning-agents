@@ -2,6 +2,9 @@
 
     GET  /healthz                     no authentication
     GET  /v1/info                     no authentication: how to sign in, which actions exist
+    GET  /v1/model                    the local model in use: only on a server of this computer alone
+    POST /v1/model/find               the models of a model server
+    PUT  /v1/model                    uses another
     GET  /v1/whoami                   who the server thinks you are
     POST /v1/assist/ask               answer a question about some files           (immediate)
     POST /v1/assist/ask/stream        the same, sent as it is written (NDJSON)     (immediate)
@@ -54,13 +57,13 @@ from aiohttp import web
 from devfactory import assist, completion, next_edit, project_guide
 from devfactory.agents import ClientFactory, Meter
 from devfactory.auth import CALLER, auth_kind, authentication, is_manager, json_error
-from devfactory.backends import create_client_factory
 from devfactory.config import ConfigError, Settings, parse_languages
 from devfactory.errors import describe_failure
 from devfactory.files import AssistError
 from devfactory.fill import create_fill_model
 from devfactory.jobs import FINISHED, JobQueue, JobStore, zip_job
 from devfactory.metrics import CONTENT_TYPE, Metrics
+from devfactory.model_link import ModelApi, ModelLink, can_change
 from devfactory.signin import CompanySignIn, SignInUnavailable
 from devfactory.team import NotYours, TeamLibrary
 from devfactory.turns import Turns
@@ -89,7 +92,7 @@ async def read_json(request: web.Request) -> dict:
 def features(settings: Settings) -> list[str]:
     """What this server can do, for the IDEs."""
     models = settings.models
-    optional = {"model_choice": models.strong != models.fast, "tools": settings.tools, "agent": settings.tools and settings.agent, "agent_summary": settings.tools and settings.agent, "complete": settings.completions, "next_edit": settings.completions}
+    optional = {"model_choice": models.strong != models.fast, "tools": settings.tools, "agent": settings.tools and settings.agent, "agent_summary": settings.tools and settings.agent, "complete": settings.completions, "next_edit": settings.completions, "model_settings": can_change(settings)}
     return ["ask_stream", "project_guide", "usage", "limits", "summary", "team", "agent_plan", "feedback", "status", *(name for name, on in optional.items() if on)]
 
 
@@ -112,8 +115,9 @@ def refusal(settings: Settings, usage: UsageLog, request: web.Request) -> web.Re
 class GeneralApi:
     """What the server is and who is calling."""
 
-    def __init__(self, settings: Settings, sign_in: CompanySignIn | None, queue: JobQueue, usage: UsageLog) -> None:
+    def __init__(self, settings: Settings, sign_in: CompanySignIn | None, queue: JobQueue, usage: UsageLog, link: ModelLink) -> None:
         self.settings = settings
+        self.link = link
         self.usage = usage
         self.sign_in = sign_in
         self.queue = queue
@@ -130,12 +134,14 @@ class GeneralApi:
         return web.json_response({"ok": True, "enabled": self.settings.enabled, "queued": len(self.queue)})
 
     async def info(self, request: web.Request) -> web.Response:
+        model = await self.link.look()  # first: it may change the limits
         body: dict[str, object] = {
             "name": "DevFactory",
             "version": API_VERSION,
             "mode": self.settings.mode,
             "auth": auth_kind(self.settings),
             "enabled": self.settings.enabled,
+            "model_state": model.state,
             "kinds": list(assist.KINDS),
             "features": features(self.settings),
             "mcp_allowed": list(self.settings.mcp_allowed),
@@ -200,6 +206,12 @@ class AssistApi:
         self.metrics = metrics
         self.turns = Turns(settings.assist_concurrency, settings.assist_per_person)
         self.quick_turns = Turns(settings.assist_concurrency, settings.assist_per_person)  # completions cannot wait for a long answer
+
+    def use(self, settings: Settings, client_factory: ClientFactory) -> None:
+        """Another model, or other limits, for the requests that come from now on."""
+        if client_factory is not self.client_factory:
+            self.fill = create_fill_model(settings)
+        self.settings, self.client_factory = settings, client_factory
 
     def routes(self) -> list[web.RouteDef]:
         return [
@@ -583,7 +595,8 @@ class MetricsApi:
 def create_app(settings: Settings) -> web.Application:
     settings.check_server()
     metrics = Metrics()
-    client_factory = create_client_factory(settings, metrics)
+    link = ModelLink(settings, metrics)
+    settings, client_factory = link.settings, link.client_factory
     sign_in = CompanySignIn(settings.sign_in) if settings.sign_in.enabled else None
     store = JobStore(settings.data_dir)
     usage, team = UsageLog(settings.data_dir), TeamLibrary(settings.data_dir)
@@ -600,9 +613,18 @@ def create_app(settings: Settings) -> web.Application:
         usage.close()
 
     app = web.Application(middlewares=[authentication(settings, sign_in)], client_max_size=settings.max_request_bytes)
-    app.add_routes(GeneralApi(settings, sign_in, queue, usage).routes())
+    general = GeneralApi(settings, sign_in, queue, usage, link)
+    app.add_routes(general.routes())
     assistant = AssistApi(settings, client_factory, usage, team, metrics)
     app.add_routes(assistant.routes())
+    app.add_routes(ModelApi(link).routes())
+
+    def use(settings: Settings, client_factory: ClientFactory) -> None:
+        general.settings = settings
+        assistant.use(settings, client_factory)
+        queue.use(settings, client_factory)
+
+    link.on_change = use
     app.add_routes(MetricsApi(settings, metrics, assistant, queue).routes())
     app.add_routes(UsageApi(settings, usage).routes())
     app.add_routes(TeamApi(settings, team).routes())

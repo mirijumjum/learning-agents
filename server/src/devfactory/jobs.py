@@ -94,6 +94,10 @@ class JobQueue:
         self._running: tuple[str, asyncio.Task] | None = None
         self._cancelling: set[str] = set()
 
+    def use(self, settings: Settings, client_factory: ClientFactory) -> None:
+        """Another model for the jobs that start from now on."""
+        self._settings, self._client_factory = settings, client_factory
+
     def __len__(self) -> int:
         return self._queue.qsize()
 

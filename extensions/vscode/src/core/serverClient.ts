@@ -1,7 +1,7 @@
 import { t } from "./i18n";
 import type { Secrets } from "./secrets";
 import type {
-  About, AgentRequest, AskRequest, AskResponse, CompleteRequest, Completion, NextEdit, NextEditRequest, GuidePart, GuideRequest, ModelTier, Proposal, ProposeRequest, Rating, Review, ReviewRequest, ServerInfo, ServerStatus, Summary, SummaryRequest, TeamItem, UsageReport, WeekSummary, WhoAmI,
+  About, AgentRequest, AskRequest, AskResponse, CompleteRequest, Completion, NextEdit, NextEditRequest, GuidePart, GuideRequest, ModelSettings, ModelTier, Proposal, ProposeRequest, Rating, Review, ReviewRequest, ServerInfo, ServerStatus, Summary, SummaryRequest, TeamItem, UsageReport, WeekSummary, WhoAmI,
 } from "./models";
 
 export class ApiError extends Error {
@@ -47,6 +47,12 @@ export interface DevFactoryApi {
   weekSummary(to: string): Promise<WeekSummary>;
   /** How the server is doing, for the managers (servers with "status"). */
   serverStatus(): Promise<ServerStatus>;
+  /** The local model in use (servers with "model_settings"). */
+  modelSettings(): Promise<ModelSettings>;
+  /** The models of a model server. */
+  findModels(url: string): Promise<{ url: string; models: string[] }>;
+  /** Uses another model from now on. */
+  saveModel(url: string, strong: string, fast: string): Promise<ModelSettings>;
   /** The tokens a month of somebody, or of everybody without `user` (servers with "limits"). Null takes the limit away. */
   setLimit(user: string | undefined, tokens: number | null): Promise<unknown>;
   /** Says whether an answer was good (servers with "feedback"). */
@@ -227,6 +233,18 @@ export class ServerClient implements DevFactoryApi {
 
   serverStatus(): Promise<ServerStatus> {
     return this.json("GET", "v1/status", undefined, undefined);
+  }
+
+  modelSettings(): Promise<ModelSettings> {
+    return this.json("GET", "v1/model", undefined, undefined);
+  }
+
+  findModels(url: string): Promise<{ url: string; models: string[] }> {
+    return this.json("POST", "v1/model/find", { url }, undefined);
+  }
+
+  saveModel(url: string, strong: string, fast: string): Promise<ModelSettings> {
+    return this.json("PUT", "v1/model", { url, strong, fast }, undefined);
   }
 
   usage(from: string, to: string, everybody: boolean, signal?: AbortSignal): Promise<UsageReport> {

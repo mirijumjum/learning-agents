@@ -32,6 +32,7 @@ empresa y GitHub.
 | `src/devfactory/auth.py`, `signin.py` | Quién llama: el inicio de sesión de empresa y el token de la API |
 | `src/devfactory/assist.py` | Preguntar, proponer y revisar: qué se manda al modelo y cómo se comprueba su respuesta |
 | `src/devfactory/backends/` | Un fichero por modo: `palantir.py`, `local.py`, `demo.py`. Un tipo de modelo nuevo es un fichero nuevo aquí |
+| `src/devfactory/model_link.py` | Si el modelo local está, cuánto cabe en él, y cambiarlo desde el editor |
 | `src/devfactory/agents.py`, `errors.py` | Agentes, topes de tokens y qué significa cada fallo de un modelo |
 | `src/devfactory/turns.py`, `metrics.py` | A quién le toca cuando piden muchos, y cómo va el servidor |
 | `src/devfactory/usage.py`, `team.py` | El gasto de cada persona, y las normas y comandos del equipo |

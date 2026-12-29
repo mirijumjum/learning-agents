@@ -95,7 +95,7 @@ export function activate(context: vscode.ExtensionContext): DevFactoryExtension 
     }),
     vscode.commands.registerCommand("devfactory.agent", open("agent")),
     vscode.commands.registerCommand("devfactory.forgetPermissions", () => controller.forgetPermissions()),
-    ...(["team", "usage"] as const).map((page) => vscode.commands.registerCommand(`devfactory.${page}`, async () => {
+    ...(["team", "usage", "connection"] as const).map((page) => vscode.commands.registerCommand(`devfactory.${page}`, async () => {
       await panel.reveal();
       await controller.pages.show(page);
     })),

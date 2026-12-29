@@ -29,6 +29,9 @@ const ACTIONS: Record<string, (c: Controller, m: PanelMessage) => unknown> = {
   // The connection and the settings
   connect: (c) => c.connect(),
   diagnose: (c) => c.pages.diagnose(),
+  server: (c, m) => c.pages.setServer(text(m.url)),
+  findModels: (c, m) => c.pages.findModels(text(m.url)),
+  saveModel: (c, m) => c.pages.saveModel(text(m.url), text(m.strong), text(m.fast)),
   settings: () => vscode.commands.executeCommand("workbench.action.openSettings", "devfactory"),
   demo: (c, m) => c.setDemo(Boolean(m.value)),
   signIn: (c) => c.signIn(),

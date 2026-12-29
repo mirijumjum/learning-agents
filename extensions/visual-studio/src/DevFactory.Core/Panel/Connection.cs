@@ -1,3 +1,5 @@
+using Newtonsoft.Json;
+
 namespace DevFactory.Core;
 
 /// <summary>The connection to the DevFactory server (or the demo): who we are, the company sign-in and the API token.</summary>
@@ -6,9 +8,17 @@ public sealed class Connection(Controller host)
     private SignInSession? session;
     private CompanySignIn? helper;
     private int attempt;
+    private int failures;
+    private bool looking;
+
+    /// <summary>How long it waits when it looks whether the server is still there.</summary>
+    private static readonly TimeSpan PulseTime = TimeSpan.FromSeconds(5);
 
     /// <summary>Looking for what is wrong does not wait as long as an answer.</summary>
     private static readonly TimeSpan DiagnosisTime = TimeSpan.FromMinutes(1);
+
+    /// <summary>The model may have to load first.</summary>
+    private static readonly TimeSpan LoadingTime = TimeSpan.FromMinutes(5);
 
     /// <summary>The same one while Visual Studio is open: what a chat has hidden keeps its placeholder.</summary>
     private readonly Secrets hidden = new();
@@ -20,6 +30,9 @@ public sealed class Connection(Controller host)
     public WhoAmI? Who { get; private set; }
 
     public string Error { get; private set; } = "";
+
+    /// <summary>The server was there, and no longer answers.</summary>
+    public bool Lost { get; private set; }
 
     public bool Demo => Client is DemoClient;
 
@@ -45,7 +58,7 @@ public sealed class Connection(Controller host)
             signIn ??= new CompanySignIn(info.SignIn!);
             own ??= new SignInSession(host.SessionPath(info.SignIn!.Issuer)) { Remember = host.Settings.RememberSignIn };
             return own.IsSignedIn;
-        }, onSteps).RunAsync(ct);
+        }, onSteps, () => new ServerClient(host.Settings.ServerUrl, Token, timeout: LoadingTime)).RunAsync(ct);
     }
 
     public void Disconnect()
@@ -57,6 +70,68 @@ public sealed class Connection(Controller host)
         session = null;
         helper = null;
         Error = "";
+        Lost = false;
+        failures = 0;
+    }
+
+    /// <summary>Whether the server is there now: the panel asks every few seconds. When it comes back, so does the connection.</summary>
+    public async Task LookAsync()
+    {
+        if (Demo || looking || (Client is null && Error.Length == 0))
+        {
+            return; // nothing to look at, or nobody has tried to connect yet
+        }
+        looking = true;
+        var mine = attempt;
+        IDevFactoryApi? own = null;
+        try
+        {
+            var client = Client ?? (own = Create(host.Settings, TokenAsync));
+            var gone = false;
+            ServerInfo? now = null;
+            try
+            {
+                using var stop = new CancellationTokenSource(PulseTime);
+                now = await client.InfoAsync(stop.Token);
+                failures = mine == attempt ? 0 : failures;
+            }
+            catch (Exception ex)
+            {
+                gone = ex is ApiException { Status: 0 }; // nobody is there
+                failures += mine == attempt ? 1 : 0;
+            }
+            if (mine != attempt)
+            {
+                return; // it connected to something else meanwhile
+            }
+            var lost = gone || failures > 1; // a server that is only slow once is not lost
+            if (Client is null)
+            {
+                if (failures == 0)
+                {
+                    await ConnectAsync(quiet: true);
+                }
+            }
+            else
+            {
+                var changed = now is not null && JsonConvert.SerializeObject(now) != JsonConvert.SerializeObject(Info);
+                Info = now ?? Info; // how the model is, and what fits in it
+                if (lost != Lost || changed)
+                {
+                    Lost = lost;
+                    host.Notify();
+                }
+            }
+        }
+        catch (ArgumentException)
+        {
+            // the address is not valid: the panel already says so
+        }
+        finally
+        {
+            own?.Dispose();
+            looking = false;
+        }
     }
 
     /// <summary>With a sign-in, never the shared token.</summary>
@@ -144,6 +219,20 @@ public sealed class Connection(Controller host)
         }
     }
 
+    /// <summary>Uses the server at another address, and keeps it.</summary>
+    public Task SetServerAsync(string address)
+    {
+        var url = ServerClient.CheckAddress(address).AbsoluteUri.TrimEnd('/');
+        if (url == host.Settings.ServerUrl.TrimEnd('/') && !host.Settings.DemoMode)
+        {
+            return ConnectAsync(quiet: true);
+        }
+        host.Settings.ServerUrl = url;
+        host.Settings.DemoMode = false;
+        host.Settings.Save(); // it reconnects
+        return Task.CompletedTask;
+    }
+
     public async Task<IDevFactoryApi> EnsureAsync()
     {
         if (Client is null && !await ConnectAsync())
@@ -227,6 +316,8 @@ public sealed class Connection(Controller host)
     {
         server = Client?.BaseUrl ?? host.Settings.ServerUrl,
         connected = Client is not null,
+        lost = Lost,
+        modelState = Info?.ModelState ?? "",
         demo = Demo,
         error = Error,
         auth = Info?.Auth ?? "",

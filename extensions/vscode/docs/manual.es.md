@@ -83,11 +83,21 @@ El fichero queda en `dist\devfactory-vscode.vsix`, y la última orden lo instala
 
 Arriba del panel verás un punto verde con tu nombre cuando todo esté listo.
 
+### Cambiar el servidor o el modelo
+
+**⋯ → Más… → Conexión y modelo**, en el panel, dice cómo está la conexión y deja cambiarla sin reiniciar nada:
+
+- **Servidor de Patogramer**: su dirección. **Guardar y conectar** la usa desde ese momento.
+- **El modelo**: la dirección del servidor de modelos (Ollama, vLLM, LM Studio…), **Buscar modelos** para ver cuáles tiene y **Usar este modelo**.
+  Solo sale si el servidor de Patogramer está en tu propio ordenador y no tiene inicio de sesión ni token. En un servidor compartido, el modelo lo elige quien se encarga de él.
+
+Si el punto del menú está amarillo y dice que el servidor de modelos no responde, Patogramer funciona pero el modelo no: arráncalo o cambia aquí su dirección.
+
 ### Comprobar la conexión
 
 **¿Qué falla?**, en el panel, o **Patogramer: Comprobar la conexión** mira paso a paso la dirección, el servidor, su
 certificado, tu sesión y el modelo, y dice cómo arreglar lo primero que falla. Al final le pide al modelo una palabra, así que
-gasta unos pocos tokens. **Copiar** prepara el resultado para enviárselo a quien lleva el servidor.
+gasta unos pocos tokens. Un modelo local quizá tenga que cargarse antes: espera hasta cinco minutos. **Copiar** prepara el resultado para enviárselo a quien lleva el servidor.
 
 ### Sin servidor: el modo demo
 
@@ -114,7 +124,7 @@ El panel tiene dos pestañas: **Chat**, para preguntar y pedir cambios, y **Agen
 
 En el chat:
 
-- **Arriba**: un punto de color con el estado de la conexión (verde, conectado), el botón **⋯** y la barra de la conversación: su
+- **Arriba**: un punto de color con el estado de la conexión (verde, el servidor responde; rojo, no hay conexión; amarillo, modo demo o falta iniciar sesión), el botón **⋯** y la barra de la conversación: su
   nombre (clic para ver las demás), ⌕ buscar y **+** nueva conversación. Si no estás conectado, ahí sale el botón que hace falta y
   **¿Qué falla?** (ver [Comprobar la conexión](#comprobar-la-conexión)).
 - **En medio**: el historial. Tus mensajes van a la derecha, con «Tú» y **un color por modo** (azul para
@@ -136,14 +146,13 @@ En el chat:
 **Un chat nuevo** te ofrece lo que tienes a medias en el proyecto: corregir lo que ha fallado, resolver los conflictos, revisar tus cambios o
 escribir el mensaje de commit. Si no hay nada, lo de siempre: explicar el archivo, generar tests o leer el repositorio.
 
-**El botón ⋯** enseña tu cuenta, el modelo y el servidor, y tiene las páginas del equipo y del gasto, y todo lo que no va con un mensaje,
-en cuatro grupos:
+**El botón ⋯** abre un menú con lo de cada día: revisar tus cambios, escribir el mensaje de commit, comprobar el proyecto (si tiene
+con qué) y todos los ajustes. Arriba dice tu cuenta, el modelo y el servidor. En **Más…** está el resto, en cuatro grupos:
 
-- **Proyecto**: comprobarlo, revisar tus cambios, escribir el mensaje de commit o la descripción de la pull request, leer el
-  repositorio entero y abrir las notas.
+- **Proyecto**: escribir la descripción de la pull request, leer el repositorio entero y abrir las notas.
 - **Equipo y servidor**: normas y comandos, gasto, resumen de la semana, cómo va el servidor y comprobar la conexión.
 - **Conversaciones**: exportar la que está abierta o borrarlas todas.
-- **Ajustes**: todos los ajustes, las sugerencias mientras escribes, olvidar los permisos del agente, el modo demo y cerrar sesión.
+- **Ajustes**: las sugerencias mientras escribes, olvidar los permisos del agente, el modo demo y cerrar sesión.
 
 La cabecera de la vista ya no tiene un menú propio: todo está en el **⋯**, y también en la paleta de comandos.
 

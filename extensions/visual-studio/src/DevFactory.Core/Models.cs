@@ -35,10 +35,20 @@ public sealed record SignInInfo(string Issuer, string AuthorizeUrl, string Token
 /// <param name="McpAllowed">The MCP servers the company allows: the beginning of a command or an address, or "*" (servers with "agent").</param>
 public sealed record ServerInfo(
     string Name, string Version, string Mode, string Auth, bool Enabled, IReadOnlyList<string>? Kinds = null, SignInInfo? SignIn = null,
-    IReadOnlyList<string>? Features = null, int? GuideChars = null, int? ToolChars = null, IReadOnlyList<string>? McpAllowed = null)
+    IReadOnlyList<string>? Features = null, int? GuideChars = null, int? ToolChars = null, IReadOnlyList<string>? McpAllowed = null,
+    string? ModelState = null)
 {
     public bool Can(string feature) => Features?.Contains(feature) == true;
 }
+
+/// <summary>The local model of a server of this computer (servers with "model_settings").</summary>
+/// <param name="State">ok, down, missing (its server does not have it) or empty (not known)</param>
+/// <param name="Models">Those its model server has.</param>
+/// <param name="Context">The tokens it takes, or 0 if it is not known.</param>
+public sealed record ModelSettings(string Mode, string Url, string Strong, string Fast, string State, IReadOnlyList<string> Models, int Context, int MaxOutputTokens);
+
+/// <summary>The models of a model server.</summary>
+public sealed record FoundModels(string Url, IReadOnlyList<string> Models);
 
 /// <summary>The tokens somebody may use in a month, and those already used.</summary>
 public sealed record Allowance(long Tokens, long Used);

@@ -43,6 +43,7 @@
   "config.proposalMode.review": "Yo decido: mostrarlos dentro del archivo (verde añadido, rojo quitado, amarillo cambiado) y quedarte con cada cambio o descartarlo.",
   "config.proposalMode.auto": "Aplicar al momento: los cambios se escriben en los archivos al momento (Ctrl+Z los deshace). Los archivos sensibles (CI, configuración, dependencias) y los borrados te esperan.",
   "config.proposalMode.diff": "Solo listarlos: revisa el diff y aplica cada archivo a mano.",
+  "command.connection": "Conexión y modelo",
   "command.diagnose": "Comprobar la conexión",
   "command.toggleAutoAccept": "Cambiar entre decidir tú los cambios y aplicarlos al momento",
   "command.runCheck": "Comprobar el proyecto (tests o compilación)",

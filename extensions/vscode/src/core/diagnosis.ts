@@ -67,6 +67,8 @@ export interface DiagnosisWork {
   address: string;
   /** A client that gives up soon, for the address and the session. */
   client: () => DevFactoryApi;
+  /** One that waits for longer, for the model: a local one may have to load first. */
+  patient?: () => DevFactoryApi;
   /** Whether there is a session of the company sign-in. */
   signedIn: (info: ServerInfo) => Promise<boolean>;
   /** Called every time a step changes. */
@@ -75,7 +77,7 @@ export interface DiagnosisWork {
 }
 
 /** Looks at each thing in order, and stops at the first that does not work: the rest depend on it. */
-export async function diagnose({ address, client, signedIn, onSteps, signal }: DiagnosisWork): Promise<DiagnosisStep[]> {
+export async function diagnose({ address, client, patient = client, signedIn, onSteps, signal }: DiagnosisWork): Promise<DiagnosisStep[]> {
   const steps: DiagnosisStep[] = [
     { id: "address", title: t("The address"), state: "running" },
     { id: "server", title: t("The server"), state: "skip" },
@@ -147,10 +149,16 @@ export async function diagnose({ address, client, signedIn, onSteps, signal }: D
   if (!info.enabled) {
     return failed("model", new Error(t("The agents are switched off on the server.")), t("Whoever takes care of the server has switched them off. Ask when they will be back."));
   }
-  set("model", { state: "running" });
+  if (info.model_state === "down") {
+    return failed("model", new Error(t("The server works, but its model server does not answer.")), t("Start it (Ollama, vLLM, LM Studio…), or change its address in “Connection and model”."));
+  }
+  if (info.model_state === "missing") {
+    return failed("model", new Error(t("The model server does not have the model that is set.")), t("Download that model there, or choose another in “Connection and model”."));
+  }
+  set("model", { state: "running", detail: info.mode === "local" ? t("If it has to load first, it can take a few minutes.") : undefined });
   try {
     const began = Date.now();
-    await api.ask({ question: "Reply only with the word OK.", files: [], activity: "helper" }, signal);
+    await patient().ask({ question: "Reply only with the word OK.", files: [], activity: "helper" }, signal);
     const seconds = Math.max(1, Math.round((Date.now() - began) / 1000));
     set("model", seconds > SLOW_SECONDS
       ? { state: "warn", detail: t("It answers in {0} s.", seconds), fix: t("It is slow: there may be many people using it, or it was asleep. Try again in a while.") }

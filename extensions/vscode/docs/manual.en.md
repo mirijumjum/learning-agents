@@ -82,11 +82,21 @@ The file is left in `dist\devfactory-vscode.vsix`, and the last command installs
 When everything is ready, the top of the panel shows a green dot with your e-mail and which
 models answer: **Palantir**, **Local model** or **Server in demo mode**.
 
+### Change the server or the model
+
+**⋯ → More… → Connection and model**, in the panel, says how the connection is and lets you change it without restarting anything:
+
+- **Patogramer server**: its address. **Save and connect** uses it from then on.
+- **The model**: the address of the model server (Ollama, vLLM, LM Studio…), **Look for models** to see which it has, and **Use this model**.
+  It only appears if the Patogramer server is on your own computer and has no sign-in or token. On a shared server, whoever takes care of it chooses the model.
+
+If the dot of the menu is yellow and says that the model server does not answer, Patogramer works but the model does not: start it, or change its address here.
+
 ### Check the connection
 
 **What is wrong?**, in the panel, or **Patogramer: Check the connection** looks step by step at the address, the server, its certificate,
 your session and the model, and says how to fix the first thing that fails. At the end it asks the model for one word, so it uses a few
-tokens. **Copy** prepares the result to send it to whoever takes care of the server.
+tokens. A local model may have to load first: it waits up to five minutes. **Copy** prepares the result to send it to whoever takes care of the server.
 
 ### No server yet: demo mode
 
@@ -113,7 +123,7 @@ The panel has two tabs: **Chat**, to ask and to ask for changes, and **Agent**, 
 
 In the chat:
 
-- **Top**: a colored dot with the state of the connection (green: connected), the **⋯** button and the conversation bar: its name
+- **Top**: a colored dot with the state of the connection (green: the server answers; red: no connection; yellow: demo mode, or you have to sign in), the **⋯** button and the conversation bar: its name
   (click to see the others), ⌕ search and **+** new conversation. If you are not connected, the button you need is there, with
   **What is wrong?** (see [Check the connection](#check-the-connection)).
 - **Middle**: the history. Your messages are on the right, under "You", in **one color per
@@ -134,14 +144,13 @@ In the chat:
 **A new chat** offers what you have half way in the project: fix what has failed, resolve the conflicts, review your changes or write the
 commit message. If there is nothing, the usual: explain the file, generate tests or read the repository.
 
-**The ⋯ button** shows your account, the model and the server, and has the pages of the team and of the usage, and all that does not go with a
-message, in four groups:
+**The ⋯ button** opens a menu with what is used every day: review your changes, write the commit message, check the project (if it has
+something to do it with) and all the settings. On top, it says your account, the model and the server. The rest is in **More…**, in four groups:
 
-- **Project**: check it, review your changes, write the commit message or the pull request description, read the whole repository and
-  open the notes.
+- **Project**: write the pull request description, read the whole repository and open the notes.
 - **Team and server**: rules and commands, usage, summary of the week, how the server is doing and checking the connection.
 - **Conversations**: export the open one or delete them all.
-- **Settings**: all the settings, the suggestions while typing, forgetting the permissions of the agent, demo mode and signing out.
+- **Settings**: the suggestions while typing, forgetting the permissions of the agent, demo mode and signing out.
 
 The header of the view no longer has a menu of its own: everything is in **⋯**, and in the command palette too.
 

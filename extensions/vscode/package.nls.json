@@ -43,6 +43,7 @@
   "config.proposalMode.review": "I decide: show them inside the file (green added, red removed, yellow changed) and keep or discard every change.",
   "config.proposalMode.auto": "Apply at once: the changes are written into the files at once (Ctrl+Z undoes them). Sensitive files (CI, settings, dependencies) and deleted files wait for you.",
   "config.proposalMode.diff": "Only list them: check the diff and apply each file by hand.",
+  "command.connection": "Connection and model",
   "command.diagnose": "Check the connection",
   "command.toggleAutoAccept": "Switch between deciding on the changes yourself and applying them at once",
   "command.runCheck": "Run the project check (tests or build)",

@@ -298,6 +298,13 @@ public sealed class DemoClient(int delayMs = 600, int stepMs = 1500) : IDevFacto
             week.Ratings!, [new PersonLimit("luis@example.com", 2_000_000, 1_840_000)]);
     }
 
+    /// <summary>The demo has no model to choose: it does not offer it.</summary>
+    public Task<ModelSettings> ModelSettingsAsync(CancellationToken ct) => throw new InvalidOperationException(T("Demo mode has no model."));
+
+    public Task<FoundModels> FindModelsAsync(string url, CancellationToken ct) => throw new InvalidOperationException(T("Demo mode has no model."));
+
+    public Task<ModelSettings> SaveModelAsync(string url, string strong, string fast, CancellationToken ct) => ModelSettingsAsync(ct);
+
     public Task<ServerStatus> StatusAsync(CancellationToken ct)
     {
         var now = DateTime.UtcNow;

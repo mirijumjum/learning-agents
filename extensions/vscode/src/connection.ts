@@ -6,13 +6,19 @@ import { CompanySignIn, comesBack } from "./core/companySignIn";
 import { DiagnosisStep, diagnose } from "./core/diagnosis";
 import { t } from "./core/i18n";
 import type { ServerInfo, WhoAmI } from "./core/models";
+import { Pulse } from "./core/pulse";
 import { Secrets } from "./core/secrets";
-import { ApiError, DevFactoryApi, ServerClient } from "./core/serverClient";
+import { ApiError, DevFactoryApi, ServerClient, checkServerUrl } from "./core/serverClient";
 import { Host, describe, settings } from "./host";
 
 const API_TOKEN_KEY = "devfactory.apiToken";
 /** Looking for what is wrong does not wait as long as an answer. */
 const DIAGNOSIS_MS = 60_000;
+/** The model may have to load first. */
+const LOADING_MS = 5 * 60_000;
+/** How often it looks whether the server is still there, and how long it waits for it. */
+const PULSE_MS = 10_000;
+const PULSE_WAIT_MS = 5_000;
 
 export class Connection {
   client: DevFactoryApi | undefined;
@@ -20,6 +26,11 @@ export class Connection {
   info: ServerInfo | undefined;
   who: WhoAmI | undefined;
   error = "";
+  /** The server was there, and no longer answers. */
+  lost = false;
+  private readonly pulse = new Pulse();
+  private looking = false;
+  private readonly timer = setInterval(() => void this.look(), PULSE_MS);
   /** The same one while VS Code is open: what a chat has hidden keeps its placeholder. */
   private readonly hidden = new Secrets();
   private session: SignInSession | undefined;
@@ -34,7 +45,47 @@ export class Connection {
     private readonly onWaiting: (signal: AbortSignal, waiting: boolean) => void,
   ) {}
 
+  dispose(): void {
+    clearInterval(this.timer);
+  }
+
+  /** Whether the server is there now. When it comes back, so does the connection. */
+  private async look(): Promise<void> {
+    if (this.demo || this.looking || (!this.client && !this.error)) {
+      return; // nothing to look at, or nobody has tried to connect yet
+    }
+    this.looking = true;
+    const client = this.client;
+    try {
+      const api = client ?? new ServerClient(settings().serverUrl, async () => undefined);
+      let info: ServerInfo | undefined;
+      const failure = await api.info(AbortSignal.timeout(PULSE_WAIT_MS)).then((now) => void (info = now), (error: unknown) => error ?? "?");
+      if (this.client !== client || this.demo) {
+        return; // it connected to something else meanwhile
+      }
+      if (!client) {
+        if (failure === undefined) {
+          await this.connect(true);
+        }
+        return;
+      }
+      const lost = this.pulse.lost(failure);
+      const changed = info !== undefined && JSON.stringify(info) !== JSON.stringify(this.info);
+      this.info = info ?? this.info; // how the model is, and what fits in it
+      if (lost !== this.lost || changed) {
+        this.lost = lost;
+        this.host.notify();
+      }
+    } catch {
+      // the address is not valid: the panel already says so
+    } finally {
+      this.looking = false;
+    }
+  }
+
   disconnect(): void {
+    this.lost = false;
+    this.pulse.reset();
     this.client = undefined;
     this.demo = false;
     this.info = undefined;
@@ -116,15 +167,33 @@ export class Connection {
     const { serverUrl, remember } = settings();
     let session: SignInSession | undefined;
     let helper: CompanySignIn | undefined;
+    const client = (ms: number) => () => new ServerClient(serverUrl, async (force) => (session && helper ? session.getToken(helper, force) : this.sharedToken()), fetch, ms);
     return diagnose({
       address: serverUrl, onSteps, signal,
-      client: () => new ServerClient(serverUrl, async (force) => (session && helper ? session.getToken(helper, force) : this.sharedToken()), fetch, DIAGNOSIS_MS),
+      client: client(DIAGNOSIS_MS),
+      patient: client(LOADING_MS),
       signedIn: async ({ sign_in }) => {
         helper = this.signInHelper ?? new CompanySignIn(sign_in!);
         session = this.session ?? new SignInSession(this.secrets, sessionKey(sign_in!.issuer), remember);
         return session.isSignedIn();
       },
     });
+  }
+
+  /** Uses the server at another address (a user setting, so it is kept). */
+  async setServer(address: string): Promise<void> {
+    const url = checkServerUrl(address).toString().replace(/\/+$/, "");
+    const config = vscode.workspace.getConfiguration("devfactory");
+    const now = settings();
+    if (url === now.serverUrl.trim().replace(/\/+$/, "") && !now.demo) {
+      await this.connect(true);
+      return;
+    }
+    // The controller reconnects when a setting changes.
+    await config.update("serverUrl", url, vscode.ConfigurationTarget.Global);
+    if (now.demo) {
+      await config.update("demoMode", false, vscode.ConfigurationTarget.Global);
+    }
   }
 
   /** Turns demo mode on or off (a user setting, so it is kept across windows). */
@@ -268,6 +337,8 @@ export class Connection {
     return {
       server: this.client?.baseUrl ?? settings().serverUrl,
       connected: Boolean(this.client),
+      lost: this.lost,
+      modelState: this.info?.model_state ?? "",
       demo: this.demo,
       error: this.error,
       auth: this.info?.auth ?? "",
@@ -290,9 +361,9 @@ export class Connection {
     if (this.demo) {
       return { text: `$(beaker) Patogramer ${t("demo")}`, tooltip: t("Demo mode: no server or model. Everything is an example.") };
     }
-    if (this.who) {
+    if (this.who && !this.lost) {
       return { text: "$(hubot) Patogramer", tooltip: t("Connected to {0} as {1}", this.client?.baseUrl ?? "", this.who.user) };
     }
-    return { text: "$(hubot) Patogramer $(circle-slash)", tooltip: this.error || t("Not connected or not signed in") };
+    return { text: "$(hubot) Patogramer $(circle-slash)", tooltip: this.error || (this.lost ? t("The server does not answer. Trying again…") : t("Not connected or not signed in")) };
   }
 }

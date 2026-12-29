@@ -160,6 +160,7 @@ export class Controller implements Host, vscode.Disposable {
     this.statusItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 50);
     this.statusItem.command = "devfactory.openPanel";
     this.disposables.push(
+      this.connection,
       this.changed,
       this.posted,
       this.context,

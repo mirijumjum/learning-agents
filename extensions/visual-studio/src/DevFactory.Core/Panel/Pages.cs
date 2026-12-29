@@ -8,7 +8,7 @@ namespace DevFactory.Core;
 /// </summary>
 public sealed class Pages(Controller host)
 {
-    private const string TeamPage = "team", UsagePage = "usage", SummaryPage = "summary", StatusPage = "status", SuggestionsPage = "suggestions", DiagnosisPage = "diagnosis";
+    private const string TeamPage = "team", UsagePage = "usage", SummaryPage = "summary", StatusPage = "status", SuggestionsPage = "suggestions", ConnectionPage = "connection", DiagnosisPage = "diagnosis";
     private const int MaxHint = 120;
 
     /// <summary>What others may have changed on the server is read again after this.</summary>
@@ -30,6 +30,11 @@ public sealed class Pages(Controller host)
     private int weeksAgo;
     private WeekSummary? week;
     private ServerStatus? status;
+    private ModelSettings? model;
+
+    /// <summary>The models of the server whose address was written, before choosing one.</summary>
+    private FoundModels? found;
+    private bool saved;
     private IReadOnlyList<DiagnosisStep> steps = [];
     private CancellationTokenSource? diagnosing;
 
@@ -50,7 +55,13 @@ public sealed class Pages(Controller host)
         status = null;
         asked++;
         loading = false;
-        if (open == DiagnosisPage)
+        model = null;
+        found = null;
+        if (open == ConnectionPage)
+        {
+            _ = LoadAsync(ReadModelAsync); // it stays: it is where the connection is changed
+        }
+        else if (open == DiagnosisPage)
         {
             _ = RefreshCommandsAsync(); // it stays: it may say why there is no connection
         }
@@ -68,14 +79,16 @@ public sealed class Pages(Controller host)
     public async Task ShowAsync(string page)
     {
         diagnosing?.Cancel();
-        open = page is TeamPage or UsagePage or SummaryPage or StatusPage or SuggestionsPage ? page : null;
+        open = page is TeamPage or UsagePage or SummaryPage or StatusPage or SuggestionsPage or ConnectionPage ? page : null;
         error = "";
+        saved = false;
+        found = null;
         if (open is null)
         {
             host.Notify();
             return;
         }
-        await LoadAsync(open switch { TeamPage => ReadTeamAsync, SummaryPage => ReadWeekAsync, StatusPage => ReadStatusAsync, SuggestionsPage => () => Task.CompletedTask, _ => ReadUsageAsync });
+        await LoadAsync(open switch { TeamPage => ReadTeamAsync, SummaryPage => ReadWeekAsync, StatusPage => ReadStatusAsync, SuggestionsPage => () => Task.CompletedTask, ConnectionPage => ReadModelAsync, _ => ReadUsageAsync });
     }
 
     /// <summary>Runs something of the open page: what goes wrong is said there. True if nothing did.</summary>
@@ -248,6 +261,41 @@ public sealed class Pages(Controller host)
         }
     }
 
+    /// <summary>The model can be changed from here: the server is of this computer alone.</summary>
+    private bool ChoosesModel => host.Connection.Info?.Can("model_settings") == true;
+
+    private async Task ReadModelAsync()
+    {
+        var client = host.Connection.Client; // it does not connect: the page is also for when that fails
+        var read = client is not null && ChoosesModel ? await client.ModelSettingsAsync(CancellationToken.None) : null;
+        if (client == host.Connection.Client)
+        {
+            model = read;
+        }
+    }
+
+    public Task SetServerAsync(string address)
+    {
+        saved = false;
+        return LoadAsync(() => host.Connection.SetServerAsync(address));
+    }
+
+    public Task FindModelsAsync(string url)
+    {
+        saved = false;
+        return LoadAsync(async () => found = await (await host.Connection.EnsureAsync()).FindModelsAsync(url, CancellationToken.None));
+    }
+
+    public async Task SaveModelAsync(string url, string strong, string fast)
+    {
+        saved = await LoadAsync(async () =>
+        {
+            await (await host.Connection.EnsureAsync()).SaveModelAsync(url, strong, fast, CancellationToken.None);
+            await host.Connection.ConnectAsync(quiet: true); // what the server can do depends on the model
+        });
+        host.Notify();
+    }
+
     /// <summary>Looks at the connection step by step, and shows it. If it works after all, it connects.</summary>
     public async Task DiagnoseAsync()
     {
@@ -295,6 +343,7 @@ public sealed class Pages(Controller host)
         UsagePage => new { id = open, loading, error, from = range.From, to = range.To, manager = IsManager, everybody = everybody && IsManager, limits = IsManager && Has("limits"), report },
         SummaryPage => new { id = open, loading, error, weeksAgo, week },
         StatusPage => new { id = open, loading, error, report = status },
+        ConnectionPage => new { id = open, loading, error, server = host.Settings.ServerUrl, choosesModel = ChoosesModel, model, found, saved },
         DiagnosisPage => new { id = open, loading, error, steps },
         SuggestionsPage => new { id = open, loading, error },
         _ => null,
