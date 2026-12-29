@@ -9,6 +9,7 @@ from aiohttp.test_utils import TestClient, TestServer
 
 from devfactory import assist
 from devfactory.assist import AssistError, SourceFile, check_repo_path, parse_proposal, parse_review
+from devfactory.backends import create_client_factory
 from devfactory.config import Settings
 from devfactory.files import FileProtocolError
 from devfactory.server import create_app
@@ -63,6 +64,57 @@ def test_proposal_modifies_creates_deletes_and_skips_unchanged():
 def test_unusable_proposals_are_rejected(answer):
     with pytest.raises(FileProtocolError):
         parse_proposal(answer, [SourceFile("b.cs", "y\n")])
+
+
+def proposing(monkeypatch, tmp_path, answers, instruction="Fix it", content="def add(a, b):\n    return a - b\n"):
+    """What is proposed when the model answers that, one after the other, and what it was asked each time."""
+    asked, left = [], list(answers)
+
+    async def written(agent, prompt, tell):
+        asked.append(prompt)
+        return left.pop(0)
+
+    monkeypatch.setattr(assist, "_written", written)
+    body = {"instruction": instruction, "files": [{"path": "calc.py", "content": content}],
+            "history": [{"instruction": "Find bugs", "summary": "It adds the wrong way round."}]}
+    app_settings = settings(tmp_path)
+    proposal = asyncio.run(assist.propose(app_settings, create_client_factory(app_settings), body))
+    assert not left
+    return proposal, asked
+
+
+def edit(old, new):
+    return f"SUMMARY:\nIt is wrong.\n\n=== EDIT: calc.py ===\n=== OLD ===\n{old}\n=== NEW ===\n{new}\n=== END EDIT ===\n"
+
+
+SAME, RIGHT = edit("    return a - b", "    return a - b"), edit("    return a - b", "    return a + b")
+
+
+def test_a_fix_that_is_the_same_code_is_asked_again_without_what_it_said_before(monkeypatch, tmp_path):
+    proposal, asked = proposing(monkeypatch, tmp_path, [SAME, RIGHT])
+    assert "a + b" in proposal.changes[0].content
+    assert "wrong way round" in asked[0] and "wrong way round" not in asked[1] and assist.SAME_CODE in asked[1]
+
+
+def test_a_fix_that_does_not_exist_is_not_told_as_one(monkeypatch, tmp_path):
+    proposal, _ = proposing(monkeypatch, tmp_path, [SAME, SAME])
+    assert (proposal.summary, proposal.changes) == (assist.NOTHING_NEW, [])
+    proposal, asked = proposing(monkeypatch, tmp_path, [SAME, "SUMMARY:\nIt is right as it is."], "What would you change?")
+    assert proposal.summary == "It is right as it is." and assist.JUST_ANSWER in asked[1]
+
+
+def test_an_answer_without_code_is_taken_as_it_is(monkeypatch, tmp_path):
+    assert proposing(monkeypatch, tmp_path, ["SUMMARY:\nNothing to fix."])[0].summary == "Nothing to fix."
+
+
+def test_python_that_does_not_compile_is_asked_again(monkeypatch, tmp_path):
+    broken = edit("    return a - b", "    return (a + b")
+    proposal, asked = proposing(monkeypatch, tmp_path, [broken, RIGHT])
+    assert "a + b" in proposal.changes[0].content and "Careful" not in proposal.summary and "calc.py, line 2" in asked[1]
+    assert "Careful, this does not compile yet" in proposing(monkeypatch, tmp_path, [broken, broken])[0].summary
+    # It was already broken: it is not the fault of the change.
+    was = "def add(a, b:\n    return a - b\n"
+    assert "Careful" not in proposing(monkeypatch, tmp_path, [RIGHT], content=was)[0].summary
 
 
 def test_review_findings_are_parsed():

@@ -53,13 +53,21 @@ def test_an_edit_can_remove_lines_and_forgives_spaces_at_the_end():
     (edit(("return a * b", "x")), "is not in the file"),
     (edit(("def add(a, b):", "x"), path="other.py"), "not one of the files"),
     (edit(("def add(a, b):\n    return a - b", "x"), ("    return a - b\n\n", "y")), "same lines"),
-    (edit(("def add(a, b):", "x")) + edit(("def sub(a, b):", "x")), "appears twice"),
+    ("=== FILE: src/calc.py ===\nx\n=== END FILE ===\n" * 2, "appears twice"),
     ("=== EDIT: src/calc.py ===\n=== OLD ===\nx\n=== NEW ===\ny", "not closed"),
     ("=== EDIT: src/calc.py ===\nreturn 0\n=== END EDIT ===", "must be pairs"),
 ])
 def test_an_edit_that_is_not_clear_changes_nothing(answer, reason):
     with pytest.raises(FileProtocolError, match=reason):
         parse_proposal(answer, [FILE])
+
+
+def test_several_blocks_of_a_file_are_one_change():
+    first, second = ("def add(a, b):", "def plus(a, b):"), ("def sub(a, b):", "def minus(a, b):")
+    change, = parse_proposal(edit(first) + edit(second), [FILE]).changes
+    assert change.content == FILE.content.replace("add", "plus").replace("sub", "minus")
+    change, = parse_proposal(edit(first) + "=== FILE: src/calc.py ===\nwhole = 1\n=== END FILE ===\n", [FILE]).changes
+    assert change.content == "whole = 1\n"
 
 
 def test_what_is_inside_a_file_is_code():

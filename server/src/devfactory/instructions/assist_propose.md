@@ -16,6 +16,9 @@ Rules:
 - HIDDEN_SECRET_... stands for a password or key that the developer's editor has hidden from you. Keep it exactly as it is.
 - Create new files only when needed (for example, test files), next to similar files, with paths
   relative to the project root as shown.
+- First check that there is something to change. If the code already does what is asked, or the bug is not there, say so in the
+  summary and return no blocks: never invent a problem, and never return a NEW part equal to its OLD part.
+- If the instruction is a question ("what would you change?"), answer it in the summary, with specific proposals, and return no blocks.
 - To delete a file, use a DELETE line. Only delete when the instruction requires it.
 - Never write secrets, credentials or personal data into the code.
 - PROJECT GUIDE, if there is one, has notes about the whole project written earlier. Use it to find your way and to

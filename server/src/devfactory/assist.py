@@ -7,9 +7,11 @@ the IDE what to apply.
 
 from __future__ import annotations
 
+import ast
 import difflib
 import json
 import re
+import warnings
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field
 
@@ -26,6 +28,22 @@ KINDS = {
     "refactor": "Improve the structure without changing behaviour. Mention any risk in the summary.",
     "document": "Add or improve documentation comments and, if asked, documentation files. Do not change behaviour.",
 }
+# What a small model is told when the code it proposes is the one that is already there: it "fixes" what is right.
+SAME_CODE = (
+    "Your previous answer described a change, but the code in it is the same that the file already has, so it changes nothing. "
+    "Read the code again, without taking for granted that something is wrong. If it already does what is asked, answer only with "
+    "a SUMMARY, without blocks, that says so and what the code does now; you may name real improvements, if there are any. If "
+    "something has to change, answer in the exact format, with a NEW part that is different from OLD."
+)
+JUST_ANSWER = (
+    "Your previous answer had code, but it was the same that the file already has. The instruction is a question: answer it in "
+    "words, in the SUMMARY and without blocks. Say what the code does well and name the specific improvements you would make, "
+    "most useful first, each with its reason. Do not call wrong what is right."
+)
+NOTHING_NEW = (
+    "The model proposed the same code that is already there, twice: there is probably nothing to fix in it. "
+    "If something fails, say what you do, what you expect and what happens."
+)
 MAX_FILES = 60
 # Not just "none": a small model takes that as the files not existing, and does not look for them.
 NO_FILES = "(none sent with this message; the project has more: if you have tools, look there for what you need)"
@@ -76,6 +94,7 @@ class Proposal:
     changes: list[Change] = field(default_factory=list)
     tokens: int = 0
     calls: list[Call] = field(default_factory=list)  # not a proposal yet: the model wants to look at the project
+    same: bool = False  # it has code, but all of it is what the files already have
 
 
 @dataclass
@@ -234,7 +253,7 @@ def propose_prompt(
     if history:
         lines = [f"- Round {i}: {r['instruction']}" + (f" -> {r['summary']}" if r["summary"] else "")
                  for i, r in enumerate(history, 1)]
-        earlier = "EARLIER ROUNDS (the files above already include them):\n" + "\n".join(lines) + "\n\n"
+        earlier = "EARLIER ROUNDS (the files above are how the code is now, with what was changed in them; if a note does not agree with the files, the files are right):\n" + "\n".join(lines) + "\n\n"
     find = "" if files else "No files were sent: find them with your tools.\n\n"
     return (
         f"{_known_text(files, guide, rules, 'FILES YOU MAY CHANGE')}{find}{_selection_text(selection)}{earlier}"
@@ -320,22 +339,29 @@ def parse_proposal(answer: str, files: list[SourceFile]) -> Proposal:
 
     originals = {f.path.lower(): f for f in files}
     changes: list[Change] = []
-    touched: set[str] = set()
+    # Small models write a block for each place they change, or the edit and then the whole file. All of it is one change.
+    written: dict[str, tuple[str, list[tuple[str, str]], list[str]]] = {}
     for block in (b for b in blocks if not b["delete"]):
         try:
             path = check_repo_path((block["file"] or block["edit"]).strip().strip("`"))
         except AssistError as exc:
             raise FileProtocolError(str(exc)) from exc
-        if path.lower() in touched:
-            raise FileProtocolError(f"File {path!r} appears twice in the answer.")
-        touched.add(path.lower())
-        original = originals.get(path.lower())
+        _, edits, whole = written.setdefault(path.lower(), (path, [], []))
         if block["edit"]:
-            if original is None:
-                raise FileProtocolError(f"Cannot edit {path!r}: it is not one of the files you received.")
-            content = apply_edits(path, original.content, _parse_edits(path, block["body_edit"]))
+            edits += [edit for edit in _parse_edits(path, block["body_edit"]) if edit not in edits]
         else:
-            content = _clean_body(block["body"])
+            whole.append(_clean_body(block["body"]))
+    touched = set(written)
+    for path, edits, whole in written.values():
+        original = originals.get(path.lower())
+        if len(whole) > 1:
+            raise FileProtocolError(f"File {path!r} appears twice in the answer.")
+        if whole:
+            content = whole[0]
+        elif original is None:
+            raise FileProtocolError(f"Cannot edit {path!r}: it is not one of the files you received.")
+        else:
+            content = apply_edits(path, original.content, edits)
         if original is None:
             changes.append(Change(path, "create", content, unified_diff(path, "", content)))
         elif content.rstrip("\n") != original.content.rstrip("\n"):
@@ -350,7 +376,29 @@ def parse_proposal(answer: str, files: list[SourceFile]) -> Proposal:
             changes.append(Change(original.path, "delete", "", unified_diff(original.path, original.content, "")))
     if not changes and not summary:
         raise FileProtocolError("The answer has neither a summary nor file blocks.")
-    return Proposal(summary or "(no summary)", changes)
+    return Proposal(summary or "(no summary)", changes, same=bool(blocks) and not changes)
+
+
+def _syntax_error(path: str, code: str) -> str:
+    if not path.lower().endswith(".py"):
+        return ""
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            ast.parse(code)
+    except (SyntaxError, ValueError, RecursionError, MemoryError) as exc:
+        return f"{path}, line {getattr(exc, 'lineno', None) or '?'}: {getattr(exc, 'msg', exc)}"
+    return ""
+
+
+def broken_by(proposal: Proposal, files: list[SourceFile]) -> str:
+    """The first syntax error that the changes put in a Python file that had none, or nothing."""
+    before = {f.path: f.content for f in files}
+    for change in proposal.changes:
+        if change.action != "delete" and (error := _syntax_error(change.path, change.content)):
+            if change.path not in before or not _syntax_error(change.path, before[change.path]):
+                return error
+    return ""
 
 
 def parse_review(answer: str) -> Review:
@@ -529,6 +577,32 @@ async def propose(
         if agent.calls:
             return Proposal(clean_text(answer), tokens=meter.used, calls=agent.calls)
         proposal = parse_proposal(answer, files + opened)
+    if proposal.same:
+        # What it said in earlier rounds is left out: a small model repeats it, right or wrong.
+        asked = [{**r, "summary": ""} for r in history]
+        again = propose_prompt(instruction, kind, files, selection, asked, parse_guide(body), rules_of(body))
+        if tell:
+            await tell(None)
+        answer = await _written(agent, f"{again}\n\n{JUST_ANSWER if instruction.rstrip().endswith('?') else SAME_CODE}", tell)
+        if agent.calls:
+            return Proposal(clean_text(answer), tokens=meter.used, calls=agent.calls)
+        proposal = parse_proposal(answer, files + opened)
+        if proposal.same:
+            proposal.summary = NOTHING_NEW  # not a fix that does not exist, that the next round would take for true
+    if error := broken_by(proposal, files + opened):
+        if tell:
+            await tell(None)
+        answer = await _written(agent, f"{prompt}\n\nWith your previous answer the code does not compile: {error}\nAnswer again, whole and in the exact format.", tell)
+        if agent.calls:
+            return Proposal(clean_text(answer), tokens=meter.used, calls=agent.calls)
+        try:
+            again = parse_proposal(answer, files + opened)
+        except FileProtocolError:
+            again = proposal
+        if again.changes:
+            proposal = again
+        if error := broken_by(proposal, files + opened):
+            proposal.summary += f"\n\n**Careful, this does not compile yet** ({error})."
     proposal.tokens = meter.used
     return proposal
 
