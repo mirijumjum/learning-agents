@@ -44,6 +44,9 @@ public sealed class OptionsPage : DialogPage
     [TSection("Context"), TName("Include related files"), TText("Also send the files the code around the cursor uses, up to 4.")]
     public bool IncludeRelatedFiles { get; set; }
 
+    [TSection("Context"), TName("Hide passwords and keys"), TText("Passwords and keys that are written in the code are replaced before the code is sent, and put back in the changes. It finds what looks like one: a help, not a guarantee.")]
+    public bool HideSecrets { get; set; }
+
     [TSection("Context"), TName("Send the project guide"), TText("Send with each message what Patogramer knows about the whole project, once it has read the repository (its .patogramer folder).")]
     public bool IncludeProjectGuide { get; set; }
 
@@ -65,6 +68,12 @@ public sealed class OptionsPage : DialogPage
 
     [TSection("Agent"), TName("Agent: related tests first"), TText("While it works, the agent runs only the tests of what it has changed, and all of them when it finishes. It works with dotnet, pytest, Jest, Vitest, Go and Maven.")]
     public bool AgentRelatedTests { get; set; }
+
+    [TSection("Agent"), TName("Agent: container"), TText("To run the commands of the agent inside a container, the image to use, such as mcr.microsoft.com/dotnet/sdk:8.0 or node:22. It needs Docker, with Linux containers. They only see the agent's copy of the project. Empty: they run on this computer, with your user.")]
+    public string AgentContainer { get; set; } = "";
+
+    [TSection("Agent"), TName("Agent: network in the container"), TText("Whether the commands of the agent have network inside its container. They need it to install dependencies, and so the agent can call the applications it starts.")]
+    public bool AgentContainerNetwork { get; set; }
 
     [TSection("Agent"), TName("Agent: helpers that write"), TText("In large changes, the agent may give parts to helpers that write at the same time, each in its own copy. It uses more tokens.")]
     public bool AgentHelpers { get; set; }
@@ -121,6 +130,9 @@ public sealed class OptionsPage : DialogPage
     [TypeConverter(typeof(FailureHelpConverter))]
     public string FailureHelp { get; set; } = "";
 
+    [TSection("Panel"), TName("Notices of the system"), TText("Give a notice of Windows when the agent finishes or needs you and you are in another window.")]
+    public bool SystemNotices { get; set; }
+
     [TSection("Panel"), TName("First steps"), TText("Show the first steps to who has just installed Patogramer.")]
     public bool FirstSteps { get; set; }
 
@@ -136,11 +148,12 @@ public sealed class OptionsPage : DialogPage
         (CheckCommand, CheckAfterApply, Language) = (from.CheckCommand, from.CheckAfterApply, from.Language);
         (IncludeProjectGuide, ExploreProject, McpServers) = (from.IncludeProjectGuide, from.ExploreProject, from.McpServers);
         (AgentPermissions, AgentPlan, AgentMaxRounds, AgentMaxTokens) = (from.AgentPermissions, from.AgentPlan, from.AgentMaxRounds, from.AgentMaxTokens);
-        (FirstSteps, FunctionButtons, FailureHelp) = (from.FirstSteps, from.FunctionButtons, from.FailureHelp);
+        (FirstSteps, FunctionButtons, FailureHelp, SystemNotices) = (from.FirstSteps, from.FunctionButtons, from.FailureHelp, from.SystemNotices);
         (AgentTestFirst, AgentHelpers, AgentMixModels, AgentModel) = (from.AgentTestFirst, from.AgentHelpers, from.AgentMixModels, from.AgentModel);
+        (AgentContainer, AgentContainerNetwork) = (from.AgentContainer, from.AgentContainerNetwork);
         (AgentReview, AgentsAtOnce, Completions, Model) = (from.AgentReview, from.AgentsAtOnce, from.Completions, from.Model);
         (CompletionsContext, CompletionsOffFor, NextEdits) = (from.CompletionsContext, from.CompletionsOffFor, from.NextEdits);
-        (RiskFirst, LearnCorrections, AgentRelatedTests) = (from.RiskFirst, from.LearnCorrections, from.AgentRelatedTests);
+        (RiskFirst, LearnCorrections, AgentRelatedTests, HideSecrets) = (from.RiskFirst, from.LearnCorrections, from.AgentRelatedTests, from.HideSecrets);
     }
 
     public override void SaveSettingsToStorage()
@@ -151,11 +164,12 @@ public sealed class OptionsPage : DialogPage
         (to.CheckCommand, to.CheckAfterApply, to.Language) = (CheckCommand, CheckAfterApply, Language);
         (to.IncludeProjectGuide, to.ExploreProject, to.McpServers) = (IncludeProjectGuide, ExploreProject, McpServers);
         (to.AgentPermissions, to.AgentPlan, to.AgentMaxRounds, to.AgentMaxTokens) = (AgentPermissions, AgentPlan, AgentMaxRounds, AgentMaxTokens);
-        (to.FirstSteps, to.FunctionButtons, to.FailureHelp) = (FirstSteps, FunctionButtons, FailureHelp);
+        (to.FirstSteps, to.FunctionButtons, to.FailureHelp, to.SystemNotices) = (FirstSteps, FunctionButtons, FailureHelp, SystemNotices);
         (to.AgentTestFirst, to.AgentHelpers, to.AgentMixModels, to.AgentModel) = (AgentTestFirst, AgentHelpers, AgentMixModels, AgentModel);
+        (to.AgentContainer, to.AgentContainerNetwork) = (AgentContainer, AgentContainerNetwork);
         (to.AgentReview, to.AgentsAtOnce, to.Completions, to.Model) = (AgentReview, AgentsAtOnce, Completions, Model);
         (to.CompletionsContext, to.CompletionsOffFor, to.NextEdits) = (CompletionsContext, CompletionsOffFor, NextEdits);
-        (to.RiskFirst, to.LearnCorrections, to.AgentRelatedTests) = (RiskFirst, LearnCorrections, AgentRelatedTests);
+        (to.RiskFirst, to.LearnCorrections, to.AgentRelatedTests, to.HideSecrets) = (RiskFirst, LearnCorrections, AgentRelatedTests, HideSecrets);
         to.Save();
     }
 

@@ -50,9 +50,10 @@ export class WorkCopy {
 
   /**
    * Copies the project as the developer has it now. `unsaved` are open files with changes; `proposed`, changes still
-   * to be decided, that the agent starts from (undefined content: deleted).
+   * to be decided, that the agent starts from (undefined content: deleted). The installed dependencies are linked,
+   * unless what runs there could not use them.
    */
-  static async create(root: string, unsaved: SourceFile[], proposed: Array<{ path: string; content: string | undefined }>, signal?: AbortSignal, parent = os.tmpdir()): Promise<WorkCopy> {
+  static async create(root: string, unsaved: SourceFile[], proposed: Array<{ path: string; content: string | undefined }>, signal?: AbortSignal, parent = os.tmpdir(), withDependencies = true): Promise<WorkCopy> {
     removeLeftovers(parent);
     const files = (await repositoryFiles(root, signal)).filter((f) => !ENV_FILE.test(f.path));
     if (files.length > MAX_COPY_FILES || files.reduce((sum, f) => sum + f.size, 0) > MAX_COPY_BYTES) {
@@ -74,7 +75,9 @@ export class WorkCopy {
       for (const file of unsaved.filter((f) => copied.has(f.path) && !f.content.includes("\uFFFD"))) { // open in the wrong encoding: as it is on the disk
         copy.write(file.path, file.content);
       }
-      await copy.linkDependencies(signal);
+      if (withDependencies) {
+        await copy.linkDependencies(signal);
+      }
       await git(copy.folder, ["init", "-q", "--template="], signal);
       for (const [name, value] of Object.entries(GIT_SETTINGS)) {
         await git(copy.folder, ["config", name, value], signal);
@@ -192,6 +195,11 @@ export class WorkCopy {
         fs.copyFileSync(from, to);
       }
     }
+  }
+
+  /** Where the linked dependencies are. */
+  get sources(): string[] {
+    return this.linked.map((relative) => path.join(this.root, relative));
   }
 
   /** For Python: an environment that points at the project's source has to see the copy's instead. */

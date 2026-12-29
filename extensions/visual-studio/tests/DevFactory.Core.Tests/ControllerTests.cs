@@ -476,6 +476,7 @@ public sealed class ControllerTests : IDisposable
         Assert.Equal(("agent", "Now it adds"), (history[1]!.Value<string>("kind"), history[1]!.Value<string>("text")));
         Assert.Equal("Fix", history[1]!["plan"]![0]!.Value<string>("text"));
         Assert.Contains("it passes", history.Last!.Value<string>("summary"));
+        Assert.Equal("pass", history[1]!["report"]!["checks"]![0]!.Value<string>("state"));
         Assert.Contains("a + b", ide.Open[calc]);
         Assert.Single(Panel.Previews.HunksOf(calc)); // still to be decided
         Assert.Equal(Calc, File.ReadAllText(calc));
@@ -795,6 +796,7 @@ public sealed class ControllerTests : IDisposable
     {
         await AgentReadyAsync();
         settings.AgentPermissions = "ask";
+        ide.InFront = false;
         server.Work = Writes("New.cs");
         await Send(new { type = "tab", tab = "agent" });
         var first = Send(new { type = "send", text = "First" });
@@ -808,6 +810,11 @@ public sealed class ControllerTests : IDisposable
         Assert.True(State().Value<bool>("listing"));
         await Send(new { type = "send", text = "Third" });
         Assert.Equal(["asking", "waiting", "waiting"], State()["agentTasks"]!.Select(t => t.Value<string>("state")));
+        var asking = State()["agentTasks"]![0]!; // it can be answered from the list
+        Assert.Equal((prompt, "permission"), (asking["prompt"]!.Value<string>("id"), asking["prompt"]!.Value<string>("kind")));
+        Assert.NotNull(asking.Value<string>("started"));
+        Assert.Contains("Patogramer needs your answer", Assert.Single(ide.SystemNotices));
+        settings.SystemNotices = false;
         var third = State()["agentTasks"]!.Single(t => t.Value<string>("title") == "Third");
         Assert.Equal(2, third.Value<int>("place"));
         await Send(new { type = "unqueue", id = third.Value<string>("id") });
@@ -858,7 +865,7 @@ public sealed class ControllerTests : IDisposable
         var review = server.Worked.Last().Steps!.Last().Results.Single().Text;
         Assert.Contains("One.cs:1 (warning): Too short", review);
         Assert.DoesNotContain("Fine", review);
-        Assert.Contains("went over 1 thing(s)", State()["history"]!.Last!.Value<string>("summary"));
+        Assert.Contains("went over 1 thing ", State()["history"]!.Last!.Value<string>("summary"));
         var worked = State()["history"]!.Single(e => e.Value<string>("kind") == "agent");
         Assert.Equal(3, worked["points"]!.Count());
 
@@ -1144,6 +1151,48 @@ public sealed class ControllerTests : IDisposable
     }
 
     [Fact]
+    public async Task Only_managers_see_how_the_server_is_doing()
+    {
+        server.Features = ["ask_stream", "status"];
+        await Send(new { type = "connect" });
+        Assert.False(State()["pages"]!.Value<bool>("status"));
+        server.Who = () => new WhoAmI("boss", "company", "palantir", null, Manager: true);
+        await Send(new { type = "connect" });
+        await Send(new { type = "page", page = "status" });
+        var report = State()["page"]!["report"]!;
+        Assert.Equal((4, "big", 1), (report["kinds"]![0]!.Value<int>("ok"), report["models"]![0]!.Value<string>("model"), report["models"]![0]!.Value<int>("reserve")));
+    }
+
+    [Fact]
+    public async Task Says_what_is_wrong_with_the_connection()
+    {
+        settings.ServerUrl = "http://devfactory.lan"; // it is refused before anything is sent
+        await Send(new { type = "diagnose" });
+        var page = State()["page"]!;
+        Assert.Equal("diagnosis", page.Value<string>("id"));
+        Assert.Equal(["fail", "skip", "skip", "skip", "skip"], page["steps"]!.Select(s => s.Value<string>("state")));
+        await Send(new { type = "connect" });
+        Assert.Equal("diagnosis", State()["page"]!.Value<string>("id")); // it stays when the connection changes
+        await Send(new { type = "page", page = "" });
+        Assert.False(State()["page"] is JObject);
+    }
+
+    [Fact]
+    public async Task The_start_screen_says_what_is_half_way()
+    {
+        Directory.Delete(temp.Full(".git"));
+        await temp.CommitAsync(("a.txt", "one\n"));
+        temp.Write("a.txt", "two\n");
+        temp.Write("b.txt", "new\n");
+        await Send(new { type = "newConversation" });
+        for (var i = 0; i < 500 && State()["moment"] is not JObject; i++)
+        {
+            await Task.Delay(10);
+        }
+        Assert.Equal((2, 0), (State()["moment"]!.Value<int>("changes"), State()["moment"]!.Value<int>("conflicts")));
+    }
+
+    [Fact]
     public async Task The_first_steps_show_until_they_are_done()
     {
         JToken? Steps() => State()["firstSteps"] is JObject steps ? steps : null;
@@ -1311,6 +1360,9 @@ public sealed class ControllerTests : IDisposable
             Week = to;
             return Task.FromResult(new WeekSummary(Usage.AddDays(to, -6), to, 2, 30, 1, [new("ask", 2, 30)], new WeekTotals(0, 0, 0), [], [new PersonLimit("ana", 100, 90)]));
         }
+
+        public Task<ServerStatus> StatusAsync(CancellationToken ct) =>
+            Task.FromResult(new ServerStatus("2026-01-02T03:04:05+00:00", 1, 0, 0, [new("ask", 4, 1, 2.5, 0)], [new("big", 5, 0, 2, 1)], []));
 
         public Task<TeamItems> TeamAsync(CancellationToken ct) => Task.FromResult(new TeamItems(Items.ToList()));
 

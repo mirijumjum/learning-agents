@@ -23,7 +23,9 @@ A coding assistant inside VS Code that works with your company's DevFactory serv
 - **Talk to it while it works**, and give it long tasks: it sums up what it has done, and shares large changes among helpers.
 - **Git**: it resolves conflicts saying what each side wanted, and explains why some lines are as they are from their commits.
 - **Ready-made tasks** for the agent, which can also read web pages if you allow it.
+- **Your passwords stay here**: those written in the code are hidden from the model. And the agent can run its commands inside a container, if you have Docker.
 - **Buttons above each function**, and **Explain it** or **Fix it** when a command fails in the terminal. Both can be turned off.
+- **It tells you when it needs you** and you are in another window, and if the connection fails, it says why and how to fix it.
 - **Try it with no server** in demo mode: click **Try demo mode** in the panel.
 
 **User manual / Manual de usuario:** `docs/manual.en.md` (English) and `docs/manual.es.md` (español).
@@ -69,6 +71,8 @@ To debug, open `extensions/vscode` in VS Code and press F5. Two more test suites
 | `src/connection.ts`, `contextFiles.ts`, `conversations.ts`, `rounds.ts`, `projectCheck.ts`, `projectGuide.ts`, `projectTools.ts`, `gitWriter.ts`, `jobs.ts` | One responsibility each |
 | `src/agent.ts`, `src/core/agentLoop.ts`, `agentTools.ts`, `workCopy.ts`, `permissions.ts`, `mcp.ts` | Agent mode: the loop, its tools, the separate copy, the permissions and the MCP servers |
 | `src/core/apps.ts`, `sharedWork.ts`, `modelParts.ts`, `encoding.ts` | What the agent starts, its helpers that write, which model does what, and the old encoding of Windows |
+| `src/core/secrets.ts`, `container.ts` | The passwords hidden from the model, and the agent's commands inside a container |
+| `../shared-tests` | Cases that both extensions must pass: what is a secret, which paths and commands are dangerous |
 | `src/core/effort.ts`, `conflicts.ts`, `lineHistory.ts` | The levels of the agent, and what Git knows of a conflict and of some lines |
 | `media/` | The panel's page, styles and icons |
 | `l10n/`, `package.nls*.json` | Spanish texts. A test checks that none is missing |

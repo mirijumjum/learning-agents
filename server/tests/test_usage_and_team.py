@@ -93,10 +93,11 @@ def test_only_managers_see_the_summary(tmp_path):
     async def scenario(client, identity):
         ana, boss = people(client, identity, "ana", "boss")
         return [await who.call("GET", path) for who, path in (
-            (ana, "/v1/usage/summary"), (boss, "/v1/usage/summary?to=2026-01-31"), (boss, "/v1/usage/summary?to=soon"))]
+            (ana, "/v1/status"), (boss, "/v1/status"), (ana, "/v1/usage/summary"), (boss, "/v1/usage/summary?to=2026-01-31"), (boss, "/v1/usage/summary?to=soon"))]
 
-    refused, seen, wrong = run(tmp_path, scenario, managers=("boss@company.com",))
+    hidden, status, refused, seen, wrong = run(tmp_path, scenario, managers=("boss@company.com",))
     assert (refused[0], seen[0], wrong[0]) == (403, 200, 400)
+    assert (hidden[0], status[0]) == (403, 200)
     assert (seen[1]["from"], seen[1]["to"]) == ("2026-01-25", "2026-01-31")
 
 

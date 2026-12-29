@@ -42,6 +42,19 @@ export function authorizeUrl(info: SignInInfo, state: string, challenge: string)
 }
 
 const SIGN_IN_TIMEOUT_MS = 5 * 60_000;
+const DEVICE_GRANT = "urn:ietf:params:oauth:grant-type:device_code";
+
+/** A code to write in a page of the company, from any browser. */
+export interface SignInCode {
+  code: string;
+  url: string;
+}
+
+/** Whether what comes back to `redirect` in the browser's computer arrives here, through `external`. */
+export function comesBack(redirect: string, external: string): boolean {
+  const [here, there] = [new URL(redirect), new URL(external)];
+  return there.protocol === "http:" && ["127.0.0.1", "localhost", "[::1]"].includes(there.hostname) && here.port === there.port;
+}
 
 /**
  * Sign-in with the company account: OpenID Connect for a public client, with an authorization code, PKCE
@@ -92,15 +105,59 @@ export class CompanySignIn {
     }
   }
 
+  /** The address the browser comes back to. */
+  get redirect(): string {
+    return this.info.redirect_uri;
+  }
+
+  /** It can be done with a code. */
+  get withCode(): boolean {
+    return Boolean(this.info.device_url);
+  }
+
+  /** Signs in from any browser, also in another computer (RFC 8628). `show` tells the developer what to write and where. */
+  async signInWithCode(show: (code: SignInCode) => void, signal?: AbortSignal, secondMs = 1000): Promise<SignInTokens> {
+    const asked = await this.send(this.info.device_url!, { client_id: this.info.client_id, scope: this.info.scopes });
+    const { device_code: device, user_code: code, verification_uri: url, expires_in: lasts = 900, interval = 5 } = (asked.ok ? await asked.json() : {}) as { device_code?: string; user_code?: string; verification_uri?: string; expires_in?: number; interval?: number };
+    if (!device || !code || !url || !/^(https:|http:\/\/(127\.0\.0\.1|localhost)[:/])/.test(url)) {
+      throw new SignInError(t("The company does not let you sign in with a code (HTTP {0}).", asked.status));
+    }
+    show({ code, url });
+    let wait = interval;
+    for (const until = Date.now() + lasts * secondMs; Date.now() < until;) {
+      await pause(wait * secondMs, signal);
+      const response = await this.send(this.info.token_url, { grant_type: DEVICE_GRANT, device_code: device, client_id: this.info.client_id });
+      if (response.ok) {
+        return this.tokens(response);
+      }
+      const { error } = (await response.json().catch(() => ({}))) as { error?: string };
+      if (error === "slow_down") {
+        wait += 5;
+      } else if (error !== "authorization_pending") {
+        throw new SignInError(t("The sign-in was refused (HTTP {0}).", response.status));
+      }
+    }
+    throw new SignInError(t("The code expired: start the sign-in again."));
+  }
+
   refresh(refreshToken: string): Promise<SignInTokens> {
     return this.post({ grant_type: "refresh_token", refresh_token: refreshToken, client_id: this.info.client_id, scope: this.info.scopes });
   }
 
   /** A SignInError means the company said no; any other error, that it can be tried again later. */
   private async post(form: Record<string, string>): Promise<SignInTokens> {
+    const response = await this.send(this.info.token_url, form);
+    if (!response.ok) {
+      // Never show the body: it may echo what was sent.
+      throw new SignInError(t("The sign-in was refused (HTTP {0}).", response.status));
+    }
+    return this.tokens(response);
+  }
+
+  private async send(url: string, form: Record<string, string>): Promise<Response> {
     let response: Response;
     try {
-      response = await this.fetchImpl(this.info.token_url, {
+      response = await this.fetchImpl(url, {
         method: "POST",
         headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
         body: new URLSearchParams(form).toString(),
@@ -112,10 +169,10 @@ export class CompanySignIn {
     if (response.status >= 500) {
       throw new Error(t("Cannot reach the sign-in service: {0}", `HTTP ${response.status}`));
     }
-    if (!response.ok) {
-      // Never show the body: it may echo what was sent.
-      throw new SignInError(t("The sign-in was refused (HTTP {0}).", response.status));
-    }
+    return response;
+  }
+
+  private async tokens(response: Response): Promise<SignInTokens> {
     const body = (await response.json()) as { id_token?: string; expires_in?: number; refresh_token?: string };
     if (!body.id_token) {
       throw new SignInError(t("The sign-in service sent no ID token: the scopes must include openid."));
@@ -127,6 +184,23 @@ export class CompanySignIn {
       refreshToken: body.refresh_token || undefined,
     };
   }
+}
+
+function pause(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(new SignInError(t("Sign-in cancelled.")));
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    if (signal?.aborted) {
+      onAbort();
+    }
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
 }
 
 /** When a token says it expires, in milliseconds since the epoch. Only to renew it in time: the server verifies it. */

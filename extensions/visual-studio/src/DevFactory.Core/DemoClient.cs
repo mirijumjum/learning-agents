@@ -52,7 +52,7 @@ public sealed class DemoClient(int delayMs = 600, int stepMs = 1500) : IDevFacto
 
     public Task<ServerInfo> InfoAsync(CancellationToken ct) =>
         Task.FromResult(new ServerInfo(
-            "DevFactory", "demo", "demo", "demo", true, Kinds.All, Features: ["ask_stream", "project_guide", "tools", "agent", "agent_plan", "usage", "limits", "summary", "team", "complete", "next_edit", "model_choice", "feedback"], McpAllowed: ["*"]));
+            "DevFactory", "demo", "demo", "demo", true, Kinds.All, Features: ["ask_stream", "project_guide", "tools", "agent", "agent_plan", "usage", "limits", "summary", "team", "complete", "next_edit", "model_choice", "feedback", "status"], McpAllowed: ["*"]));
 
     public Task<WhoAmI> WhoAmIAsync(CancellationToken ct) => Task.FromResult(new WhoAmI(T("demo"), "demo", "demo", null, Manager: true));
 
@@ -283,6 +283,20 @@ public sealed class DemoClient(int delayMs = 600, int stepMs = 1500) : IDevFacto
         return new WeekSummary(
             week.From, week.To, week.Messages, week.Tokens, people, week.Kinds, new WeekTotals((int)(week.Messages * 0.8), (long)(week.Tokens * 0.8), people - 1),
             week.Ratings!, [new PersonLimit("luis@example.com", 2_000_000, 1_840_000)]);
+    }
+
+    public Task<ServerStatus> StatusAsync(CancellationToken ct)
+    {
+        var now = DateTime.UtcNow;
+        var hours = Enumerable.Range(0, 24).Select(i =>
+        {
+            var hour = now.Date.AddHours(now.Hour - 23 + i);
+            var work = hour.ToLocalTime().Hour is >= 8 and < 19;
+            return new HourStatus(hour.ToString("o", CultureInfo.InvariantCulture), work ? 20 + (hour.Hour * 7 % 25) : hour.Hour % 3, hour.ToLocalTime().Hour == 11 ? 6 : 0);
+        }).ToList();
+        return Task.FromResult(new ServerStatus(
+            now.AddDays(-3).ToString("o", CultureInfo.InvariantCulture), 2, 0, 0,
+            [new KindStatus("agent", 640, 9, 14.2, 0.4), new KindStatus("ask", 310, 3, 6.1, 0.1), new KindStatus("edit", 95, 2, 21, 0.2)], [new ModelStatus("demo", 1045, 14, 11.8, 3)], hours));
     }
 
     public Task<TeamItems> TeamAsync(CancellationToken ct) => Task.FromResult(new TeamItems(items.ToList()));

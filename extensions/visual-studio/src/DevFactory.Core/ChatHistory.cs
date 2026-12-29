@@ -84,6 +84,9 @@ public sealed class Entry
     /// <summary>The moments the agent can go back to, by what it had just done (see <see cref="Checkpoints"/>).</summary>
     public IReadOnlyList<string>? Points { get; set; }
 
+    /// <summary>What was checked and what to look at, when the agent finishes with changes.</summary>
+    public AgentReport? Report { get; set; }
+
     /// <summary>What it used.</summary>
     public int? Tokens { get; set; }
 

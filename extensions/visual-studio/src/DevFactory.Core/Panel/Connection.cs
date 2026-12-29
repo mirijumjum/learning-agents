@@ -7,6 +7,12 @@ public sealed class Connection(Controller host)
     private CompanySignIn? helper;
     private int attempt;
 
+    /// <summary>Looking for what is wrong does not wait as long as an answer.</summary>
+    private static readonly TimeSpan DiagnosisTime = TimeSpan.FromMinutes(1);
+
+    /// <summary>The same one while Visual Studio is open: what a chat has hidden keeps its placeholder.</summary>
+    private readonly Secrets hidden = new();
+
     public IDevFactoryApi? Client { get; private set; }
 
     public ServerInfo? Info { get; private set; }
@@ -19,15 +25,28 @@ public sealed class Connection(Controller host)
 
     public bool Streams => Info?.Can("ask_stream") == true;
 
-    /// <summary>The server has two models, and the developer says which.</summary>
     /// <summary>Somebody can already ask something.</summary>
     public bool IsReady => Client is not null && (Demo || Who is not null);
 
+    /// <summary>The server has two models, and the developer says which.</summary>
     public bool ChoosesModel => Info?.Can("model_choice") == true;
 
     /// <summary>Makes the clients; the tests give their own.</summary>
     public Func<ClientSettings, TokenProvider, IDevFactoryApi> Create { get; set; } =
         (settings, tokens) => settings.DemoMode ? new DemoClient() : new ServerClient(settings.ServerUrl, tokens);
+
+    /// <summary>What works and what does not between here and the model. It asks with its own client: there may be no connection.</summary>
+    public Task<IReadOnlyList<DiagnosisStep>> DiagnoseAsync(Action<IReadOnlyList<DiagnosisStep>> onSteps, CancellationToken ct)
+    {
+        var (own, signIn) = (session, helper);
+        async Task<string?> Token(bool force, CancellationToken stop) => own is not null && signIn is not null ? await own.GetTokenAsync(signIn, force, stop) : ApiToken();
+        return new Diagnosis(host.Settings.ServerUrl, () => new ServerClient(host.Settings.ServerUrl, Token, timeout: DiagnosisTime), info =>
+        {
+            signIn ??= new CompanySignIn(info.SignIn!);
+            own ??= new SignInSession(host.SessionPath(info.SignIn!.Issuer)) { Remember = host.Settings.RememberSignIn };
+            return own.IsSignedIn;
+        }, onSteps).RunAsync(ct);
+    }
 
     public void Disconnect()
     {
@@ -62,6 +81,8 @@ public sealed class Connection(Controller host)
             if (client is ServerClient real)
             {
                 real.ChosenModel = () => ChoosesModel && host.Settings.Model == "fast" ? "fast" : null; // the other is the usual one
+                real.Secrets = () => host.Settings.HideSecrets ? hidden : null;
+                real.OnWaiting = host.Tasks.Waiting;
             }
             Client = client;
             Info = info;

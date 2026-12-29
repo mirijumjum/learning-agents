@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { CompanySignIn, SignInTokens, SignInError } from "./companySignIn";
+import { CompanySignIn, SignInCode, SignInTokens, SignInError } from "./companySignIn";
 
 /** Where the refresh token is kept: VS Code's SecretStorage (the operating system's secure store). */
 export interface SecretStore {
@@ -38,6 +38,12 @@ export class SignInSession {
 
   async signIn(signIn: CompanySignIn, openBrowser: (url: string) => unknown, signal?: AbortSignal): Promise<void> {
     const fresh = await signIn.signIn(openBrowser, signal);
+    await this.locked(() => this.keep(fresh));
+  }
+
+  /** The same from any browser, writing a code. */
+  async signInWithCode(signIn: CompanySignIn, show: (code: SignInCode) => void, signal?: AbortSignal): Promise<void> {
+    const fresh = await signIn.signInWithCode(show, signal);
     await this.locked(() => this.keep(fresh));
   }
 

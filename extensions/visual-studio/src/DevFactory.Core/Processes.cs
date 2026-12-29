@@ -41,7 +41,12 @@ public static class Processes
         IReadOnlyDictionary<string, string>? environment = null, Func<string, bool>? without = null, Action<string>? onOutput = null, Stream? raw = null)
     {
         ct.ThrowIfCancellationRequested();
-        var running = Start(program, arguments, folder, merge, keep, environment, without, raw);
+        return await WaitAsync(Start(program, arguments, folder, merge, keep, environment, without, raw), ct, merge, onOutput);
+    }
+
+    /// <summary>Waits until a program ends. Cancelling stops it.</summary>
+    public static async Task<ProcessResult> WaitAsync(RunningProgram running, CancellationToken ct, bool merge = false, Action<string>? onOutput = null)
+    {
         using (ct.Register(running.Stop))
         {
             if (onOutput is not null)
@@ -120,6 +125,9 @@ public sealed class RunningProgram
         Ended = EndAsync(process, exited.Task, reading);
     }
 
+    /// <summary>What has to be done before stopping it, if it is only the way to something that runs elsewhere (a container). And once more after it.</summary>
+    internal Func<Task>? StopFirst { get; set; }
+
     /// <summary>Its exit code.</summary>
     public Task<int> Ended { get; }
 
@@ -192,6 +200,22 @@ public sealed class RunningProgram
 
     /// <summary>Stops it, and everything it started.</summary>
     public void Stop()
+    {
+        if (StopFirst is { } first && !Ended.IsCompleted)
+        {
+            _ = Task.Run(async () =>
+            {
+                await first();
+                Kill();
+                await Ended;
+                await first(); // it may have been about to start
+            });
+            return;
+        }
+        Kill();
+    }
+
+    private void Kill()
     {
         if (Ended.IsCompleted)
         {

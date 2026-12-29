@@ -1,18 +1,20 @@
 // The pages of the panel besides the chat: the rules and commands of the team and the tokens used, that live on the
-// server, and the suggestions while typing (see TypingHelp).
+// server, how the server is doing, what is wrong with the connection and the suggestions while typing (see TypingHelp).
 import * as path from "node:path";
 import * as vscode from "vscode";
 import type { Connection } from "./connection";
 import type { ContextFiles } from "./contextFiles";
+import type { DiagnosisStep } from "./core/diagnosis";
 import { t } from "./core/i18n";
-import type { TeamItem, UsageReport, WeekSummary } from "./core/models";
+import type { ServerStatus, TeamItem, UsageReport, WeekSummary } from "./core/models";
 import { cleanName, commandsFor, expandCommand } from "./core/team";
 import { dayRange, thisMonth, usageCsv, weekEnd } from "./core/usage";
 import { projectName } from "./core/workspace";
 import { Host, describe } from "./host";
 
-export type PageId = "team" | "usage" | "summary" | "suggestions";
-const PAGES: readonly string[] = ["team", "usage", "summary", "suggestions"] satisfies PageId[];
+export type PageId = "team" | "usage" | "summary" | "status" | "suggestions" | "diagnosis";
+const PAGES: readonly string[] = ["team", "usage", "summary", "status", "suggestions"] satisfies PageId[]; // "diagnosis" opens with diagnose()
+const FOR_MANAGERS: readonly PageId[] = ["summary", "status"];
 
 /** What others may have changed on the server is read again after this. */
 const FRESH_MS = 60_000;
@@ -31,13 +33,16 @@ export class Pages {
   /** How many weeks ago is the one of the summary. */
   private weeksAgo = 0;
   private week: WeekSummary | undefined;
+  private status: ServerStatus | undefined;
+  private steps: DiagnosisStep[] = [];
+  private diagnosing: AbortController | undefined;
   /** The last question to the server: an answer to an earlier one is not shown. */
   private asked = 0;
 
   constructor(private readonly host: Host, private readonly connection: Connection, private readonly context: ContextFiles) {}
 
   private has(feature: PageId): boolean {
-    return Boolean(this.connection.info?.features?.includes(feature === "suggestions" ? "complete" : feature)) && (feature !== "summary" || this.isManager);
+    return feature === "diagnosis" || Boolean(this.connection.info?.features?.includes(feature === "suggestions" ? "complete" : feature)) && (!FOR_MANAGERS.includes(feature) || this.isManager);
   }
 
   private get isManager(): boolean {
@@ -50,9 +55,12 @@ export class Pages {
     this.readAt = 0;
     this.report = undefined;
     this.week = undefined;
+    this.status = undefined;
     this.asked++;
     this.loading = false;
-    if (this.open && this.connection.client && this.has(this.open)) {
+    if (this.open === "diagnosis") {
+      void this.refreshCommands(); // it stays: it may say why there is no connection
+    } else if (this.open && this.connection.client && this.has(this.open)) {
       void this.show(this.open);
     } else {
       this.open = undefined;
@@ -61,6 +69,7 @@ export class Pages {
   }
 
   async show(page: string): Promise<void> {
+    this.diagnosing?.abort();
     this.open = PAGES.includes(page) ? (page as PageId) : undefined;
     this.error = "";
     if (this.open) {
@@ -71,7 +80,16 @@ export class Pages {
   }
 
   private async read(): Promise<void> {
-    return this.open === "suggestions" ? undefined : this.open === "team" ? this.readTeam() : this.open === "summary" ? this.readWeek() : this.readUsage();
+    switch (this.open) {
+      case "team":
+        return this.readTeam();
+      case "summary":
+        return this.readWeek();
+      case "status":
+        return this.readStatus();
+      case "usage":
+        return this.readUsage();
+    }
   }
 
   /** Runs something of the open page: what goes wrong is said there. */
@@ -204,15 +222,50 @@ export class Pages {
     }
   }
 
+  // --- The server --------------------------------------------------------------------------------
+  private async readStatus(): Promise<void> {
+    const asked = ++this.asked;
+    const status = await (await this.host.ensureConnected()).serverStatus();
+    if (asked === this.asked) {
+      this.status = status;
+    }
+  }
+
+  /** Looks at the connection step by step, and shows it. If it works after all, it connects. */
+  async diagnose(): Promise<void> {
+    this.diagnosing?.abort();
+    const { signal } = (this.diagnosing = new AbortController());
+    this.open = "diagnosis";
+    this.error = "";
+    try {
+      const steps = await this.connection.diagnose((now) => {
+        if (!signal.aborted) {
+          this.steps = now;
+          this.host.notify();
+        }
+      }, signal);
+      if (!signal.aborted && !this.connection.ready && steps.every((step) => step.state !== "fail")) {
+        await this.connection.connect(true);
+      }
+    } catch (error) {
+      if (!signal.aborted) {
+        this.error = describe(error);
+        this.host.notify();
+      }
+    }
+  }
+
   // --- For the panel -----------------------------------------------------------------------------
   view() {
     const page = this.open && { id: this.open, loading: this.loading, error: this.error };
     return {
-      pages: { team: this.has("team"), usage: this.has("usage"), summary: this.has("summary") },
+      pages: { team: this.has("team"), usage: this.has("usage"), summary: this.has("summary"), status: this.has("status") },
       commands: commandsFor(this.items, this.project).map(({ name, text, mode }) => ({ name, mode, hint: text.split("\n")[0].slice(0, 120) })),
       page: this.open === "team" ? { ...page, items: this.items, project: this.project }
         : this.open === "usage" ? { ...page, ...this.range, manager: this.isManager, everybody: this.everybody && this.isManager, limits: this.isManager && Boolean(this.connection.info?.features?.includes("limits")), report: this.report }
         : this.open === "summary" ? { ...page, weeksAgo: this.weeksAgo, week: this.week }
+        : this.open === "status" ? { ...page, report: this.status }
+        : this.open === "diagnosis" ? { ...page, steps: this.steps }
         : page,
     };
   }

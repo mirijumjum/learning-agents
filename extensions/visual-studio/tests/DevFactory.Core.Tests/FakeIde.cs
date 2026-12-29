@@ -170,6 +170,12 @@ public sealed class FakeIde(string folder) : IIde
         return Task.FromResult(action is not null && Answer(message));
     }
 
+    public bool InFront { get; set; } = true;
+
+    public List<string> SystemNotices { get; } = [];
+
+    public void SystemNotice(string message, Action open) => SystemNotices.Add(message);
+
     public void Announce(string message) => Said.Add(message);
 
     public Task<string?> InputAsync(string title, string prompt, string value, bool password = false) => Task.FromResult<string?>("Named");

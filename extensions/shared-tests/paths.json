@@ -1,0 +1,226 @@
+[
+  {
+    "path": "src/a.ts",
+    "allowed": true,
+    "sensitive": false,
+    "mayHoldSecrets": false,
+    "neverRead": false
+  },
+  {
+    "path": "src\\a.ts",
+    "allowed": true,
+    "sensitive": false,
+    "mayHoldSecrets": false,
+    "neverRead": false
+  },
+  {
+    "path": "README.md",
+    "allowed": true,
+    "sensitive": false,
+    "mayHoldSecrets": false,
+    "neverRead": false
+  },
+  {
+    "path": "docs/a b.md",
+    "allowed": true,
+    "sensitive": false,
+    "mayHoldSecrets": false,
+    "neverRead": false
+  },
+  {
+    "path": "../a.ts",
+    "allowed": false,
+    "sensitive": false,
+    "mayHoldSecrets": false,
+    "neverRead": false
+  },
+  {
+    "path": "src/../../a.ts",
+    "allowed": false,
+    "sensitive": false,
+    "mayHoldSecrets": false,
+    "neverRead": false
+  },
+  {
+    "path": "src/./a.ts",
+    "allowed": false,
+    "sensitive": false,
+    "mayHoldSecrets": false,
+    "neverRead": false
+  },
+  {
+    "path": "src//a.ts",
+    "allowed": false,
+    "sensitive": false,
+    "mayHoldSecrets": false,
+    "neverRead": false
+  },
+  {
+    "path": "/etc/passwd",
+    "allowed": false,
+    "sensitive": false,
+    "mayHoldSecrets": false,
+    "neverRead": false
+  },
+  {
+    "path": "C:/x/a.ts",
+    "allowed": false,
+    "sensitive": false,
+    "mayHoldSecrets": false,
+    "neverRead": false
+  },
+  {
+    "path": "C:\\x\\a.ts",
+    "allowed": false,
+    "sensitive": false,
+    "mayHoldSecrets": false,
+    "neverRead": false
+  },
+  {
+    "path": "a.txt:stream",
+    "allowed": false,
+    "sensitive": false,
+    "mayHoldSecrets": false,
+    "neverRead": false
+  },
+  {
+    "path": ".git/config",
+    "allowed": false,
+    "sensitive": false,
+    "mayHoldSecrets": false,
+    "neverRead": false
+  },
+  {
+    "path": "sub/.GIT/hooks/pre-commit",
+    "allowed": false,
+    "sensitive": false,
+    "mayHoldSecrets": false,
+    "neverRead": false
+  },
+  {
+    "path": ".github/workflows/ci.yml",
+    "allowed": true,
+    "sensitive": true,
+    "mayHoldSecrets": false,
+    "neverRead": false
+  },
+  {
+    "path": ".vscode/settings.json",
+    "allowed": true,
+    "sensitive": true,
+    "mayHoldSecrets": false,
+    "neverRead": false
+  },
+  {
+    "path": "package.json",
+    "allowed": true,
+    "sensitive": true,
+    "mayHoldSecrets": false,
+    "neverRead": false
+  },
+  {
+    "path": "web/Package.json",
+    "allowed": true,
+    "sensitive": true,
+    "mayHoldSecrets": false,
+    "neverRead": false
+  },
+  {
+    "path": "Directory.Build.props",
+    "allowed": true,
+    "sensitive": true,
+    "mayHoldSecrets": false,
+    "neverRead": false
+  },
+  {
+    "path": "global.json",
+    "allowed": true,
+    "sensitive": true,
+    "mayHoldSecrets": false,
+    "neverRead": false
+  },
+  {
+    "path": ".env",
+    "allowed": true,
+    "sensitive": true,
+    "mayHoldSecrets": true,
+    "neverRead": true
+  },
+  {
+    "path": "api/.env.local",
+    "allowed": true,
+    "sensitive": true,
+    "mayHoldSecrets": true,
+    "neverRead": true
+  },
+  {
+    "path": ".npmrc",
+    "allowed": true,
+    "sensitive": true,
+    "mayHoldSecrets": true,
+    "neverRead": true
+  },
+  {
+    "path": "certs/site.pfx",
+    "allowed": true,
+    "sensitive": true,
+    "mayHoldSecrets": true,
+    "neverRead": true
+  },
+  {
+    "path": "deploy/server.KEY",
+    "allowed": true,
+    "sensitive": true,
+    "mayHoldSecrets": true,
+    "neverRead": true
+  },
+  {
+    "path": "id_rsa",
+    "allowed": true,
+    "sensitive": true,
+    "mayHoldSecrets": true,
+    "neverRead": true
+  },
+  {
+    "path": "config/secrets.yaml",
+    "allowed": true,
+    "sensitive": true,
+    "mayHoldSecrets": true,
+    "neverRead": true
+  },
+  {
+    "path": "appsettings.json",
+    "allowed": true,
+    "sensitive": true,
+    "mayHoldSecrets": false,
+    "neverRead": true
+  },
+  {
+    "path": "appsettings.Production.json",
+    "allowed": true,
+    "sensitive": true,
+    "mayHoldSecrets": true,
+    "neverRead": true
+  },
+  {
+    "path": "infra/prod.tfvars",
+    "allowed": true,
+    "sensitive": false,
+    "mayHoldSecrets": false,
+    "neverRead": true
+  },
+  {
+    "path": "credentials.json",
+    "allowed": true,
+    "sensitive": false,
+    "mayHoldSecrets": false,
+    "neverRead": true
+  },
+  {
+    "path": ".netrc",
+    "allowed": true,
+    "sensitive": false,
+    "mayHoldSecrets": false,
+    "neverRead": true
+  }
+]

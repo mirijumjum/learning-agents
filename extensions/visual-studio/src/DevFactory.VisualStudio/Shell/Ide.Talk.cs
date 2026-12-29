@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Windows;
 using DevFactory.Core;
 using Microsoft.VisualStudio;
@@ -137,6 +138,36 @@ internal sealed partial class Ide
             bar.Close();
         }
     }
+
+    public bool InFront
+    {
+        get
+        {
+            GetWindowThreadProcessId(GetForegroundWindow(), out var process);
+            return process == Process.GetCurrentProcess().Id;
+        }
+    }
+
+    /// <summary>Through an icon next to the clock, that goes away with the notice.</summary>
+    public void SystemNotice(string message, Action open)
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+        var icon = new System.Windows.Forms.NotifyIcon { Icon = System.Drawing.Icon.ExtractAssociatedIcon(Process.GetCurrentProcess().MainModule.FileName), Text = "Patogramer", Visible = true };
+        icon.BalloonTipClosed += (_, _) => icon.Dispose();
+        icon.BalloonTipClicked += (_, _) =>
+        {
+            icon.Dispose();
+            Application.Current.MainWindow?.Activate();
+            open();
+        };
+        icon.ShowBalloonTip(10_000, "Patogramer", message, System.Windows.Forms.ToolTipIcon.None);
+    }
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetForegroundWindow();
+
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr window, out int process);
 
     public void Announce(string message)
     {

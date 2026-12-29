@@ -32,9 +32,15 @@ MAX_GUIDE_CHARS = 60_000
 RULES = "_rules"  # where the server puts the team's rules in the body of a request
 
 _BAD_CHARS = re.compile(r'[\x00-\x1f<>:"|?*]')
-_FILE = re.compile(r"^=== FILE: *(.+?) *===[ \t]*\n(.*?)^=== END FILE ===[ \t]*$", re.DOTALL | re.MULTILINE)
-_OPENING = re.compile(r"^=== FILE:", re.MULTILINE)
-_DELETE = re.compile(r"^=== DELETE: *(.+?) *===[ \t]*$", re.MULTILINE)
+# What a proposal is made of. What is inside a block is code, even if it looks like another block.
+_BLOCK = re.compile(
+    r"^=== FILE: *(?P<file>.+?) *===[ \t]*\n(?P<body>.*?)^=== END FILE ===[ \t]*$"
+    r"|^=== EDIT: *(?P<edit>.+?) *===[ \t]*\n(?P<body_edit>.*?)^=== END EDIT ===[ \t]*$"
+    r"|^=== DELETE: *(?P<delete>.+?) *===[ \t]*$",
+    re.DOTALL | re.MULTILINE,
+)
+_OPENING = re.compile(r"^=== (?:FILE|EDIT):", re.MULTILINE)
+_EDIT = re.compile(r"^=== OLD ===[ \t]*\n(.*?)^=== NEW ===[ \t]*\n(.*?)(?=^=== OLD ===[ \t]*$|\Z)", re.DOTALL | re.MULTILINE)
 _THINK = re.compile(r"<think>.*?</think>", re.DOTALL)
 _FENCE = re.compile(r"\A\s*```[\w+#.-]*[ \t]*\n(.*?)\n?```\s*\Z", re.DOTALL)
 _FINDING = re.compile(r"^FINDING: *(.+?):(\d+) *\| *(error|warning|info) *\| *(.+?) *$", re.MULTILINE | re.IGNORECASE)
@@ -201,11 +207,16 @@ def _guide_text(guide: str, rules: str = "") -> str:
     return "".join(f"{title}:\n<<<\n{text}\n>>>\n\n" for title, text in parts if text)
 
 
+def _known_text(files: list[SourceFile], guide: str, rules: str, title: str) -> str:
+    """What changes least goes first: model servers do not read again a beginning they have just read (prefix caching).
+
+    So: the rules, the files, the notes chosen for this message and, at the end, what is asked.
+    """
+    return f"{_guide_text('', rules)}{title}:\n{render_files(files) or '(none sent)'}\n\n{_guide_text(guide)}"
+
+
 def ask_prompt(question: str, files: list[SourceFile], selection: Selection | None, guide: str = "", rules: str = "") -> str:
-    return (
-        f"QUESTION:\n{question}\n\n{_guide_text(guide, rules)}{_selection_text(selection)}"
-        f"FILES:\n{render_files(files) or '(none)'}"
-    )
+    return f"{_known_text(files, guide, rules, 'FILES')}{_selection_text(selection)}QUESTION:\n{question}"
 
 
 def propose_prompt(
@@ -221,10 +232,11 @@ def propose_prompt(
     if history:
         lines = [f"- Round {i}: {r['instruction']}" + (f" -> {r['summary']}" if r["summary"] else "")
                  for i, r in enumerate(history, 1)]
-        earlier = "EARLIER ROUNDS (the files below already include them):\n" + "\n".join(lines) + "\n\n"
+        earlier = "EARLIER ROUNDS (the files above already include them):\n" + "\n".join(lines) + "\n\n"
+    find = "" if files else "No files were sent: find them with your tools.\n\n"
     return (
-        f"KIND OF CHANGE: {kind}. {KINDS[kind]}\n\nINSTRUCTION:\n{instruction}\n\n{earlier}{_guide_text(guide, rules)}"
-        f"{_selection_text(selection)}FILES YOU MAY CHANGE:\n{render_files(files) or '(none sent: find them with your tools)'}"
+        f"{_known_text(files, guide, rules, 'FILES YOU MAY CHANGE')}{find}{_selection_text(selection)}{earlier}"
+        f"KIND OF CHANGE: {kind}. {KINDS[kind]}\n\nINSTRUCTION:\n{instruction}"
     )
 
 
@@ -255,35 +267,79 @@ def unified_diff(path: str, before: str, after: str) -> str:
     )
 
 
+def _find_lines(lines: list[str], wanted: list[str]) -> list[int]:
+    """Where those lines are. Models often lose the spaces at the end of a line: they only count if nothing matches without."""
+    def places(have: list[str], want: list[str]) -> list[int]:
+        return [i for i in range(len(have) - len(want) + 1) if have[i : i + len(want)] == want]
+
+    return places(lines, wanted) or places([line.rstrip() for line in lines], [line.rstrip() for line in wanted])
+
+
+def apply_edits(path: str, content: str, edits: list[tuple[str, str]]) -> str:
+    """The file with some of its lines replaced: (the lines as they are, as they should be).
+
+    They are all looked for in the file as it was, and each one has to be in one place only. A wrong quote raises
+    FileProtocolError instead of changing something else.
+    """
+    lines = content.split("\n")
+    found: list[tuple[int, int, list[str]]] = []
+    for old, new in edits:
+        wanted = old.split("\n")
+        if not old.strip():
+            raise FileProtocolError(f"An OLD part of {path!r} is empty: quote the lines next to the change.")
+        places = _find_lines(lines, wanted)
+        if len(places) != 1:
+            problem = "is not in the file" if not places else f"is in {len(places)} places of the file: quote more lines around it"
+            raise FileProtocolError(f"This OLD part of {path!r} {problem}:\n{old[:300]}")
+        found.append((places[0], places[0] + len(wanted), new.split("\n") if new else []))
+    found.sort(key=lambda edit: edit[0])
+    if any(end > start for (_, end, _), (start, _, _) in zip(found, found[1:])):
+        raise FileProtocolError(f"Two edits of {path!r} change the same lines: join them.")
+    for start, end, new_lines in reversed(found):
+        lines[start:end] = new_lines
+    return "\n".join(lines)
+
+
+def _parse_edits(path: str, body: str) -> list[tuple[str, str]]:
+    edits = _EDIT.findall(body)
+    if not edits or _EDIT.sub("", body).strip():
+        raise FileProtocolError(f"The edits of {path!r} must be pairs of '=== OLD ===' and '=== NEW ==='.")
+    return [(old.removesuffix("\n"), new.removesuffix("\n")) for old, new in edits]
+
+
 def parse_proposal(answer: str, files: list[SourceFile]) -> Proposal:
     answer = _THINK.sub("", answer).replace("\r\n", "\n")
-    blocks = _FILE.findall(answer)
-    deletes = _DELETE.findall(answer)
-    if len(_OPENING.findall(answer)) != len(blocks):
-        raise FileProtocolError("A file block is not closed with '=== END FILE ===' (the answer may be cut off).")
-    first = min([m.start() for m in (_OPENING.search(answer), _DELETE.search(answer)) if m] or [len(answer)])
-    summary = answer[:first].strip()
-    summary = re.sub(r"^SUMMARY:\s*", "", summary, flags=re.IGNORECASE).strip()
+    blocks = list(_BLOCK.finditer(answer))
+    outside = _BLOCK.sub("", answer)
+    if _OPENING.search(outside) or any(_OPENING.search(block["body"] or block["body_edit"] or "") for block in blocks):
+        raise FileProtocolError("A file block is not closed with '=== END FILE ===' or '=== END EDIT ===' (the answer may be cut off).")
+    summary = answer[: blocks[0].start()] if blocks else answer
+    summary = re.sub(r"^SUMMARY:\s*", "", summary.strip(), flags=re.IGNORECASE).strip()
 
     originals = {f.path.lower(): f for f in files}
     changes: list[Change] = []
     touched: set[str] = set()
-    for raw_path, body in blocks:
+    for block in (b for b in blocks if not b["delete"]):
         try:
-            path = check_repo_path(raw_path.strip().strip("`"))
+            path = check_repo_path((block["file"] or block["edit"]).strip().strip("`"))
         except AssistError as exc:
             raise FileProtocolError(str(exc)) from exc
         if path.lower() in touched:
             raise FileProtocolError(f"File {path!r} appears twice in the answer.")
         touched.add(path.lower())
-        content = _clean_body(body)
         original = originals.get(path.lower())
+        if block["edit"]:
+            if original is None:
+                raise FileProtocolError(f"Cannot edit {path!r}: it is not one of the files you received.")
+            content = apply_edits(path, original.content, _parse_edits(path, block["body_edit"]))
+        else:
+            content = _clean_body(block["body"])
         if original is None:
             changes.append(Change(path, "create", content, unified_diff(path, "", content)))
         elif content.rstrip("\n") != original.content.rstrip("\n"):
             # Keep the developer's spelling of the path (case) so the IDE finds the file.
             changes.append(Change(original.path, "modify", content, unified_diff(original.path, original.content, content)))
-    for raw_path in deletes:
+    for raw_path in (b["delete"] for b in blocks if b["delete"]):
         original = originals.get(raw_path.strip().strip("`").replace("\\", "/").lower())
         if original is None:
             raise FileProtocolError(f"Cannot delete {raw_path!r}: it is not one of the files you received.")

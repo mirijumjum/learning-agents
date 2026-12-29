@@ -66,7 +66,7 @@ def test_questions_and_changes_carry_the_guide():
     asked = assist.ask_prompt("Why?", files, None, "It sells ducks.")
     changed = assist.propose_prompt("Do it", "edit", files, None, [], "It sells ducks.")
     for prompt in (asked, changed):
-        assert prompt.index("PROJECT GUIDE") < prompt.index("It sells ducks.") < prompt.index("=== FILE: a.cs")
+        assert prompt.index("=== FILE: a.cs") < prompt.index("PROJECT GUIDE") < prompt.index("It sells ducks.")
     assert "PROJECT GUIDE" not in assist.ask_prompt("Why?", files, None)
 
 

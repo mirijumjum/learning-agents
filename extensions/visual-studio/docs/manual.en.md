@@ -1,6 +1,6 @@
 # Patogramer for Visual Studio — User manual
 
-*Version 3.6.0 · [Versión en español](manual.es.md)*
+*Version 3.7.0 · [Versión en español](manual.es.md)*
 
 Patogramer is a coding assistant inside Visual Studio. You ask about your code or ask for a change, and it
 proposes the edits **inside the file itself**, in colors, so you keep what you want and discard the rest.
@@ -15,7 +15,7 @@ sign in with your work e-mail; the credentials of the models stay on the server.
 4. [Modes](#4-modes)
 5. [What is sent with your message](#5-what-is-sent-with-your-message)
 6. [Reviewing proposed changes](#6-reviewing-proposed-changes)
-7. [Human in the loop, Auto, or only the diff](#7-human-in-the-loop-auto-or-only-the-diff)
+7. [You decide, apply at once, or only the diff](#7-you-decide-apply-at-once-or-only-the-diff)
 8. [Refining a proposal and undoing a round](#8-refining-a-proposal-and-undoing-a-round)
 9. [Fixing errors from the lightbulb](#9-fixing-errors-from-the-lightbulb)
 10. [Asking from the editor (Alt+I)](#10-asking-from-the-editor-alti)
@@ -73,6 +73,12 @@ The file is left in `dist\devfactory-visual-studio.vsix`.
 When everything is ready, the top of the panel shows a green dot with your name and which models answer:
 **Palantir**, **Local model** or **Server in demo mode**.
 
+### Check the connection
+
+**What is wrong?**, in the panel, or **Extensions → Patogramer → Check the connection** looks step by step at the address, the server, its certificate,
+your session and the model, and says how to fix the first thing that fails. At the end it asks the model for one word, so it uses a few
+tokens. **Copy** prepares the result to send it to whoever takes care of the server.
+
 ### No server yet: demo mode
 
 Click **Try demo mode**. Everything works the same, but the answers and changes are examples (see
@@ -98,8 +104,9 @@ The panel has two tabs: **Chat**, to ask and to ask for changes, and **Agent**, 
 
 In the chat:
 
-- **Top**: the connection status (or "Demo mode") and the conversation bar: its name (click to see the
-  others), ⌕ search, ⇩ export and **+** new conversation.
+- **Top**: a colored dot with the state of the connection (green: connected), the **⋯** button and the conversation bar: its name
+  (click to see the others), ⌕ search and **+** new conversation. If you are not connected, the button you need is there, with
+  **What is wrong?** (see [Check the connection](#check-the-connection)).
 - **Middle**: the history. Your messages are on the right, under "You", in **one color per
   mode** (blue for Ask, green for Edit, red for Fix…); the **clip** below shows the files sent with them. The answers
   are on the left, in a card with the duck, under "Patogramer". Answers appear
@@ -107,14 +114,19 @@ In the chat:
 - **Bottom**: the message box.
   - **Enter** sends; **Shift+Enter** adds a line break.
   - **@** adds a file, a folder, your changes or the errors; **/** uses a [command of the team](#rules-and-commands-of-the-team).
-  - Above the text, the **context chips**: the files that go with your message (see
-    [section 5](#5-what-is-sent-with-your-message)).
-  - The **quick buttons** (Tests, Fix, Refactor and Document) and **Give it to the agent**.
+  - Above the text, **one line** says what goes with your message: "2 files + project · I decide". Click it to see and change the
+    files (see [section 5](#5-what-is-sent-with-your-message)), who decides on the changes (see
+    [section 7](#7-you-decide-apply-at-once-or-only-the-diff)) and the model. **+** adds files.
+  - The **quick buttons** (Tests, Fix, Refactor and Document) and **Agent →**, which hands it over to the agent.
   - Below it, the **mode** list and the send button (■ cancels while it works).
-  - **Powerful** or **Fast**, if your server has two models: the powerful one for difficult work, the fast one for simple
-    questions and changes. It is also used by the agent.
-  - In the modes that change code, next to the mode: **HITL · Human in the loop** or **Auto** (see
-    [section 7](#7-human-in-the-loop-auto-or-only-the-diff)).
+  - **Powerful** or **Fast**, when you open that line, if your server has two models: the powerful one for difficult work, the fast
+    one for simple questions and changes.
+
+**A new chat** offers what you have half way in the project: fix what has failed, resolve the conflicts, review your changes or write the
+commit message. If there is nothing, the usual: explain the file, generate tests or read the repository.
+
+**The ⋯ button** shows your account, the model and the server, and has the pages of the team and of the usage, exporting the conversation,
+checking the connection and signing out.
 
 **👍 and 👎** below an answer say whether it was any good; press the same one again to take it back. Only the kind of work
 is counted (Ask, Fix, Agent…): not your name, your question or your code. The managers see which kinds fail most.
@@ -122,7 +134,7 @@ is counted (Ask, Fix, Agent…): not your name, your question or your code. The 
 **A new version.** When the server brings a newer Patogramer than yours, a notice at the top says what is new, with **Download**
 if your company has said where from. **Not now** hides it until the next version.
 
-The **Extensions → Patogramer** menu also has: Connect to the server, Give the agent a task, Read the whole
+The **Extensions → Patogramer** menu also has: Connect to the server, Check the connection, Give the agent a task, Read the whole
 repository (project guide), Open the project notes, Run the project check, Write the commit message, Write the pull
 request description, Forget what the agent may do in this project, Rules and commands of the team, Token usage, Settings… and Delete every conversation.
 
@@ -169,7 +181,13 @@ This is where you hand over **whole tasks**. It opens with the list of your task
 | **half way** | It stopped. Open it and press **Continue** |
 | **failed**, **finished** | |
 
-Click a task to see its plan, what it did and the changed files.
+Of each task at work you see which step it is on ("Step 3 of 4"), for how long and what it is doing now. If it asks for permission, **you
+can answer right there**: the exact command is shown. Click a task to see its plan, what it did and the changed files.
+
+**When it finishes** it leaves a summary: what it changed and why, what was checked (the tests, the proof of the fix and its own review)
+and what you should look at. What was checked is said by the extension, not by the model.
+
+**If you are in another window**, a notice of the system says that it has finished or needs you. Press it to open the task. **Notices of the system** turns it off.
 
 - **Start one**: write it below. Above the box you choose how it works: whether it asks for permission, and how much
   it puts into the task: **Quick**, **Balanced** or **Thorough** (see below).
@@ -178,7 +196,7 @@ Click a task to see its plan, what it did and the changed files.
 - **Leave several**: write another while it works, and it waits in the **queue**. They are done one at a time; with
   **Agent: tasks at once**, up to four at once. If you close Visual Studio, those that waited do not start by themselves: press
   **Start those that wait**.
-- **Give it what is in the chat**: **Give it to the agent** hands over what you have written, or what you have talked about,
+- **Give it what is in the chat**: **Agent →** hands over what you have written, or what you have talked about,
   and the chat.
 - **Where it works**: *On this computer*, in a copy of your project, or *On the server, from scratch* (the
   [full task](#14-full-tasks-on-the-server)).
@@ -298,6 +316,18 @@ The copy has your code as it is now, with what you have not saved. It does not h
 example), so a test that needs them will fail. Installed dependencies (`node_modules`, `.venv`, `vendor`) are not copied:
 they are shared with your project, and a command that changes them changes them for real.
 
+### Running its commands in a container
+
+By default the agent runs commands on your PC, with your user. If you have **Docker**, with Linux containers, write an image
+such as `mcr.microsoft.com/dotnet/sdk:8.0` in **Agent: container**, and each command runs in a new container of it, that only sees the agent's copy of the
+project. If Docker does not answer, the agent does not start: it never goes on without the container.
+
+- **There is no network**, unless you turn on **Agent: network in the container**. Without it the agent cannot install anything, nor call an application
+  it has started.
+- **The image needs what the project needs**: its language and its tools. The dependencies installed on your PC are not there: use an
+  image that has them, or let it have network to install them in its copy.
+- Projects of .NET Framework or with a desktop window do not build in Linux: those need it empty. The check you run yourself, the MCP servers and what the editor does by itself go on running on your PC.
+
 ### Connecting the Agent to other tools (MCP)
 
 The agent can use **MCP** servers: programs that give access to issues, documentation, a database… They go in the
@@ -342,6 +372,9 @@ manager. Only numbers are kept: never your questions or your code.
 
 **Summary of the week** (**⋯** button, managers only): tokens, messages and people of the last seven days compared with the seven
 before, who is near this month's limit, what people think of the answers and what it was used for. **‹** and **›** change the week.
+
+**How the server is doing** (**⋯** button, managers only): what runs and waits now, the requests and failures of the last 24 hours, how
+long each kind of work takes and how each model answers. It counts since the server started, without names or questions.
 
 ## 5. What is sent with your message
 
@@ -389,8 +422,8 @@ named in the answers (`src/Calc.cs:12`) are links too, and open at that line. Li
 
 ### How much is sent
 
-Under the message box a meter shows the size of what will be sent: characters, about how many **tokens**
-(a token is about 4 characters) and the 380,000-character limit.
+When you open the line above the text, a meter shows the size of what will be sent: characters, about how many **tokens**
+(a token is about 4 characters) and the 380,000-character limit. When there is little room left, it shows without opening it.
 
 - **Grey/blue**: fine.
 - **Yellow** (over 60%): getting close to the limit; answers may take longer.
@@ -449,7 +482,7 @@ left out), generated and data files, binaries, and files over 400 KB.
 
 ## 6. Reviewing proposed changes
 
-With **HITL · Human in the loop** (the default), the proposal is written into the editor, **unsaved**,
+With **I decide** (the default), the proposal is written into the editor, **unsaved**,
 and every change is marked:
 
 | Color | Mark in the margin | Meaning |
@@ -465,14 +498,15 @@ long file.
 
 There are several ways; use whichever is easiest:
 
-- **Above each change**: **✓ Keep** or **✕ Discard**, next to what it is (e.g. "+2 line(s) added"). If the
+- **Above each change**: **✓ Keep** or **✕ Discard**, next to what it is (e.g. "+2 lines added"). If the
   change is on the first line of the file, the buttons are below it.
 - **Keyboard**, with the cursor in the change: **Alt+Y** keeps it and **Alt+N** discards it. **Alt+]** and
   **Alt+[** jump to the next or previous change.
 - **The whole file at once**: next to the first change, **Keep all**, **Discard all** and the ↑ ↓ arrows to
   move between changes.
 - **Hover** over changed lines to see what they were before.
-- **From the panel**: for each file of the proposal, **Go**, **✓** (whole file) and **✕**; for the whole
+- **From the panel**: for each file of the proposal, its name takes you to the change, **✓** keeps the whole file and
+  **✕** discards it (in **⋯**, before and after, side by side); for the whole
   proposal, **Keep all (N)** and **Discard all**.
 
 What happens when you decide:
@@ -511,26 +545,26 @@ without a label can also be wrong. **Delicate files first** turns it off.
 after three times it asks whether to always write it like that. With **Yes** it goes to the project notes, which go with every message; with
 **No** it does not ask again. It is found on your PC, with no model. **Learn from your corrections** turns it off.
 
-## 7. Human in the loop, Auto, or only the diff
+## 7. You decide, apply at once, or only the diff
 
-In the modes that change code, the list to the right of the mode (or the **Proposed changes** setting)
+In the modes that change code, the list you see when you open the line above the text (or the **Proposed changes** setting)
 decides what happens to each proposal:
 
-- **HITL · Human in the loop** (`review`): you decide every change, as described in the previous section.
-- **Auto** (`auto`): the changes are written straight into the files as they arrive, with no colors. Ctrl+Z
+- **I decide** (`review`): you decide every change, as described in the previous section.
+- **Apply at once** (`auto`): the changes are written straight into the files as they arrive, with no colors. Ctrl+Z
   undoes them in each file. Sensitive files are never accepted for you: they wait in the file, in colors.
   Deleted files are left in the panel for you to decide.
-- **Only the diff** (`diff`, from the settings only): the proposal is listed in the panel; **Diff** opens
-  Visual Studio's compare view and **Apply** writes the whole file.
+- **Only the diff** (`diff`, from the settings only): the proposal is listed in the panel; the name of
+  each file opens Visual Studio's compare view and **✓** writes the whole file.
 
-**Extensions → Patogramer → Switch between reviewing every change and accepting everything** toggles between the
+**Extensions → Patogramer → Switch between deciding on the changes yourself and applying them at once** toggles between the
 first two.
 
 ## 8. Refining a proposal and undoing a round
 
 - **Refine**: while there are undecided changes, type another instruction (*"throw an exception instead
   of returning -1"*) and the proposal is redone on top of the previous one. Up to 10 rounds.
-- **Review the proposal**: asks the assistant to review the diff before you keep it.
+- **Let the model review it**: asks the assistant to review the diff before you keep it.
 - **Undo this round**: in the history, under a proposal you kept something from, the **Undo this round**
   link puts **every** file it touched back as it was before it (files it created are deleted). It asks to
   confirm. It also works after closing Visual Studio, for 30 days. What you changed later stays; if it was the same lines, it
@@ -711,6 +745,7 @@ In **Tools → Options → Patogramer**, or **Extensions → Patogramer → Sett
 | **Proposed changes** | `review` | `review` (in the file), `auto` (written at once) or `diff` (list only) |
 | **Save after applying** | No | Save the files when you keep a change |
 | **Send the Error List** | Yes | Send the files' errors and warnings |
+| **Hide passwords and keys** | Yes | Replace the passwords and keys written in the code before it is sent |
 | **Include related files** | Yes | Send the related files (up to 4) |
 | **Let the model explore the project** | Yes | Let the model search and read the project by itself |
 | **Send the project guide** | Yes | Send the project guide, if there is one |
@@ -720,6 +755,8 @@ In **Tools → Options → Patogramer**, or **Extensions → Patogramer → Sett
 | **Agent: test first** | Yes | A bug is fixed with a test that fails without the fix and passes with it |
 | **Agent: related tests first** | Yes | While it works, it runs only the tests of what it has changed, and all of them at the end |
 | **Agent: helpers that write** | No | In large changes, several helpers may write at the same time |
+| **Agent: container** | empty | The image of the container where the agent runs its commands. Empty: on your PC |
+| **Agent: network in the container** | No | Whether they have network there |
 | **Agent: each model its part** | Yes | With two models, each one does what suits it |
 | **Agent: model** | `strong` | Which model works for the agent, if the server has two |
 | **Agent: tasks at once** | `1` | How many tasks it does at once, 1 to 4; the others wait |
@@ -735,6 +772,7 @@ In **Tools → Options → Patogramer**, or **Extensions → Patogramer → Sett
 | **Check command** | *(empty)* | The check command; empty = found from the repository |
 | **Check after applying** | No | Run the check by itself at the end of a round |
 | **Language** | `auto` | Language of the panel and menus: `auto`, `en` or `es` |
+| **Notices of the system** | Yes | A notice of Windows when the agent finishes or needs you and you are in another window |
 | **First steps** | Yes | Show the three first steps to who has just installed it |
 | **Buttons above the functions** | `cursor` | Buttons above the functions: `cursor`, `all` or `off` |
 | **When the build fails** | `panel` | What to offer when the build fails: `panel`, `notice` or `off` |
@@ -755,7 +793,7 @@ marks; the background, that of the lines.
 
 The panel, the dialogs and the box in the editor use the colors of Visual Studio's theme and change with it. In
 proposed changes, color is **never the only cue**: each one has its mark in the margin (**+**, **−**, **~**),
-removed lines are **struck through**, and next to each change it says what it is ("~1 line(s) changed"). If the
+removed lines are **struck through**, and next to each change it says what it is ("~1 line changed"). If the
 colors look too strong or too weak in your theme, change them (see [Settings](#17-settings)).
 
 **Screen readers.** The colors and the "was: …" text are not read aloud. **Alt+]** and **Alt+[** write in the
@@ -784,24 +822,31 @@ settings. The rest has automatic tests, and has not been tried by hand inside Vi
   sent each time you stop typing, never those of files that may hold secrets.
 - Your **👍 and 👎** are added up by kind of work, without your name.
 - **Reading the whole repository** sends all its code to that server and its model, except the files that may hold
-  secrets. They are recognised by their name, and private keys also by their content; a password written inside
-  the code would be sent.
+  secrets. They are recognised by their name, and private keys also by their content.
+- **Passwords and keys written inside the code** are replaced by something like `HIDDEN_SECRET_1a2b3c_00001` before anything is
+  sent, and put back in the changes it proposes. In the answers of the chat you see the replacement. It finds the usual
+  ones: known kinds of keys, connection strings and what is assigned to a name such as `password` or `apiKey`. It is a
+  **help, not a guarantee**, and it is not done in the full tasks. **Hide passwords and keys** turns it off.
 - With **explore the project**, the same goes for what the model searches and reads by itself: it does not see those
-  files, but it would see a password written inside the code. All it looks at is shown in the chat.
-- The **Agent** runs commands on your PC, with your user. With *Ask permission* it runs none without your yes. With
+  files. All it looks at is shown in the chat.
+- The **Agent** runs commands on your PC, with your user, or [in a container](#running-its-commands-in-a-container). With *Ask permission* it runs none without your yes. With
   *Without asking* it refuses those that look risky, but it cannot recognise them all. It works in a copy that is
   deleted when it ends.
 - The agent can **read a web page** if you allow it: that site gets the address asked for, and nothing else of yours is
   sent on purpose. Look at the address before you allow it: it could carry something in it.
 - Changes to sensitive files (CI, settings, dependencies) are never accepted for you, in
-  *Auto* either.
+  with *Apply at once* either.
 - Nothing is ever written outside the repository, inside `.git` or through symbolic links.
 - A server that is not on this same PC must use `https://`.
 
 ## 20. Troubleshooting
 
+**"The server is busy: waiting for your turn".** Others asked before you, or you already have several requests at once. It
+goes on by itself; you can also cancel it.
+
 **"Not connected" or "Cannot reach the DevFactory server".** Check the **Server address**, that the server
-is running, and that you use `https://` if it is not on your PC. Click **Connect** again.
+is running, and that you use `https://` if it is not on your PC. Click **What is wrong?** and it looks for you (see
+[Check the connection](#check-the-connection)).
 
 **"The API token is missing or wrong".** Click **Save the API token…** and paste the one your team gives you. If
 you had already done it, it has been changed on the server.
@@ -811,7 +856,7 @@ that matters: your own models usually take less text.
 
 **It asks me to sign in again.** The session expired or was revoked. Click **Sign in with your company account**.
 
-**I see no colors.** Check that **HITL · Human in the loop** is chosen next to the mode. If the colors are faint in
+**I see no colors.** Check that the line above the text says **I decide**. If the colors are faint in
 your theme, change them (see [Accessibility and themes](#18-accessibility-and-themes)).
 
 **Answers do not appear bit by bit.** Your server is older and does not support it; the answer arrives

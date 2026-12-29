@@ -1,6 +1,6 @@
 # DevFactory server — Installation and operation manual
 
-*Version 0.13.0 · [Versión en español](manual.es.md)*
+*Version 0.14.0 · [Versión en español](manual.es.md)*
 
 The DevFactory server runs the agents that the VS Code and Visual Studio extensions use. It receives a
 question or an instruction together with some files, calls a language model and returns an answer, a proposal
@@ -301,6 +301,9 @@ first. The server only keeps the sum per day and kind of work: not who, nor what
 **Summary of the week.** Another page for managers: the last seven days compared with the seven before, who has used 80% or more of this
 month's limit, the ratings and what it was used for.
 
+**How the server is doing.** Another page for managers: what runs and waits now, the requests and failures of each of the last 24 hours,
+how long each kind of work takes and how each model answers. It starts from zero when the server restarts, and has no names.
+
 **The token limit.** On that same page, the manager sets how many tokens a month each person may use: one limit for everybody
 and, if needed, a different one for somebody (`0`: no limit). With nothing set, there is no limit. Whoever reaches it is told, and cannot use
 the models until the first of the month. The runner's token has no limit. A request already started finishes, so somebody
@@ -342,6 +345,8 @@ Good to know:
   approve pull requests**.
 - GitHub does not start other workflows for pull requests created with its default token, so the CI will
   not run on them by itself. To change that, use a GitHub App token; the workflow's comments say where.
+- A pull request too large for the model is reviewed **in parts**, up to 10 (`--max-parts` in the workflow). The comment
+  names the files that were left out or could not be reviewed.
 
 ## 6. Settings reference
 
@@ -357,11 +362,14 @@ On a server they go in `config/devfactory.env`; on your PC, in `server/.env`. Af
 | `DEVFACTORY_PALANTIR_API` | `openai` | `openai` for GPT models, `anthropic` for Claude |
 | `DEVFACTORY_PALANTIR_MODEL_STRONG` | | RID of the model for code, tests and reviews |
 | `DEVFACTORY_PALANTIR_MODEL_FAST` | the strong one | RID of the model for documentation and translations |
+| `DEVFACTORY_PALANTIR_MODEL_RESERVE` | | RID of another model of Foundry, of the same family, that answers while one of the others fails |
 | `DEVFACTORY_PALANTIR_CLIENT_ID`, `DEVFACTORY_PALANTIR_CLIENT_SECRET` | | Credentials of the service application. The token is requested and renewed by itself |
 | `DEVFACTORY_PALANTIR_TOKEN` | | A fixed token, instead of the two above. If it is set, it is the one used |
 | `DEVFACTORY_LOCAL_URL` | `http://127.0.0.1:8000/v1` | Address of the model server, up to `/v1` (added if it is missing) |
 | `DEVFACTORY_LOCAL_MODEL_STRONG` | | Name of the model for code, tests and reviews |
 | `DEVFACTORY_LOCAL_MODEL_FAST` | the strong one | Name of the model for documentation and translations |
+| `DEVFACTORY_LOCAL_MODEL_RESERVE` | | Name of another model of yours, that answers while one of the others fails |
+| `DEVFACTORY_LOCAL_RESERVE_URL`, `DEVFACTORY_LOCAL_RESERVE_API_KEY` | the ones of `DEVFACTORY_LOCAL_URL` | Where the reserve model is, if it is in another model server, and its key |
 | `DEVFACTORY_LOCAL_API_KEY` | | Only if the model server asks for one |
 | `DEVFACTORY_REASONING_EFFORT` | | Reasoning level, if the model accepts one. `none` skips it in some local models |
 
@@ -385,6 +393,8 @@ On a server they go in `config/devfactory.env`; on your PC, in `server/.env`. Af
 | `DEVFACTORY_HOST`, `DEVFACTORY_PORT` | `127.0.0.1`, `8080` | Listening address. Docker sets its own |
 | `DEVFACTORY_DATA_DIR` | `workspace/devfactory` | Folder of the full tasks, the usage (`usage.db`) and the team's rules (`team.json`). In Docker, `DEVFACTORY_DATA` in `.env` |
 | `DEVFACTORY_ASSIST_CONCURRENCY` | `4` | Assistant requests at the same time. With a local model, no more than it can take |
+| `DEVFACTORY_ASSIST_PER_PERSON` | `0` | How many of those may be of the same person; the others wait. `0`: all but one. It needs the company sign-in |
+| `DEVFACTORY_KEEP_JOBS_DAYS` | `90` | Days the finished full tasks are kept. After them they are deleted for good. `0`: for ever |
 | `DEVFACTORY_MAX_REQUEST_BYTES` | `4000000` | Largest request |
 | `DEVFACTORY_MAX_CONTEXT_CHARS` | `400000` | Characters of all the files in a request |
 | `DEVFACTORY_TOOLS` | `true` | Let the model ask to look at the developer's project (their editor does it, never the server) |
@@ -483,6 +493,8 @@ All routes except `/healthz` and `/v1/info` need `Authorization: Bearer <token>`
 | Route | Send | Returns |
 |---|---|---|
 | `GET /healthz` | | Whether it is running and how many tasks are waiting |
+| `GET /v1/status` | | The same as `/v1/metrics`, in JSON and with the last 24 hours, for the page of the managers. Same permissions |
+| `GET /v1/metrics` | | How the server is doing, in the format of Prometheus. Managers and the API token only |
 | `GET /v1/info` | | Which models answer, how to sign in and what it supports |
 | `GET /v1/whoami` | | Your user, whether you are a manager, and the models |
 | `POST /v1/assist/ask` | `question`, `files`, `selection`, `guide` | `answer`, `tokens` |
@@ -512,6 +524,10 @@ to use them, `calls` comes instead of the answer: `[{"id", "name", "arguments"}]
 repeats the request, adding to `steps` one `{"text", "calls", "results": [{"id", "text"}]}` per round. With
 `last: true` the model cannot ask for more, and `opened` carries the files it read whole, so it may change them. The
 server keeps nothing between requests. The tools are in `devfactory/tools.py`.
+
+**Waiting.** When others go before, the two routes that answer in lines send `{"waiting": true}`, and `{"waiting": false}` when
+the turn comes. The other assistant routes do it too if the request accepts `application/x-ndjson`: then the answer is
+`{"result": {…}}` or `{"error": "…", "status": n}`, in the last line. Without that, the answer is one JSON object, as always.
 
 **Agent.** `agent/stream` works the same way, with tools that also act (`edit_file`, `run_command`, `run_check`…), up to 120
 rounds. `external` describes those of the developer's MCP servers: `[{"name", "description", "parameters"}]`. The server
@@ -576,11 +592,18 @@ without it, Caddy creates a new authority and its certificate has to be installe
 **Restarts.** A running task is lost and marked as failed. Tasks waiting are kept and run
 afterwards.
 
-**Old tasks.** They are not deleted by themselves. To delete, permanently, those older than 60 days:
+**Old tasks.** The finished full tasks are deleted for good after 90 days, when the server starts and once a day. Change it
+with `DEVFACTORY_KEEP_JOBS_DAYS` **before you update** if you want to keep the older ones: `0` keeps them all.
 
-```bash
-sudo find /var/lib/devfactory/jobs -mindepth 1 -maxdepth 1 -mtime +60 -exec rm -rf {} +
-```
+**How it is doing.** `GET /v1/metrics` has, by kind of work, how many requests there were and how they ended, how long they
+took and waited; by model, its calls, failures and time; and what runs and waits now. Prometheus reads it with the API
+token (`authorization: credentials_file`), or a manager with their sign-in. It has no names, questions or code. It starts from
+zero when the server restarts. The managers also see it in their extension, in **⋯ → How the server is doing**.
+
+**When the model fails.** With a reserve model (`DEVFACTORY_PALANTIR_MODEL_RESERVE` or `DEVFACTORY_LOCAL_MODEL_RESERVE`), a
+request that finds the usual one down, overloaded or without answer goes to the reserve, and so do the others for a minute. It
+is always of the same mode: a server with a local model **never sends anything to Palantir** because its model is down. An
+answer that was already being written is not repeated: that request fails.
 
 ## 11. Security
 
@@ -592,12 +615,13 @@ sudo find /var/lib/devfactory/jobs -mindepth 1 -maxdepth 1 -mtime +60 -exec rm -
 | A developer sees another's work | Each one lists only their own tasks and usage |
 | A model proposes writing where it should not | Paths are checked on the server and again in the extension: nothing outside the repository or in `.git` |
 | Malicious instructions inside the code | On the server the models only return text, which a person reviews. On the PC, the Agent mode works in a copy and asks for permission for each change and command |
-| A developer lets the Agent work without asking | It refuses commands that look risky, but this is **not isolation**: commands run with their user. `DEVFACTORY_AGENT=false` takes the mode away from everybody |
+| A developer lets the Agent work without asking | It refuses commands that look risky, but this is **not isolation**: commands run with their user, unless the developer chooses a container for them in the extension. `DEVFACTORY_AGENT=false` takes the mode away from everybody |
 | The Agent sends data to outside programs | It warns and asks before using each tool, except in *Without asking*. `DEVFACTORY_MCP_ALLOWED` limits the MCP servers. The extension checks it: it is a rule for developers, not a barrier |
 | A web page deceives the Agent, or gets data in the address | Every site needs the developer's yes, who sees the whole address, also in *Without asking*. It is read without credentials and marked as data for the model. `DEVFACTORY_WEB_PAGES=false` takes it away. It is no barrier against the commands the Agent runs |
 | Someone writes a harmful rule | Rules go into the instructions of the whole team. Each one carries its author's e-mail and anyone can read them; a manager can change or delete it |
 | A workflow reaches Palantir's credentials | The runner receives only the API token and has no access to Docker |
-| Runaway spending | The managers see who uses how much. Token ceiling per request, limited concurrency and a queue of 20 tasks |
+| Runaway spending | The managers see who uses how much. Token ceiling per request, limited concurrency, shared out among the people, and a queue of 20 tasks |
+| A password written inside the code reaches the model | The extensions replace what looks like one before sending it. It is a help, not a barrier: it does not recognise them all. Full tasks and GitHub Actions do not do it |
 
 The server **refuses to start** if it listens on the network without checking who calls, or with the `local`
 sandbox.

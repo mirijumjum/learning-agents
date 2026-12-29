@@ -25,9 +25,14 @@
     GET  /v1/team                     the rules and commands the team shares
     PUT  /v1/team/{kind}/{name}       adds or changes one
     DELETE /v1/team/{kind}/{name}
+    GET  /v1/metrics                  how long it takes, what fails and who waits, for Prometheus: managers and the server token
+    GET  /v1/status                   the same for people, with the last 24 hours: managers and the server token
 
 Who may call it: devfactory.auth. Which models answer: devfactory.backends.
-Jobs run one at a time; assistant requests run alongside them, a few at a time.
+Jobs run one at a time; assistant requests run alongside them, a few at a time (devfactory.turns).
+
+An immediate request that has to wait for its turn, from a client that accepts application/x-ndjson, is told so: the
+answer is then {"waiting": true}, {"waiting": false} when its turn comes and, later, {"result": {...}} or {"error": "...", "status": n}, one per line.
 """
 
 from __future__ import annotations
@@ -37,6 +42,9 @@ import contextlib
 import dataclasses
 import json
 import logging
+import time
+from collections.abc import Awaitable, Callable
+from contextlib import asynccontextmanager
 from functools import partial
 from importlib import resources
 
@@ -51,8 +59,10 @@ from devfactory.errors import describe_failure
 from devfactory.files import AssistError
 from devfactory.fill import create_fill_model
 from devfactory.jobs import FINISHED, JobQueue, JobStore, zip_job
+from devfactory.metrics import CONTENT_TYPE, Metrics
 from devfactory.signin import CompanySignIn, SignInUnavailable
 from devfactory.team import NotYours, TeamLibrary
+from devfactory.turns import Turns
 from devfactory.usage import ACTIVITIES, EVERYBODY, UsageLog, as_csv, parse_limit, parse_range, parse_rating, parse_week
 
 log = logging.getLogger("devfactory")
@@ -60,7 +70,7 @@ log = logging.getLogger("devfactory")
 API_VERSION = "3"
 MAX_PROMPT_CHARS = 20_000
 MAX_LISTED = 50
-LISTED_FIELDS = ("id", "status", "created", "started", "finished", "user", "languages", "error")
+LINES = "application/x-ndjson"
 SWITCHED_OFF = "The agents are switched off."
 NO_TOKENS_LEFT = "You have used your tokens of this month. They start again on the first; the managers of the server can give you more."
 
@@ -79,7 +89,7 @@ def features(settings: Settings) -> list[str]:
     """What this server can do, for the IDEs."""
     models = settings.models
     optional = {"model_choice": models.strong != models.fast, "tools": settings.tools, "agent": settings.tools and settings.agent, "agent_summary": settings.tools and settings.agent, "complete": settings.completions, "next_edit": settings.completions}
-    return ["ask_stream", "project_guide", "usage", "limits", "summary", "team", "agent_plan", "feedback", *(name for name, on in optional.items() if on)]
+    return ["ask_stream", "project_guide", "usage", "limits", "summary", "team", "agent_plan", "feedback", "status", *(name for name, on in optional.items() if on)]
 
 
 def latest_extensions(settings: Settings) -> dict:
@@ -153,17 +163,42 @@ class GeneralApi:
         })
 
 
+class LineResponse:
+    """An answer in several parts, one JSON object per line. It starts with the first one."""
+
+    def __init__(self, request: web.Request) -> None:
+        self._request = request
+        self._response = web.StreamResponse(headers={"Content-Type": LINES, "Cache-Control": "no-cache"})
+
+    @property
+    def started(self) -> bool:
+        return self._response.prepared
+
+    async def start(self) -> None:
+        await self._response.prepare(self._request)
+
+    async def send(self, item: dict) -> None:
+        if not self.started:
+            await self.start()
+        await self._response.write((json.dumps(item, ensure_ascii=False) + "\n").encode("utf-8"))
+
+    async def end(self) -> web.StreamResponse:
+        await self._response.write_eof()
+        return self._response
+
+
 class AssistApi:
     """The assistant of the IDEs: answered within the same call."""
 
-    def __init__(self, settings: Settings, client_factory: ClientFactory, usage: UsageLog, team: TeamLibrary) -> None:
+    def __init__(self, settings: Settings, client_factory: ClientFactory, usage: UsageLog, team: TeamLibrary, metrics: Metrics) -> None:
         self.settings = settings
         self.usage = usage
         self.team = team
         self.client_factory = client_factory
         self.fill = create_fill_model(settings)
-        self.slots = asyncio.Semaphore(max(1, settings.assist_concurrency))
-        self.quick_slots = asyncio.Semaphore(max(1, settings.assist_concurrency))  # completions cannot wait for a long answer
+        self.metrics = metrics
+        self.turns = Turns(settings.assist_concurrency, settings.assist_per_person)
+        self.quick_turns = Turns(settings.assist_concurrency, settings.assist_per_person)  # completions cannot wait for a long answer
 
     def routes(self) -> list[web.RouteDef]:
         return [
@@ -197,12 +232,12 @@ class AssistApi:
     async def complete(self, request: web.Request) -> web.Response:
         if not self.settings.completions:
             return json_error(403, "Completing code while typing is switched off on this server.")
-        return await self._answer(request, "complete", self._as_dict(partial(completion.complete, fill=self.fill)), self.quick_slots)
+        return await self._answer(request, "complete", self._as_dict(partial(completion.complete, fill=self.fill)), self.quick_turns)
 
     async def next_edit(self, request: web.Request) -> web.Response:
         if not self.settings.completions:
             return json_error(403, "Completing code while typing is switched off on this server.")
-        return await self._answer(request, "complete", self._as_dict(next_edit.suggest), self.quick_slots)
+        return await self._answer(request, "complete", self._as_dict(next_edit.suggest), self.quick_turns)
 
     async def agent_stream(self, request: web.Request) -> web.StreamResponse:
         """One turn of the agent mode. As ask_stream, with the tools that act (devfactory.tools)."""
@@ -230,13 +265,11 @@ class AssistApi:
             stream = assist.AskStream(self.settings, self.client_factory, body, agent=agent)
         except Exception as exc:
             return json_error(*self._failure(exc, "ask"))
-        response = web.StreamResponse(headers={"Content-Type": "application/x-ndjson", "Cache-Control": "no-cache"})
-        await response.prepare(request)
+        lines = LineResponse(request)
+        send = lines.send
+        await lines.start()
 
-        async def send(item: dict) -> None:
-            await response.write((json.dumps(item, ensure_ascii=False) + "\n").encode("utf-8"))
-
-        async with self.slots:
+        async with self._turn(request, kind, self.turns, lambda waiting: send({"waiting": waiting})) as ended:
             try:
                 async for piece in stream.pieces():
                     await send({"delta": piece})
@@ -246,27 +279,65 @@ class AssistApi:
             except (ConnectionResetError, asyncio.CancelledError):
                 raise  # the IDE went away
             except Exception as exc:
+                ended("error")
                 status, message = self._failure(exc, "ask")
                 await send({"error": message, "status": status})
             finally:
                 self._count(request, kind, body, stream.meter)
-        await response.write_eof()
-        return response
+        return await lines.end()
 
-    async def _answer(self, request: web.Request, name: str, action, slots: asyncio.Semaphore | None = None) -> web.Response:
+    @asynccontextmanager
+    async def _turn(self, request: web.Request, kind: str, turns: Turns, tell: Callable[[bool], Awaitable[None]] | None):
+        """Waits for a turn and measures. It gives the function that says how it ended, if not well.
+
+        `tell` is called with True if it must wait, and then with False when its turn comes.
+        """
+        asked, outcome, waited = time.monotonic(), "cancelled", False
+
+        async def must_wait() -> None:
+            nonlocal waited
+            waited = True
+            await tell(True)
+
+        def ended(how: str) -> None:
+            nonlocal outcome
+            outcome = how
+
+        try:
+            async with turns.turn(request[CALLER].name, must_wait if tell else None):
+                if waited:
+                    await tell(False)
+                self.metrics.time("devfactory_wait_seconds", time.monotonic() - asked, kind=kind)
+                yield ended
+            outcome = "ok" if outcome == "cancelled" else outcome
+        finally:
+            self.metrics.count("devfactory_requests_total", kind=kind, outcome=outcome)
+            if outcome == "ok":
+                self.metrics.time("devfactory_request_seconds", time.monotonic() - asked, kind=kind)
+
+    async def _answer(self, request: web.Request, name: str, action, turns: Turns | None = None) -> web.StreamResponse:
         if refused := refusal(self.settings, self.usage, request):
             return refused
         body, meter = self._with_rules(await read_json(request)), Meter(self.settings.max_tokens_per_job)
-        try:
-            async with slots or self.slots:
+        kind = body.get("kind") if name == "propose" else name
+        kind = kind if kind in (*assist.KINDS, name) else "edit"
+        lines = LineResponse(request)
+        failure: tuple[int, str] | None = None
+        tell = (lambda waiting: lines.send({"waiting": waiting})) if LINES in request.headers.get("Accept", "") else None
+        async with self._turn(request, kind, turns or self.turns, tell) as ended:
+            try:
                 result = await action(self.settings, self.client_factory, body, meter)
-        except Exception as exc:
-            return json_error(*self._failure(exc, name))
-        finally:
-            kind = body.get("kind") if name == "propose" else name
-            self._count(request, kind if kind in (*assist.KINDS, name) else "edit", body, meter)
-        log.log(logging.DEBUG if name == "complete" else logging.INFO, "assist %s by %s: %d files, %d tokens", name, request[CALLER].name, len(body.get("files") or []), meter.used)
-        return web.json_response(result)
+            except Exception as exc:
+                ended("error")
+                failure = self._failure(exc, name)
+            finally:
+                self._count(request, kind, body, meter)
+        if failure is None:
+            log.log(logging.DEBUG if name == "complete" else logging.INFO, "assist %s by %s: %d files, %d tokens", name, request[CALLER].name, len(body.get("files") or []), meter.used)
+        if not lines.started:
+            return json_error(*failure) if failure else web.json_response(result)
+        await lines.send({"error": failure[1], "status": failure[0]} if failure else {"result": result})
+        return await lines.end()
 
     @staticmethod
     def _as_dict(action):
@@ -444,8 +515,7 @@ class JobsApi:
 
     async def list(self, request: web.Request) -> web.Response:
         jobs = [job for job in self.store.all() if self._visible(request, job)][-MAX_LISTED:]
-        summary = [{**{k: job.get(k) for k in LISTED_FIELDS}, "prompt": job["prompt"][:300]} for job in reversed(jobs)]
-        return web.json_response({"jobs": summary})
+        return web.json_response({"jobs": jobs[::-1]})
 
     async def show(self, request: web.Request) -> web.Response:
         return web.json_response(self._find(request))
@@ -476,9 +546,38 @@ class JobsApi:
         return job
 
 
+class MetricsApi:
+    def __init__(self, settings: Settings, metrics: Metrics, assistant: AssistApi, queue: JobQueue) -> None:
+        self.settings = settings
+        self.metrics = metrics
+        self.assistant = assistant
+        self.queue = queue
+
+    def routes(self) -> list[web.RouteDef]:
+        return [web.get("/v1/metrics", self.show), web.get("/v1/status", self.status)]
+
+    def _refusal(self, request: web.Request) -> web.Response | None:
+        caller = request[CALLER]
+        if caller.is_service or is_manager(self.settings, caller):
+            return None
+        return json_error(403, "Only the managers of this server can see how it is doing.")
+
+    async def status(self, request: web.Request) -> web.Response:
+        turns = self.assistant.turns
+        return self._refusal(request) or web.json_response({"running": turns.running, "waiting": turns.waiting, "jobs": len(self.queue), **self.metrics.summary()})
+
+    async def show(self, request: web.Request) -> web.Response:
+        if refused := self._refusal(request):
+            return refused
+        turns = self.assistant.turns
+        now = {"devfactory_running": turns.running, "devfactory_waiting": turns.waiting, "devfactory_jobs_queued": len(self.queue)}
+        return web.Response(body=self.metrics.text(now).encode("utf-8"), headers={"Content-Type": CONTENT_TYPE})
+
+
 def create_app(settings: Settings) -> web.Application:
     settings.check_server()
-    client_factory = create_client_factory(settings)
+    metrics = Metrics()
+    client_factory = create_client_factory(settings, metrics)
     sign_in = CompanySignIn(settings.sign_in) if settings.sign_in.enabled else None
     store = JobStore(settings.data_dir)
     usage, team = UsageLog(settings.data_dir), TeamLibrary(settings.data_dir)
@@ -486,16 +585,19 @@ def create_app(settings: Settings) -> web.Application:
 
     async def job_worker(app: web.Application):
         queue.recover()
-        worker = asyncio.create_task(queue.work())
+        workers = [asyncio.create_task(queue.work()), asyncio.create_task(queue.clean())]
         yield
-        worker.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
-            await worker
+        for worker in workers:
+            worker.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await worker
         usage.close()
 
     app = web.Application(middlewares=[authentication(settings, sign_in)], client_max_size=settings.max_request_bytes)
     app.add_routes(GeneralApi(settings, sign_in, queue, usage).routes())
-    app.add_routes(AssistApi(settings, client_factory, usage, team).routes())
+    assistant = AssistApi(settings, client_factory, usage, team, metrics)
+    app.add_routes(assistant.routes())
+    app.add_routes(MetricsApi(settings, metrics, assistant, queue).routes())
     app.add_routes(UsageApi(settings, usage).routes())
     app.add_routes(TeamApi(settings, team).routes())
     app.add_routes(JobsApi(settings, store, queue, usage).routes())
@@ -506,4 +608,5 @@ def create_app(settings: Settings) -> web.Application:
 def serve(settings: Settings) -> None:
     app = create_app(settings)
     log.info("mode %s, sign-in: %s", settings.mode, auth_kind(settings))
-    web.run_app(app, host=settings.host, port=settings.port)
+    # When the IDE cancels, the model stops and its turn is for somebody else.
+    web.run_app(app, host=settings.host, port=settings.port, handler_cancellation=True)

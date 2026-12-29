@@ -1,0 +1,19 @@
+[
+  { "text": "getaddrinfo ENOTFOUND devfactory.lan", "trouble": "name" },
+  { "text": "net::ERR_NAME_NOT_RESOLVED", "trouble": "name" },
+  { "text": "connect ECONNREFUSED 127.0.0.1:8080", "trouble": "refused" },
+  { "text": "net::ERR_CONNECTION_REFUSED", "trouble": "refused" },
+  { "text": "UND_ERR_CONNECT_TIMEOUT Connect Timeout Error", "trouble": "slow" },
+  { "text": "net::ERR_PROXY_CONNECTION_FAILED", "trouble": "proxy" },
+  { "text": "net::ERR_TUNNEL_CONNECTION_FAILED", "trouble": "proxy" },
+  { "text": "SELF_SIGNED_CERT_IN_CHAIN self-signed certificate in certificate chain", "trouble": "untrusted" },
+  { "text": "UNABLE_TO_VERIFY_LEAF_SIGNATURE unable to verify the first certificate", "trouble": "untrusted" },
+  { "text": "net::ERR_CERT_AUTHORITY_INVALID", "trouble": "untrusted" },
+  { "text": "CERT_HAS_EXPIRED certificate has expired", "trouble": "expired" },
+  { "text": "net::ERR_CERT_DATE_INVALID", "trouble": "expired" },
+  { "text": "ERR_TLS_CERT_ALTNAME_INVALID Hostname/IP does not match certificate's altnames", "trouble": "otherName" },
+  { "text": "net::ERR_CERT_COMMON_NAME_INVALID", "trouble": "otherName" },
+  { "text": "EPROTO wrong version number", "trouble": "notSecure" },
+  { "text": "net::ERR_INTERNET_DISCONNECTED", "trouble": "offline" },
+  { "text": "something nobody has seen", "trouble": "other" }
+]

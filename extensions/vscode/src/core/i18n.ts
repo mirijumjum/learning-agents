@@ -19,9 +19,17 @@ export function getLanguage(): Language {
   return language;
 }
 
+/** "{0} file(s)" is "1 file" or "2 files". The number is the one before the ending or, if there is none, the next one. */
+function agree(text: string, args: Array<string | number>): string {
+  return text.replace(/\((s|es|n)\)/g, (match, ending: string, at: number) => {
+    const number = [...text.slice(0, at).matchAll(/\{(\d+)\}/g)].at(-1) ?? /\{(\d+)\}/.exec(text.slice(at));
+    return !number ? match : String(args[Number(number[1])]) === "1" ? "" : ending;
+  });
+}
+
 /** The message in the current language, with {0}, {1}... replaced by `args`. */
 export function t(message: string, ...args: Array<string | number>): string {
-  const text = bundle[message] ?? message;
+  const text = agree(bundle[message] ?? message, args);
   return text.replace(/\{(\d+)\}/g, (match, index: string) => {
     const value = args[Number(index)];
     return value === undefined ? match : String(value);

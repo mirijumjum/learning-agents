@@ -1,6 +1,7 @@
 import { t } from "./i18n";
+import type { Secrets } from "./secrets";
 import type {
-  About, AgentRequest, AskRequest, AskResponse, CompleteRequest, Completion, NextEdit, NextEditRequest, GuidePart, GuideRequest, Job, JobRequest, JobSummary, ModelTier, Proposal, ProposeRequest, Rating, Review, ReviewRequest, ServerInfo, Summary, SummaryRequest, TeamItem, ToolCall, UsageReport, WeekSummary, WhoAmI,
+  About, AgentRequest, AskRequest, AskResponse, CompleteRequest, Completion, NextEdit, NextEditRequest, GuidePart, GuideRequest, Job, JobRequest, JobSummary, ModelTier, Proposal, ProposeRequest, Rating, Review, ReviewRequest, ServerInfo, ServerStatus, Summary, SummaryRequest, TeamItem, UsageReport, WeekSummary, WhoAmI,
 } from "./models";
 
 export class ApiError extends Error {
@@ -9,6 +10,8 @@ export class ApiError extends Error {
     message: string,
     /** The server asked for a (new) company sign-in. */
     readonly needsSignIn = false,
+    /** Of the system, if the request did not arrive ("ECONNREFUSED"). */
+    readonly code?: string,
   ) {
     super(message);
     this.name = "ApiError";
@@ -41,6 +44,8 @@ export interface DevFactoryApi {
   usage(from: string, to: string, everybody: boolean, signal?: AbortSignal): Promise<UsageReport>;
   /** The week that ends on a day, for the managers (servers with "summary"). */
   weekSummary(to: string): Promise<WeekSummary>;
+  /** How the server is doing, for the managers (servers with "status"). */
+  serverStatus(): Promise<ServerStatus>;
   /** The tokens a month of somebody, or of everybody without `user` (servers with "limits"). Null takes the limit away. */
   setLimit(user: string | undefined, tokens: number | null): Promise<unknown>;
   /** Says whether an answer was good (servers with "feedback"). */
@@ -92,6 +97,10 @@ export class ServerClient implements DevFactoryApi {
   readonly baseUrl: string;
   /** The model the developer chose, looked at in every request. Undefined: the server's usual one. */
   chosenModel: () => ModelTier | undefined = () => undefined;
+  /** Hides the passwords and keys of what goes to a model. Undefined: everything goes as it is. */
+  secrets: () => Secrets | undefined = () => undefined;
+  /** The request with that signal waits for its turn in the server, or no longer. */
+  onWaiting: (signal: AbortSignal, waiting: boolean) => void = () => undefined;
 
   constructor(
     address: string,
@@ -111,11 +120,12 @@ export class ServerClient implements DevFactoryApi {
   }
 
   ask(request: AskRequest, signal?: AbortSignal): Promise<AskResponse> {
-    return this.json("POST", "v1/assist/ask", this.withModel(request), signal);
+    return this.model("v1/assist/ask", this.withModel(request), signal);
   }
 
-  propose(request: ProposeRequest, signal?: AbortSignal): Promise<Proposal> {
-    return this.json("POST", "v1/assist/propose", this.withModel(request), signal);
+  async propose(request: ProposeRequest, signal?: AbortSignal): Promise<Proposal> {
+    const reply = await this.model<Proposal>("v1/assist/propose", this.withModel(request), signal);
+    return { ...reply, changes: this.restored(reply.changes) };
   }
 
   askStream(request: AskRequest, onText: (piece: string) => void, signal?: AbortSignal): Promise<AskResponse> {
@@ -127,7 +137,7 @@ export class ServerClient implements DevFactoryApi {
   }
 
   summarize(request: SummaryRequest, signal?: AbortSignal): Promise<Summary> {
-    return this.json("POST", "v1/assist/agent/summary", this.withModel(request), signal);
+    return this.model("v1/assist/agent/summary", this.withModel(request), signal);
   }
 
   private withModel<T extends About>(request: T): T {
@@ -135,28 +145,46 @@ export class ServerClient implements DevFactoryApi {
   }
 
   private async stream(path: string, request: unknown, onText: (piece: string) => void, signal?: AbortSignal): Promise<AskResponse> {
-    const response = await this.send("POST", path, request, signal, true);
-    if (!response.body) {
-      throw new ApiError(502, t("The server sent an empty answer."));
-    }
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = "";
+    const secrets = this.secrets();
+    const response = await this.send("POST", path, secrets?.hide(request) ?? request, signal, true);
     let answer = "";
-    const handle = (line: string): AskResponse | undefined => {
-      if (!line.trim()) {
-        return undefined;
-      }
-      const item = JSON.parse(line) as { delta?: string; done?: boolean; tokens?: number; error?: string; status?: number; auth?: string; calls?: ToolCall[] };
-      if (item.error) {
-        const status = item.status ?? 502;
-        throw new ApiError(status, `${status}: ${item.error}`, item.auth === "sign_in" || status === 401);
-      }
+    const last = await this.lines<Partial<AskResponse> & { delta?: string; done?: boolean }>(response, (item) => {
       if (item.delta) {
         answer += item.delta;
         onText(item.delta);
       }
-      return item.done || item.calls ? { answer, tokens: item.tokens ?? 0, ...(item.calls && { calls: item.calls }) } : undefined;
+      return Boolean(item.done || item.calls);
+    }, signal);
+    secrets?.written([answer, last.calls]);
+    return { answer, tokens: last.tokens ?? 0, ...(last.calls && { calls: secrets?.showInCalls(last.calls) ?? last.calls }) };
+  }
+
+  /** Reads an answer that comes in lines, each a JSON object, until `isLast`. The server may first say that others go before. */
+  private async lines<T extends object>(response: Response, isLast: (item: T) => boolean, signal?: AbortSignal): Promise<T> {
+    if (!response.body) {
+      throw new ApiError(502, t("The server sent an empty answer."));
+    }
+    let waiting = false;
+    const wait = (now: boolean) => {
+      if (signal && now !== waiting) {
+        waiting = now;
+        this.onWaiting(signal, now);
+      }
+    };
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    const handle = (line: string): T | undefined => {
+      if (!line.trim()) {
+        return undefined;
+      }
+      const item = JSON.parse(line) as T & { error?: string; status?: number; auth?: string; waiting?: boolean };
+      wait(item.waiting === true);
+      if (item.error) {
+        const status = item.status ?? 502;
+        throw new ApiError(status, `${status}: ${item.error}`, item.auth === "sign_in" || status === 401);
+      }
+      return isLast(item) ? item : undefined;
     };
     try {
       for (;;) {
@@ -184,20 +212,25 @@ export class ServerClient implements DevFactoryApi {
       }
       throw error;
     } finally {
+      wait(false);
       reader.releaseLock();
     }
   }
 
   review(request: ReviewRequest, signal?: AbortSignal): Promise<Review> {
-    return this.json("POST", "v1/assist/review", this.withModel(request), signal);
+    return this.model("v1/assist/review", this.withModel(request), signal);
   }
 
   writeGuide(request: GuideRequest, signal?: AbortSignal): Promise<GuidePart> {
-    return this.json("POST", "v1/assist/guide", request, signal);
+    return this.model("v1/assist/guide", request, signal);
   }
 
   weekSummary(to: string): Promise<WeekSummary> {
     return this.json("GET", `v1/usage/summary?to=${encodeURIComponent(to)}`, undefined, undefined);
+  }
+
+  serverStatus(): Promise<ServerStatus> {
+    return this.json("GET", "v1/status", undefined, undefined);
   }
 
   usage(from: string, to: string, everybody: boolean, signal?: AbortSignal): Promise<UsageReport> {
@@ -212,12 +245,12 @@ export class ServerClient implements DevFactoryApi {
     return this.json("POST", "v1/feedback", rating, undefined);
   }
 
-  complete(request: CompleteRequest, signal?: AbortSignal): Promise<Completion> {
-    return this.json("POST", "v1/assist/complete", request, signal);
+  async complete(request: CompleteRequest, signal?: AbortSignal): Promise<Completion> {
+    return this.restored(await this.model<Completion>("v1/assist/complete", request, signal));
   }
 
-  nextEdit(request: NextEditRequest, signal?: AbortSignal): Promise<NextEdit> {
-    return this.json("POST", "v1/assist/next-edit", request, signal);
+  async nextEdit(request: NextEditRequest, signal?: AbortSignal): Promise<NextEdit> {
+    return this.restored(await this.model<NextEdit>("v1/assist/next-edit", request, signal));
   }
 
   team(signal?: AbortSignal): Promise<{ items: TeamItem[] }> {
@@ -253,8 +286,27 @@ export class ServerClient implements DevFactoryApi {
     return new Uint8Array(await response.arrayBuffer());
   }
 
+  /** Asks a model for something: without the passwords and keys of the code, and maybe after waiting for a turn. */
+  private async model<T extends object>(path: string, request: unknown, signal?: AbortSignal): Promise<T> {
+    const secrets = this.secrets();
+    const response = await this.send("POST", path, secrets?.hide(request) ?? request, signal, true, "application/json, application/x-ndjson");
+    const result = response.headers.get("Content-Type")?.startsWith("application/x-ndjson")
+      ? (await this.lines<{ result?: T }>(response, (item) => Boolean(item.result), signal)).result!
+      : await this.read<T>(response);
+    secrets?.written(result);
+    return result;
+  }
+
+  /** In code that goes to a file, the real passwords and keys instead of their placeholders. */
+  private restored<T>(value: T): T {
+    return this.secrets()?.show(value) ?? value;
+  }
+
   private async json<T>(method: string, path: string, body: unknown, signal: AbortSignal | undefined, authenticate = true): Promise<T> {
-    const response = await this.send(method, path, body, signal, authenticate);
+    return this.read<T>(await this.send(method, path, body, signal, authenticate));
+  }
+
+  private async read<T>(response: Response): Promise<T> {
     const text = await response.text();
     if (!text) {
       throw new ApiError(response.status, t("The server sent an empty answer."));
@@ -262,9 +314,9 @@ export class ServerClient implements DevFactoryApi {
     return JSON.parse(text) as T;
   }
 
-  private async send(method: string, path: string, body: unknown, signal: AbortSignal | undefined, authenticate: boolean): Promise<Response> {
+  private async send(method: string, path: string, body: unknown, signal: AbortSignal | undefined, authenticate: boolean, accept = "application/json"): Promise<Response> {
     for (let attempt = 0; ; attempt++) {
-      const headers: Record<string, string> = { Accept: "application/json" };
+      const headers: Record<string, string> = { Accept: accept };
       if (body !== undefined) {
         headers["Content-Type"] = "application/json";
       }
@@ -290,8 +342,9 @@ export class ServerClient implements DevFactoryApi {
         if (timeout.aborted) {
           throw new ApiError(408, t("The server took too long to answer."));
         }
-        const reason = error instanceof Error ? ((error.cause as Error | undefined)?.message ?? error.message) : String(error);
-        throw new ApiError(0, t("Cannot reach the DevFactory server at {0}: {1}", this.baseUrl, reason));
+        const cause = error instanceof Error ? (error.cause as NodeJS.ErrnoException | undefined) : undefined;
+        const reason = cause?.message || cause?.code || (error instanceof Error ? error.message : String(error));
+        throw new ApiError(0, t("Cannot reach the DevFactory server at {0}: {1}", this.baseUrl, reason), false, cause?.code);
       }
       if (response.ok) {
         return response;

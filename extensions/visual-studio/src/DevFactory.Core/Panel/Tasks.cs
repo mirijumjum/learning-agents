@@ -36,6 +36,12 @@ public sealed class ChatTask(Controller host, Tasks tasks, string thread, string
     /// <summary>The line under the message box, in its chat.</summary>
     public void Say(string status) => tasks.Say(status, Thread);
 
+    /// <summary>How many of its requests wait for their turn in the server.</summary>
+    internal int Waiting { get; set; }
+
+    /// <summary>What the panel says it is doing.</summary>
+    public string Doing => Waiting > 0 ? T("The server is busy: waiting for your turn…") : Label;
+
     /// <summary>What it is doing now.</summary>
     public void Working(string what)
     {
@@ -68,6 +74,7 @@ public sealed class ChatTask(Controller host, Tasks tasks, string thread, string
         using var cancelling = Ct.Register(() => reply.TrySetCanceled());
         Asking = (Guid.NewGuid().ToString("N"), prompt, reply);
         host.Notify();
+        tasks.TellAway(T("Patogramer needs your answer: {0}", prompt.Title), Thread);
         if (!tasks.IsOnScreen(Thread))
         {
             tasks.OfferToOpen(T("Patogramer needs your answer: {0}", prompt.Title), Thread);
@@ -124,9 +131,9 @@ public sealed class Tasks(Controller host)
 
     public bool HasRoom => running.Count < MaxAtOnce;
 
-    /// <summary>What a chat is doing, and whether it waits for an answer.</summary>
-    public (string Label, bool Asking)? Doing(string thread) =>
-        running.TryGetValue(thread, out var found) ? (found.Task.Label, found.Task.Asking is not null) : null;
+    /// <summary>What a chat is doing, since when, and what it asks the developer.</summary>
+    public (string Label, DateTime Started, (string Id, Prompt Prompt)? Asking)? Doing(string thread) =>
+        running.TryGetValue(thread, out var found) ? (found.Task.Doing, found.Task.Started, found.Task.Asking is { } question ? (question.Id, question.Prompt) : null) : null;
 
     public void Cancel(string? thread = null)
     {
@@ -208,6 +215,10 @@ public sealed class Tasks(Controller host)
             return; // the last one: a task that was only left in the queue
         }
         var title = Conversations.TitleOf(chat);
+        if (chat.Agent || DateTime.UtcNow - task.Started > Long)
+        {
+            TellAway(chat.Agent ? T("The agent has finished “{0}”.", title) : T("Patogramer has finished: {0}", title), task.Thread);
+        }
         if (task.Thread != OpenThread)
         {
             OfferToOpen(chat.Agent ? T("The agent has finished “{0}”.", title) : T("The answer is in the chat “{0}”.", title), task.Thread);
@@ -222,13 +233,40 @@ public sealed class Tasks(Controller host)
     {
         if (await host.Ide.NoticeAsync(message, T("Open the chat")))
         {
-            await host.GuardAsync(() => host.Conversations.OpenAsync(thread));
-            host.Ide.ShowPanel();
+            await OpenAsync(thread);
+        }
+    }
+
+    private async Task OpenAsync(string thread)
+    {
+        await host.GuardAsync(() => host.Conversations.OpenAsync(thread));
+        host.Ide.ShowPanel();
+    }
+
+    /// <summary>Tells the developer, outside Visual Studio, if they are in another window.</summary>
+    public void TellAway(string message, string thread)
+    {
+        if (host.Settings.SystemNotices && !host.Ide.InFront)
+        {
+            host.Ide.SystemNotice(message, () => _ = OpenAsync(thread));
         }
     }
 
     /// <summary>What the open chat is doing.</summary>
-    public string Busy => running.TryGetValue(OpenThread, out var own) ? own.Task.Label : "";
+    public string Busy => running.TryGetValue(OpenThread, out var own) ? own.Task.Doing : "";
+
+    /// <summary>The open chat waits for its turn in the server.</summary>
+    public bool Turn => running.TryGetValue(OpenThread, out var own) && own.Task.Waiting > 0;
+
+    /// <summary>A request waits for its turn in the server, or no longer.</summary>
+    public void Waiting(CancellationToken ct, bool waiting)
+    {
+        foreach (var (task, _) in running.Values.Where(r => r.Task.Ct == ct).ToList())
+        {
+            task.Waiting += waiting ? 1 : -1;
+            host.Notify();
+        }
+    }
 
     /// <summary>What the open chat asks, to be drawn.</summary>
     public (string Id, Prompt Prompt)? Asking =>
@@ -239,7 +277,7 @@ public sealed class Tasks(Controller host)
     {
         id = r.Task.Thread,
         title = Conversations.TitleOf(host.History.Get(r.Task.Thread)!),
-        label = r.Task.Label,
+        label = r.Task.Doing,
         asking = r.Task.Asking is not null,
     });
 }

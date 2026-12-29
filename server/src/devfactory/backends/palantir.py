@@ -15,11 +15,13 @@ from __future__ import annotations
 
 import asyncio
 import time
+from collections.abc import Callable
 
 import httpx
 from agent_framework import SupportsChatGetResponse
 
 from devfactory.agents import ClientFactory, client_per_model
+from devfactory.backends.watched import NamedClient
 from devfactory.config import ConfigError, PalantirSettings, Settings
 
 SCOPE = "api:use-language-models-execute"
@@ -29,14 +31,22 @@ RENEW_BEFORE_SECONDS = 120
 
 
 def create(settings: Settings) -> ClientFactory:
+    settings.palantir.check()
+    return client_per_model(settings.palantir.models, _client_maker(settings))
+
+
+def create_reserve(settings: Settings) -> NamedClient | None:
+    """Another model of the same Foundry, with the same credentials."""
+    model = settings.palantir.reserve_model
+    return NamedClient(model, _client_maker(settings)(model)) if model else None
+
+
+def _client_maker(settings: Settings) -> Callable[[str], SupportsChatGetResponse]:
     palantir = settings.palantir
-    palantir.check()
     credentials = Credentials(palantir)
     make = _anthropic_client if palantir.api == "anthropic" else _openai_client
     base_url = palantir.url + PROXY_PATHS[palantir.api]
-    return client_per_model(
-        palantir.models, lambda model: make(model, base_url, credentials, settings.request_timeout_seconds)
-    )
+    return lambda model: make(model, base_url, credentials, settings.request_timeout_seconds)
 
 
 class Credentials:

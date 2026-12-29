@@ -27,6 +27,10 @@
   const openClips = new Set();
   /** The earlier messages of a task are being shown. */
   let openEarlier = false;
+  /** What goes with the message, and who answers, are being shown whole. */
+  let contextOpen = Boolean(saved.contextOpen);
+  /** The changed files whose other buttons are being shown. */
+  const openChanges = new Set();
   /** The check outputs the developer opened or closed by hand. */
   const outputs = new Map();
   /** What is on screen, by name: a piece is built again only when what it shows changes. */
@@ -37,8 +41,14 @@
   const CHANGE_MODES = ["edit", "tests", "fix", "refactor", "document"];
 
   /** The text in the panel's language, with {0}, {1}... replaced. */
+  /** "{0} file(s)" is "1 file" or "2 files" (as in core/i18n.ts). */
+  const agree = (text, args) => text.replace(/\((s|es|n)\)/g, (match, ending, at) => {
+    const number = [...text.slice(0, at).matchAll(/\{(\d+)\}/g)].at(-1) || /\{(\d+)\}/.exec(text.slice(at));
+    return !number ? match : String(args[Number(number[1])]) === "1" ? "" : ending;
+  });
+
   function t(message, ...args) {
-    const text = Object.prototype.hasOwnProperty.call(bundle, message) ? bundle[message] : message;
+    const text = agree(Object.prototype.hasOwnProperty.call(bundle, message) ? bundle[message] : message, args);
     return text.replace(/\{(\d+)\}/g, (match, index) => (args[Number(index)] === undefined ? match : String(args[Number(index)])));
   }
 
@@ -49,6 +59,7 @@
       if (value === undefined || value === null || value === false) continue;
       if (key.startsWith("on")) node.addEventListener(key.slice(2), value);
       else if (key === "class") node.className = value;
+      else if (key === "style") node.style.cssText = value; // as an attribute, the page's security policy ignores it
       else if (value === true) node.setAttribute(key, "");
       else node.setAttribute(key, String(value));
     }
@@ -208,6 +219,26 @@
     return isNaN(date) ? "" : date.toLocaleTimeString(document.documentElement.lang || undefined, { hour: "2-digit", minute: "2-digit" });
   };
 
+  /** A file by its name, and its folder after it: what is cut in a narrow panel is the folder. */
+  function fileName(path, line) {
+    const at = path.lastIndexOf("/");
+    return [el("strong", {}, path.slice(at + 1) + (line ? `:${line}` : "")), at > 0 ? el("span", { class: "dir" }, path.slice(0, at)) : null];
+  }
+
+  const plain = (path) => path.slice(path.lastIndexOf("/") + 1);
+
+  /** How long something has been going on. The clock moves by itself (see tick). */
+  const since = (iso) => el("span", { class: "elapsed", "data-since": iso, "aria-hidden": "true" }, elapsed(iso));
+  function elapsed(iso) {
+    const seconds = Math.max(0, Math.round((Date.now() - new Date(iso)) / 1000));
+    if (isNaN(seconds)) return "";
+    const minutes = Math.floor(seconds / 60);
+    return minutes >= 60 ? t("{0} h {1} min", Math.floor(minutes / 60), minutes % 60) : minutes ? t("{0} min {1} s", minutes, seconds % 60) : t("{0} s", seconds);
+  }
+  const tick = () => {
+    for (const clock of document.querySelectorAll("[data-since]")) clock.textContent = elapsed(clock.dataset.since);
+  };
+
   /** The server's mode, in words. */
   const modelsOf = (mode) => ({ palantir: "Palantir", local: t("Local model"), demo: t("Server in demo mode") })[mode] || "";
 
@@ -220,28 +251,23 @@
       part >= 1 ? t("You have used all your tokens of this month") : t("{0} of this month's tokens used", share(allowance.used, allowance.tokens)));
   }
 
+  /** Only what needs the developer: when all is well, it is in the menu. */
   function connection(s) {
     const c = s.connection;
-    if (c.demo) {
-      return el("header", { class: "top demo" },
-        el("span", { class: "dot demo", title: t("Demo mode: no server or model. The answers and changes are examples.") }, t("Demo mode")),
-        link(t("Leave demo mode"), () => post("demo", { value: false })));
-    }
+    if (c.demo) return null;
     if (!c.connected) {
       return el("header", { class: "top off" },
         el("span", { class: "dot off", title: c.error || "" }, c.error ? t("Not connected: {0}", c.error) : t("Not connected to {0}", c.server)),
         el("span", { class: "row" },
           button(t("Connect"), () => post("connect"), { class: "small" }),
+          button(t("What is wrong?"), () => post("diagnose"), { class: "secondary small", title: t("Checks the connection step by step and says how to fix it") }),
           button(t("Server…"), () => post("settings"), { class: "secondary small" }),
           button(t("Try demo mode"), () => post("demo", { value: true }), { class: "secondary small", title: t("Without a server or a model: example answers and changes") })));
     }
     if (c.user) {
-      return el("header", { class: "top" },
-        el("span", { class: "dot on", title: c.server }, c.user),
-        el("span", { class: "muted mode", title: t("The models that answer") }, [modelsOf(c.mode), c.model].filter(Boolean).join(" · ")),
-        allowanceNote(c.allowance),
-        c.signIn ? link(t("Sign out"), () => post("signOut")) : null,
-        !c.enabled ? el("span", { class: "warning" }, t("The agents are switched off on the server.")) : null);
+      const near = allowanceNote(c.allowance);
+      return near || !c.enabled ? el("header", { class: "top" }, near,
+        !c.enabled ? el("span", { class: "warning" }, t("The agents are switched off on the server.")) : null) : null;
     }
     if (c.signIn) {
       return el("header", { class: "top sign-in" },
@@ -272,16 +298,15 @@
   function threadBar(s) {
     const thread = s.thread || { title: "", count: 1 };
     const task = s.tab === "agent";
+    const spent = thread.tokens ? t("Used in this conversation: {0}", tokensOf(thread.tokens)) : "";
     return el("nav", { class: "thread", "aria-label": task ? t("Task") : t("Conversation") },
       task ? button("←", () => post("tab", { tab: "agent" }), { class: "icon", title: t("All the tasks"), "aria-label": t("All the tasks") }) : null,
-      task ? el("span", { class: "thread-name static", title: thread.title }, el("span", { class: "label" }, thread.title))
-        : el("button", { type: "button", class: "thread-name", title: t("Conversations: open, rename or delete"), onclick: () => post("conversations") },
+      task ? el("span", { class: "thread-name static", title: [thread.title, spent].filter(Boolean).join("\n") }, el("span", { class: "label" }, thread.title))
+        : el("button", { type: "button", class: "thread-name", title: [t("Conversations: open, rename or delete"), spent].filter(Boolean).join("\n"), onclick: () => post("conversations") },
           el("span", { class: "label" }, thread.title || t("New conversation")),
           thread.count > 1 ? el("span", { class: "count" }, String(thread.count)) : null,
           el("span", { class: "caret" }, "▾")),
-      thread.tokens ? el("span", { class: "spent", title: t("Used in this conversation: {0}", tokensOf(thread.tokens)) }, `${compact(thread.tokens)} tok`) : null,
       button("⌕", () => post("searchHistory"), { class: "icon", title: t("Search the conversations"), "aria-label": t("Search the conversations") }),
-      button("⇩", () => post("exportConversation"), { class: "icon", title: t("Export the conversation to Markdown"), "aria-label": t("Export the conversation to Markdown") }),
       task ? null : button("+", () => post("newConversation"), { class: "icon", title: t("New conversation"), "aria-label": t("New conversation") }),
       s.history.length || thread.count > 1
         ? button(bin(), () => post("deleteConversation"), { class: "icon delete", title: task ? t("Delete this task") : t("Delete this chat"), "aria-label": task ? t("Delete this task") : t("Delete this chat"), disabled: Boolean(s.busy) })
@@ -303,12 +328,21 @@
       el("div", { class: "tablist", role: "tablist", "aria-label": t("Chat or agent"), onkeydown: other },
         tab("chat", t("Chat")),
         tab("agent", t("Agent"),
-          needed ? el("span", { class: "needed", title: t("{0} task(s) need you", needed) }, String(needed), el("span", { class: "sr-only" }, ` ${t("{0} task(s) need you", needed)}`)) : null,
+          needed ? el("span", { class: "needed", title: needYou(needed) }, String(needed), el("span", { class: "sr-only" }, ` ${needYou(needed)}`)) : null,
           working && !needed ? el("span", { class: "typing", role: "img", "aria-label": t("working") }, el("i"), el("i"), el("i")) : null)),
       el("span", { class: "grow" }),
-      s.pages.team || s.pages.usage || s.completions.available
-        ? button("⋯", () => toggleMenu(!menuOpen), { id: "menu-button", class: "icon", title: t("More: the team, the usage and suggestions while you type"), "aria-label": t("More: the team, the usage and suggestions while you type"), "aria-expanded": menuOpen ? "true" : "false" })
-        : null);
+      menuButton(s));
+  }
+
+  const needYou = (count) => t("{0} task(s) waiting for you", count);
+
+  /** The menu, with a dot that says how the connection is. */
+  function menuButton(s) {
+    const c = s.connection;
+    const how = c.demo ? t("Demo mode: no server or model. The answers and changes are examples.") : c.user ? t("Connected as {0}", c.user) : t("Not connected or not signed in");
+    const label = `${t("Menu")}. ${how}`;
+    return el("button", { type: "button", id: "menu-button", class: "menu-button", onclick: () => toggleMenu(!menuOpen), title: label, "aria-label": label, "aria-expanded": menuOpen ? "true" : "false" },
+      el("span", { class: `dot ${c.demo ? "demo" : c.user ? "on" : c.connected ? "warn" : "off"}` }), c.demo ? t("Demo") : null, el("span", { "aria-hidden": "true" }, "⋯"));
   }
 
   function toggleMenu(open) {
@@ -319,16 +353,28 @@
   }
 
   function menu(s) {
-    const item = (page, label) => el("li", {}, button(label, () => {
+    const c = s.connection;
+    const does = (label, type, extra) => el("li", {}, button(label, () => {
       menuOpen = false;
-      post("page", { page });
+      post(type, extra);
       render();
     }));
-    return el("ul", { id: "menu", class: "menu", "aria-label": t("More options"), onkeydown: (e) => e.key === "Escape" && toggleMenu(false) },
-      s.pages.team ? item("team", t("Rules and commands of the team")) : null,
-      s.pages.usage ? item("usage", s.connection.manager ? t("Token usage of the team") : t("My token usage")) : null,
-      s.pages.summary ? item("summary", t("Summary of the week")) : null,
-      s.completions.available ? item("suggestions", t("Suggestions while typing")) : null);
+    const item = (page, label) => does(label, "page", { page });
+    return el("div", { id: "menu", class: "menu", onkeydown: (e) => e.key === "Escape" && toggleMenu(false) },
+      c.user || c.demo ? el("div", { class: "account" },
+        el("strong", {}, c.demo ? t("Demo mode") : c.user),
+        el("span", { class: "muted" }, c.demo ? t("The answers and changes are examples.") : [modelsOf(c.mode), c.model, c.server].filter(Boolean).join(" · ")),
+        c.allowance ? el("span", { class: "muted" }, t("{0} of this month's tokens used", share(c.allowance.used, c.allowance.tokens))) : null) : null,
+      el("ul", { "aria-label": t("Menu") },
+        s.pages.team ? item("team", t("Rules and commands of the team")) : null,
+        s.pages.usage ? item("usage", c.manager ? t("Token usage of the team") : t("My token usage")) : null,
+        s.pages.summary ? item("summary", t("Summary of the week")) : null,
+        s.pages.status ? item("status", t("How the server is doing")) : null,
+        s.completions.available ? item("suggestions", t("Suggestions while typing")) : null,
+        s.history.length ? does(t("Export the conversation to Markdown"), "exportConversation") : null,
+        c.demo ? null : does(t("Check the connection"), "diagnose"),
+        c.demo ? does(t("Leave demo mode"), "demo", { value: false }) : null,
+        c.signIn && c.user ? does(t("Sign out"), "signOut") : null));
   }
 
   /** What goes on in the other chats, while this one is open. */
@@ -340,8 +386,7 @@
   }
 
   /** Who wrote a message, when and what it used, above it. */
-  const byline = (who, at, tokens) => el("div", { class: "who" }, el("span", { class: "name" }, who), at ? el("span", { class: "time" }, time(at)) : null,
-    tokens ? el("span", { class: "time" }, `· ${tokensOf(tokens)}`) : null);
+  const byline = (who, at, tokens) => el("div", { class: "who" }, el("span", { class: "name" }, who), at ? el("span", { class: "time", title: tokensOf(tokens) }, time(at)) : null);
 
   // --- Chat --------------------------------------------------------------------------------------
   /** The first three steps, until they are done or skipped. The next one has its buttons. */
@@ -395,16 +440,30 @@
       disabled: needsFile && !file,
       onclick: () => post("starter", { action }),
     }, el("strong", {}, label), el("span", {}, needsFile && !file ? t("Open a file first") : hint));
+    const pending = s.firstSteps ? [] : halfWay(s);
     return el("div", { class: "welcome" },
       duck("big"),
       el("h2", {}, t("Hi! What are we doing?")),
-      s.firstSteps ? firstSteps(s) : el("div", { class: "starters" },
-        start("explain", t("Explain this file"), file ? file.split("/").pop() : "", true),
-        start("tests", t("Generate tests"), file ? file.split("/").pop() : "", true),
-        start("review", t("Review my changes"), t("What you have not committed yet"), false),
-        learnStarter(s)),
+      s.firstSteps ? firstSteps(s) : [pending.length ? el("section", {}, el("h3", {}, t("You have this half way")), el("div", { class: "starters now" }, pending)) : null,
+        el("div", { class: "starters" },
+          start("explain", t("Explain this file"), file ? plain(file) : "", true),
+          start("tests", t("Generate tests"), file ? plain(file) : "", true),
+          s.moment ? null : start("review", t("Review my changes"), t("What you have not committed yet"), false),
+          learnStarter(s))],
       el("p", { class: "hint" }, t("Or write below what you want. Changes appear in the file, in colors, and you decide.")),
       s.connection.connected || s.firstSteps ? null : el("p", { class: "hint" }, t("Without a server, try demo mode.")));
+  }
+
+  /** What is half way in the project, the most urgent first: something that failed, conflicts and changes without a commit. */
+  function halfWay(s) {
+    const { conflicts, changes } = s.moment || { conflicts: 0, changes: 0 };
+    const offer = (mode, label, hint, type, extra) => el("button", { type: "button", class: `starter mode-${mode}`, disabled: Boolean(s.busy), onclick: () => post(type, extra) }, el("strong", {}, label), el("span", {}, hint));
+    return [
+      s.failure ? offer("fix", t("Fix what has failed"), s.failure.command, "fixFailure") : null,
+      conflicts ? offer("fix", t("Resolve the conflicts"), t("In {0} file(s)", conflicts), "resolveConflicts") : null,
+      changes ? offer("review", t("Review my changes"), t("{0} file(s) without a commit", changes), "starter", { action: "review" }) : null,
+      changes && !conflicts ? offer("commit", t("Write the commit message"), t("From what has changed"), "commitMessage") : null,
+    ].filter(Boolean);
   }
 
   /** Reading the whole repository: it says how long it takes before starting. */
@@ -520,7 +579,7 @@
 
   /** The agent at work inside a chat (of before it had its own tab): all in one message. */
   function agentEntry(e) {
-    return assistant(e, planList(e), agentLog(e), saidWhile(e), liveCommand(e), e.text ? markdown(e.text, e) : null, agentFoot(e));
+    return assistant(e, planList(e), agentLog(e), saidWhile(e), liveCommand(e), ...(e.report ? reportOf(e) : [e.text ? markdown(e.text, e) : null]), agentFoot(e));
   }
 
   function planList(e) {
@@ -581,19 +640,21 @@
   function promptCard(p) {
     const comment = p.input ? el("textarea", { class: "comment", rows: "1", "aria-label": p.kind === "question" ? t("Your answer") : t("Why not, or what to do instead"), placeholder: p.kind === "question" ? t("Or write your answer…") : t("If not, say why or what to do instead (optional)") }) : null;
     const answer = (value) => post("answer", { id: p.id, value, text: comment ? comment.value : "" });
-    const detail = p.detail ? el("pre", { class: "detail", tabindex: "0" }, p.diff
-      ? p.detail.split("\n").map((line) => el("span", { class: /^(\+\+\+|---) /.test(line) ? "" : line.startsWith("+") ? "add" : line.startsWith("-") ? "del" : "" }, `${line}\n`))
-      : p.detail) : null;
     return el("div", { class: `msg assistant prompt ${p.kind}`, role: "group", "aria-label": p.title }, duck(), el("div", { class: "body" }, byline("Patogramer"), el("div", { class: "bubble" },
       el("div", { class: "title" }, p.title),
       p.reason ? el("p", { class: "muted" }, p.reason) : null,
-      detail,
+      promptDetail(p),
       p.warning ? el("p", { class: "warning", role: "alert" }, p.warning) : null,
       comment,
       el("div", { class: "row" },
         p.options.map((o, i) => button(o.label, () => answer(o.value), { class: i && p.kind === "permission" ? "secondary" : "" })),
         p.kind === "question" ? button(t("Send"), () => (comment.value.trim() ? answer("") : comment.focus()), { class: "secondary" }) : null))));
   }
+
+  /** The command or the change that is asked for, exactly. */
+  const promptDetail = (p) => (p.detail ? el("pre", { class: "detail", tabindex: "0" }, p.diff
+    ? p.detail.split("\n").map((line) => el("span", { class: /^(\+\+\+|---) /.test(line) ? "" : line.startsWith("+") ? "add" : line.startsWith("-") ? "del" : "" }, `${line}\n`))
+    : p.detail) : null);
 
   /** Puts back the files of a round, as they were before it. */
   function undoLink(e) {
@@ -619,18 +680,27 @@
         button(t("Run again"), () => post("runCheck"), { class: "secondary small", disabled: Boolean(s.busy) })));
   }
 
-  const proposalEntry = (s, e) => assistant(e, el("div", { class: "title" }, t("Proposal")), lookedAt(e), e.summary ? markdown(e.summary, e) : null, ...proposedFiles(s, e), state.rates ? el("div", { class: "row end" }, rating(e)) : null);
+  const proposalEntry = (s, e) => assistant(e, el("div", { class: "title" }, t("Proposal")), lookedAt(e), e.summary ? markdown(e.summary, e) : null, ...proposedFiles(s, e), proposalFoot(s, e));
+
+  /** Another look by the model, and whether the proposal was any good. */
+  function proposalFoot(s, e) {
+    const left = e.live && s.proposal && s.proposal.changes.some((c) => c.status === "pending");
+    return left || state.rates ? el("div", { class: "row end" },
+      left && !s.busy ? link(t("Let the model review it"), () => post("reviewProposal"), { title: t("The model looks for mistakes in these changes") }) : null, el("span", { class: "grow" }), rating(e)) : null;
+  }
+
+  const counts = ({ added, removed }) => el("span", { class: "counts" }, el("span", { class: "add" }, `+${added}`), " ", el("span", { class: "del" }, `−${removed}`));
 
   /** The files of a proposal, with what can still be decided. */
   function proposedFiles(s, e) {
-    const action = { create: t("new"), modify: t("change"), delete: t("delete") };
+    const action = { create: t("new"), delete: t("delete") };
     if (!e.live || !s.proposal) {
       return [
         e.files.length
           ? el("ul", { class: "changes static" }, e.files.map((f) => el("li", {},
-            el("span", { class: `badge ${f.action}` }, action[f.action] || f.action),
-            el("code", { title: f.path }, f.path),
-            el("span", { class: "counts" }, el("span", { class: "add" }, `+${f.added}`), " ", el("span", { class: "del" }, `−${f.removed}`)))))
+            el("span", { class: "file-name", title: f.path }, fileName(f.path)),
+            f.action === "modify" ? null : el("span", { class: `badge ${f.action}` }, action[f.action] || f.action),
+            counts(f))))
           : el("p", { class: "muted" }, t("No changes.")),
         e.undo ? el("div", { class: "row" }, undoLink(e)) : null];
     }
@@ -639,31 +709,30 @@
     const pending = changes.filter((c) => c.status === "pending").length;
     const rows = changes.map((c) => {
       const inFile = c.blocks !== null && c.blocks !== undefined;
-      let actions;
-      if (c.status !== "pending") {
-        actions = el("span", { class: `state ${c.status}`, title: c.error || "" }, status[c.status]);
-      } else if (inFile) {
-        actions = el("span", { class: "row" },
-          el("span", { class: "blocks" }, t("{0} block(s) left in the file", c.blocks)),
-          button(t("Go"), () => post("showInFile", { id: c.id }), { class: "secondary small", title: t("Go to the blocks in the file") }),
-          button("✓", () => post("apply", { id: c.id }), { class: "small", title: t("Keep every change in this file"), "aria-label": t("Keep every change in this file") }),
-          button("✕", () => post("discard", { id: c.id }), { class: "secondary small", title: t("Discard every change in this file"), "aria-label": t("Discard every change in this file") }));
-      } else {
-        actions = el("span", { class: "row" },
-          c.action !== "delete" ? button(t("Show in file"), () => post("showInFile", { id: c.id }), { class: "small", title: t("Show the change in the file, block by block") }) : null,
-          button(t("Diff"), () => post("diff", { id: c.id }), { class: "secondary small" }),
-          button(t("Apply"), () => post("apply", { id: c.id }), { class: c.action === "delete" ? "small" : "secondary small" }),
-          button(t("Discard"), () => post("discard", { id: c.id }), { class: "secondary small" }));
-      }
+      const open = () => post(c.action === "delete" || s.proposalMode === "diff" ? "diff" : "showInFile", { id: c.id });
+      const more = openChanges.has(c.id);
+      const decide = (type, sign, label) => button(sign, () => post(type, { id: c.id }), { class: `verdict ${type}`, title: label, "aria-label": `${label}: ${c.path}` });
       return el("li", { class: `change ${c.status}` },
-        el("div", { class: "change-head" },
-          el("span", { class: `badge ${c.action}` }, action[c.action]),
-          link(c.path, () => post(inFile ? "showInFile" : "diff", { id: c.id }), { title: c.path }),
+        el("div", { class: "change-head" }, link(fileName(c.path), open, { title: c.path }), counts(c)),
+        c.status === "pending" && !inFile && c.note ? el("p", { class: "hint why" }, c.note) : null,
+        el("div", { class: "change-foot" },
+          c.action === "modify" ? null : el("span", { class: `badge ${c.action}` }, action[c.action]),
           c.sensitive ? el("span", { class: "badge warn", title: t("CI, settings, dependencies or secrets: never accepted without you") }, t("sensitive")) : null,
           riskBadge(c),
-          el("span", { class: "counts" }, el("span", { class: "add" }, `+${c.added}`), " ", el("span", { class: "del" }, `−${c.removed}`))),
-        c.status === "pending" && !inFile && c.note ? el("p", { class: "hint why" }, c.note) : null,
-        el("div", { class: "change-foot" }, actions));
+          inFile ? el("span", { class: "blocks" }, t("{0} change(s) to look at", c.blocks)) : null,
+          el("span", { class: "grow" }),
+          c.status !== "pending" ? el("span", { class: `state ${c.status}`, title: c.error || "" }, status[c.status]) : el("span", { class: "verdicts" },
+            decide("apply", "✓", c.action === "delete" ? t("Delete the file") : t("Keep every change in this file")),
+            decide("discard", "✕", t("Discard every change in this file")),
+            button("⋯", () => {
+              if (!openChanges.delete(c.id)) openChanges.add(c.id);
+              render();
+              const again = document.querySelector(`[data-more="${CSS.escape(c.id)}"]`);
+              if (again) again.focus();
+            }, { class: "verdict more", "data-more": c.id, title: t("Other ways to see it"), "aria-label": `${t("Other ways to see it")}: ${c.path}`, "aria-expanded": more ? "true" : "false" }))),
+        more && c.status === "pending" ? el("div", { class: "row end" },
+          c.action === "delete" ? null : button(t("Show in file"), () => post("showInFile", { id: c.id }), { class: "secondary small", title: t("Show the change in the file, block by block") }),
+          button(t("Before and after, side by side"), () => post("diff", { id: c.id }), { class: "secondary small" })) : null);
     });
     const decided = changes.length - pending;
     return [
@@ -671,8 +740,7 @@
       changes.length ? el("ul", { class: "changes" }, rows) : el("p", { class: "muted" }, t("No changes.")),
       pending ? el("div", { class: "row" },
         button(t("Keep all ({0})", pending), () => post("applyAll"), { disabled: Boolean(s.busy) }),
-        button(t("Discard all"), () => post("discardAll"), { class: "secondary" }),
-        button(t("Review the proposal"), () => post("reviewProposal"), { class: "secondary", disabled: Boolean(s.busy) })) : null,
+        button(t("Discard all"), () => post("discardAll"), { class: "secondary" })) : null,
       pending ? el("p", { class: "hint" }, t("Write another message to refine it.")) : null,
       !pending && (e.undo || s.check) ? el("div", { class: "row" },
         s.check && changes.some((c) => c.status === "applied")
@@ -683,17 +751,36 @@
 
   /** Why to look at a change first, or that it needs little. */
   function riskBadge({ risk, sensitive }) {
-    const why = risk && {
+    const why = risk && risks()[risk.reason];
+    return why && !sensitive ? el("span", { class: `badge risk ${risk.level}`, title: why[1] }, why[0]) : null;
+  }
+
+  /** Each reason to look at a change, in a word and in a sentence. */
+  function risks() {
+    return {
       security: [t("security"), t("Look at it well: it changes passwords, permissions or sign-in")],
       money: [t("money"), t("Look at it well: it changes prices or payments")],
       data: [t("data"), t("Look at it well: it changes the database or deletes data")],
+      settings: [t("settings"), t("Look at it well: it changes settings, dependencies or how it is built")],
       commands: [t("runs things"), t("Look at it well: it runs commands or code")],
       deleted: [t("deletes a file"), t("Look at it well: the whole file goes")],
       docs: [t("docs"), t("Only documentation: it needs little review")],
       tests: [t("tests"), t("Only tests: it needs little review")],
       comments: [t("comments"), t("Only comments: it needs little review")],
-    }[risk.reason];
-    return why && !sensitive ? el("span", { class: `badge risk ${risk.level}`, title: why[1] }, why[0]) : null;
+    };
+  }
+
+  /** What the agent leaves, at a glance: what it changed and why, what was checked (by the extension, whatever the model says) and what to look at. */
+  function reportOf(e) {
+    const signs = { pass: ["✓", t("passes")], fail: ["✕", t("fails")], none: ["–", t("not tried")] };
+    const { checks, look, notes } = e.report;
+    return [
+      e.text ? markdown(e.text, e) : null,
+      el("h4", {}, t("What was checked")),
+      el("ul", { class: "checks" }, checks.map((c) => el("li", { class: c.state }, el("span", { class: "mark", role: "img", "aria-label": signs[c.state][1] }, signs[c.state][0]), el("div", {}, inline(c.text, e))))),
+      look.length || notes.length ? el("h4", {}, t("What you should look at")) : null,
+      look.length || notes.length ? el("ul", { class: "look" }, look.map((f) => el("li", {}, el("span", { class: "file-name", title: f.path }, fileName(f.path)), el("span", { class: "muted" }, (risks()[f.reason] || ["", ""])[1]))), notes.map((note) => el("li", {}, note))) : null,
+    ];
   }
 
   function reviewEntry(s, e) {
@@ -708,7 +795,7 @@
       findings.length
         ? el("ul", { class: "findings" }, findings.map((f) => el("li", {},
           el("span", { class: `badge ${f.severity}` }, f.severity),
-          link(`${f.path}:${f.line}`, () => post("finding", { id: e.id, index: f.index })),
+          link(fileName(f.path, f.line), () => post("finding", { id: e.id, index: f.index }), { class: "file-name", title: `${f.path}:${f.line}` }),
           el("div", { class: "message" }, f.message),
           el("div", { class: "change-foot" }, asked.includes(f.index)
             ? el("span", { class: "muted" }, t("fix asked for"), " ", link(t("Ask again"), () => post("fixFindings", { id: e.id, index: f.index })))
@@ -751,7 +838,7 @@
   /** What a message shows besides itself, to know when to draw it again. */
   function around(s, e) {
     if (e.role === "user") return [openClips.has(e.id), Boolean(s.busy), Boolean(editing && editing.id === e.id)];
-    if (e.kind === "proposal") return e.live ? [s.rates, s.proposal, Boolean(s.busy), s.check] : [s.rates];
+    if (e.kind === "proposal") return e.live ? [s.rates, s.proposal, s.proposalMode, Boolean(s.busy), s.check, [...openChanges]] : [s.rates];
     if (e.kind === "job") return e.live ? [s.job] : [];
     return [Boolean(s.busy), s.rates];
   }
@@ -767,7 +854,7 @@
   function chatList(s) {
     const list = [];
     if (!s.history.length && !s.busy) {
-      list.push(keep("welcome", [s.context.active && s.context.active.path, s.connection.connected, s.connection.signIn, s.firstSteps, s.guide], () => welcome(s)));
+      list.push(keep("welcome", [s.context.active && s.context.active.path, s.connection.connected, s.connection.signIn, s.firstSteps, s.guide, s.moment, s.failure && s.failure.command], () => welcome(s)));
     }
     for (const e of s.history) list.push(drawn(s, e));
     list.push(...atTheEnd(s));
@@ -781,7 +868,7 @@
   function atTheEnd(s) {
     const list = [];
     const last = s.history[s.history.length - 1];
-    if (s.busy && !(last && last.streaming)) {
+    if (s.busy && (s.turn || !(last && last.streaming))) {
       list.push(keep("busy", s.busy, () => el("div", { class: "msg assistant busy", role: "status" }, duck(),
         el("div", { class: "body" }, byline("Patogramer"), el("div", { class: "bubble" },
           el("span", { class: "typing" }, el("i"), el("i"), el("i")), el("span", { class: "muted" }, s.busy),
@@ -838,8 +925,10 @@
 
   const templateButtons = (s) => el("div", { class: "starters templates" }, templates(s).map(([label, text]) => el("button", { type: "button", class: "starter mode-agent", title: text, onclick: () => useTemplate(text) }, el("strong", {}, label))));
 
+  const rows = el("ul", { class: "task-list" });
   function taskList(s) {
     const tasks = s.agentTasks;
+    place(rows, tasks.map((task) => keep(`task ${task.id}`, task, () => taskRow(task)))); // each on its own: the others keep the focus
     return [
       tasks.length ? null : keep("no tasks", [s.connection.connected, s.context.active && s.context.active.path], () => el("div", { class: "welcome" }, duck("big"),
         el("h2", {}, t("What shall I take care of?")),
@@ -848,9 +937,9 @@
         el("h3", {}, t("Or start from one of these")),
         templateButtons(s),
         s.connection.connected ? null : el("p", { class: "hint" }, t("Without a server, try demo mode.")))),
-      tasks.length ? keep("tasks", tasks, () => el("section", { class: "tasks" }, el("h2", {}, t("Tasks")),
+      tasks.length ? keep("tasks", tasks.some((task) => task.paused), () => el("section", { class: "tasks" }, el("h2", {}, t("Tasks")),
         tasks.some((task) => task.paused) ? el("div", { class: "row" }, button(t("Start those that wait"), () => post("startQueue"), { class: "small" })) : null,
-        el("ul", { class: "task-list" }, tasks.map(taskRow)))) : null,
+        rows)) : null,
       tasks.length ? keep("templates", [s.context.active && s.context.active.path], () => el("details", { class: "ideas", open: outputs.get("templates") || false, ontoggle: (event) => outputs.set("templates", event.target.open) },
         el("summary", {}, t("Ready-made tasks")), templateButtons(s))) : null,
       s.jobs ? keep("jobs", s.jobs, () => el("section", { class: "tasks" }, el("h2", {}, t("My tasks on the server")),
@@ -869,10 +958,35 @@
         el("span", { class: "task-under" },
           task.state === "working" ? el("span", { class: "typing", "aria-hidden": "true" }, el("i"), el("i"), el("i")) : null,
           el("span", { class: "state" }, taskState(task)),
-          el("span", { class: "muted doing" }, task.label && task.state === "working" ? task.label : [time(task.updated), tokensOf(task.tokens)].filter(Boolean).join(" · ")))),
+          el("span", { class: "muted doing", title: tokensOf(task.tokens) }, task.state === "working" ? task.doing || task.label : time(task.updated)))),
       task.state === "waiting" ? button("✕", () => post("unqueue", { id: task.id }), { class: "clip", title: t("Take it out of the queue"), "aria-label": t("Take it out of the queue") })
         : ["working", "asking"].includes(task.state) ? (task.label === t("On the server") ? null : button("■", () => post("cancelTask", { id: task.id }), { class: "clip", title: t("Stop"), "aria-label": t("Stop") }))
-          : button(bin(), () => post("deleteConversation", { id: task.id }), { class: "clip", title: t("Delete this task"), "aria-label": t("Delete this task") }));
+          : button(bin(), () => post("deleteConversation", { id: task.id }), { class: "clip", title: t("Delete this task"), "aria-label": t("Delete this task") }),
+      task.started ? el("div", { class: "progress-line" }, stepsBar(task.done || 0, task.steps || 0), since(task.started)) : null,
+      task.prompt ? taskQuestion(task, open) : null);
+  }
+
+  /** How far the plan is. Without a plan there is nothing to measure. */
+  function stepsBar(done, total) {
+    if (!total) return el("span", { class: "grow" });
+    const step = Math.min(done + 1, total);
+    const label = done >= total ? t("All the steps done") : t("Step {0} of {1}", step, total);
+    return el("span", { class: "steps-bar" }, el("span", { class: "track", role: "progressbar", "aria-label": label, "aria-valuemin": "0", "aria-valuemax": String(total), "aria-valuenow": String(done) },
+      el("span", { class: "fill", style: `width:${Math.round((100 * done) / total)}%` })), el("span", { "aria-hidden": "true" }, label));
+  }
+
+  /** What a task asks, to answer it from the list. A plan is read (and corrected) in the task. */
+  function taskQuestion(task, open) {
+    const p = task.prompt;
+    const answer = (value) => post("answer", { id: p.id, value, text: "" });
+    return el("div", { class: "prompt task-prompt", role: "group", "aria-label": p.title },
+      el("div", { class: "title" }, p.title),
+      p.reason ? el("p", { class: "muted" }, p.reason) : null,
+      p.kind === "plan" ? null : promptDetail(p),
+      p.warning ? el("p", { class: "warning" }, p.warning) : null,
+      el("div", { class: "row" },
+        p.kind === "plan" ? null : p.options.map((o, i) => button(o.label, () => answer(o.value), { class: i && p.kind === "permission" ? "secondary small" : "small" })),
+        p.kind === "permission" ? null : button(p.kind === "plan" ? t("See the plan") : t("Write an answer"), open, { class: p.kind === "plan" ? "small" : "secondary small" })));
   }
 
   /** A part of a task, with its title. */
@@ -888,17 +1002,22 @@
     const proposal = [...round].reverse().find((e) => e.kind === "proposal");
     const done = agent.plan.filter((step) => step.status === "done").length;
     const others = round.filter((e) => e !== agent && e !== proposal && e !== round[0]);
+    const report = !agent.streaming && agent.report;
+    const files = proposal ? keep("part files", [proposal, around(s, proposal), Boolean(report)], () => el("div", { "data-id": proposal.id }, part("files", t("Changed files ({0})", (proposal.live && s.proposal ? s.proposal.changes : proposal.files).length), "",
+      proposal.summary && !report ? markdown(proposal.summary, proposal) : null, ...proposedFiles(s, proposal), proposalFoot(s, proposal)))) : null;
     const busy = s.busy && !agent.streaming && !(others.length && others[others.length - 1].streaming);
     return [
       start ? keep("earlier", [all.slice(0, start), s.busy, s.job, [...openClips], editing, openEarlier], () => el("details", { class: "earlier", open: openEarlier, ontoggle: (event) => (openEarlier = event.target.open) },
         el("summary", {}, t("Before ({0} messages)", start)), all.slice(0, start).map((e) => entry(s, e)))) : null,
       drawn(s, round[0]),
-      agent.plan.length ? keep("part plan", agent.plan, () => part("plan", agent.plan.some((step) => step.status !== "pending") ? t("Plan ({0} of {1})", done, agent.plan.length) : t("Plan"), "", planList(agent))) : null,
+      report ? keep("part report", [agent.text, report, s.rates, agent.rating], () => part("report", t("Summary"), "", ...reportOf(agent), agentFoot(agent))) : null,
+      report ? files : null,
+      agent.streaming ? keep("progress", [agent.plan, agent.time], () => el("div", { class: "progress-line" }, stepsBar(done, agent.plan.length), since(agent.time))) : null,
       s.prompt ? prompted(s) : null,
+      agent.plan.length ? keep("part plan", agent.plan, () => part("plan", agent.plan.some((step) => step.status !== "pending") ? t("Plan ({0} of {1})", done, agent.plan.length) : t("Plan"), "", planList(agent))) : null,
       keep("part work", [{ ...agent, plan: 0, points: 0 }, s.rates], () => part("work", agent.streaming ? t("What it is doing") : t("What it did"), agent.streaming ? "working" : "",
-        agentLog(agent), saidWhile(agent), liveCommand(agent), agent.text ? markdown(agent.text, agent) : null, agentFoot(agent))),
-      proposal ? keep("part files", [proposal, around(s, proposal)], () => el("div", { "data-id": proposal.id }, part("files", t("Changed files ({0})", (proposal.live && s.proposal ? s.proposal.changes : proposal.files).length), "",
-        proposal.summary ? markdown(proposal.summary, proposal) : null, ...proposedFiles(s, proposal)))) : null,
+        agentLog(agent), saidWhile(agent), liveCommand(agent), agent.text && !report ? markdown(agent.text, agent) : null, report ? null : agentFoot(agent))),
+      report ? null : files,
       agent.points && agent.points.length ? keep("part points", [agent.points, Boolean(s.busy), goingBack], () => pointsOf(s, agent)) : null,
       ...others.map((e) => drawn(s, e)),
       busy ? keep("busy", s.busy, () => el("p", { class: "muted", role: "status" }, s.busy, " ", link(t("Cancel"), () => post("cancel")))) : null,
@@ -987,7 +1106,7 @@
   /** Changes the text being written, also on screen. */
   function setDraft(text) {
     draft = text;
-    vscode.setState({ draft });
+    vscode.setState({ draft, contextOpen });
     if (textarea.value !== text) textarea.value = text;
     grow(textarea);
   }
@@ -1020,10 +1139,12 @@
 
     const sends = !["review", "job"].includes(s.mode);
     place(box, [
-      sends ? keep("chips", [s.context.active, s.context.includeActive, s.context.files, s.related, s.failure, s.guide, s.explore, s.mode], () => contextChips(s)) : null,
+      sends ? keep("context line", [s.context.active, s.context.includeActive, s.context.files, s.failure, s.guide, s.explore, s.mode, s.tab, s.model, s.proposalMode, contextOpen], () => contextLine(s)) : null,
+      sends && contextOpen ? keep("chips", [s.context.active, s.context.includeActive, s.context.files, s.related, s.failure, s.guide, s.explore, s.mode], () => contextChips(s)) : null,
       suggesting ? keep("mentions", [mention.items, mention.index], mentionList) : null,
       textarea,
-      sends ? keep("meter", [s.context.size, s.related], () => sizeMeter(s) || el("span", { hidden: true })) : null,
+      sends && contextOpen && s.tab !== "agent" ? keep("choices", [s.proposalMode, s.model, Boolean(s.busy)], () => el("div", { class: "row choices" }, acceptChoice(s), modelChoice(s))) : null,
+      sends && (contextOpen || nearlyFull(s)) ? keep("meter", [s.context.size, s.related], () => sizeMeter(s) || el("span", { hidden: true })) : null,
       keep("bar", [s.modes, s.mode, s.tab, s.listing, s.proposalMode, s.model, Boolean(s.busy), s.listens, refining], () => bar(s, refining)),
     ]);
     place(footer, [
@@ -1036,6 +1157,37 @@
     ]);
     return footer;
   }
+
+  const nearlyFull = ({ context: { size } }) => Boolean(size && size.files && size.chars / size.limit > 0.6);
+
+  /** What goes with the message, and who answers and decides, in one line. Pressing it shows everything. */
+  function contextLine(s) {
+    const ctx = s.context;
+    const active = ctx.active && ctx.includeActive ? ctx.active : null;
+    const others = ctx.files.filter((f) => !f.other && !(active && f.path === active.path));
+    const count = others.length + (active ? 1 : 0);
+    const secret = others.some((f) => f.secret);
+    const files = !count ? t("No file") : count > 1 ? t("{0} files", count) : active ? plain(active.path) + (active.selection ? ` :${active.selection}` : "") : plain(others[0].path);
+    const project = (s.guide.exists && s.guide.include) || (s.explore.available && (s.explore.on || s.mode === "agent"));
+    const chat = s.tab !== "agent";
+    const toggle = () => {
+      contextOpen = !contextOpen;
+      vscode.setState({ draft, contextOpen });
+      render();
+      document.getElementById("context-line").focus();
+    };
+    return el("div", { class: "context-line" },
+      el("button", { type: "button", id: "context-line", class: "context-toggle", onclick: toggle, "aria-expanded": contextOpen ? "true" : "false", title: t("What goes with your message, who decides on the changes and which model answers") },
+        el("span", { class: "caret", "aria-hidden": "true" }, contextOpen ? "▾" : "▸"),
+        el("span", { class: "label" }, project ? t("{0} + project", files) : files,
+          s.failure && s.failure.include ? el("span", { class: "warning" }, ` · ${t("failed: {0}", s.failure.command)}`) : null,
+          chat && CHANGE_MODES.includes(s.mode) ? el("span", { class: s.proposalMode === "auto" ? "warning" : "" }, ` · ${decides(s.proposalMode)}`) : null,
+          chat && s.model.available && s.model.chosen === "fast" ? ` · ${t("fast model")}` : null)),
+      secret ? el("span", { class: "warning", role: "img", title: t("May hold secrets: you will be asked before it is sent"), "aria-label": t("May hold secrets: you will be asked before it is sent") }, "⚠") : null,
+      button("+", () => post("pickFiles"), { class: "chip add", title: t("Add files (several at once)"), "aria-label": t("Add files (several at once)") }));
+  }
+
+  const decides = (mode) => ({ review: t("I decide"), auto: t("Apply at once"), diff: t("Only the diff") })[mode] || "";
 
   /** What goes with the message: the open file, the ones added, the related ones and the last failed command. */
   function contextChips(s) {
@@ -1058,7 +1210,6 @@
         f.path.split("/").pop(),
         button("✕", () => post("removeFile", { path: f.path }), { class: "x", title: t("Remove {0}", f.path), "aria-label": t("Remove {0}", f.path) })));
     }
-    chips.append(button("+", () => post("pickFiles"), { class: "chip add", title: t("Add files (several at once)"), "aria-label": t("Add files (several at once)") }));
     if (ctx.active) {
       chips.append(el("button", {
         type: "button",
@@ -1118,7 +1269,7 @@
       s.context.active && s.context.active.conflicts ? button(t("Resolve the conflicts"), () => post("resolveConflicts"), { class: "quick-button urgent", disabled: Boolean(s.busy), title: t("Proposes how to join both sides of every conflict of this file, and says what each one wanted") }) : null,
       file ? s.modes.filter((m) => m.quick).map((m) => button(m.label, () => quick(m), { class: `quick-button mode-${m.id}`, disabled: Boolean(s.busy) })) : null,
       el("span", { class: "grow" }),
-      button(t("Give it to the agent →"), () => {
+      button(t("Agent →"), () => {
         post("toAgent", { text: draft });
         setDraft("");
       }, { class: "quick-button mode-agent", disabled: Boolean(s.busy), title: s.history.length ? t("The agent does what you have written, or what you have talked about here, and knows the whole chat") : t("The agent does the whole task on its own, in a copy of your project") }));
@@ -1174,7 +1325,7 @@
     const label = s.tab === "agent" ? t("Where it works") : t("Mode");
     const select = s.tab === "agent" && !s.listing ? null : el("select", { class: `mode-select mode-${s.mode}`, "aria-label": label, title: label, onchange: (e) => post("mode", { mode: e.target.value }), disabled: Boolean(s.busy) },
       choices.map((m) => el("option", { value: m.id, selected: m.id === s.mode }, names[m.id] || m.label)));
-    const actions = el("div", { class: "bar" }, select, CHANGE_MODES.includes(s.mode) ? acceptChoice(s) : null, s.tab === "agent" ? null : modelChoice(s), el("span", { class: "grow" }));
+    const actions = el("div", { class: "bar" }, select, s.mode === "review" ? modelChoice(s) : null, el("span", { class: "grow" }));
     if (s.mode === "job") actions.append(button(t("My tasks"), () => post("listJobs"), { class: "secondary small" }));
     if (s.busy) actions.append(button("■", () => post("cancel"), { class: "send", title: t("Cancel"), "aria-label": t("Cancel") }));
     if (s.listens) actions.append(button("➤", send, { class: "send", title: `${t("Tell it")} (Enter)`, "aria-label": t("Tell it") }));
@@ -1293,9 +1444,9 @@
       disabled: Boolean(s.busy),
       onchange: (e) => post("proposalMode", { value: e.target.value }),
     },
-    option("review", t("HITL · Human in the loop")),
-    option("auto", t("Auto")),
-    s.proposalMode === "diff" ? option("diff", t("Only the diff")) : null);
+    option("review", decides("review")),
+    option("auto", decides("auto")),
+    s.proposalMode === "diff" ? option("diff", decides("diff")) : null);
   }
 
   /** Which model answers, if the server has two. */
@@ -1337,16 +1488,16 @@
   const pageBox = el("main", { class: "page" });
   function page(s) {
     const p = s.page;
-    const title = p.id === "suggestions" ? t("Suggestions while typing") : p.id === "team" ? t("Rules and commands of the team") : p.id === "summary" ? t("Summary of the week") : p.everybody ? t("Token usage of the team") : t("My token usage");
+    const title = p.id === "suggestions" ? t("Suggestions while typing") : p.id === "team" ? t("Rules and commands of the team") : p.id === "summary" ? t("Summary of the week") : p.id === "status" ? t("How the server is doing") : p.id === "diagnosis" ? t("Check the connection") : p.everybody ? t("Token usage of the team") : t("My token usage");
     place(pageBox, [
       keep("page head", [p.id, title], () => el("div", { class: "row page-head" },
         button("←", () => {
           writing = null;
           post("page", { page: "" });
         }, { class: "icon", title: t("Back"), "aria-label": t("Back") }), el("h2", {}, title))),
-      s.connection.demo && p.id !== "suggestions" ? keep("page demo", p.id, () => el("p", { class: "hint" }, p.id !== "team" ? t("Demo mode: these people and numbers are invented.") : t("Demo mode: what you add here is forgotten when you close the editor."))) : null,
+      s.connection.demo && !["suggestions", "status", "diagnosis"].includes(p.id) ? keep("page demo", p.id, () => el("p", { class: "hint" }, p.id !== "team" ? t("Demo mode: these people and numbers are invented.") : t("Demo mode: what you add here is forgotten when you close the editor."))) : null,
       p.error ? keep("page error", p.error, () => el("p", { class: "error", role: "alert" }, p.error)) : null,
-      ...(p.id === "suggestions" ? suggestionsPage(s) : p.id === "team" ? teamPage(s, p) : p.id === "summary" ? summaryPage(s, p) : usagePage(s, p)),
+      ...(p.id === "suggestions" ? suggestionsPage(s) : p.id === "team" ? teamPage(s, p) : p.id === "summary" ? summaryPage(s, p) : p.id === "status" ? statusPage(s, p) : p.id === "diagnosis" ? diagnosisPage(p) : usagePage(s, p)),
       p.loading ? keep("page loading", 0, () => el("p", { class: "muted", role: "status" }, t("Loading…"))) : null,
     ]);
     return pageBox;
@@ -1452,14 +1603,14 @@
       report && report.allowance ? keep("usage allowance", report.allowance, () => allowanceBar(report.allowance)) : null,
       report && p.limits && report.users ? keep("usage limits", [report.limit, report.limits], () => limitForm("", t("Limit of each person in a month"), report.limit, t("Whoever reaches it cannot use Patogramer until the first of the next month. You can give each person another one, below."))) : null,
       report ? keep("usage report", [report, s.modes, p.limits], () => el("div", {},
-        el("p", { class: "total" }, el("strong", {}, tokensOf(report.tokens) || t("{0} tokens", 0)), " · ", t("{0} message(s)", numbers(report.messages))),
+        el("p", { class: "total" }, el("strong", {}, tokensOf(report.tokens) || t("{0} tokens", 0)), " · ", messages(report.messages)),
         report.kinds.length ? kindBars(s, report) : el("p", { class: "muted" }, t("Nothing was used in these days.")),
         report.ratings ? ratingBars(s, report.ratings) : null,
         report.users && report.users.length ? el("section", {},
           el("div", { class: "row" }, el("h4", {}, t("Each person ({0})", report.users.length)), el("span", { class: "grow" }), button(t("Save as CSV"), () => post("saveUsage"), { class: "secondary small" })),
           el("ul", { class: "findings" }, report.users.map((u) => el("li", {}, el("details", {},
             el("summary", {}, el("span", { class: "person" }, el("strong", { title: u.user }, u.user), el("span", { class: "counts" }, tokensOf(u.tokens) || t("{0} tokens", 0))),
-              el("div", { class: "muted small-text" }, [u.kinds.length ? t("Mostly {0} ({1})", modeName(s, u.kinds[0].kind), share(u.kinds[0].tokens, u.tokens)) : "", t("{0} message(s)", numbers(u.messages)), t("last on {0}", u.last)].filter(Boolean).join(" · "))),
+              el("div", { class: "muted small-text" }, [u.kinds.length ? t("Mostly {0} ({1})", modeName(s, u.kinds[0].kind), share(u.kinds[0].tokens, u.tokens)) : "", messages(u.messages), t("last on {0}", u.last)].filter(Boolean).join(" · "))),
             kindBars(s, u), p.limits ? personLimit(report, u.user) : null)))),
           p.limits ? otherLimits(report) : null) : null)) : null,
     ];
@@ -1484,6 +1635,55 @@
         el("section", {}, el("h4", {}, t("What it was used for")), week.kinds.length ? kindBars(s, week) : el("p", { class: "muted" }, t("Nothing was used in these days."))),
         button(t("See each person"), () => post("page", { page: "usage" }), { class: "secondary small" }))) : null,
     ];
+  }
+
+  /** How the server is doing since it started, for the managers: what fails, what is slow and who waits. */
+  function statusPage(s, p) {
+    const r = p.report;
+    if (!r) return [];
+    const figure = (value, label, hint) => el("li", { title: hint }, el("strong", {}, value), el("span", {}, label));
+    const all = r.kinds.reduce((sum, k) => ({ ok: sum.ok + k.ok, failed: sum.failed + k.failed }), { ok: 0, failed: 0 });
+    const seconds = (n) => (n >= 100 ? t("{0} min", numbers(n / 60, { maximumFractionDigits: 1 })) : t("{0} s", numbers(n, { maximumFractionDigits: n < 10 ? 1 : 0 })));
+    const most = Math.max(1, ...r.hours.map((h) => h.ok + h.failed));
+    const slowest = Math.max(0.001, ...r.kinds.map((k) => k.seconds));
+    const hour = (iso) => new Date(iso).toLocaleTimeString(s.language || "en", { hour: "2-digit", minute: "2-digit" });
+    const failed = (k) => (k.failed ? el("span", { class: "error" }, ` · ${t("{0} failed", numbers(k.failed))}`) : null);
+    const requests = (k) => t("{0} request(s)", numbers(k.ok + k.failed));
+    const what = (h) => `${hour(h.hour)}: ${requests(h)}${h.failed ? `, ${t("{0} failed", numbers(h.failed))}` : ""}`;
+    return [keep("status", [r, s.modes], () => el("div", {},
+      el("div", { class: "row" }, el("span", { class: "muted grow" }, t("Since {0}, when the server started.", new Date(r.since).toLocaleString(s.language || "en", { dateStyle: "medium", timeStyle: "short" }))),
+        button(t("Read again"), () => post("page", { page: "status" }), { class: "secondary small" })),
+      s.connection.demo ? el("p", { class: "hint" }, t("Demo mode: these numbers are invented.")) : null,
+      el("ul", { class: "figures" },
+        figure(numbers(r.running), t("answering now")), figure(numbers(r.waiting), t("waiting their turn"), t("If there are often some, the server takes fewer requests at once than people need")),
+        figure(numbers(r.jobs), t("full tasks waiting")), figure(share(all.failed, all.ok + all.failed), t("of the requests fail"))),
+      el("section", {}, el("h4", {}, t("Requests of the last 24 hours")),
+        el("div", { class: "hours", role: "list" }, r.hours.map((h) => el("span", { class: "hour", role: "listitem", title: what(h), "aria-label": what(h) },
+          el("i", { class: "bad", style: `height:${(100 * h.failed) / most}%` }), el("i", { class: "good", style: `height:${(100 * h.ok) / most}%` })))),
+        el("div", { class: "row axis", "aria-hidden": "true" }, el("span", {}, r.hours.length ? hour(r.hours[0].hour) : ""), el("span", { class: "grow" }), el("span", {}, t("now"))),
+        el("div", { class: "row legend" }, el("span", { class: "good" }, t("well")), el("span", { class: "bad" }, t("failed")), el("span", { class: "grow" }), el("span", { class: "muted" }, t("at most {0} in an hour", numbers(most))))),
+      el("section", {}, el("h4", {}, t("How long each thing takes")), r.kinds.length ? el("ul", { class: "kinds" }, r.kinds.map((k) => el("li", { class: `mode-${k.kind}` },
+        el("span", { class: "label" }, modeName(s, k.kind)),
+        el("span", { class: "track", "aria-hidden": "true" }, el("span", { class: "fill", style: `width:${Math.round((100 * k.seconds) / slowest)}%` })),
+        el("span", { class: "counts", title: t("On average; {0} of them, waiting", seconds(k.waited)) }, `${seconds(k.seconds)} · ${numbers(k.ok + k.failed)}`, failed(k))))) : el("p", { class: "muted" }, t("Nobody has asked for anything yet."))),
+      el("section", {}, el("h4", {}, t("The models")), r.models.length ? el("ul", { class: "findings" }, r.models.map((m) => el("li", {},
+        el("strong", { class: "pre" }, m.model), el("div", { class: "muted small-text" }, `${requests(m)} · ${seconds(m.seconds)}`, failed(m)),
+        m.reserve ? el("div", { class: "warning small-text" }, t("The reserve model answered {0} time(s) in its place.", numbers(m.reserve))) : null))) : el("p", { class: "muted" }, t("They have not been used yet."))),
+      el("p", { class: "hint" }, t("Counted by kind of work, without names, questions or code."))))];
+  }
+
+  /** The connection step by step: what works, what does not and how to fix it. */
+  function diagnosisPage(p) {
+    const signs = { ok: ["✓", t("well")], fail: ["✕", t("failed")], warn: ["!", t("careful")], skip: ["–", t("not tried")], running: ["…", t("checking")] };
+    const running = p.steps.some((step) => step.state === "running");
+    return [keep("diagnosis", p.steps, () => el("div", {},
+      el("ol", { class: "checks diagnosis", "aria-live": "polite" }, p.steps.map((step) => el("li", { class: step.state },
+        el("span", { class: "mark", role: "img", "aria-label": signs[step.state][1] }, signs[step.state][0]),
+        el("div", {}, el("strong", {}, step.title), step.detail ? el("div", { class: "muted pre" }, step.detail) : null, step.fix ? el("p", {}, step.fix) : null)))),
+      el("div", { class: "row" }, button(t("Check again"), () => post("diagnose"), { class: "small", disabled: running }),
+        button(t("Server…"), () => post("settings"), { class: "secondary small" }),
+        button(t("Copy"), () => navigator.clipboard.writeText(p.steps.map((step) => [`${signs[step.state][0]} ${step.title}`, step.detail, step.fix].filter(Boolean).join("\n   ")).join("\n")), { class: "secondary small", disabled: running, title: t("To send it to whoever takes care of the server") })),
+      el("p", { class: "hint" }, t("The last step asks the model for one word, so it uses a few tokens."))))];
   }
 
   /** "+20 %" from one week to the next. */
@@ -1530,13 +1730,14 @@
     hint ? el("p", { class: "hint" }, hint) : null);
   }
 
+  const messages = (count) => t("{0} message(s)", numbers(count));
   const share = (part, whole) => numbers(whole ? part / whole : 0, { style: "percent" });
 
   /** What the tokens were used for: a bar per kind of work. */
   const kindBars = (s, usage) => el("ul", { class: "kinds" }, usage.kinds.map((k) => el("li", { class: `mode-${k.kind}` },
     el("span", { class: "label" }, modeName(s, k.kind)),
     el("span", { class: "track", "aria-hidden": "true" }, el("span", { class: "fill", style: `width:${usage.tokens ? Math.round((100 * k.tokens) / usage.tokens) : 0}%` })),
-    el("span", { class: "counts", title: t("{0} message(s)", numbers(k.messages)) }, `${share(k.tokens, usage.tokens)} · ${tokensOf(k.tokens) || t("{0} tokens", 0)}`))));
+    el("span", { class: "counts", title: messages(k.messages) }, `${share(k.tokens, usage.tokens)} · ${tokensOf(k.tokens) || t("{0} tokens", 0)}`))));
 
   /** How the answers were rated, the kinds of work with the most bad ones first. */
   const ratingBars = (s, ratings) => el("section", {}, el("h4", {}, t("What people think of the answers")),
@@ -1557,6 +1758,9 @@
     setDraft("");
   }
 
+  /** The empty chat already offers to fix what failed. */
+  const welcomes = (s) => s.tab === "chat" && !s.history.length && !s.firstSteps;
+
   function render() {
     if (!state) {
       app.replaceChildren(el("p", { class: "status" }, t("Loading…")));
@@ -1566,15 +1770,15 @@
     const atBottom = first || chatBox.scrollHeight - chatBox.scrollTop - chatBox.clientHeight < 40;
     shown = new Set();
     place(app, [
-      keep("connection", state.connection, () => connection(state)),
+      keep("connection", state.connection, () => connection(state) || el("span", { hidden: true })),
       state.update ? keep("update", state.update, () => updateNotice(state.update)) : null,
-      keep("tabs", [state.tab, Boolean(state.page), state.agentTasks.map((task) => task.state), state.pages, state.completions, menuOpen], () => tabs(state)),
-      menuOpen ? keep("menu", [state.pages, state.connection.manager, state.completions], () => menu(state)) : null,
+      keep("tabs", [state.tab, Boolean(state.page), state.agentTasks.map((task) => task.state), state.connection, menuOpen], () => tabs(state)),
+      menuOpen ? keep("menu", [state.pages, state.connection, state.completions, Boolean(state.history.length)], () => menu(state)) : null,
       state.page || state.listing ? null : keep("thread", [state.thread, state.tab, Boolean(state.history.length), Boolean(state.busy)], () => threadBar(state)),
       state.elsewhere.length ? keep("elsewhere", state.elsewhere, () => elsewhere(state)) : null,
       ...(state.page ? [page(state)] : [
         chat(state),
-        state.failure && state.failure.help && !state.busy ? keep("failure help", state.failure.command, () => failureHelp(state)) : null,
+        state.failure && state.failure.help && !state.busy && !welcomes(state) ? keep("failure help", state.failure.command, () => failureHelp(state)) : null,
         state.lesson && !state.failure?.help && !state.busy ? keep("lesson", state.lesson, () => lessonOffer(state.lesson)) : null,
         composer(state)]),
     ]);
@@ -1640,6 +1844,7 @@
     }
   });
 
+  setInterval(tick, 1000);
   render();
   post("ready");
 })();

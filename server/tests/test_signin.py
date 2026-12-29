@@ -36,6 +36,7 @@ class FakeIdentityService:
         return web.json_response({
             "issuer": self.issuer, "authorization_endpoint": f"{self.issuer}/authorize",
             "token_endpoint": f"{self.issuer}/token", "jwks_uri": f"{self.issuer}/keys",
+            "device_authorization_endpoint": f"{self.issuer}/device",
         })
 
     async def jwks(self, request: web.Request) -> web.Response:
@@ -81,6 +82,7 @@ def test_the_ide_learns_how_to_sign_in_and_who_it_is(tmp_path):
     assert info["sign_in"] == {
         "issuer": issuer, "authorize_url": f"{issuer}/authorize", "token_url": f"{issuer}/token", "client_id": CLIENT_ID,
         "scopes": "openid email profile offline_access", "redirect_uri": "http://127.0.0.1:51789/callback",
+        "device_url": f"{issuer}/device",
     }
     assert (status, me["user"], me["auth"]) == (200, "ana@company.com", "company")
     assert key_reads == 1

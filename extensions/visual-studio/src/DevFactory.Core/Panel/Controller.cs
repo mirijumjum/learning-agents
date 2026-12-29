@@ -57,6 +57,7 @@ public sealed class Controller : IDisposable
         NextEdits = new NextEdits(this);
         Corrections = new CorrectionWatch(this);
         Context = new ContextFiles(this);
+        HalfWay = new HalfWay(this);
         Links = new ChatLinks(this);
         Connection = new Connection(this);
         Proposals = new LiveProposals(this, RoundsFolder);
@@ -101,6 +102,8 @@ public sealed class Controller : IDisposable
 
     public CorrectionWatch Corrections { get; }
 
+    public HalfWay HalfWay { get; }
+
     public ContextFiles Context { get; }
 
     public ChatLinks Links { get; }
@@ -142,6 +145,7 @@ public sealed class Controller : IDisposable
         Jobs.Stop();
         Typing.Dispose();
         Corrections.Dispose();
+        HalfWay.Dispose();
         Proposals.Dispose();
     }
 
@@ -150,6 +154,7 @@ public sealed class Controller : IDisposable
     public void Notify()
     {
         Typing.Look();
+        HalfWay.Look();
         Changed?.Invoke();
     }
 
@@ -200,8 +205,8 @@ public sealed class Controller : IDisposable
         Settings.ProposalMode = ClientSettings.CleanMode(value);
         Tasks.Say(Settings.ProposalMode switch
         {
-            "auto" => T("Auto: changes are written at once (Ctrl+Z undoes them). Sensitive files wait for you."),
-            "review" => T("Human in the loop: you decide every change in the file."),
+            "auto" => T("The changes are written at once (Ctrl+Z undoes them). Sensitive files wait for you."),
+            "review" => T("You decide on every change, in the file."),
             _ => T("Changes will only be shown as a diff."),
         });
         Settings.Save();
@@ -1064,6 +1069,7 @@ public sealed class Controller : IDisposable
         agentLevel = Effort.LevelOf(Settings, plans: Settings.AgentPermissions == "ask" && Connection.Info?.Can("agent_plan") == true, Connection.ChoosesModel),
         agentEstimate = agent.EstimateView(),
         lesson = Corrections.Lesson,
+        moment = HalfWay.Moment,
         typing = Typing.View(),
         listens = agent.Listens(History.Current.Id),
         agentMaxTokens = Settings.AgentMaxTokens,
@@ -1072,9 +1078,10 @@ public sealed class Controller : IDisposable
         rates = Connection.Info?.Can("feedback") == true,
         update = NewVersion(),
         firstSteps = Settings.FirstSteps ? firstSteps.View(Connection.IsReady) : null,
-        prompt = PromptView(),
+        prompt = PromptView(Tasks.Asking),
         connection = Connection.View(),
         busy = Tasks.Busy,
+        turn = Tasks.Turn,
         status = Tasks.Status,
         error = Tasks.Error.Length > 0 ? Tasks.Error : historyError,
         elsewhere = Tasks.Elsewhere(),
@@ -1111,37 +1118,43 @@ public sealed class Controller : IDisposable
             tokens = t.Thread.Tokens,
             state = t.Now.State,
             label = t.Now.Label,
+            started = Tasks.Doing(t.Thread.Id)?.Started,
+            prompt = PromptView(Tasks.Doing(t.Thread.Id)?.Asking),
+            steps = t.Now.Work?.Plan?.Count,
+            done = t.Now.Work?.Plan?.Count(s => s.Status == "done"),
+            doing = t.Now.Work is { } work ? work.Live?.Command ?? work.Looked?.LastOrDefault() : null,
             place = queue.IndexOf(t.Thread.Id) + 1,
             paused = t.Thread.Waiting is not null && Queue.IsPaused(t.Thread.Id),
         });
     }
 
-    private (string State, string? Label) StateOf(ChatThread thread)
+    /// <summary>With the message of the agent, while it works.</summary>
+    private (string State, string? Label, Entry? Work) StateOf(ChatThread thread)
     {
-        if (Tasks.Doing(thread.Id) is var (label, asking))
+        var worked = thread.Entries.LastOrDefault(e => e.Kind == "agent");
+        if (Tasks.Doing(thread.Id) is var (label, _, asking))
         {
-            return (asking ? "asking" : "working", label);
+            return (asking is null ? "working" : "asking", label, worked is { Streaming: true } ? worked : null);
         }
         if (thread.Waiting is not null)
         {
-            return ("waiting", null);
+            return ("waiting", null, null);
         }
         if (Proposals.Of(thread.Id) is { Undecided.Count: > 0 })
         {
-            return ("decide", null);
+            return ("decide", null, null);
         }
         var last = thread.Entries.LastOrDefault(e => !e.IsUser);
         if (last?.Kind == "job")
         {
-            return (last.Status switch { "error" => "failed", "done" or "cancelled" => "finished", _ => "working" }, T("On the server"));
+            return (last.Status switch { "error" => "failed", "done" or "cancelled" => "finished", _ => "working" }, T("On the server"), null);
         }
-        var worked = thread.Entries.LastOrDefault(e => e.Kind == "agent");
-        return (worked is not null && agent.CanResume(worked.Id) ? "stopped" : last?.Kind == "error" || (last?.Kind == "note" && worked is null) ? "failed" : "finished", null);
+        return (worked is not null && agent.CanResume(worked.Id) ? "stopped" : last?.Kind == "error" || (last?.Kind == "note" && worked is null) ? "failed" : "finished", null, null);
     }
 
-    private JObject? PromptView()
+    private static JObject? PromptView((string Id, Prompt Prompt)? asking)
     {
-        if (Tasks.Asking is not var (id, prompt))
+        if (asking is not var (id, prompt))
         {
             return null;
         }

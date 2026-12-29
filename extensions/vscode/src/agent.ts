@@ -4,7 +4,8 @@ import * as path from "node:path";
 import * as vscode from "vscode";
 import type { ReadContext } from "./contextFiles";
 import { detectCheckCommand } from "./core/check";
-import { AgentTools, PlanReply, Proof, PlanStep, applyTextEdits } from "./core/agentTools";
+import { type Container, checkContainer, containerText } from "./core/container";
+import { AgentTools, PlanReply, PlanStep, applyTextEdits } from "./core/agentTools";
 import { Finished, Memory, runAgent } from "./core/agentLoop";
 import { addPoint, runAt } from "./core/checkpoints";
 import { selfReviewText } from "./core/context";
@@ -21,6 +22,7 @@ import { Autonomy, PermissionRequest, Permissions } from "./core/permissions";
 import type { FileStore, SavedRun } from "./core/savedRuns";
 import { CancelledError, DevFactoryApi } from "./core/serverClient";
 import { narrowCheck, relatedTests } from "./core/relatedTests";
+import { AgentReport, Work, checksOf, notesOf, reportOf } from "./core/report";
 import { repositoryFiles } from "./core/repository";
 import { partsOf, shareWork } from "./core/sharedWork";
 import { Tool, ToolError, Toolbox, numberArg, required, textArg } from "./core/toolbox";
@@ -61,6 +63,7 @@ export interface AgentResult {
   tokens: number;
   /** It stopped half way: there may be changes all the same. */
   failure: unknown;
+  report?: AgentReport;
 }
 
 /** What the agent starts from: a new message, or a run that stopped. */
@@ -99,7 +102,10 @@ interface Job {
   guide: string | undefined;
   /** The command that checks the project. */
   check: string | undefined;
-  autonomy: Autonomy;
+  /** Where the commands run. Undefined: in this computer. */
+  container: Container | undefined;
+  /** What the model has to know about where it works. */
+  environment: string;
   permissions: Permissions;
   task: Task;
   /** The model for a part of the work. Undefined: the one the developer chose. */
@@ -212,7 +218,8 @@ export class Agent {
     const { root } = start;
     const { signal } = task;
     const started = settings();
-    const { agentPermissions: autonomy, checkCommand, agentMaxRounds, agentMaxTokens, agentPlan, agentReview, agentTestFirst, agentRelatedTests, agentHelpers, agentMixModels, agentModel } = started;
+    const { agentPermissions: autonomy, checkCommand, agentMaxRounds, agentMaxTokens, agentPlan, agentReview, agentTestFirst, agentRelatedTests, agentHelpers, agentMixModels, agentModel, agentContainer: container } = started;
+    const windows = process.platform === "win32";
     const began = Date.now();
     const said = (start.unread ?? []).map((what) => ({ text: what, read: false }));
     const entry = task.reply({ role: "assistant", kind: "agent", text: "", streaming: true, looked: [t("Copying the project…")], plan: start.plan, said });
@@ -249,23 +256,27 @@ export class Agent {
     let servers: McpServer[] = [];
     let text = "";
     let tokens = 0;
-    let reviewed = "";
+    let reviewed: Work["review"];
     const spent = (more: number) => {
       tokens += more;
       task.spent(more);
       show({ tokens });
     };
     try {
-      copy = await WorkCopy.create(root, unsavedFiles(root), start.proposed, signal);
+      if (container) {
+        await checkContainer(container, signal);
+      }
+      copy = await WorkCopy.create(root, unsavedFiles(root), start.proposed, signal, undefined, !(container && windows)); // those of Windows are of no use in Linux
       this.copied(task.thread);
-      const check = checkCommand || detectCheckCommand(copy.folder);
+      const check = checkCommand || detectCheckCommand(copy.folder, windows && !container);
+      const environment = environmentText(check, autonomy, container && containerText(container, copy.folder, windows, copy.linked.length > 0));
       servers = await this.connect(info.mcp_allowed ?? ["*"], did, signal);
       const external = externalTools(servers);
       const box = this.toolbox(root, copy);
       const project = await projectName(root);
       const chooses = info.features?.includes("model_choice");
       const job: Job = {
-        client, info, root, project, guide: start.guide, check, autonomy, permissions: this.permissions(autonomy, task), task, did, spent,
+        client, info, root, project, guide: start.guide, check, container, environment, permissions: this.permissions(autonomy, task), task, did, spent,
         model: (part) => (!chooses ? undefined : agentMixModels ? modelFor(part, agentModel) : agentModel), used: () => tokens,
       };
       const setPlan = (plan: PlanStep[]) => {
@@ -273,7 +284,7 @@ export class Agent {
         show({ plan });
       };
       const acting = tools = new AgentTools(copy, box, job.permissions, {
-        check, narrow: agentRelatedTests ? narrower(copy, check) : undefined, proves: agentTestFirst, changed: start.proposed.length > 0, onPlan: setPlan,
+        check, narrow: agentRelatedTests ? narrower(copy, check) : undefined, proves: agentTestFirst, changed: start.proposed.length > 0, container, onPlan: setPlan,
         onOutput: (command, output) => show({ live: output === undefined ? undefined : { command, output } }),
         ...(agentPlan && autonomy === "ask" && !start.approved && info.features?.includes("agent_plan") && {
           approvePlan: async (steps, notes) => {
@@ -295,7 +306,7 @@ export class Agent {
       }
       const request = {
         question: start.question, files: start.files, selection: start.selection, guide: start.guide, project,
-        environment: environmentText(check, autonomy), external: [...external.values()].map((e): ExternalTool => e.described),
+        environment, external: [...external.values()].map((e): ExternalTool => e.described),
       };
       const run = (call: ToolCall, limit: number) => {
         if (call.name !== "update_plan" && call.name !== "propose_plan") {
@@ -352,10 +363,10 @@ export class Agent {
           }
           const findings = await this.review(copy!, start.task, job);
           state.reviewed = true;
+          reviewed = findings?.length ?? "failed";
           if (!findings) {
             return undefined;
           }
-          reviewed = findings.length ? t("It reviewed its own changes, and went over {0} thing(s) that it found.", findings.length) : t("It reviewed its own changes and found nothing wrong.");
           return findings.length ? { call: { id: `review-${activity.length}`, name: "review_changes", arguments: {} }, text: selfReviewText(findings) } : undefined;
         },
         names: Object.keys(box.tools).filter((name) => !external.has(name)),
@@ -378,14 +389,16 @@ export class Agent {
         onTokens: spent,
       });
       const sound = (!check || (tools.checked?.result.exitCode === 0 && !(await tools.needsCheck()))) && tools.proof?.proven !== false;
-      const result = await this.collect(root, copy, { summary: [checkText(check, tools), proofText(tools.proof), reviewed].filter(Boolean).join(" "), sound: sound && !done.stopped, tokens, failure: undefined });
+      const result = await this.collect(root, copy, { summary: "", sound: sound && !done.stopped, tokens, failure: undefined }, {
+        check: { command: check, exitCode: tools.checked?.result.exitCode, refused: Boolean(tools.checkRefused) }, proof: tools.proof, review: reviewed,
+      });
       if (!done.stopped) {
         this.runs.remove(entry.id); // finished: nothing to go on with
         if (points().length) {
           this.finished.save(entry.id, state);
         }
       }
-      end({ text: endText(done), tokens, points: points() });
+      end({ text: endText(done), tokens, points: points(), report: result.report });
       if (!done.stopped && !start.steps.length && tokens) { // one that went on did only a part here
         void this.memory.update(DONE_KEY, addDone(this.done, { level: levelOf(started, []), tokens, seconds: (Date.now() - began) / 1000 }));
       }
@@ -440,7 +453,7 @@ export class Agent {
   }
 
   /** The changes, over the files as the developer has them now (they may have gone on working meanwhile). */
-  private async collect(root: string, copy: WorkCopy, base: Omit<AgentResult, "files" | "changes">): Promise<AgentResult> {
+  private async collect(root: string, copy: WorkCopy, base: Omit<AgentResult, "files" | "changes" | "report">, tried?: Pick<Work, "check" | "proof" | "review">): Promise<AgentResult> {
     const { changes, skipped } = await copy.changes();
     const files: SourceFile[] = [];
     const wanted: AgentResult["changes"] = [];
@@ -456,12 +469,11 @@ export class Agent {
         clashes.push(change.path);
       }
     }
-    const notes = [
-      base.summary,
-      clashes.length ? t("You changed these files meanwhile, in the same lines: check that nothing of yours is lost: {0}.", clashes.join(", ")) : "",
-      skipped.length ? t("Not included, because they are not text or may hold secrets: {0}.", skipped.slice(0, 10).join(", ")) : "",
-    ];
-    return { ...base, files, changes: wanted, summary: notes.filter(Boolean).join("\n\n"), sound: base.sound && !clashes.length };
+    const notes = [base.summary, tried ? checksOf(tried).map((c) => c.text).join(" ") : "", ...notesOf({ clashes, skipped })];
+    return {
+      ...base, files, changes: wanted, summary: notes.filter(Boolean).join("\n\n"), sound: base.sound && !clashes.length,
+      report: tried && reportOf({ ...tried, changes, clashes, skipped }),
+    };
   }
 
   private permissions(autonomy: Autonomy, task: Task): Permissions {
@@ -487,7 +499,7 @@ export class Agent {
   }
 
   private addEditorTools(box: Toolbox, tools: AgentTools, copy: WorkCopy, job: Job): void {
-    const { root, autonomy, task } = job;
+    const { root, permissions: { autonomy }, task } = job;
     const { signal } = task;
     const project = projectTools(root, 60_000, [], () => undefined);
     const asItWas = (name: string): Tool => async (args, limit) => {
@@ -547,12 +559,12 @@ export class Agent {
     if (tools.planning) {
       throw new ToolError("Not yet: the developer has to approve your plan first.");
     }
-    const { client, info, root, project, guide, check, autonomy, permissions, did, spent, used, task: { signal } } = job;
+    const { client, info, root, project, guide, check, container, environment, permissions, did, spent, used, task: { signal } } = job;
     try {
       return await shareWork(copy, parts, async (part, own) => {
         const mine = this.toolbox(root, own);
-        const acting = new AgentTools(own, mine, permissions, { check, narrow: settings().agentRelatedTests ? narrower(own, check) : undefined, changed: false, onPlan: () => undefined, onOutput: () => undefined });
-        const request = { question: part.task, files: [], guide, project, environment: environmentText(check, autonomy), external: [], activity: "helper", model: job.model(part.simple ? "simple" : "work") };
+        const acting = new AgentTools(own, mine, permissions, { check, narrow: settings().agentRelatedTests ? narrower(own, check) : undefined, changed: false, container, onPlan: () => undefined, onOutput: () => undefined });
+        const request = { question: part.task, files: [], guide, project, environment, external: [], activity: "helper", model: job.model(part.simple ? "simple" : "work") };
         try {
           const { text, stopped } = await runAgent({
             send: (use) => client.agentStream({ ...request, ...use }, () => undefined, signal),
@@ -624,37 +636,17 @@ function riskText({ kind }: PermissionRequest): string {
     : t("Look at it twice: it could affect things outside this project.");
 }
 
-function environmentText(check: string | undefined, autonomy: Autonomy): string {
+function environmentText(check: string | undefined, autonomy: Autonomy, inside: string | undefined): string {
   const windows = process.platform === "win32";
   return [
-    `System: ${windows ? "Windows, commands run in cmd.exe" : `${process.platform}, commands run in /bin/sh`}.`,
+    inside ?? `System: ${windows ? "Windows, commands run in cmd.exe" : `${process.platform}, commands run in /bin/sh`}.`,
     check ? `run_check runs: ${check}` : "No tests or build were found, so there is no run_check: check your work in another way if you can.",
-    "Installed dependencies are shared with the project. Files that Git ignores are not in the copy.",
+    `${inside ? "" : "Installed dependencies are shared with the project. "}Files that Git ignores are not in the copy.`,
     autonomy === "ask" ? "The developer is asked for permission for each change and command." : "Nobody is watching: decide by yourself, and say in the final answer what you assumed. Risky commands are refused.",
   ].join("\n");
 }
 
 /** What the developer should know about the check, whatever the model says. */
-function checkText(command: string | undefined, { checked, checkRefused }: AgentTools): string {
-  if (!command) {
-    return t("Not tried: no tests or build were found in the project (setting devfactory.checkCommand).");
-  }
-  if (!checked || checkRefused) {
-    return t("Not tried: `{0}` has not run.", command);
-  }
-  return checked.result.exitCode === 0 ? t("Tried with `{0}`: it passes.", command) : t("Careful: `{0}` still fails with these changes.", command);
-}
-
-/** Whether a test shows that the bug is fixed: it was tried here, whatever the model says. */
-function proofText(proof: Proof | undefined): string {
-  if (!proof) {
-    return "";
-  }
-  return proof.proven
-    ? t("Proven with a test: `{0}` fails without the fix and passes with it.", proof.command)
-    : t("Careful: the test `{0}` does not show that the bug is fixed.", proof.command);
-}
-
 function endText({ text, stopped }: Finished): string {
   const why = stopped === "rounds"
     ? t("Stopped: it reached the most steps a task may take (setting devfactory.agentMaxRounds).")

@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http;
 using System.Net.NetworkInformation;
+using System.Net.Sockets;
 using System.Text;
 
 namespace DevFactory.Core;
@@ -14,7 +15,8 @@ public sealed record AppCall(string Url, string Method, IReadOnlyDictionary<stri
 /// </summary>
 /// <param name="startTime">How long to wait for one to listen on its port.</param>
 /// <param name="settleTime">Without a port to wait for: time for it to fail, if it is going to.</param>
-public sealed class Apps(TimeSpan? startTime = null, TimeSpan? settleTime = null) : IDisposable
+/// <param name="launch">Where they run, if not in this computer: behind something that listens before they do (Docker).</param>
+public sealed class Apps(TimeSpan? startTime = null, TimeSpan? settleTime = null, StartProgram? launch = null) : IDisposable
 {
     private const int MaxApps = 3;
     private const int MaxBody = 2_000_000;
@@ -52,13 +54,13 @@ public sealed class Apps(TimeSpan? startTime = null, TimeSpan? settleTime = null
         {
             throw new ToolException($"port {port} is already in use by another program, that is not yours: choose another port.");
         }
-        var app = new App($"app{all.Count + 1}", port, Check.StartProgram(command, folder, environment, Permissions.IsCredential));
+        var app = new App($"app{all.Count + 1}", port, (launch ?? Check.StartProgram)(command, folder, environment, Permissions.IsCredential, port));
         all.Add(app);
         var limit = port is null ? settleTime : startTime;
         var until = DateTime.UtcNow + limit;
         while (app.IsRunning && DateTime.UtcNow < until)
         {
-            app.Host = port is { } own ? Listening(own) : null;
+            app.Host = port is { } own && Listening(own) is { } host && (launch is null || await StaysAsync(host, own)) ? host : null;
             if (app.Host is not null)
             {
                 return $"{app.Id} listens on port {port}. Call it with call_app at http://localhost:{port}/.\n{app.News()}";
@@ -187,6 +189,23 @@ public sealed class Apps(TimeSpan? startTime = null, TimeSpan? settleTime = null
         return open.Any(a => a.Equals(IPAddress.Loopback) || a.Equals(IPAddress.Any)) ? "127.0.0.1"
             : open.Any(a => a.Equals(IPAddress.IPv6Loopback) || a.Equals(IPAddress.IPv6Any)) ? "[::1]"
             : null;
+    }
+
+    /// <summary>Whether what listens there does not hang up at once.</summary>
+    private static async Task<bool> StaysAsync(string host, int port)
+    {
+        var address = IPAddress.Parse(host.Trim('[', ']'));
+        using var client = new TcpClient(address.AddressFamily);
+        try
+        {
+            await client.ConnectAsync(address, port);
+            var read = client.GetStream().ReadAsync(new byte[1], 0, 1);
+            return await Task.WhenAny(read, Task.Delay(300)) != read;
+        }
+        catch (Exception ex) when (ex is SocketException or IOException)
+        {
+            return false;
+        }
     }
 
     private App Find(string? id) => id is null

@@ -3,7 +3,7 @@
 import * as http from "node:http";
 import * as https from "node:https";
 import * as net from "node:net";
-import { MAX_CHECK_OUTPUT, Program, startProgram, stripAnsi, tail } from "./check";
+import { MAX_CHECK_OUTPUT, Program, StartProgram, startProgram, stripAnsi, tail } from "./check";
 import { ToolError } from "./toolbox";
 
 const MAX_APPS = 3;
@@ -11,6 +11,7 @@ const START_MS = 120_000;
 /** Without a port to wait for: time for it to fail, if it is going to. */
 const SETTLE_MS = 3000;
 const POLL_MS = 250;
+const HOLD_MS = 300;
 const CALL_MS = 60_000;
 const MAX_BODY = 2_000_000;
 const HOSTS = ["127.0.0.1", "::1"];
@@ -38,7 +39,8 @@ export interface AppCall {
 export class Apps {
   private readonly all: App[] = [];
 
-  constructor(private readonly startMs = START_MS, private readonly settleMs = SETTLE_MS) {}
+  /** `behind`: they run behind something that listens before they do (Docker). */
+  constructor(private readonly startMs = START_MS, private readonly settleMs = SETTLE_MS, private readonly launch: StartProgram = startProgram, private readonly behind = false) {}
 
   async start(command: string, port: number | undefined, cwd: string, env: NodeJS.ProcessEnv, signal: AbortSignal): Promise<string> {
     if (this.all.filter((app) => app.exitCode === undefined).length >= MAX_APPS) {
@@ -50,7 +52,7 @@ export class Apps {
     if (port !== undefined && (await listening(port))) {
       throw new ToolError(`port ${port} is already in use by another program, that is not yours: choose another port.`);
     }
-    const app: App = { id: `app${this.all.length + 1}`, command, port, unread: "", program: startProgram(command, cwd, env) };
+    const app: App = { id: `app${this.all.length + 1}`, command, port, unread: "", program: this.launch(command, cwd, env, port) };
     this.all.push(app);
     app.program.onOutput((text) => (app.unread = (app.unread + text).slice(-MAX_CHECK_OUTPUT * 4)));
     void app.program.ended.then((code) => (app.exitCode = code), (error: Error) => {
@@ -60,7 +62,7 @@ export class Apps {
     const until = Date.now() + (port === undefined ? this.settleMs : this.startMs);
     while (app.exitCode === undefined && Date.now() < until) {
       signal.throwIfAborted();
-      app.host = port === undefined ? undefined : await listening(port);
+      app.host = port === undefined ? undefined : await listening(port, this.behind);
       if (app.host) {
         return `${app.id} listens on port ${port}. Call it with call_app at http://localhost:${port}/.\n${this.read(app)}`;
       }
@@ -137,8 +139,8 @@ export class Apps {
   }
 }
 
-/** The address of this computer where something listens on a port, if something does. */
-async function listening(port: number): Promise<string | undefined> {
+/** The address of this computer where something listens on a port, if something does. `stays`: and does not hang up at once. */
+async function listening(port: number, stays = false): Promise<string | undefined> {
   const open = await Promise.all(HOSTS.map((host) => new Promise<boolean>((resolve) => {
     const socket = net.connect({ host, port });
     const end = (result: boolean) => {
@@ -146,7 +148,7 @@ async function listening(port: number): Promise<string | undefined> {
       resolve(result);
     };
     socket.setTimeout(1000, () => end(false));
-    socket.once("connect", () => end(true)).once("error", () => end(false));
+    socket.once("connect", () => (stays ? setTimeout(() => end(true), HOLD_MS) : end(true))).once("close", () => end(false)).once("error", () => end(false));
   })));
   return HOSTS.find((_, i) => open[i]);
 }

@@ -10,6 +10,8 @@ export interface SignInInfo {
   client_id: string;
   scopes: string;
   redirect_uri: string;
+  /** To sign in with a code (RFC 8628), if the company offers it and the server says so. */
+  device_url?: string;
 }
 
 export interface ServerInfo {
@@ -250,6 +252,26 @@ export interface WeekSummary {
   ratings: NonNullable<UsageReport["ratings"]>;
   /** Who has used most of their limit of this month. */
   near: Array<{ user: string } & Allowance>;
+}
+
+interface Ended {
+  ok: number;
+  failed: number;
+}
+
+/** How the server is doing since it started, for the managers (servers with "status"). */
+export interface ServerStatus {
+  since: string;
+  /** Right now: being answered, waiting for a turn, and full tasks in the queue. */
+  running: number;
+  waiting: number;
+  jobs: number;
+  /** Seconds on average; `waited`, of them, waiting for a turn. */
+  kinds: Array<{ kind: string; seconds: number; waited: number } & Ended>;
+  /** `reserve`: how many times the reserve model answered instead of it. */
+  models: Array<{ model: string; seconds: number; reserve: number } & Ended>;
+  /** The last 24 hours, the oldest first. */
+  hours: Array<{ hour: string } & Ended>;
 }
 
 export interface UsageReport extends Usage {

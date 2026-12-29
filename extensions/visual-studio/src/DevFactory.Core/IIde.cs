@@ -116,6 +116,12 @@ public interface IIde
     /// <summary>A notice that does not interrupt, with an optional button; true if it was pressed.</summary>
     Task<bool> NoticeAsync(string message, string? action = null, bool warning = false);
 
+    /// <summary>Whether Visual Studio is the window in use.</summary>
+    bool InFront { get; }
+
+    /// <summary>A notice of the system, seen from any other window. Pressing it brings Visual Studio and does <paramref name="open"/>.</summary>
+    void SystemNotice(string message, Action open);
+
     /// <summary>A line in the status bar (screen readers read it).</summary>
     void Announce(string message);
 

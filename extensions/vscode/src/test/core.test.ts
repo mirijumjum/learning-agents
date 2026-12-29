@@ -5,7 +5,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
 import { SignInSession, SecretStore, sessionKey } from "../core/signInSession";
-import { CompanySignIn, SignInTokens, SignInError, authorizeUrl, pkceChallenge } from "../core/companySignIn";
+import { CompanySignIn, SignInTokens, SignInError, authorizeUrl, comesBack, pkceChallenge } from "../core/companySignIn";
 import type { SignInInfo, Proposal } from "../core/models";
 import { countChanges, diffLines, unifiedDiff } from "../core/lineDiff";
 import { ProposalConversation } from "../core/proposal";
@@ -136,6 +136,36 @@ describe("company sign-in", () => {
     await assert.rejects(opaque.refresh("r"), /openid/);
     // The port is free again: the listener was closed.
     await assert.rejects(refusing.signIn(() => { throw new Error("again"); }), /Could not open the browser/);
+  });
+
+  it("works with a code when the browser cannot come back", async () => {
+    const replies = [json({ error: "authorization_pending" }, 400), json({ error: "slow_down" }, 400), json({ id_token: idToken({ exp: 4_000_000_000 }), refresh_token: "r" })];
+    const sent: string[] = [];
+    const device = { ...signInInfo(), device_url: "https://login.company.com/device" };
+    const signIn = new CompanySignIn(device, (async (url: string, init: RequestInit) => {
+      sent.push(`${url} ${String(init.body)}`);
+      return url.endsWith("/device") ? json({ device_code: "secret", user_code: "AB-12", verification_uri: "https://login.company.com/code", interval: 1 }) : replies.shift()!;
+    }) as typeof fetch);
+    const shown: unknown[] = [];
+    const tokens = await signIn.signInWithCode((code) => shown.push(code), undefined, 1);
+    assert.deepEqual(shown, [{ code: "AB-12", url: "https://login.company.com/code" }]);
+    assert.equal(tokens.refreshToken, "r");
+    assert.equal(sent.length, 4);
+    assert.match(sent[1], /device_code=secret/);
+    const denied = new CompanySignIn(device, (async (url: string) => url.endsWith("/device") ? json({ device_code: "d", user_code: "u", verification_uri: "https://x/", interval: 1 }) : json({ error: "access_denied" }, 400)) as typeof fetch);
+    await assert.rejects(denied.signInWithCode(() => undefined, undefined, 1), SignInError);
+    const stop = new AbortController();
+    const waiting = new CompanySignIn(device, (async () => json({ device_code: "d", user_code: "u", verification_uri: "https://x/", interval: 60 })) as typeof fetch).signInWithCode(() => stop.abort(), stop.signal);
+    await assert.rejects(waiting, /cancelled/);
+    const off = new CompanySignIn(device, (async () => json({ error: "unauthorized_client" }, 400)) as typeof fetch);
+    await assert.rejects(off.signInWithCode(() => undefined), /does not let you/);
+  });
+
+  it("only comes back through the same port of this computer", () => {
+    const redirect = signInInfo().redirect_uri;
+    assert.ok(comesBack(redirect, "http://localhost:51789/callback"));
+    assert.ok(!comesBack(redirect, "http://127.0.0.1:51790/callback"));
+    assert.ok(!comesBack(redirect, "https://name-51789.app.github.dev/callback"));
   });
 
   it("refuses a missing client id and a redirect that is not loopback", async () => {

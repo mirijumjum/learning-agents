@@ -1,0 +1,10 @@
+[
+  { "text": "{0} file(s)", "args": [1], "result": "1 file" },
+  { "text": "{0} file(s)", "args": [2], "result": "2 files" },
+  { "text": "{0} file(s)", "args": [0], "result": "0 files" },
+  { "text": "{0} still has {1} change(s)", "args": ["a(s).cs", 1], "result": "a(s).cs still has 1 change" },
+  { "text": "{0} change(s) in {1} file(s)", "args": [3, 1], "result": "3 changes in 1 file" },
+  { "text": "Queda(n) {0} cambio(s)", "args": [1], "result": "Queda 1 cambio" },
+  { "text": "Queda(n) {0} cambio(s)", "args": [4], "result": "Quedan 4 cambios" },
+  { "text": "Any file(s)", "args": [], "result": "Any file(s)" }
+]

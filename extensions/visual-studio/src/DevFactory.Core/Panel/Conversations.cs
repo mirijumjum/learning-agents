@@ -27,6 +27,7 @@ public sealed class Conversations(Controller host)
     public async Task OpenedAsync()
     {
         host.Jobs.List = null;
+        host.HalfWay.Look(changed: true);
         host.Notify();
         await host.Proposals.ChatOpenedAsync();
     }

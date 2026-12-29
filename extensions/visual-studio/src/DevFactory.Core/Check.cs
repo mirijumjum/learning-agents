@@ -6,6 +6,12 @@ namespace DevFactory.Core;
 
 public sealed record CheckResult(string Command, int ExitCode, string Output);
 
+/// <summary>Starts a command in a folder, and leaves it running.</summary>
+/// <param name="extra">Variables it gets.</param>
+/// <param name="without">Which variables of Visual Studio it does not get.</param>
+/// <param name="port">Where it will listen, if it is an application to call.</param>
+public delegate RunningProgram StartProgram(string command, string folder, IReadOnlyDictionary<string, string>? extra, Func<string, bool>? without, int? port);
+
 /// <summary>Finds and runs the command that checks a project: its tests if it has them, else its build.</summary>
 public static class Check
 {
@@ -19,7 +25,7 @@ public static class Check
     private static readonly Regex Ansi = new("\u001b\\][^\u0007\u001b]*(\u0007|\u001b\\\\)|\u001b\\[[0-?]*[ -/]*[@-~]|\u001b[@-Z\\\\-_]");
 
     /// <param name="solution">The open solution: used when the root itself has nothing to check.</param>
-    public static string? Detect(string root, string? solution = null)
+    public static string? Detect(string root, string? solution = null, bool windows = true)
     {
         bool Has(string name) => File.Exists(Path.Combine(root, name)) || Directory.Exists(Path.Combine(root, name));
         string[] entries;
@@ -74,7 +80,7 @@ public static class Check
         }
         if (Has("build.gradle") || Has("build.gradle.kts"))
         {
-            return Has("gradlew.bat") ? "gradlew.bat test" : "gradle test";
+            return windows && Has("gradlew.bat") ? "gradlew.bat test" : !windows && Has("gradlew") ? "./gradlew test" : "gradle test";
         }
         return solution is not null && DotNetProject.IsMatch(solution) && Workspace.IsInside(root, solution)
             ? $"dotnet test \"{Workspace.ToRelative(root, solution)}\""
@@ -110,23 +116,25 @@ public static class Check
     }
 
     /// <summary>Starts a program through the shell, and leaves it running.</summary>
-    public static RunningProgram StartProgram(string command, string folder, IReadOnlyDictionary<string, string>? extra = null, Func<string, bool>? without = null) =>
+    public static RunningProgram StartProgram(string command, string folder, IReadOnlyDictionary<string, string>? extra = null, Func<string, bool>? without = null, int? port = null) =>
         Processes.Start("cmd.exe", InShell(command), folder, merge: true, keep: MaxOutput * 4, environment: Environment(extra), without: without);
 
     /// <summary>Runs the check in the project's folder, through the shell. Cancelling stops it.</summary>
     /// <param name="onOutput">Gets the last lines while it runs.</param>
+    /// <param name="start">Where it runs, if not in this computer.</param>
     public static async Task<CheckResult> RunAsync(
         string command, string folder, CancellationToken ct, TimeSpan? limit = null, IReadOnlyDictionary<string, string>? extra = null,
-        Func<string, bool>? without = null, Action<string>? onOutput = null)
+        Func<string, bool>? without = null, Action<string>? onOutput = null, StartProgram? start = null)
     {
         var time = limit ?? TimeSpan.FromMinutes(15);
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
         stop.CancelAfter(time);
+        ct.ThrowIfCancellationRequested();
         var environment = Environment(extra);
         environment["CI"] = "1";
         try
         {
-            var result = await Processes.RunAsync("cmd.exe", InShell(command), folder, stop.Token, merge: true, keep: MaxOutput * 4, environment: environment, without: without,
+            var result = await Processes.WaitAsync((start ?? StartProgram)(command, folder, environment, without, null), stop.Token, merge: true,
                 onOutput: onOutput is null ? null : output => onOutput(Workspace.Normalize(Tail(StripAnsi(output), MaxLive)).Trim()));
             return new CheckResult(command, result.ExitCode, Workspace.Normalize(Tail(StripAnsi(result.Output)).Trim()));
         }

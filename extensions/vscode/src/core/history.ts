@@ -1,5 +1,6 @@
 import type { PlanStep } from "./agentTools";
 import type { Finding, Selection } from "./models";
+import type { AgentReport } from "./report";
 
 /** One message of the chat. Kept in the workspace, so it is still there after a reload. */
 export type Entry =
@@ -24,6 +25,8 @@ export type Entry =
     points?: string[];
     /** What the developer said while it worked, and whether it has read it. */
     said?: Array<{ text: string; read: boolean }>;
+    /** What was checked and what to look at, when it finishes with changes. */
+    report?: AgentReport;
     rating?: boolean;
   }
   | { id: string; time: string; role: "assistant"; kind: "review"; source: string; summary: string; findings: Finding[]; root: string; tokens?: number; /** The findings whose fix was asked for. */ asked?: number[]; rating?: boolean }

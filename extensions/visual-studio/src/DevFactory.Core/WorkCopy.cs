@@ -60,8 +60,9 @@ public sealed class WorkCopy : IDisposable
     /// <param name="unsaved">Open files with changes.</param>
     /// <param name="proposed">Changes still to be decided, that the agent starts from.</param>
     /// <param name="parent">Where the copy goes: the folder for temporary files.</param>
+    /// <param name="withDependencies">Links the installed dependencies. Not when what runs there could not use them.</param>
     public static async Task<WorkCopy> CreateAsync(
-        string root, IReadOnlyList<SourceFile> unsaved, IReadOnlyList<WantedFile> proposed, CancellationToken ct, string? parent = null)
+        string root, IReadOnlyList<SourceFile> unsaved, IReadOnlyList<WantedFile> proposed, CancellationToken ct, string? parent = null, bool withDependencies = true)
     {
         parent = Junction.RealPath(parent ?? Path.GetTempPath()) ?? Path.GetTempPath();
         var files = (await Repository.FilesAsync(root, ct)).Where(f => !EnvironmentFile.IsMatch(f.Path)).ToList();
@@ -82,7 +83,10 @@ public sealed class WorkCopy : IDisposable
             {
                 copy.Write(file.Path, file.Content);
             }
-            await copy.LinkDependenciesAsync(ct);
+            if (withDependencies)
+            {
+                await copy.LinkDependenciesAsync(ct);
+            }
             await copy.GitAsync(ct, "init", "-q", "--template=");
             copy.Prepare();
             await copy.GitAsync(ct, "add", "-A");

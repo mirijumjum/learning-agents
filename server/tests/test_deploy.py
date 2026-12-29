@@ -149,6 +149,45 @@ def test_review_falls_back_to_a_plain_comment(services, repo):
     assert [len(r["comments"]) for r in reviews] == [1, 0]
 
 
+def file_diff(path: str, *hunks: str) -> str:
+    return f"diff --git a/{path} b/{path}\n--- a/{path}\n+++ b/{path}\n" + "".join(hunks)
+
+
+def test_a_long_diff_is_shared_out_without_losing_anything():
+    hunks = [f"@@ -{n},1 +{n},1 @@\n-{'a' * 60}\n+{'b' * 60}\n" for n in (1, 50, 90)]
+    small, big = file_diff("a.cs", hunks[0]), file_diff("b.cs", *hunks)
+    assert action.split_diff(small + big, 10_000) == [(["a.cs", "b.cs"], small + big)]
+    parts = action.split_diff(small + big, 380)
+    assert [paths for paths, _ in parts] == [["a.cs"], ["b.cs"], ["b.cs"]]
+    assert all(len(text) <= 380 for _, text in parts)
+    joined = "".join(text for _, text in parts)
+    assert all(hunk in joined for hunk in hunks)
+    assert action.new_lines(parts[2][1]) == {"b.cs": {90}}, "each part keeps the line numbers of the file"
+
+
+def test_a_change_that_never_fits_is_cut(capsys):
+    (paths, text), = action.split_diff(file_diff("a.cs", "@@ -1 +1,99 @@\n" + "+line\n" * 99), 200)
+    assert paths == ["a.cs"] and len(text) <= 200 and "::warning::" in capsys.readouterr().out
+
+
+def test_deleted_and_renamed_files_have_their_name():
+    assert action._path_of("diff --git a/x.cs b/x.cs\ndeleted file\n--- a/x.cs\n+++ /dev/null\n") == "x.cs"
+    assert action._path_of("diff --git a/x.cs b/y z.cs\nrename from x.cs\nrename to y z.cs\n") == "y z.cs"
+
+
+def test_a_large_pull_request_is_reviewed_in_parts(services, repo):
+    work, _ = repo
+    base = git(work, "rev-parse", "HEAD")
+    for name in ("a", "b", "c"):
+        (work / f"{name}.txt").write_text(f"{name}\n" * 100, encoding="utf-8")
+    git(work, "add", ".")
+    git(work, "commit", "-qm", "three files")
+    assert action.main(["review", "--base", base, "--head", "HEAD", "--pr", "7", "--max-chars", "600", "--max-parts", "2"]) == 0
+    body = services.calls[-1][2]
+    assert body["body"].count("Demo review") == 2 and [c["path"] for c in body["comments"]] == ["a.txt", "b.txt"]
+    assert "Not reviewed, or not whole: `c.txt`" in body["body"]
+
+
 def test_propose_pushes_a_branch_and_opens_a_draft_pull_request(services, repo):
     work, remote = repo
 

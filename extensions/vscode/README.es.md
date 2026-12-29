@@ -26,7 +26,9 @@ quedan en el servidor. En español y en inglés.
 - **Háblale mientras trabaja** y dale tareas largas: resume lo que lleva hecho y reparte los cambios grandes entre ayudantes.
 - **Git**: resuelve conflictos diciendo qué quería cada lado, y explica por qué unas líneas están así con sus commits.
 - **Tareas ya preparadas** para el agente, que también puede leer páginas web si se lo permites.
+- **Tus contraseñas se quedan aquí**: las que hay escritas en el código se ocultan al modelo. Y el agente puede ejecutar sus comandos dentro de un contenedor, si tienes Docker.
 - **Botones encima de cada función**, y **Explícalo** o **Corrígelo** cuando falla un comando en el terminal. Los dos se pueden quitar.
+- **Avisa si te necesita** cuando estás en otra ventana, y si algo falla con la conexión, dice qué es y cómo arreglarlo.
 - **Pruébala sin servidor** en modo demo: pulsa **Probar el modo demo** en el panel.
 
 **Manual de usuario:** `docs/manual.es.md`.
@@ -74,6 +76,8 @@ carpeta:
 | `src/connection.ts`, `contextFiles.ts`, `conversations.ts`, `rounds.ts`, `projectCheck.ts`, `projectGuide.ts`, `projectTools.ts`, `gitWriter.ts`, `jobs.ts` | Una responsabilidad cada uno |
 | `src/agent.ts`, `src/core/agentLoop.ts`, `agentTools.ts`, `workCopy.ts`, `permissions.ts`, `mcp.ts` | El modo Agente: el bucle, sus herramientas, la copia aparte, los permisos y los servidores MCP |
 | `src/core/apps.ts`, `sharedWork.ts`, `modelParts.ts`, `encoding.ts` | Lo que arranca el agente, sus ayudantes que escriben, qué modelo hace qué y la codificación antigua de Windows |
+| `src/core/secrets.ts`, `container.ts` | Las contraseñas que se ocultan al modelo, y los comandos del agente dentro de un contenedor |
+| `../shared-tests` | Casos que tienen que pasar las dos extensiones: qué es un secreto, qué rutas y comandos son peligrosos |
 | `src/core/effort.ts`, `conflicts.ts`, `lineHistory.ts` | Los niveles del agente, y lo que sabe Git de un conflicto y de unas líneas |
 | `media/` | La página del panel, sus estilos e iconos |
 | `l10n/`, `package.nls*.json` | Los textos en español. Un test comprueba que no falte ninguno |

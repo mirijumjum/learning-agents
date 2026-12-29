@@ -23,7 +23,9 @@ mismo panel, los mismos modos y los cambios dentro del archivo, en colores. En e
 - **Háblale mientras trabaja** y dale tareas largas: resume lo que lleva hecho y reparte los cambios grandes entre ayudantes.
 - **Git**: resuelve conflictos diciendo qué quería cada lado, y explica por qué unas líneas están así con sus commits.
 - **Tareas ya preparadas** para el agente, que también puede leer páginas web si se lo permites.
+- **Tus contraseñas se quedan aquí**: las que hay escritas en el código se ocultan al modelo. Y el agente puede ejecutar sus comandos dentro de un contenedor, si tienes Docker.
 - **Botones encima de cada función**, y **Explícalo** o **Corrígelo** cuando falla la compilación. Los dos se pueden quitar.
+- **Avisa si te necesita** cuando estás en otra ventana, y si algo falla con la conexión, dice qué es y cómo arreglarlo.
 - **Pruébala sin servidor** en modo demo: pulsa **Probar el modo demo** en el panel.
 
 **Manual de usuario:** `docs/manual.es.md`.
@@ -51,6 +53,7 @@ carga de trabajo. Para depurar con F5, instala la carga **Desarrollo de extensio
 | `src/DevFactory.Core/l10n` | Los textos propios en español; el resto son los de `extensions/vscode/l10n`. Un test comprueba que no falte ninguno |
 | `src/DevFactory.VisualStudio/Shell` | Ventana, menús, opciones, diálogos y la implementación de `IIde` |
 | `src/DevFactory.VisualStudio/Editor` | Los cambios dentro del archivo, la bombilla, Alt+I y el código sugerido al escribir |
+| `../shared-tests` | Casos que tienen que pasar las dos extensiones: qué es un secreto, qué rutas y comandos son peligrosos |
 | `tests/DevFactory.Core.Tests` | Tests del núcleo y del panel, con un Visual Studio simulado |
 
 La página del panel (`panel.js` y `panel.css`) es la de `extensions/vscode/media`: un cambio allí llega a las dos

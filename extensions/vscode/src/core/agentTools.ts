@@ -1,7 +1,8 @@
 // The tools that act, for the agent mode: they change files of its copy of the project and run commands there. The
 // server only passes on what the model asks for (ACTING in server/src/devfactory/tools.py describes them to it).
 import { Apps } from "./apps";
-import { CheckResult, runCheck } from "./check";
+import { CheckResult, StartProgram, runCheck, startProgram } from "./check";
+import { type Container, startInContainer } from "./container";
 import { unifiedDiff } from "./lineDiff";
 import { t } from "./i18n";
 import { PermissionRequest, Permissions, safeEnvironment } from "./permissions";
@@ -35,6 +36,8 @@ export interface AgentToolsOptions {
   onOutput(command: string, output: string | undefined): void;
   /** The check, only for the tests of these files. Undefined: it has to be the whole one. */
   narrow?(changed: string[]): Promise<string | undefined>;
+  /** Where its commands run. Undefined: in this computer, as the developer. */
+  container?: Container;
   /** A bug is fixed with a test that shows it. */
   proves?: boolean;
   /** To read web pages, in the tests. */
@@ -59,7 +62,8 @@ export interface Proof {
 export class AgentTools {
   /** The last test of a fix. */
   proof: Proof | undefined;
-  private readonly apps = new Apps();
+  private readonly apps: Apps;
+  private readonly startProgram: StartProgram;
   checked: Checked | undefined;
   /** The developer does not want the check to run. */
   checkRefused = false;
@@ -79,6 +83,8 @@ export class AgentTools {
     private readonly options: AgentToolsOptions,
   ) {
     this.planPending = Boolean(options.approvePlan);
+    this.startProgram = options.container ? startInContainer(options.container, copy.sources) : startProgram;
+    this.apps = new Apps(undefined, undefined, this.startProgram, Boolean(options.container));
     this.start = options.changed ? Promise.resolve("") : copy.state();
     this.start.catch(() => undefined); // told when it is needed
     Object.assign(box.tools, {
@@ -212,6 +218,9 @@ export class AgentTools {
 
   private async startApp(args: Record<string, unknown>, signal: AbortSignal): Promise<string> {
     const command = required(args, "command");
+    if (this.options.container?.network === false && numberArg(args, "port") !== undefined) {
+      throw new ToolError("commands run in a container without network, so an application cannot be called from outside. Start it and call it in the same command, with run_command.");
+    }
     await this.allow({ kind: "command", key: command, title: t("Start the application, to try it"), reason: textArg(args, "reason"), detail: command });
     this.touched = true;
     return this.apps.start(command, numberArg(args, "port"), this.copy.folder, this.environment, signal);
@@ -288,7 +297,7 @@ export class AgentTools {
     const env = { ...safeEnvironment(process.env), ...copy.environment };
     try {
       this.options.onOutput(command, "");
-      return await runCheck(command, copy.folder, signal, minutes * 60_000, env, (output) => this.options.onOutput(command, output));
+      return await runCheck(command, copy.folder, signal, minutes * 60_000, env, (output) => this.options.onOutput(command, output), this.startProgram);
     } finally {
       this.touched = true;
       this.options.onOutput(command, undefined);

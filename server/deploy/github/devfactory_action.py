@@ -31,6 +31,8 @@ MARKER = "<!-- devfactory -->"
 MAX_FILES = 60
 MAX_FILE_BYTES = 400_000
 MAX_CONTEXT_CHARS = 350_000
+MAX_PARTS = 10  # requests for one review: a huge pull request must not take the whole day
+MAX_BODY_CHARS = 60_000  # GitHub takes 65,536
 KINDS = ("edit", "tests", "fix", "refactor", "document")
 _HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
 
@@ -145,6 +147,62 @@ def new_lines(diff: str) -> dict[str, set[int]]:
     return lines
 
 
+def split_diff(diff: str, most: int) -> list[tuple[list[str], str]]:
+    """The diff in parts of at most `most` characters, each with the files it has. A file goes whole if it fits; if not,
+    its hunks are shared out. A hunk that does not fit by itself is cut: its first lines are reviewed."""
+    pieces: list[tuple[str, str]] = []
+    for file in re.split(r"^(?=diff --git )", diff, flags=re.MULTILINE):
+        if not file.strip():
+            continue
+        head, *hunks = re.split(r"^(?=@@ )", file, flags=re.MULTILINE)
+        path = _path_of(head)
+        if len(file) <= most:
+            pieces.append((path, file))
+            continue
+        together = head
+        for hunk in hunks:
+            if len(together) + len(hunk) > most and together != head:
+                pieces.append((path, together))
+                together = head
+            if len(head) + len(hunk) > most:
+                hunk = hunk[: max(0, most - len(head))].rsplit("\n", 1)[0] + "\n"
+                print(f"::warning::A change of {path} is too long: only its first lines are reviewed.")
+            together += hunk
+        pieces.append((path, together[:most]))
+    parts: list[tuple[list[str], str]] = []
+    for path, piece in pieces:
+        if parts and len(parts[-1][1]) + len(piece) <= most:
+            paths, text = parts[-1]
+            parts[-1] = (paths if path in paths else [*paths, path], text + piece)
+        else:
+            parts.append(([path], piece))
+    return parts
+
+
+def _path_of(head: str) -> str:
+    """The file a piece of diff is about: its new name or, if it was deleted, the one it had."""
+    for start in ("+++ b/", "rename to ", "--- a/"):
+        if found := re.search(rf"^{re.escape(start)}(.+?)\t?$", head, re.MULTILINE):
+            return found.group(1)
+    return head.split("\n", 1)[0].rsplit(" b/", 1)[-1]
+
+
+def _names(paths: list[str], most: int = 8) -> str:
+    more = f" and {len(paths) - most} more" if len(paths) > most else ""
+    return ", ".join(f"`{path}`" for path in paths[:most]) + more
+
+
+def full_files(head: str, paths: list[str], budget: int) -> list[dict]:
+    """The changed files whole, for context, while they fit."""
+    files = []
+    for path in paths:
+        content = git("show", f"{head}:{path}", check=False)
+        if content and "\0" not in content and len(content) <= budget and len(files) < MAX_FILES:
+            files.append({"path": path, "content": content})
+            budget -= len(content)
+    return files
+
+
 def write_summary(text: str) -> None:
     if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(summary, "a", encoding="utf-8") as handle:
@@ -163,28 +221,38 @@ def review(args: argparse.Namespace) -> int:
     if not diff.strip():
         print("No changes to review.")
         return 0
-    if len(diff) > args.max_chars:
-        message = f"The diff has {len(diff)} characters; the limit is {args.max_chars}. Not reviewed."
-        print(message)
-        write_summary(message)
-        return 0
-
-    files = []
-    budget = args.max_chars - len(diff)
-    for path in git("diff", "--name-only", "--diff-filter=AM", f"{args.base}...{args.head}").splitlines():
-        content = git("show", f"{args.head}:{path}", check=False)
-        if content and "\0" not in content and len(content) <= budget and len(files) < MAX_FILES:
-            files.append({"path": path, "content": content})
-            budget -= len(content)
-
+    parts = split_diff(diff, args.max_chars)
+    changed = set(git("diff", "--name-only", "--diff-filter=AM", f"{args.base}...{args.head}").splitlines())
     request = f"Pull request #{args.pr}: {os.environ.get('PR_TITLE', '').strip()}".strip(": ")
-    result = devfactory("/v1/assist/review", {"diff": diff, "request": request, "files": files})
-    findings = result.get("findings", [])
+    findings, summaries, missing = [], [], [path for paths, _ in parts[args.max_parts:] for path in paths]
+    for number, (paths, part) in enumerate(parts[: args.max_parts], 1):
+        about = f"{request}\n(Part {number} of {len(parts)}: the other files are reviewed apart.)" if len(parts) > 1 else request
+        files = full_files(args.head, [path for path in paths if path in changed], args.max_chars - len(part))
+        try:
+            result = devfactory("/v1/assist/review", {"diff": part, "request": about, "files": files})
+        except ActionError as exc:
+            if len(parts) == 1:
+                raise
+            print(f"::warning::Part {number} of {len(parts)} could not be reviewed: {exc}")
+            missing += paths
+            continue
+        findings += result.get("findings", [])
+        summaries.append((paths, result.get("summary", "")))
+    if not summaries:
+        raise ActionError("No part of the pull request could be reviewed.")
 
+    summary = summaries[0][1]
+    if len(parts) > 1:
+        summary = "\n\n".join(f"**{_names(paths)}**\n\n{text}" for paths, text in summaries)
+    if missing := sorted(set(missing)):
+        print(f"::warning::{len(missing)} file(s) not reviewed, or not whole.")
+        summary += f"\n\n> [!WARNING]\n> Not reviewed, or not whole: {_names(missing)}"
     rows = [f"| {f['severity']} | `{f['path']}:{f['line']}` | {f['message']} |" for f in findings]
     table = ("\n| | Where | What |\n|---|---|---|\n" + "\n".join(rows)) if rows else ""
-    body = f"{MARKER}\n### DevFactory review\n\n{result.get('summary', '')}\n{table}\n\n<sub>Automatic review: check it before acting on it.</sub>"
+    body = f"{MARKER}\n### DevFactory review\n\n{summary}\n{table}\n\n<sub>Automatic review: check it before acting on it.</sub>"
     write_summary(body)
+    if len(body) > MAX_BODY_CHARS:
+        body = body[:MAX_BODY_CHARS].rsplit("\n", 1)[0] + "\n\n<sub>It goes on in the summary of the workflow.</sub>"
 
     if args.pr:
         commentable = new_lines(diff)
@@ -283,7 +351,8 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--base", required=True, help="base commit")
     r.add_argument("--head", required=True, help="head commit")
     r.add_argument("--pr", type=int, default=0, help="pull request number (0 = only the job summary)")
-    r.add_argument("--max-chars", type=int, default=MAX_CONTEXT_CHARS)
+    r.add_argument("--max-chars", type=int, default=MAX_CONTEXT_CHARS, help="characters of each request: a longer diff is reviewed in parts")
+    r.add_argument("--max-parts", type=int, default=MAX_PARTS, help="the most parts; the files left out are named in the comment")
     r.add_argument("--fail-on-error", action="store_true", help="fail the job when there are 'error' findings")
 
     p = commands.add_parser("propose", help="ask for changes and open a pull request with them")

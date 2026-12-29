@@ -14,8 +14,14 @@ interface Running {
   label: string;
   abort: AbortController;
   started: number;
+  /** How many of its requests wait for their turn in the server. */
+  waiting: number;
   asking?: { id: string; prompt: Prompt; resolve: (reply: PromptReply) => void };
 }
+
+const labelOf = (task: Running) => (task.waiting > 0 ? t("The server is busy: waiting for your turn…") : task.label);
+
+const askedBy = ({ asking }: Running) => asking && { id: asking.id, ...asking.prompt };
 
 export interface TasksHost {
   history(): ChatHistory;
@@ -28,6 +34,8 @@ export interface TasksHost {
   ended(): void;
   /** Tokens that were used. */
   spent(tokens: number): void;
+  /** Tells the developer, outside VS Code, if they are in another window. */
+  away(text: string): void;
 }
 
 export class Tasks {
@@ -75,10 +83,20 @@ export class Tasks {
     return this.running.size < MAX_AT_ONCE;
   }
 
-  /** What a chat is doing, and whether it waits for an answer. */
-  doing(thread: string): { label: string; asking: boolean } | undefined {
+  /** What a chat is doing, since when, and what it asks the developer. */
+  doing(thread: string): { label: string; started: string; asking: ReturnType<typeof askedBy> } | undefined {
     const task = this.running.get(thread);
-    return task && { label: task.label, asking: Boolean(task.asking) };
+    return task && { label: labelOf(task), started: new Date(task.started).toISOString(), asking: askedBy(task) };
+  }
+
+  /** A request waits for its turn in the server, or no longer. */
+  waiting(signal: AbortSignal, waiting: boolean): void {
+    for (const task of this.running.values()) {
+      if (task.abort.signal === signal) {
+        task.waiting += waiting ? 1 : -1;
+        this.host.notify();
+      }
+    }
   }
 
   cancel(thread = this.open): void {
@@ -111,7 +129,7 @@ export class Tasks {
     if (!this.canStart(thread)) {
       return;
     }
-    const running: Running = { label, abort: new AbortController(), started: Date.now() };
+    const running: Running = { label, abort: new AbortController(), started: Date.now(), waiting: 0 };
     const { signal } = running.abort;
     this.running.set(thread, running);
     this.lines.delete(thread);
@@ -180,6 +198,7 @@ export class Tasks {
         resolve(reply);
       } };
       this.host.notify();
+      this.host.away(t("Patogramer needs your answer: {0}", prompt.title));
       if (thread !== this.open || !this.host.isPanelVisible()) {
         this.offerToOpen(t("Patogramer needs your answer: {0}", prompt.title), thread);
       }
@@ -199,6 +218,9 @@ export class Tasks {
     const chat = this.host.history().list.find((th) => th.id === thread);
     if (!chat || abort.signal.aborted || chat.entries.at(-1)?.role === "user") {
       return; // the last one: a task that was only left in the queue
+    }
+    if (chat.agent || Date.now() - started > LONG_MS) {
+      this.host.away(chat.agent ? t("The agent has finished “{0}”.", chat.title) : t("Patogramer has finished: {0}", chat.title || t("(empty)")));
     }
     if (thread !== this.open) {
       this.offerToOpen(chat.agent ? t("The agent has finished “{0}”.", chat.title) : t("The answer is in the chat “{0}”.", chat.title || t("(empty)")), thread);
@@ -223,18 +245,19 @@ export class Tasks {
     const { status, error } = this.lines.get(this.open) ?? { status: "", error: "" };
     const titles = new Map(this.host.history().chats.map((th) => [th.id, th.title])); // the tasks have their own tab
     return {
-      busy: own?.label ?? "",
+      busy: own ? labelOf(own) : "",
+      turn: Boolean(own?.waiting),
       status,
       error,
-      prompt: own?.asking && { id: own.asking.id, ...own.asking.prompt },
+      prompt: own && askedBy(own),
       elsewhere: [...this.running].filter(([thread]) => thread !== this.open && titles.has(thread))
-        .map(([id, task]) => ({ id, title: titles.get(id) || t("(empty)"), label: task.label, asking: Boolean(task.asking) })),
+        .map(([id, task]) => ({ id, title: titles.get(id) || t("(empty)"), label: labelOf(task), asking: Boolean(task.asking) })),
     };
   }
 
   /** For the status bar: what any chat is doing. */
   get label(): string | undefined {
     const all = [...this.running.values()];
-    return all.some((task) => task.asking) ? t("It needs your answer") : all[0]?.label;
+    return all.some((task) => task.asking) ? t("It needs your answer") : all[0] && labelOf(all[0]);
   }
 }

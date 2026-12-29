@@ -12,10 +12,11 @@ public sealed record PlanReply(bool Approved, IReadOnlyList<string> Steps, strin
 /// <param name="ApprovePlan">Shows the plan (its steps and some notes) and waits, when nothing may be done before the developer approves it.</param>
 /// <param name="Web">How to read web pages, in the tests.</param>
 /// <param name="Proves">A bug is fixed with a test that shows it.</param>
+/// <param name="Container">Where its commands run. Null: in this computer, as the developer.</param>
 /// <param name="Narrow">The check, only for the tests of these files. Null: it has to be the whole one.</param>
 public sealed record AgentToolsOptions(
     string? Check, bool Changed, Action<IReadOnlyList<PlanStep>> OnPlan, Action<string, string?> OnOutput, Func<IReadOnlyList<string>, string?, Task<PlanReply>>? ApprovePlan = null,
-    HttpMessageHandler? Web = null, bool Proves = false, Func<IReadOnlyList<string>, Task<string?>>? Narrow = null);
+    HttpMessageHandler? Web = null, bool Proves = false, Func<IReadOnlyList<string>, Task<string?>>? Narrow = null, Container? Container = null);
 
 /// <summary>A test that shows a bug: it fails with the project as it was, and passes with the changes.</summary>
 /// <param name="State">The copy it was tried on.</param>
@@ -35,7 +36,7 @@ public sealed class AgentTools : IDisposable
     private readonly Permissions permissions;
     private readonly AgentToolsOptions options;
     private readonly string start;
-    private readonly Apps apps = new();
+    private readonly Apps apps;
     private bool planPending;
     private string? checkedState;
 
@@ -49,6 +50,7 @@ public sealed class AgentTools : IDisposable
         this.permissions = permissions;
         this.options = options;
         this.start = start;
+        apps = new Apps(launch: options.Container is { } container ? container.Start : null);
         planPending = options.ApprovePlan is not null;
         box.Tools["edit_file"] = async (args, _, _) => await EditAsync(args);
         box.Tools["write_file"] = async (args, _, _) => await WriteAsync(args);
@@ -238,6 +240,10 @@ public sealed class AgentTools : IDisposable
     private async Task<string> StartAppAsync(JObject arguments, CancellationToken ct)
     {
         var command = arguments.Required("command");
+        if (options.Container is { Network: false } && arguments.Number("port") is not null)
+        {
+            throw new ToolException("commands run in a container without network, so an application cannot be called from outside. Start it and call it in the same command, with run_command.");
+        }
         await AllowAsync(new PermissionRequest("command", T("Start the application, to try it"), command, command, arguments.Text("reason")));
         Touched = true;
         return await apps.StartAsync(command, arguments.Number("port"), copy.Folder, copy.Environment, ct);
@@ -296,7 +302,8 @@ public sealed class AgentTools : IDisposable
         {
             options.OnOutput(command, "");
             return await Check.RunAsync(
-                command, where.Folder, ct, TimeSpan.FromMinutes(minutes), where.Environment, Permissions.IsCredential, output => options.OnOutput(command, output));
+                command, where.Folder, ct, TimeSpan.FromMinutes(minutes), where.Environment, Permissions.IsCredential, output => options.OnOutput(command, output),
+                options.Container is { } container ? container.Start : null);
         }
         finally
         {

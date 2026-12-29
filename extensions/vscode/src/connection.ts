@@ -2,13 +2,17 @@
 import * as vscode from "vscode";
 import { DemoClient } from "./core/demo";
 import { SignInSession, sessionKey } from "./core/signInSession";
-import { CompanySignIn } from "./core/companySignIn";
+import { CompanySignIn, comesBack } from "./core/companySignIn";
+import { DiagnosisStep, diagnose } from "./core/diagnosis";
 import { t } from "./core/i18n";
 import type { ServerInfo, WhoAmI } from "./core/models";
+import { Secrets } from "./core/secrets";
 import { ApiError, DevFactoryApi, ServerClient } from "./core/serverClient";
 import { Host, describe, settings } from "./host";
 
 const API_TOKEN_KEY = "devfactory.apiToken";
+/** Looking for what is wrong does not wait as long as an answer. */
+const DIAGNOSIS_MS = 60_000;
 
 export class Connection {
   client: DevFactoryApi | undefined;
@@ -16,6 +20,8 @@ export class Connection {
   info: ServerInfo | undefined;
   who: WhoAmI | undefined;
   error = "";
+  /** The same one while VS Code is open: what a chat has hidden keeps its placeholder. */
+  private readonly hidden = new Secrets();
   private session: SignInSession | undefined;
   private signInHelper: CompanySignIn | undefined;
 
@@ -26,6 +32,8 @@ export class Connection {
     private readonly onDisconnect: () => void,
     /** Called when there is a server or a person to ask for, or no longer. */
     private readonly onConnected: () => void,
+    /** Called when a request waits for its turn in the server, and when it no longer does. */
+    private readonly onWaiting: (signal: AbortSignal, waiting: boolean) => void,
   ) {}
 
   disconnect(): void {
@@ -57,6 +65,10 @@ export class Connection {
     if (this.session && this.signInHelper) {
       return this.session.getToken(this.signInHelper, forceRefresh); // with a sign-in, never the shared token
     }
+    return this.sharedToken();
+  }
+
+  private async sharedToken(): Promise<string | undefined> {
     return (await this.secrets.get(API_TOKEN_KEY)) || process.env.DEVFACTORY_API_TOKEN || undefined;
   }
 
@@ -74,6 +86,8 @@ export class Connection {
         return true;
       }
       const client = new ServerClient(current.serverUrl, (force) => this.tokenFor(force));
+      client.secrets = () => (settings().hideSecrets ? this.hidden : undefined);
+      client.onWaiting = this.onWaiting;
       const info = await client.info();
       client.chosenModel = () => (this.choosesModel && settings().model === "fast" ? "fast" : undefined); // the other is the usual one
       this.client = client;
@@ -98,6 +112,22 @@ export class Connection {
       this.onConnected();
       this.host.notify();
     }
+  }
+
+  /** What works and what does not between here and the model. It asks with its own client: there may be no connection. */
+  diagnose(onSteps: (steps: DiagnosisStep[]) => void, signal: AbortSignal): Promise<DiagnosisStep[]> {
+    const { serverUrl, remember } = settings();
+    let session: SignInSession | undefined;
+    let helper: CompanySignIn | undefined;
+    return diagnose({
+      address: serverUrl, onSteps, signal,
+      client: () => new ServerClient(serverUrl, async (force) => (session && helper ? session.getToken(helper, force) : this.sharedToken()), fetch, DIAGNOSIS_MS),
+      signedIn: async ({ sign_in }) => {
+        helper = this.signInHelper ?? new CompanySignIn(sign_in!);
+        session = this.session ?? new SignInSession(this.secrets, sessionKey(sign_in!.issuer), remember);
+        return session.isSignedIn();
+      },
+    });
   }
 
   /** Turns demo mode on or off (a user setting, so it is kept across windows). */
@@ -150,7 +180,16 @@ export class Connection {
     const session = this.session;
     const helper = this.signInHelper;
     await this.host.withBusy(t("Waiting for the sign-in in the browser…"), async (signal, task) => {
-      await session.signIn(helper, (url) => vscode.env.openExternal(vscode.Uri.parse(url, true)), signal);
+      if (await this.browserComesBack(helper)) {
+        await session.signIn(helper, (url) => vscode.env.openExternal(vscode.Uri.parse(url, true)), signal);
+      } else if (helper.withCode) {
+        await session.signInWithCode(helper, ({ code, url }) => {
+          task.working(t("Write the code {0} in {1}", code, url));
+          this.offerCode(code, url);
+        }, signal);
+      } else {
+        throw new Error(t("The browser cannot come back to this remote machine, and the company's sign-in does not offer codes. Forward the port {0} to the same port of your computer (Ports view), or open the project without a remote.", new URL(helper.redirect).port));
+      }
       try {
         this.who = await this.client!.whoami();
       } catch (error) {
@@ -161,6 +200,28 @@ export class Connection {
       }
       this.onConnected();
       task.say(t("Signed in as {0}.", this.who.user));
+    });
+  }
+
+  /** In a remote window (SSH, WSL, containers) this runs in another machine: VS Code has to forward the port the browser comes back to. */
+  private async browserComesBack(helper: CompanySignIn): Promise<boolean> {
+    if (!vscode.env.remoteName && vscode.env.uiKind === vscode.UIKind.Desktop) {
+      return true;
+    }
+    try {
+      return comesBack(helper.redirect, (await vscode.env.asExternalUri(vscode.Uri.parse(helper.redirect, true))).toString(true));
+    } catch {
+      return false; // it cannot be forwarded
+    }
+  }
+
+  private offerCode(code: string, url: string): void {
+    const go = t("Copy the code and open the page");
+    void vscode.window.showInformationMessage(t("To sign in, write the code {0} in {1}", code, url), go).then(async (choice) => {
+      if (choice) {
+        await vscode.env.clipboard.writeText(code);
+        await vscode.env.openExternal(vscode.Uri.parse(url, true));
+      }
     });
   }
 

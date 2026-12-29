@@ -164,10 +164,6 @@ pre code {
   font-size: 0.92em;
 }
 
-.top.demo {
-  background: color-mix(in srgb, var(--vscode-editorWarning-foreground) 12%, transparent);
-}
-
 .dot {
   flex: 1;
   min-width: 0;
@@ -176,6 +172,7 @@ pre code {
   white-space: nowrap;
 }
 
+.top.off .dot,
 .top.sign-in .dot {
   flex-basis: 100%; /* its own line: the button is long */
 }
@@ -1048,12 +1045,6 @@ body.vscode-high-contrast-light .meter .track {
 }
 
 /* What each message and conversation used. */
-.thread .spent {
-  color: var(--vscode-descriptionForeground);
-  font-size: 0.85em;
-  white-space: nowrap;
-}
-
 /* --- Menu and other chats ------------------------------------------------------------------------ */
 .menu {
   list-style: none;
@@ -1510,7 +1501,7 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) .page input[type="dat
   flex: 1;
 }
 .quick-button {
-  padding: 2px 8px;
+  padding: 2px 7px;
   font-size: 0.9em;
   color: var(--vscode-foreground);
   background: color-mix(in srgb, var(--mode) 10%, transparent);
@@ -1724,4 +1715,350 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) .page input[type="dat
 .failure-help.lesson {
   border-left-color: var(--vscode-focusBorder);
   background: color-mix(in srgb, var(--vscode-focusBorder) 10%, transparent);
+}
+
+/* --- Names of files: the name first, the folder in grey ------------------------------------------- */
+.file-name,
+.change-head a {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+}
+
+.file-name strong,
+.change-head a strong {
+  flex: none; /* the folder goes first, and only then is the name cut */
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dir {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--vscode-descriptionForeground);
+  font-size: 0.9em;
+}
+
+/* --- A changed file ------------------------------------------------------------------------------- */
+.change-foot {
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.verdicts {
+  display: inline-flex;
+  gap: 6px;
+}
+
+.verdict {
+  min-width: 28px;
+  min-height: 24px;
+  padding: 0 6px;
+  color: var(--vscode-foreground);
+  background: none;
+  border-color: var(--vscode-widget-border, var(--vscode-panel-border));
+}
+
+.verdict:hover:not(:disabled) {
+  background: var(--vscode-toolbar-hoverBackground, #8883);
+}
+
+.verdict.apply {
+  color: var(--vscode-charts-green, #89d185);
+}
+
+.verdict.discard {
+  color: var(--vscode-errorForeground, #f85149);
+}
+
+.change > .row.end {
+  margin-top: 6px;
+}
+
+/* --- Menu: the connection and what is not needed all the time ------------------------------------- */
+.menu-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px;
+  padding: 0 6px;
+  color: var(--vscode-foreground);
+  background: none;
+  border: none;
+}
+
+.menu-button .dot {
+  flex: none;
+}
+
+.menu-button .dot::before {
+  margin-right: 0;
+}
+
+.menu-button:hover {
+  background: var(--vscode-toolbar-hoverBackground);
+}
+
+.menu ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.menu .account {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 4px 10px 8px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--vscode-panel-border);
+  overflow-wrap: anywhere;
+}
+
+.menu .account .muted {
+  font-size: 0.9em;
+}
+
+/* --- What goes with the message, in one line ------------------------------------------------------ */
+.context-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+
+.context-toggle {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  flex: 0 1 auto;
+  min-width: 0;
+  min-height: 24px;
+  padding: 1px 6px 1px 2px;
+  font-size: 0.92em;
+  color: var(--vscode-descriptionForeground);
+  background: none;
+  border: none;
+}
+
+.context-toggle:hover {
+  color: var(--vscode-foreground);
+  background: var(--vscode-toolbar-hoverBackground);
+}
+
+.context-toggle .label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.context-line .add {
+  margin-left: auto;
+}
+
+.choices {
+  margin-bottom: 6px;
+}
+
+/* --- Progress ------------------------------------------------------------------------------------- */
+.progress-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.9em;
+  color: var(--vscode-descriptionForeground);
+}
+
+.steps-bar {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  gap: 8px;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.steps-bar .track {
+  flex: 1;
+  height: 6px;
+  border-radius: 3px;
+  overflow: hidden;
+  background: var(--vscode-input-border, var(--vscode-widget-border, #8884));
+}
+
+.steps-bar .fill {
+  display: block;
+  height: 100%;
+  background: #00a5c8;
+}
+
+.elapsed {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.task {
+  flex-wrap: wrap;
+}
+
+.task-open {
+  flex: 1 1 0;
+}
+
+.task > .progress-line {
+  flex: 1 0 100%;
+  box-sizing: border-box;
+  padding: 0 8px 7px;
+}
+
+.task-prompt {
+  flex: 1 0 100%;
+  box-sizing: border-box;
+  min-width: 0;
+  padding: 8px;
+  border-top: 1px solid var(--vscode-widget-border, var(--vscode-panel-border));
+}
+
+.task-prompt .title {
+  font-weight: 600;
+}
+
+.task-prompt .detail {
+  max-height: 150px;
+  margin: 6px 0;
+}
+
+.task-prompt .row {
+  margin-top: 6px;
+}
+
+/* --- What was checked, by the agent or in the connection ------------------------------------------- */
+.checks,
+.look {
+  list-style: none;
+  margin: 4px 0 8px;
+  padding: 0;
+}
+
+.checks li {
+  display: flex;
+  gap: 8px;
+  padding: 3px 0;
+}
+
+.checks li > div {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.checks .mark {
+  flex: 0 0 1.2em;
+  font-weight: 700;
+  text-align: center;
+  color: var(--vscode-descriptionForeground);
+}
+
+.checks .pass > .mark,
+.checks .ok > .mark {
+  color: var(--vscode-charts-green, #89d185);
+}
+
+.checks .fail > .mark {
+  color: var(--vscode-errorForeground, #f85149);
+}
+
+.checks .warn > .mark {
+  color: var(--vscode-editorWarning-foreground, #cca700);
+}
+
+.checks .skip {
+  opacity: 0.7;
+}
+
+.diagnosis li {
+  padding: 6px 0;
+}
+
+.look li {
+  padding: 3px 0 3px 10px;
+  margin-bottom: 4px;
+  border-left: 3px solid var(--vscode-editorWarning-foreground, #cca700);
+  overflow-wrap: anywhere;
+}
+
+/* --- How the server is doing ------------------------------------------------------------------------ */
+.hours {
+  display: flex;
+  gap: 2px;
+  height: 90px;
+  margin-top: 8px;
+  border-bottom: 1px solid var(--vscode-panel-border);
+}
+
+.hour {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+
+.hour:hover {
+  background: var(--vscode-toolbar-hoverBackground, #8883);
+}
+
+.hour i {
+  display: block;
+}
+
+.hour .good,
+.legend .good::before {
+  background: var(--vscode-progressBar-background, #0e70c0);
+}
+
+.hour .bad,
+.legend .bad::before {
+  background: var(--vscode-errorForeground, #f85149);
+}
+
+.hour i:first-child {
+  border-radius: 2px 2px 0 0;
+}
+
+.axis,
+.legend {
+  font-size: 0.85em;
+  color: var(--vscode-descriptionForeground);
+}
+
+.legend span::before {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 5px;
+  border-radius: 2px;
+}
+
+.legend .good::before,
+.legend .bad::before {
+  content: "";
+}
+
+@media (forced-colors: active) {
+  .hour i,
+  .steps-bar .fill {
+    background: Highlight;
+  }
+
+  .hour .bad {
+    background: CanvasText;
+  }
 }

@@ -88,7 +88,7 @@ internal static class Commands
         Add(0x114, () => T("Keep all the changes in this file"), () => Whole(true), Blocks);
         Add(0x115, () => T("Discard all the changes in this file"), () => Whole(false), Blocks);
         Add(0x117, () => T("Go to the next file with changes to decide"), () => previews.NextFileAsync(), Blocks);
-        Add(0x116, () => T("Switch between reviewing every change and accepting everything"), Do(controller.ToggleAutoAccept));
+        Add(0x116, () => T("Switch between deciding on the changes yourself and applying them at once"), Do(controller.ToggleAutoAccept));
         Add(0x120, () => T("Run the project check (tests or build)"), async () =>
         {
             await package.ShowPanelAsync();
@@ -121,6 +121,11 @@ internal static class Commands
         Add(0x141, () => T("Turn demo mode on or off"), Do(controller.ToggleDemo));
         Add(0x142, () => T("Sign in with your company account"), () => controller.GuardAsync(controller.Connection.SignInAsync));
         Add(0x143, () => T("Sign out"), Do(controller.Connection.SignOut));
+        Add(0x146, () => T("Check the connection"), async () =>
+        {
+            package.ShowPanelAsync().FileAndForget("patogramer/diagnose");
+            await controller.Pages.DiagnoseAsync();
+        });
         Add(0x144, () => T("Save the API token (service mode)"), () => controller.GuardAsync(controller.Connection.SetApiTokenAsync));
         Add(0x145, () => T("Settings…"), Do(package.Ide.OpenSettings));
         Add(0x150, () => T("Patogramer: add to context"), () => Then(Do(() => controller.Context.Add(SelectedFiles(package)))));

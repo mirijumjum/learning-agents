@@ -23,7 +23,9 @@ same modes, and the changes inside the file, in colors. In English and Spanish.
 - **Talk to it while it works**, and give it long tasks: it sums up what it has done, and shares large changes among helpers.
 - **Git**: it resolves conflicts saying what each side wanted, and explains why some lines are as they are from their commits.
 - **Ready-made tasks** for the agent, which can also read web pages if you allow it.
+- **Your passwords stay here**: those written in the code are hidden from the model. And the agent can run its commands inside a container, if you have Docker.
 - **Buttons above each function**, and **Explain it** or **Fix it** when the build fails. Both can be turned off.
+- **It tells you when it needs you** and you are in another window, and if the connection fails, it says why and how to fix it.
 - **Try it without a server** in demo mode: click **Try demo mode** in the panel.
 
 **User manual:** `docs/manual.en.md`.
@@ -50,6 +52,7 @@ with F5, install the **Visual Studio extension development** workload and open `
 | `src/DevFactory.Core/l10n` | Its own Spanish texts; the others are those of `extensions/vscode/l10n`. A test checks none is missing |
 | `src/DevFactory.VisualStudio/Shell` | Window, menus, options, dialogs and the implementation of `IIde` |
 | `src/DevFactory.VisualStudio/Editor` | The changes inside the file, the lightbulb, Alt+I and the code suggested while typing |
+| `../shared-tests` | Cases that both extensions must pass: what is a secret, which paths and commands are dangerous |
 | `tests/DevFactory.Core.Tests` | Tests of the core and the panel, with a simulated Visual Studio |
 
 The panel's page (`panel.js` and `panel.css`) is the one in `extensions/vscode/media`: a change there reaches both

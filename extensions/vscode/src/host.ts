@@ -4,6 +4,7 @@ import type { ChatHistory, Entry, NewEntry } from "./core/history";
 import { functionButtons } from "./core/functions";
 import { t } from "./core/i18n";
 import type { McpSettings } from "./core/mcp";
+import type { Container } from "./core/container";
 import type { ModelTier } from "./core/models";
 import type { Autonomy } from "./core/permissions";
 import type { DevFactoryApi } from "./core/serverClient";
@@ -82,6 +83,11 @@ export function failureHelp(value: string | undefined): FailureHelp {
 
 const tier = (value: string | undefined): ModelTier => (value === "fast" ? "fast" : "strong");
 
+/** Without an image, the commands of the agent run in this computer. */
+function container(image: string, network: boolean): Container | undefined {
+  return image.trim() ? { image: image.trim(), network } : undefined;
+}
+
 /** The extension's settings, read fresh every time (they can change at any moment). */
 export function settings() {
   const config = vscode.workspace.getConfiguration("devfactory");
@@ -93,12 +99,14 @@ export function settings() {
     saveAfterApply: config.get<boolean>("saveAfterApply", false),
     proposalMode: proposalMode(config.get<string>("proposalMode", "review")),
     sendProblems: config.get<boolean>("sendProblems", true),
+    hideSecrets: config.get<boolean>("hideSecrets", true),
     checkCommand: config.get<string>("checkCommand", "").trim(),
     agentPermissions: autonomy(config.get<string>("agentPermissions")),
     agentPlan: config.get<boolean>("agentPlan", true),
     agentReview: config.get<boolean>("agentReview", true),
     agentTestFirst: config.get<boolean>("agentTestFirst", true),
     agentRelatedTests: config.get<boolean>("agentRelatedTests", true),
+    agentContainer: container(config.get<string>("agentContainer", ""), config.get<boolean>("agentContainerNetwork", false)),
     agentHelpers: config.get<boolean>("agentHelpers", false),
     agentMixModels: config.get<boolean>("agentMixModels", true),
     agentModel: tier(config.get<string>("agentModel")),
@@ -106,6 +114,7 @@ export function settings() {
     model: tier(config.get<string>("model")),
     firstSteps: config.get<boolean>("firstSteps", true),
     functionButtons: functionButtons(config.get<string>("functionButtons")),
+    systemNotices: config.get<boolean>("systemNotices", true),
     failureHelp: failureHelp(config.get<string>("failureHelp")),
     completions: config.get<boolean>("completions", false),
     completionsContext: config.get<boolean>("completionsContext", true),

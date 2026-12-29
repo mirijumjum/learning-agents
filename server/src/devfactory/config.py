@@ -139,6 +139,7 @@ class PalantirSettings:
     token: str = field(default="", repr=False)
     client_id: str = ""
     client_secret: str = field(default="", repr=False)
+    reserve_model: str = ""  # answers when the others fail
 
     @classmethod
     def from_env(cls, env: Env) -> PalantirSettings:
@@ -150,6 +151,7 @@ class PalantirSettings:
             token=env.text(f"{prefix}_TOKEN"),
             client_id=env.text(f"{prefix}_CLIENT_ID"),
             client_secret=env.text(f"{prefix}_CLIENT_SECRET"),
+            reserve_model=env.text(f"{prefix}_MODEL_RESERVE"),
         )
 
     def check(self) -> None:
@@ -177,14 +179,25 @@ class LocalSettings:
     url: str = "http://127.0.0.1:8000/v1"  # vLLM's default address
     models: ModelNames = ModelNames()
     api_key: str = field(default="", repr=False)  # only if the model server asks for one
+    reserve_model: str = ""  # answers when the others fail
+    reserve_url_or_none: str = ""  # its server, if it is another one
+    reserve_api_key: str = field(default="", repr=False)
+
+    @property
+    def reserve_url(self) -> str:
+        return self.reserve_url_or_none or self.url
 
     @classmethod
     def from_env(cls, env: Env) -> LocalSettings:
         prefix = "DEVFACTORY_LOCAL"
+        other_server = env.is_set(f"{prefix}_RESERVE_URL")
         return cls(
             url=_with_path(env.text(f"{prefix}_URL", cls.url).rstrip("/")),
             models=ModelNames.from_env(env, prefix),
             api_key=env.text(f"{prefix}_API_KEY"),
+            reserve_model=env.text(f"{prefix}_MODEL_RESERVE"),
+            reserve_url_or_none=_with_path(env.text(f"{prefix}_RESERVE_URL").rstrip("/")) if other_server else "",
+            reserve_api_key=env.text(f"{prefix}_RESERVE_API_KEY", "" if other_server else env.text(f"{prefix}_API_KEY")),  # a key never goes to another server
         )
 
     def check(self) -> None:
@@ -193,6 +206,11 @@ class LocalSettings:
             raise ConfigError("DEVFACTORY_LOCAL_URL must be an address such as http://127.0.0.1:8000/v1")
         if not self.models.strong:
             raise ConfigError("Set DEVFACTORY_LOCAL_MODEL_STRONG to the name of a model of your local server.")
+        reserve = urlsplit(self.reserve_url)
+        if reserve.scheme not in ("http", "https") or not reserve.hostname:
+            raise ConfigError("DEVFACTORY_LOCAL_RESERVE_URL must be an address such as http://127.0.0.1:8001/v1")
+        if self.reserve_url_or_none and not self.reserve_model:
+            raise ConfigError("Set DEVFACTORY_LOCAL_MODEL_RESERVE to the name of the model of DEVFACTORY_LOCAL_RESERVE_URL.")
 
 
 @dataclass(frozen=True)
@@ -287,6 +305,7 @@ class Settings:
     extensions_url: str = ""  # where the developers download the extensions, for the notice of a new version
     # Limits
     assist_concurrency: int = 4
+    assist_per_person_or_auto: int = 0  # of those, the most one person may have at once
     max_request_bytes: int = 4_000_000
     max_context_chars: int = 400_000
     agent: bool = True  # the agent mode: the model works in a copy of the project, on the developer's computer
@@ -299,6 +318,7 @@ class Settings:
     max_tokens_per_job: int = 600_000
     request_timeout_seconds: int = 1800
     # Full tasks
+    keep_jobs_days: int = 90  # finished tasks are deleted after this; 0 keeps them for ever
     max_fix_rounds: int = 2
     doc_language: str = "es"
     translate_to: tuple[str, ...] = ("en",)
@@ -330,6 +350,7 @@ class Settings:
             enabled=env.flag("DEVFACTORY_ENABLED", cls.enabled),
             extensions_url=env.text("DEVFACTORY_EXTENSIONS_URL"),
             assist_concurrency=env.number("DEVFACTORY_ASSIST_CONCURRENCY", cls.assist_concurrency),
+            assist_per_person_or_auto=env.number("DEVFACTORY_ASSIST_PER_PERSON", cls.assist_per_person_or_auto),
             max_request_bytes=env.number("DEVFACTORY_MAX_REQUEST_BYTES", cls.max_request_bytes),
             max_context_chars=env.number("DEVFACTORY_MAX_CONTEXT_CHARS", cls.max_context_chars),
             agent=env.flag("DEVFACTORY_AGENT", cls.agent),
@@ -341,6 +362,7 @@ class Settings:
             max_output_tokens=env.number("DEVFACTORY_MAX_OUTPUT_TOKENS", cls.max_output_tokens),
             max_tokens_per_job=env.number("DEVFACTORY_MAX_TOKENS_PER_JOB", cls.max_tokens_per_job),
             request_timeout_seconds=env.number("DEVFACTORY_REQUEST_TIMEOUT", cls.request_timeout_seconds),
+            keep_jobs_days=env.number("DEVFACTORY_KEEP_JOBS_DAYS", cls.keep_jobs_days),
             max_fix_rounds=env.number("DEVFACTORY_MAX_FIX_ROUNDS", cls.max_fix_rounds),
             doc_language=parse_languages(env.text("DEVFACTORY_DOC_LANGUAGE", cls.doc_language))[0],
             translate_to=cls.translate_to if translate_to is None else parse_languages(translate_to),
@@ -353,6 +375,14 @@ class Settings:
     def models(self) -> ModelNames:
         """The models of the mode in use."""
         return {"palantir": self.palantir.models, "local": self.local.models}.get(self.mode, ModelNames("demo", "demo fast"))
+
+    @property
+    def assist_per_person(self) -> int:
+        """By default all but one, so there is always a place for somebody else. Without the company sign-in it cannot
+        be told who is who, and nobody is limited."""
+        if not self.sign_in.enabled:
+            return self.assist_concurrency
+        return self.assist_per_person_or_auto or max(1, self.assist_concurrency - 1)
 
     @property
     def tool_chars(self) -> int:
@@ -373,6 +403,10 @@ class Settings:
             raise ConfigError("DEVFACTORY_EXTENSIONS_URL must start with https://")
         if self.guide_chars < MIN_GUIDE_CHARS:
             raise ConfigError(f"DEVFACTORY_GUIDE_CHARS must be {MIN_GUIDE_CHARS} or more.")
+        if self.keep_jobs_days < 0:
+            raise ConfigError("DEVFACTORY_KEEP_JOBS_DAYS must be 0 (for ever) or more.")
+        if self.assist_per_person_or_auto < 0:
+            raise ConfigError("DEVFACTORY_ASSIST_PER_PERSON must be 0 (all but one) or more.")
         if self.listens_only_here:
             return
         if self.api_token and len(self.api_token) < MIN_API_TOKEN_CHARS:

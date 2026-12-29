@@ -8,7 +8,7 @@ namespace DevFactory.Core;
 /// <param name="Files">The files as the developer has them now; <paramref name="Changes"/>, as the agent leaves them.</param>
 /// <param name="Sound">The check passes, or the project has none.</param>
 /// <param name="Failure">It stopped half way: there may be changes all the same.</param>
-public sealed record AgentResult(string Summary, IReadOnlyList<SourceFile> Files, IReadOnlyList<WantedFile> Changes, bool Sound, int Tokens, Exception? Failure);
+public sealed record AgentResult(string Summary, IReadOnlyList<SourceFile> Files, IReadOnlyList<WantedFile> Changes, bool Sound, int Tokens, Exception? Failure, AgentReport? Report = null);
 
 /// <summary>What the agent starts from: a new message, or a run that stopped.</summary>
 /// <param name="Proposed">Changes it goes on from: of this chat, still to be decided, or its own of an earlier time.</param>
@@ -16,11 +16,12 @@ internal sealed record AgentStart(SavedRun Run, IReadOnlyList<SourceFile> Files,
 
 /// <summary>What the parts of one task share.</summary>
 /// <param name="Check">The command that checks the project.</param>
+/// <param name="Container">Where the commands run. Null: in this computer.</param>
 /// <param name="Mixes">Each of the server's two models does what suits it.</param>
 /// <param name="Did">Shows what is being done.</param>
 /// <param name="Used">Tokens of the whole task, with those of its helpers.</param>
 internal sealed record AgentJob(
-    IDevFactoryApi Client, ServerInfo Info, ChatTask Task, string Root, string Project, string? Guide, string? Check, string Autonomy, Permissions Permissions,
+    IDevFactoryApi Client, ServerInfo Info, ChatTask Task, string Root, string Project, string? Guide, string? Check, string Autonomy, Container? Container, Permissions Permissions,
     bool Chooses, bool Mixes, string Chosen, Action<string> Did, Action<int> Spent, Func<int> Used)
 {
     public int ToolChars => Info.ToolChars ?? Agent.DefaultToolChars;
@@ -279,17 +280,22 @@ public sealed class Agent(Controller host, string folder)
         WorkCopy? copy = null;
         AgentTools? tools = null;
         IReadOnlyList<McpServer> servers = [];
-        var reviewed = "";
+        int? reviewed = null;
         try
         {
-            copy = await WorkCopy.CreateAsync(root, ProjectTools.Unsaved(host.Previews, root), start.Proposed, ct);
+            var container = settings.Container;
+            if (container is not null)
+            {
+                await container.CheckAsync(ct);
+            }
+            copy = await WorkCopy.CreateAsync(root, ProjectTools.Unsaved(host.Previews, root), start.Proposed, ct, withDependencies: container is null); // those of Windows are of no use in Linux
             Copied?.Invoke(task.Thread);
-            var check = settings.CheckCommand.Length > 0 ? settings.CheckCommand : Check.Detect(copy.Folder, InCopy(copy, root));
+            var check = settings.CheckCommand.Length > 0 ? settings.CheckCommand : Check.Detect(copy.Folder, InCopy(copy, root), windows: container is null);
             servers = await ConnectAsync(configured, info.McpAllowed ?? ["*"], Did, ct);
             var external = McpServer.NameAll(servers);
             var box = MakeToolbox(root, copy);
             var job = new AgentJob(
-                client, info, task, root, await Git.ProjectNameAsync(root), state.Guide, check, autonomy, MakePermissions(root, autonomy, task),
+                client, info, task, root, await Git.ProjectNameAsync(root), state.Guide, check, autonomy, container, MakePermissions(root, autonomy, task),
                 info.Can("model_choice"), settings.AgentMixModels, settings.AgentModel, Did, Spent, () => tokens);
             var acting = tools = await AgentTools.CreateAsync(copy, box, job.Permissions, new AgentToolsOptions(
                 check, start.Proposed.Count > 0, SetPlan,
@@ -303,7 +309,7 @@ public sealed class Agent(Controller host, string folder)
                     var reply = await ApprovePlanAsync(task, steps, notes);
                     state = state with { Approved = reply.Approved };
                     return reply;
-                }, Proves: settings.AgentTestFirst, Narrow: Narrower(copy, check)));
+                }, Proves: settings.AgentTestFirst, Narrow: Narrower(copy, check), Container: container));
             AddIdeTools(box, acting, copy, root);
             AddTalkingTools(box, acting, job);
             if (settings.AgentHelpers)
@@ -329,7 +335,7 @@ public sealed class Agent(Controller host, string folder)
                 return box.RunAsync(call, limit, ct);
             }
             var request = new AgentRequest(
-                state.Question, start.Files, state.Selection, state.Guide, Environment(check, autonomy), external.Values.Select(e => e.Described).ToList()) { Project = job.Project };
+                state.Question, start.Files, state.Selection, state.Guide, Environment(check, autonomy, container), external.Values.Select(e => e.Described).ToList()) { Project = job.Project };
             async Task KeepAsync(IReadOnlyList<ToolStep> steps, WorkSummary? memory)
             {
                 state = state with { Steps = steps, Memory = memory };
@@ -354,14 +360,8 @@ public sealed class Agent(Controller host, string folder)
                 }
                 var findings = await ReviewOwnAsync(copy!, state.Task, job);
                 state = state with { Reviewed = true };
-                if (findings is null)
-                {
-                    return null;
-                }
-                reviewed = findings.Count > 0
-                    ? T("It reviewed its own changes, and went over {0} thing(s) that it found.", findings.Count)
-                    : T("It reviewed its own changes and found nothing wrong.");
-                return findings.Count > 0 ? (new ToolCall($"review-{activity.Count}", "review_changes", []), ContextText.SelfReview(findings)) : null;
+                reviewed = findings?.Count ?? -1;
+                return findings?.Count > 0 ? (new ToolCall($"review-{activity.Count}", "review_changes", []), ContextText.SelfReview(findings)) : null;
             }
             async Task<(ToolCall, string)?> VerifyAsync()
             {
@@ -404,8 +404,9 @@ public sealed class Agent(Controller host, string folder)
                 Run, VerifyAsync, own, job.ToolChars, settings.AgentMaxRounds, settings.AgentMaxTokens, Spent, state.Steps, KeepAsync, ReviewAsync,
                 state.Memory, News, info.Can("agent_summary") ? SummarizeAsync : null, job.Used), ct);
             var sound = done.Stopped is null && (check is null || (tools.Checked?.ExitCode == 0 && !await tools.NeedsCheckAsync())) && tools.Proof?.Proven != false;
-            var summary = string.Join(" ", new[] { CheckText(check, tools), ProofText(tools.Proof), reviewed }.Where(t => t.Length > 0));
-            var result = await CollectAsync(root, copy, summary, sound, tokens, null);
+            var tried = new Tried(new CheckTried(check, tools.Checked?.ExitCode, tools.CheckRefused), tools.Proof is { } proof ? (proof.Command, proof.Proven) : null, reviewed);
+            var result = await CollectAsync(root, copy, "", sound, tokens, null, tried);
+            entry.Report = result.Report;
             if (done.Stopped is null)
             {
                 store.Remove(entry.Id); // finished: nothing to go on with
@@ -520,7 +521,7 @@ public sealed class Agent(Controller host, string folder)
             : null;
 
     /// <summary>The changes, over the files as the developer has them now (they may have gone on working meanwhile).</summary>
-    private async Task<AgentResult> CollectAsync(string root, WorkCopy copy, string summary, bool sound, int tokens, Exception? failure)
+    private async Task<AgentResult> CollectAsync(string root, WorkCopy copy, string summary, bool sound, int tokens, Exception? failure, Tried? tried = null)
     {
         var (changes, skipped) = await copy.ChangesAsync();
         var files = new List<SourceFile>();
@@ -540,13 +541,10 @@ public sealed class Agent(Controller host, string folder)
                 clashes.Add(change.Path);
             }
         }
-        string[] notes =
-        [
-            summary,
-            clashes.Count > 0 ? T("You changed these files meanwhile, in the same lines: check that nothing of yours is lost: {0}.", string.Join(", ", clashes)) : "",
-            skipped.Count > 0 ? T("Not included, because they are not text or may hold secrets: {0}.", string.Join(", ", skipped.Take(10))) : "",
-        ];
-        return new AgentResult(string.Join("\n\n", notes.Where(n => n.Length > 0)), files, wanted, sound && clashes.Count == 0, tokens, failure);
+        string[] notes = [summary, string.Join(" ", tried?.Checks().Select(c => c.Text) ?? []), .. AgentReport.NotesOf(clashes, skipped)];
+        return new AgentResult(
+            string.Join("\n\n", notes.Where(n => n.Length > 0)), files, wanted, sound && clashes.Count == 0, tokens, failure,
+            tried is null ? null : AgentReport.Of(tried, changes, clashes, skipped));
     }
 
     private Permissions MakePermissions(string root, string autonomy, ChatTask task)
@@ -694,8 +692,8 @@ public sealed class Agent(Controller host, string folder)
             return await SharedWork.ShareAsync(copy, parts, async (part, own) =>
             {
                 var mine = MakeToolbox(job.Root, own);
-                using var acting = await AgentTools.CreateAsync(own, mine, job.Permissions, new AgentToolsOptions(job.Check, false, _ => { }, (_, _) => { }, Narrow: Narrower(own, job.Check)));
-                var request = new AgentRequest(part.Task, [], null, job.Guide, Environment(job.Check, job.Autonomy), [])
+                using var acting = await AgentTools.CreateAsync(own, mine, job.Permissions, new AgentToolsOptions(job.Check, false, _ => { }, (_, _) => { }, Narrow: Narrower(own, job.Check), Container: job.Container));
+                var request = new AgentRequest(part.Task, [], null, job.Guide, Environment(job.Check, job.Autonomy, job.Container), [])
                 {
                     Project = job.Project, Activity = "helper", Model = job.Model(part.Simple ? Part.Simple : Part.Work),
                 };
@@ -763,27 +761,15 @@ public sealed class Agent(Controller host, string folder)
                 : T("Look at it twice: it could affect things outside this project."));
     }
 
-    private static string Environment(string? check, string autonomy) => string.Join("\n",
-        "System: Windows, commands run in cmd.exe.",
+    private static string Environment(string? check, string autonomy, Container? container) => string.Join("\n",
+        container?.Text ?? "System: Windows, commands run in cmd.exe.",
         check is null ? "No tests or build were found, so there is no run_check: check your work in another way if you can." : $"run_check runs: {check}",
-        "Installed dependencies are shared with the project. Files that Git ignores are not in the copy.",
+        $"{(container is null ? "Installed dependencies are shared with the project. " : "")}Files that Git ignores are not in the copy.",
         autonomy == "ask"
             ? "The developer is asked for permission for each change and command."
             : "Nobody is watching: decide by yourself, and say in the final answer what you assumed. Risky commands are refused.");
 
     /// <summary>What the developer should know about the check, whatever the model says.</summary>
-    private static string CheckText(string? command, AgentTools tools) =>
-        command is null ? T("Not tried: no tests or build were found in the project (Tools > Options > Patogramer, Check command).")
-        : tools.Checked is not { } result || tools.CheckRefused ? T("Not tried: `{0}` has not run.", command)
-        : result.ExitCode == 0 ? T("Tried with `{0}`: it passes.", command)
-        : T("Careful: `{0}` still fails with these changes.", command);
-
-    /// <summary>Whether a test shows that the bug is fixed: it was tried here, whatever the model says.</summary>
-    private static string ProofText(Proof? proof) =>
-        proof is null ? ""
-        : proof.Proven ? T("Proven with a test: `{0}` fails without the fix and passes with it.", proof.Command)
-        : T("Careful: the test `{0}` does not show that the bug is fixed.", proof.Command);
-
     private static string EndText(AgentFinished done)
     {
         var why = done.Stopped switch

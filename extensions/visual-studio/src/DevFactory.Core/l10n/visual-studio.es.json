@@ -100,7 +100,7 @@
   "Suggestions: look at other files": "Sugerencias: mirar otros archivos",
   "Suggestions: not in": "Sugerencias: no en",
   "Suggests code in grey while you type (Tab accepts it). It asks the model very often: it needs a fast model and uses many more tokens.": "Sugiere código en gris mientras escribes (Tab lo acepta). Consulta al modelo muy a menudo: necesita un modelo rápido y gasta muchos más tokens.",
-  "Switch between reviewing every change and accepting everything": "Cambiar entre revisar cada cambio y aceptarlo todo",
+  "Switch between deciding on the changes yourself and applying them at once": "Cambiar entre decidir tú los cambios y aplicarlos al momento",
   "The MCP servers in the options are not valid JSON: {0}": "Los servidores MCP de las opciones no son un JSON válido: {0}",
   "The last build and its output": "La última compilación y su salida",
   "The message is copied: paste it in Git Changes, review it and commit.": "El mensaje está copiado: pégalo en Cambios de GIT, revísalo y confirma.",
@@ -131,5 +131,16 @@
   "build": "compilación",
   "panel: buttons in the panel to explain it or fix it. notice: also a notice, if the panel is not on screen. off: nothing.": "panel: botones en el panel para explicarlo o corregirlo. notice: además, un aviso si el panel no está a la vista. off: nada.",
   "review: show them inside the file and keep or discard each one. auto: accept everything at once (Ctrl+Z undoes it). diff: only list them.": "review: verlos dentro del archivo y conservar o descartar cada uno. auto: aceptarlo todo de una vez (Ctrl+Z lo deshace). diff: solo listarlos.",
-  "{0} no longer exists.": "{0} ya no existe."
+  "{0} no longer exists.": "{0} ya no existe.",
+  "Hide passwords and keys": "Ocultar contraseñas y claves",
+  "Passwords and keys that are written in the code are replaced before the code is sent, and put back in the changes. It finds what looks like one: a help, not a guarantee.": "Las contraseñas y claves que hay escritas en el código se cambian por otra cosa antes de enviarlo, y se devuelven a su sitio en los cambios. Encuentra lo que lo parece: es una ayuda, no una garantía.",
+  "Agent: container": "Agente: contenedor",
+  "To run the commands of the agent inside a container, the image to use, such as mcr.microsoft.com/dotnet/sdk:8.0 or node:22. It needs Docker, with Linux containers. They only see the agent's copy of the project. Empty: they run on this computer, with your user.": "Para que los comandos del agente se ejecuten dentro de un contenedor, la imagen que se usa, como mcr.microsoft.com/dotnet/sdk:8.0 o node:22. Necesita Docker, con contenedores de Linux. Solo ven la copia del proyecto del agente. Vacío: se ejecutan en este ordenador, con tu usuario.",
+  "Agent: network in the container": "Agente: red en el contenedor",
+  "Whether the commands of the agent have network inside its container. They need it to install dependencies, and so the agent can call the applications it starts.": "Si los comandos del agente tienen red dentro de su contenedor. La necesitan para instalar dependencias, y para que el agente pueda llamar a las aplicaciones que arranca.",
+  "\"{0}\" is not the name of a container image: look at the option Agent: container.": "\"{0}\" no es el nombre de una imagen de contenedor: mira la opción Agente: contenedor.",
+  "The agent has to work in a container, but Docker does not answer or does not run Linux containers. Start it, or empty the option Agent: container.": "El agente tiene que trabajar en un contenedor, pero Docker no responde o no ejecuta contenedores de Linux. Arráncalo, o vacía la opción Agente: contenedor.",
+  "The proxy of Windows does not let it through. Check it in the settings of Windows, or ask for {0} to go without a proxy.": "El proxy de Windows no lo deja pasar. Revísalo en la configuración de Windows, o pide que {0} vaya sin proxy.",
+  "Notices of the system": "Avisos del sistema",
+  "Give a notice of Windows when the agent finishes or needs you and you are in another window.": "Da un aviso de Windows cuando el agente termina o te necesita y estás en otra ventana."
 }

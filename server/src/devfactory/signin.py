@@ -48,6 +48,8 @@ class CompanySignIn:
             "client_id": self._settings.client_id,
             "scopes": self._settings.scopes,
             "redirect_uri": self._settings.redirect_uri,
+            # To sign in with a code, when the browser cannot come back to the IDE (it runs in another machine).
+            **({"device_url": device} if is_secure_url(device := str(provider.get("device_authorization_endpoint") or "")) else {}),
         }
 
     async def email(self, token: str) -> str:

@@ -8,9 +8,10 @@ import io
 import json
 import logging
 import re
+import shutil
 import uuid
 import zipfile
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from devfactory.agents import ClientFactory, Meter
@@ -23,6 +24,9 @@ log = logging.getLogger("devfactory")
 MAX_QUEUED = 20
 MAX_ERROR_CHARS = 2000
 FINISHED = ("done", "error", "cancelled")
+LISTED_FIELDS = ("id", "status", "created", "started", "finished", "user", "languages", "error")
+LISTED_PROMPT_CHARS = 300
+CLEAN_EVERY_SECONDS = 24 * 3600
 _JOB_ID = re.compile(r"[0-9a-f]{32}")
 
 
@@ -31,11 +35,13 @@ def _now() -> str:
 
 
 class JobStore:
-    """One folder per job; job.json is the record, so jobs survive a restart."""
+    """One folder per job; job.json is the record, so jobs survive a restart. What the lists show is kept in memory."""
 
     def __init__(self, data_dir: Path) -> None:
         self.root = data_dir / "jobs"
         self.root.mkdir(parents=True, exist_ok=True)
+        jobs = [self.load(p.name) for p in self.root.iterdir() if p.is_dir()]
+        self._listed = {job["id"]: _listed(job) for job in sorted((j for j in jobs if j), key=lambda j: j["created"])}
 
     def path(self, job_id: str) -> Path:
         return self.root / job_id
@@ -46,6 +52,7 @@ class JobStore:
         temporary = folder / "job.json.tmp"
         temporary.write_text(json.dumps(job, indent=2, ensure_ascii=False), encoding="utf-8")
         temporary.replace(folder / "job.json")
+        self._listed[job["id"]] = _listed(job)
 
     def load(self, job_id: str) -> dict | None:
         if not _JOB_ID.fullmatch(job_id):
@@ -54,9 +61,27 @@ class JobStore:
         return json.loads(record.read_text(encoding="utf-8")) if record.exists() else None
 
     def all(self) -> list[dict]:
-        """Every job, oldest first."""
-        jobs = [self.load(p.name) for p in self.root.iterdir() if p.is_dir()]
-        return sorted((j for j in jobs if j), key=lambda j: j["created"])
+        """Every job, oldest first, with what the lists show of it."""
+        return list(self._listed.values())
+
+    def delete_older(self, days: int) -> int:
+        """Deletes the jobs that finished more than `days` ago, with their files. How many."""
+        limit = datetime.now(timezone.utc) - timedelta(days=days)
+        old = [j["id"] for j in self.all() if j["status"] in FINISHED and datetime.fromisoformat(j["finished"] or j["created"]) < limit]
+        deleted = 0
+        for job_id in old:
+            try:
+                shutil.rmtree(self.path(job_id))
+            except OSError as exc:  # open in some program: the next time
+                log.warning("job %s could not be deleted: %s", job_id, exc)
+                continue
+            del self._listed[job_id]
+            deleted += 1
+        return deleted
+
+
+def _listed(job: dict) -> dict:
+    return {**{field: job.get(field) for field in LISTED_FIELDS}, "prompt": job["prompt"][:LISTED_PROMPT_CHARS]}
 
 
 class JobQueue:
@@ -103,7 +128,9 @@ class JobQueue:
 
     def recover(self) -> None:
         """After a restart: queued jobs wait again; the one that was running is lost."""
-        for job in self._store.all():
+        for listed in self._store.all():
+            if listed["status"] in FINISHED or (job := self._store.load(listed["id"])) is None:
+                continue
             if job["status"] == "queued":
                 self._queue.put_nowait(job["id"])
             elif job["status"] == "running":
@@ -125,6 +152,16 @@ class JobQueue:
                 self._running = None
                 self._cancelling.discard(job_id)
                 self._queue.task_done()
+
+    async def clean(self) -> None:
+        """Deletes old jobs now and then once a day, for as long as the server lives."""
+        while self._settings.keep_jobs_days:
+            try:
+                if deleted := await asyncio.to_thread(self._store.delete_older, self._settings.keep_jobs_days):
+                    log.info("%d jobs of more than %d days deleted", deleted, self._settings.keep_jobs_days)
+            except Exception:  # it must not stop the server
+                log.exception("the old jobs could not be deleted")
+            await asyncio.sleep(CLEAN_EVERY_SECONDS)
 
     async def _run_until_done_or_cancelled(self, job: dict) -> None:
         task = asyncio.create_task(self._run(job))

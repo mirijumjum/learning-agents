@@ -4,11 +4,11 @@ namespace DevFactory.Core;
 
 /// <summary>
 /// The pages of the panel besides the chat: the rules and commands of the team and the tokens used, that live on the
-/// server, and the suggestions while typing (see <see cref="TypingHelp"/>).
+/// server, how the server is doing, what is wrong with the connection and the suggestions while typing (see <see cref="TypingHelp"/>).
 /// </summary>
 public sealed class Pages(Controller host)
 {
-    private const string TeamPage = "team", UsagePage = "usage", SummaryPage = "summary", SuggestionsPage = "suggestions";
+    private const string TeamPage = "team", UsagePage = "usage", SummaryPage = "summary", StatusPage = "status", SuggestionsPage = "suggestions", DiagnosisPage = "diagnosis";
     private const int MaxHint = 120;
 
     /// <summary>What others may have changed on the server is read again after this.</summary>
@@ -29,13 +29,16 @@ public sealed class Pages(Controller host)
     /// <summary>How many weeks ago is the one of the summary.</summary>
     private int weeksAgo;
     private WeekSummary? week;
+    private ServerStatus? status;
+    private IReadOnlyList<DiagnosisStep> steps = [];
+    private CancellationTokenSource? diagnosing;
 
     /// <summary>The last question to the server: an answer to an earlier one is not shown.</summary>
     private int asked;
 
     private bool IsManager => host.Connection.Who?.Manager == true;
 
-    private bool Has(string page) => host.Connection.Info?.Can(page == SuggestionsPage ? "complete" : page) == true && (page != SummaryPage || IsManager);
+    private bool Has(string page) => host.Connection.Info?.Can(page == SuggestionsPage ? "complete" : page) == true && (page is not (SummaryPage or StatusPage) || IsManager);
 
     /// <summary>Another server or another person: nothing of the one before is kept.</summary>
     public void Reset()
@@ -44,9 +47,14 @@ public sealed class Pages(Controller host)
         readAt = default;
         report = null;
         week = null;
+        status = null;
         asked++;
         loading = false;
-        if (open is not null && host.Connection.Client is not null && Has(open))
+        if (open == DiagnosisPage)
+        {
+            _ = RefreshCommandsAsync(); // it stays: it may say why there is no connection
+        }
+        else if (open is not null && host.Connection.Client is not null && Has(open))
         {
             _ = ShowAsync(open);
         }
@@ -59,14 +67,15 @@ public sealed class Pages(Controller host)
 
     public async Task ShowAsync(string page)
     {
-        open = page is TeamPage or UsagePage or SummaryPage or SuggestionsPage ? page : null;
+        diagnosing?.Cancel();
+        open = page is TeamPage or UsagePage or SummaryPage or StatusPage or SuggestionsPage ? page : null;
         error = "";
         if (open is null)
         {
             host.Notify();
             return;
         }
-        await LoadAsync(open switch { TeamPage => ReadTeamAsync, SummaryPage => ReadWeekAsync, SuggestionsPage => () => Task.CompletedTask, _ => ReadUsageAsync });
+        await LoadAsync(open switch { TeamPage => ReadTeamAsync, SummaryPage => ReadWeekAsync, StatusPage => ReadStatusAsync, SuggestionsPage => () => Task.CompletedTask, _ => ReadUsageAsync });
     }
 
     /// <summary>Runs something of the open page: what goes wrong is said there. True if nothing did.</summary>
@@ -228,8 +237,51 @@ public sealed class Pages(Controller host)
         }
     }
 
+    // --- The server ---------------------------------------------------------------------------------------
+    private async Task ReadStatusAsync()
+    {
+        var mine = ++asked;
+        var read = await (await host.Connection.EnsureAsync()).StatusAsync(CancellationToken.None);
+        if (mine == asked)
+        {
+            status = read;
+        }
+    }
+
+    /// <summary>Looks at the connection step by step, and shows it. If it works after all, it connects.</summary>
+    public async Task DiagnoseAsync()
+    {
+        diagnosing?.Cancel();
+        var stop = diagnosing = new CancellationTokenSource();
+        open = DiagnosisPage;
+        error = "";
+        try
+        {
+            var found = await host.Connection.DiagnoseAsync(now =>
+            {
+                if (!stop.IsCancellationRequested)
+                {
+                    steps = now;
+                    host.Notify();
+                }
+            }, stop.Token);
+            if (!stop.IsCancellationRequested && !host.Connection.IsReady && found.All(s => s.State != "fail"))
+            {
+                await host.Connection.ConnectAsync(quiet: true);
+            }
+        }
+        catch (Exception ex)
+        {
+            if (!stop.IsCancellationRequested)
+            {
+                error = ex.Message;
+                host.Notify();
+            }
+        }
+    }
+
     // --- For the panel --------------------------------------------------------------------------------------
-    public object Available => new { team = Has(TeamPage), usage = Has(UsagePage), summary = Has(SummaryPage) };
+    public object Available => new { team = Has(TeamPage), usage = Has(UsagePage), summary = Has(SummaryPage), status = Has(StatusPage) };
 
     public IEnumerable<object> Commands => Team.CommandsFor(items, project).Select(c =>
     {
@@ -242,6 +294,8 @@ public sealed class Pages(Controller host)
         TeamPage => new { id = open, loading, error, items, project },
         UsagePage => new { id = open, loading, error, from = range.From, to = range.To, manager = IsManager, everybody = everybody && IsManager, limits = IsManager && Has("limits"), report },
         SummaryPage => new { id = open, loading, error, weeksAgo, week },
+        StatusPage => new { id = open, loading, error, report = status },
+        DiagnosisPage => new { id = open, loading, error, steps },
         SuggestionsPage => new { id = open, loading, error },
         _ => null,
     };

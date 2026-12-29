@@ -2,7 +2,7 @@ import { conflictsIn, keepBoth } from "./conflicts";
 import { withoutContext } from "./context";
 import { t } from "./i18n";
 import {
-  AgentRequest, AskRequest, AskResponse, CompleteRequest, Completion, NextEdit, NextEditRequest, GuidePart, GuideRequest, Job, JobRequest, JobSummary, KINDS, Proposal, ProposeRequest, Rating, Review, ReviewRequest, ServerInfo, Summary, SummaryRequest, TeamItem, ToolStep, UsageReport, WeekSummary, WhoAmI,
+  AgentRequest, AskRequest, AskResponse, CompleteRequest, Completion, NextEdit, NextEditRequest, GuidePart, GuideRequest, Job, JobRequest, JobSummary, KINDS, Proposal, ProposeRequest, Rating, Review, ReviewRequest, ServerInfo, ServerStatus, Summary, SummaryRequest, TeamItem, ToolStep, UsageReport, WeekSummary, WhoAmI,
 } from "./models";
 import { CancelledError, DevFactoryApi } from "./serverClient";
 import { COMMITS_FILE, COMMIT_PROMPT, DIFF_FILE, PR_PROMPT, demoCommitMessage, demoPrDescription } from "./gitText";
@@ -187,7 +187,7 @@ export class DemoClient implements DevFactoryApi {
   ) {}
 
   async info(): Promise<ServerInfo> {
-    return { name: "DevFactory", version: "demo", mode: "demo", auth: "demo", enabled: true, kinds: [...KINDS], languages: ["en"], features: ["ask_stream", "project_guide", "tools", "agent", "agent_plan", "usage", "limits", "summary", "team", "complete", "next_edit", "model_choice", "feedback"], mcp_allowed: ["*"] };
+    return { name: "DevFactory", version: "demo", mode: "demo", auth: "demo", enabled: true, kinds: [...KINDS], languages: ["en"], features: ["ask_stream", "project_guide", "tools", "agent", "agent_plan", "usage", "limits", "summary", "team", "complete", "next_edit", "model_choice", "feedback", "status"], mcp_allowed: ["*"] };
   }
 
   async whoami(): Promise<WhoAmI> {
@@ -360,6 +360,21 @@ export class DemoClient implements DevFactoryApi {
       from, to, messages, tokens, kinds, people, ratings: ratings!,
       before: { messages: Math.round(messages * 0.8), tokens: Math.round(tokens * 0.8), people: people - 1 },
       near: days.length ? [{ user: "luis@example.com", tokens: 2_000_000, used: 1_840_000 }] : [],
+    };
+  }
+
+  async serverStatus(): Promise<ServerStatus> {
+    const now = Date.now();
+    const hours = Array.from({ length: 24 }, (_, i) => {
+      const hour = new Date(now - (23 - i) * 3600_000);
+      hour.setMinutes(0, 0, 0);
+      const work = hour.getHours() >= 8 && hour.getHours() < 19;
+      return { hour: hour.toISOString(), ok: work ? 20 + ((hour.getHours() * 7) % 25) : hour.getHours() % 3, failed: hour.getHours() === 11 ? 6 : 0 };
+    });
+    return {
+      since: new Date(now - 3 * 24 * 3600_000).toISOString(), running: 2, waiting: 0, jobs: 0, hours,
+      kinds: [{ kind: "agent", ok: 640, failed: 9, seconds: 14.2, waited: 0.4 }, { kind: "ask", ok: 310, failed: 3, seconds: 6.1, waited: 0.1 }, { kind: "edit", ok: 95, failed: 2, seconds: 21, waited: 0.2 }],
+      models: [{ model: "demo", ok: 1045, failed: 14, seconds: 11.8, reserve: 3 }],
     };
   }
 

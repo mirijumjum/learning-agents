@@ -24,7 +24,7 @@ function list(root: string): string[] {
  * The command that checks the project: its tests if it has them, else its build. Undefined when
  * nothing is recognized (then the setting devfactory.checkCommand says what to run).
  */
-export function detectCheckCommand(root: string): string | undefined {
+export function detectCheckCommand(root: string, windows = process.platform === "win32"): string | undefined {
   if (has(root, "package.json")) {
     try {
       const scripts = (JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8")) as { scripts?: Record<string, string> }).scripts ?? {};
@@ -58,7 +58,7 @@ export function detectCheckCommand(root: string): string | undefined {
     return "mvn -q test";
   }
   if (has(root, "build.gradle") || has(root, "build.gradle.kts")) {
-    return process.platform === "win32" && has(root, "gradlew.bat") ? "gradlew.bat test" : has(root, "gradlew") ? "./gradlew test" : "gradle test";
+    return windows && has(root, "gradlew.bat") ? "gradlew.bat test" : has(root, "gradlew") ? "./gradlew test" : "gradle test";
   }
   return undefined;
 }
@@ -94,10 +94,16 @@ export interface Program {
   stop(): void;
 }
 
-export function startProgram(command: string, cwd: string, env: NodeJS.ProcessEnv): Program {
+/** Starts a command somewhere. `port`: where it will listen, if it is an application to call. */
+export type StartProgram = (command: string, cwd: string, env: NodeJS.ProcessEnv, port?: number) => Program;
+
+export const startProgram: StartProgram = (command, cwd, env) => run(command, undefined, cwd, env);
+
+/** Without `args`, `program` is a command for the shell. */
+export function run(program: string, args: string[] | undefined, cwd: string, env: NodeJS.ProcessEnv): Program {
   const windows = process.platform === "win32";
-  const child: ChildProcess = spawn(command, {
-    cwd, shell: true, windowsHide: true, env: { ...env, FORCE_COLOR: "0", NO_COLOR: "1" },
+  const child: ChildProcess = spawn(program, args ?? [], {
+    cwd, shell: !args, windowsHide: true, env: { ...env, FORCE_COLOR: "0", NO_COLOR: "1" },
     stdio: ["ignore", "pipe", "pipe"], // nobody can answer it: it must not wait
     detached: !windows, // a group of its own, to stop all it starts
   });
@@ -123,10 +129,10 @@ export function startProgram(command: string, cwd: string, env: NodeJS.ProcessEn
 }
 
 /** Runs the check in the project's folder, through the shell. Cancelling stops it. `onOutput` gets the last lines while it runs. */
-export async function runCheck(command: string, cwd: string, signal?: AbortSignal, timeoutMs = 15 * 60_000, env: NodeJS.ProcessEnv = process.env, onOutput?: (output: string) => void): Promise<CheckResult> {
+export async function runCheck(command: string, cwd: string, signal?: AbortSignal, timeoutMs = 15 * 60_000, env: NodeJS.ProcessEnv = process.env, onOutput?: (output: string) => void, start = startProgram): Promise<CheckResult> {
   let output = "";
   let scheduled: NodeJS.Timeout | undefined;
-  const program = startProgram(command, cwd, { ...env, CI: "1" });
+  const program = start(command, cwd, { ...env, CI: "1" });
   program.onOutput((text) => {
     output = (output + text).slice(-MAX_CHECK_OUTPUT * 4);
     if (onOutput && !scheduled) {

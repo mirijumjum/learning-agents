@@ -1,39 +1,49 @@
 {
   "vscode": {
-    "version": "0.19.0",
+    "version": "0.20.0",
     "notes": {
       "en": [
-        "The next edit: change something and it shows where else in the file it should change; Tab goes there and accepts it.",
-        "The code in grey knows more of your project, and has a page to pause it, turn it off in some languages and see how much you accept.",
-        "In a proposal, the delicate files go first, with a label that says why.",
-        "If you always correct the same thing, it offers to learn it.",
-        "The Agent tab says what a task usually takes, and the agent runs the related tests first."
+        "A simpler panel: one line says what goes with your message, and each file of a proposal has just ✓ and ✕.",
+        "The agent says which step it is on, can be answered from the list, and leaves a summary of what was checked and what to look at.",
+        "A notice of the system when it finishes or needs you, and a button that says what is wrong with the connection.",
+        "Passwords and keys written in the code are hidden from the model, and put back in the changes.",
+        "The agent can run its commands inside a container, without network, if you have Docker.",
+        "It says when the server is busy and you are waiting for your turn.",
+        "Proposals of large files arrive sooner: the model only writes what changes.",
+        "You can sign in from a remote window (SSH, WSL, containers)."
       ],
       "es": [
-        "La siguiente edición: cambias algo y enseña en qué otro sitio del archivo debería cambiar; Tab va hasta allí y lo acepta.",
-        "El código en gris conoce más tu proyecto, y tiene una página para pausarlo, apagarlo en algunos lenguajes y ver cuánto aceptas.",
-        "En una propuesta, los archivos delicados van primero, con una etiqueta que dice por qué.",
-        "Si siempre corriges lo mismo, te ofrece aprenderlo.",
-        "La pestaña Agente dice lo que suele gastar una tarea, y el agente lanza primero los tests afectados."
+        "Un panel más sencillo: una línea dice lo que va con tu mensaje, y cada archivo de una propuesta tiene solo ✓ y ✕.",
+        "El agente dice por qué paso va, se le contesta desde la lista y deja un resumen de lo comprobado y de lo que conviene mirar.",
+        "Un aviso del sistema cuando termina o te necesita, y un botón que dice qué falla en la conexión.",
+        "Las contraseñas y claves escritas en el código se ocultan al modelo, y se devuelven a su sitio en los cambios.",
+        "El agente puede ejecutar sus comandos dentro de un contenedor, sin red, si tienes Docker.",
+        "Dice cuándo el servidor está ocupado y estás esperando tu turno.",
+        "Las propuestas en archivos grandes llegan antes: el modelo solo escribe lo que cambia.",
+        "Se puede iniciar sesión desde una ventana remota (SSH, WSL, contenedores)."
       ]
     }
   },
   "visual_studio": {
-    "version": "3.6.0",
+    "version": "3.7.0",
     "notes": {
       "en": [
-        "The next edit: change something and it shows where else in the file it should change; Tab goes there and accepts it.",
-        "The code in grey knows more of your project, and has a page to pause it, turn it off in some languages and see how much you accept.",
-        "In a proposal, the delicate files go first, with a label that says why.",
-        "If you always correct the same thing, it offers to learn it.",
-        "The Agent tab says what a task usually takes, and the agent runs the related tests first."
+        "A simpler panel: one line says what goes with your message, and each file of a proposal has just ✓ and ✕.",
+        "The agent says which step it is on, can be answered from the list, and leaves a summary of what was checked and what to look at.",
+        "A notice of the system when it finishes or needs you, and a button that says what is wrong with the connection.",
+        "Passwords and keys written in the code are hidden from the model, and put back in the changes.",
+        "The agent can run its commands inside a container, without network, if you have Docker.",
+        "It says when the server is busy and you are waiting for your turn.",
+        "Proposals of large files arrive sooner: the model only writes what changes."
       ],
       "es": [
-        "La siguiente edición: cambias algo y enseña en qué otro sitio del archivo debería cambiar; Tab va hasta allí y lo acepta.",
-        "El código en gris conoce más tu proyecto, y tiene una página para pausarlo, apagarlo en algunos lenguajes y ver cuánto aceptas.",
-        "En una propuesta, los archivos delicados van primero, con una etiqueta que dice por qué.",
-        "Si siempre corriges lo mismo, te ofrece aprenderlo.",
-        "La pestaña Agente dice lo que suele gastar una tarea, y el agente lanza primero los tests afectados."
+        "Un panel más sencillo: una línea dice lo que va con tu mensaje, y cada archivo de una propuesta tiene solo ✓ y ✕.",
+        "El agente dice por qué paso va, se le contesta desde la lista y deja un resumen de lo comprobado y de lo que conviene mirar.",
+        "Un aviso del sistema cuando termina o te necesita, y un botón que dice qué falla en la conexión.",
+        "Las contraseñas y claves escritas en el código se ocultan al modelo, y se devuelven a su sitio en los cambios.",
+        "El agente puede ejecutar sus comandos dentro de un contenedor, sin red, si tienes Docker.",
+        "Dice cuándo el servidor está ocupado y estás esperando tu turno.",
+        "Las propuestas en archivos grandes llegan antes: el modelo solo escribe lo que cambia."
       ]
     }
   }

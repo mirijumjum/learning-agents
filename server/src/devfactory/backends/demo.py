@@ -71,6 +71,11 @@ def _block(path: str, body: str) -> str:
     return f"=== FILE: {path} ===\n{body}=== END FILE ===\n"
 
 
+def question_of(prompt: str) -> str:
+    """The first line of what the developer asks: it goes at the end (devfactory.assist)."""
+    return prompt.rsplit("QUESTION:\n", 1)[-1].split("\n")[0]
+
+
 def create(settings: Settings) -> ClientFactory:
     return DemoClient
 
@@ -132,7 +137,7 @@ class DemoClient(BaseChatClient):
         if read := re.search(r"DEMO-READ (\S+)", prompt):
             return Content.from_function_call("demo-1", "read_file", arguments={"path": read.group(1)})
         if self.role == "assist_ask":
-            word = max(re.findall(r"\w+", prompt.split("\n")[1]) or ["TODO"], key=len)
+            word = max(re.findall(r"\w+", question_of(prompt)) or ["TODO"], key=len)
             return Content.from_function_call("demo-1", "search_code", arguments={"query": word})
         return None
 
@@ -173,7 +178,7 @@ class DemoClient(BaseChatClient):
 
     def _assist(self, prompt: str) -> str:
         if self.role == "assist_ask":
-            return f"Demo answer{' of the fast model' if self.tier == 'fast' else ''} to: " + prompt.split("\n")[1]
+            return f"Demo answer{' of the fast model' if self.tier == 'fast' else ''} to: " + question_of(prompt)
         if self.role == "assist_complete":
             return "demo completion"
         if self.role == "assist_next_edit":

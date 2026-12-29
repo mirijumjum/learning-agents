@@ -1,6 +1,6 @@
 # Manual de usuario de Patogramer para VS Code
 
-*Versión 0.19.0 · [English version](manual.en.md)*
+*Versión 0.20.0 · [English version](manual.en.md)*
 
 Patogramer es un asistente de programación dentro de VS Code. Le preguntas por tu código o le pides un
 cambio, y él te propone las modificaciones **dentro del propio archivo**, en colores, para que te quedes con
@@ -16,7 +16,7 @@ modelos se quedan en el servidor.
 4. [Los modos](#4-los-modos)
 5. [Qué se envía con tu mensaje](#5-qué-se-envía-con-tu-mensaje)
 6. [Revisar los cambios propuestos](#6-revisar-los-cambios-propuestos)
-7. [Human in the loop, Auto o solo el diff](#7-human-in-the-loop-auto-o-solo-el-diff)
+7. [Decidir tú, aplicar al momento o solo el diff](#7-decidir-tú-aplicar-al-momento-o-solo-el-diff)
 8. [Refinar una propuesta y deshacer una ronda](#8-refinar-una-propuesta-y-deshacer-una-ronda)
 9. [Corregir errores con la bombilla](#9-corregir-errores-con-la-bombilla)
 10. [Preguntar desde el editor (Ctrl+I)](#10-preguntar-desde-el-editor-ctrli)
@@ -83,6 +83,12 @@ El fichero queda en `dist\devfactory-vscode.vsix`, y la última orden lo instala
 
 Arriba del panel verás un punto verde con tu nombre cuando todo esté listo.
 
+### Comprobar la conexión
+
+**¿Qué falla?**, en el panel, o **Patogramer: Comprobar la conexión** mira paso a paso la dirección, el servidor, su
+certificado, tu sesión y el modelo, y dice cómo arreglar lo primero que falla. Al final le pide al modelo una palabra, así que
+gasta unos pocos tokens. **Copiar** prepara el resultado para enviárselo a quien lleva el servidor.
+
 ### Sin servidor: el modo demo
 
 Si todavía no tienes servidor, pulsa **Probar el modo demo**. Todo funciona igual, pero las respuestas y
@@ -108,8 +114,9 @@ El panel tiene dos pestañas: **Chat**, para preguntar y pedir cambios, y **Agen
 
 En el chat:
 
-- **Arriba**: el estado de la conexión (o «Modo demo») y la barra de la conversación: su nombre (clic para
-  ver las demás), ⌕ buscar, ⇩ exportar y **+** nueva conversación.
+- **Arriba**: un punto de color con el estado de la conexión (verde, conectado), el botón **⋯** y la barra de la conversación: su
+  nombre (clic para ver las demás), ⌕ buscar y **+** nueva conversación. Si no estás conectado, ahí sale el botón que hace falta y
+  **¿Qué falla?** (ver [Comprobar la conexión](#comprobar-la-conexión)).
 - **En medio**: el historial. Tus mensajes van a la derecha, con «Tú» y **un color por modo** (azul para
   Preguntar, verde para Editar, rojo para Corregir…); el **clip** de debajo enseña los archivos enviados. Las respuestas, a la
   izquierda, en un recuadro con el patito y «Patogramer». Las
@@ -118,14 +125,19 @@ En el chat:
 - **Abajo**: la caja de mensaje.
   - **Enter** envía; **Mayús+Enter** hace un salto de línea.
   - **@** añade un archivo, una carpeta, tus cambios o los errores; **/** usa un [comando del equipo](#normas-y-comandos-del-equipo).
-  - Encima del texto, los **chips de contexto**: los archivos que van con tu mensaje (ver
-    [sección 5](#5-qué-se-envía-con-tu-mensaje)).
-  - Los **botones rápidos** (Tests, Corregir, Refactorizar y Documentar) y **Pasar al agente**.
+  - Encima del texto, **una línea** dice lo que va con tu mensaje: «2 archivos + proyecto · Yo decido». Púlsala para ver y cambiar
+    los archivos (ver [sección 5](#5-qué-se-envía-con-tu-mensaje)), quién decide los cambios (ver
+    [sección 7](#7-decidir-tú-aplicar-al-momento-o-solo-el-diff)) y el modelo. **+** añade archivos.
+  - Los **botones rápidos** (Tests, Corregir, Refactorizar y Documentar) y **Agente →**, que se lo pasa al agente.
   - Debajo, el desplegable de **modo** y el botón de enviar (■ para cancelar mientras trabaja).
-  - **Potente** o **Rápido**, si tu servidor tiene dos modelos: el potente para trabajo difícil y el rápido para preguntas y
-    cambios sencillos. También lo usa el agente.
-  - En los modos que cambian código, al lado del modo: **HITL · Human in the loop** o **Auto** (ver
-    [sección 7](#7-human-in-the-loop-auto-o-solo-el-diff)).
+  - **Potente** o **Rápido**, al abrir esa línea, si tu servidor tiene dos modelos: el potente para trabajo difícil y el rápido
+    para preguntas y cambios sencillos.
+
+**Un chat nuevo** te ofrece lo que tienes a medias en el proyecto: corregir lo que ha fallado, resolver los conflictos, revisar tus cambios o
+escribir el mensaje de commit. Si no hay nada, lo de siempre: explicar el archivo, generar tests o leer el repositorio.
+
+**El botón ⋯** enseña tu cuenta, el modelo y el servidor, y tiene las páginas del equipo y del gasto, exportar la conversación, comprobar la
+conexión y cerrar sesión.
 
 **👍 y 👎** debajo de una respuesta dicen si ha servido; pulsa el mismo otra vez para quitarlo. Solo se cuenta el tipo de
 tarea (Preguntar, Corregir, Agente…): ni tu nombre, ni tu pregunta, ni tu código. Los gestores ven qué tipos fallan más.
@@ -133,9 +145,8 @@ tarea (Preguntar, Corregir, Agente…): ni tu nombre, ni tu pregunta, ni tu cód
 **Una versión nueva.** Cuando el servidor trae un Patogramer más nuevo que el tuyo, un aviso arriba dice qué hay de nuevo, con
 **Descargar** si tu empresa ha dicho de dónde. **Ahora no** lo esconde hasta la versión siguiente.
 
-El menú **…** de la cabecera del panel tiene además: Exportar la conversación, Conectar con el servidor,
-Comprobar el proyecto, Escribir el mensaje de commit, Escribir la descripción de la pull request, Normas y
-comandos del equipo, el gasto de tokens y Borrar todas las conversaciones.
+El menú **…** de la cabecera de la vista, arriba del todo, tiene además: Conectar con el servidor, Comprobar el proyecto, Escribir el
+mensaje de commit, Escribir la descripción de la pull request y Borrar todas las conversaciones.
 
 ## 4. Los modos
 
@@ -180,7 +191,13 @@ Aquí se encargan **tareas enteras**. Al abrirla sale la lista de tus tareas, pr
 | **a medias** | Se paró. Ábrela y pulsa **Continuar** |
 | **ha fallado**, **terminada** | |
 
-Pulsa una tarea para ver su plan, lo que ha hecho y los archivos cambiados.
+De cada tarea en marcha ves por qué paso va («Paso 3 de 4»), cuánto lleva y qué hace en ese momento. Si te pide permiso, **puedes
+contestarle ahí mismo**: se ve el comando exacto. Pulsa una tarea para ver su plan, lo que ha hecho y los archivos cambiados.
+
+**Al terminar** deja un resumen: qué ha cambiado y por qué, qué se ha comprobado (los tests, la prueba del arreglo y su propia
+revisión) y qué deberías mirar tú. Lo comprobado lo dice la extensión, no el modelo.
+
+**Si estás en otra ventana**, un aviso del sistema te dice que ha terminado o que te necesita. `devfactory.systemNotices` lo apaga.
 
 - **Empezar una**: escríbela abajo. Encima de la caja eliges cómo trabaja: si pide permiso, y cuánto se esfuerza:
   **Rápido**, **Equilibrado** o **A fondo** (se explica abajo).
@@ -188,7 +205,7 @@ Pulsa una tarea para ver su plan, lo que ha hecho y los archivos cambiados.
   fallo… Se escribe en la caja para que completes lo que va entre [corchetes]; no se envía nada hasta que tú lo envíes.
 - **Dejar varias**: escribe otra mientras trabaja y espera en la **cola**. Se hacen de una en una; con `devfactory.agentsAtOnce`,
   hasta cuatro a la vez. Si cierras VS Code, las que esperaban no empiezan solas: pulsa **Empezar las que esperan**.
-- **Pasarle lo del chat**: **Pasar al agente** le da lo que tengas escrito, o lo que habéis hablado, y el chat.
+- **Pasarle lo del chat**: **Agente →** le da lo que tengas escrito, o lo que habéis hablado, y el chat.
 - **Dónde trabaja**: *En este ordenador*, en una copia de tu proyecto, o *En el servidor, desde cero* (la
   [tarea completa](#14-tareas-completas-en-el-servidor)).
 
@@ -306,6 +323,18 @@ La copia lleva tu código tal como lo tienes, con lo que no has guardado. No lle
 ejemplo), así que un test que los necesite fallará. Las dependencias instaladas (`node_modules`, `.venv`, `vendor`) no se
 copian: se comparten con tu proyecto, y un comando que las cambie las cambia de verdad.
 
+### Ejecutar sus comandos en un contenedor
+
+Por defecto, el agente ejecuta los comandos en tu PC, con tu usuario. Si tienes **Docker**, con contenedores de Linux, escribe
+una imagen como `node:22` o `python:3.12` en `devfactory.agentContainer`, y cada comando se ejecuta en un contenedor nuevo de ella, que solo ve la copia
+del proyecto del agente. Si Docker no responde, el agente no empieza: nunca sigue sin el contenedor.
+
+- **No hay red**, salvo que actives `devfactory.agentContainerNetwork`. Sin ella el agente no puede instalar nada, ni llamar a una aplicación que haya
+  arrancado.
+- **La imagen necesita lo que necesita el proyecto**: su lenguaje y sus herramientas. En Windows, las dependencias instaladas en tu PC no están allí (son de otro sistema); en Linux y macOS sí, y solo se pueden leer:
+  usa una imagen que las tenga, o dale red para que las instale en su copia.
+- La comprobación que lanzas tú, los servidores MCP y lo que hace el editor por su cuenta siguen en tu PC.
+
 ### Conectar el Agente con otras herramientas (MCP)
 
 El agente puede usar servidores **MCP**: programas que dan acceso a incidencias, documentación, una base de datos…
@@ -352,6 +381,9 @@ lleva el servidor. Lo que se guarda son números: nunca tus preguntas ni tu cód
 **Resumen de la semana** (botón **⋯**, solo gestores): tokens, mensajes y personas de los últimos siete días comparados con los
 siete anteriores, quién está cerca del límite de este mes, qué piensa la gente de las respuestas y para qué se ha usado. **‹** y
 **›** cambian de semana.
+
+**Cómo va el servidor** (botón **⋯**, solo gestores): lo que hay en marcha y esperando, las peticiones y fallos de las últimas 24
+horas, cuánto tarda cada tipo de tarea y cómo responde cada modelo. Cuenta desde que arrancó el servidor, sin nombres ni preguntas.
 
 ## 5. Qué se envía con tu mensaje
 
@@ -400,8 +432,8 @@ que nombran las respuestas (`src/Calc.cs:12`) también son enlaces y se abren en
 
 ### Cuánto se envía
 
-Bajo la caja de mensaje hay un medidor con el tamaño de lo que se enviará: caracteres, unos **tokens**
-aproximados (un token son unos 4 caracteres) y el límite de 380.000 caracteres.
+Al abrir la línea de encima del texto hay un medidor con el tamaño de lo que se enviará: caracteres, unos **tokens**
+aproximados (un token son unos 4 caracteres) y el límite de 380.000 caracteres. Si queda poco sitio, sale aunque no la abras.
 
 - **Gris/azul**: sin problema.
 - **Amarillo** (más del 60 %): te acercas al límite; las respuestas pueden tardar más.
@@ -463,7 +495,7 @@ quedan fuera), los generados o de datos, los binarios y los de más de 400 KB.
 
 ## 6. Revisar los cambios propuestos
 
-Con **HITL · Human in the loop** (lo normal), la propuesta se escribe en el editor, **sin
+Con **Yo decido** (lo normal), la propuesta se escribe en el editor, **sin
 guardar**, y cada cambio se marca:
 
 | Color | Marca en el margen | Significa |
@@ -479,15 +511,16 @@ cambios en archivos largos.
 
 Tienes varias formas; usa la que te resulte más cómoda:
 
-- **Encima de cada cambio**: **✓ Quedármelo** o **Descartar**, junto a lo que es (p. ej. «+2 línea(s)
-  añadida(s)»).
+- **Encima de cada cambio**: **✓ Quedármelo** o **Descartar**, junto a lo que es (p. ej. «+2 líneas
+  añadidas»).
 - **Al pasar el ratón** por las líneas de color: los mismos dos botones y, si las líneas cambian, cómo eran
   antes.
 - **Con el teclado**, con el cursor en el cambio: **Alt+Y** para quedártelo y **Alt+N** para descartarlo.
   **Alt+]** y **Alt+[** saltan al cambio siguiente o anterior.
 - **Todo el archivo a la vez**: en la barra de arriba del editor, **✓** (Quedarme con todo) y **Descartar
   todo**, y las flechas ↑ ↓ para ir de un cambio a otro. También en la primera línea del archivo.
-- **Desde el panel**: en cada archivo de la propuesta, **Ir**, **✓** (todo el archivo) y **✕**; y para
+- **Desde el panel**: en cada archivo de la propuesta, su nombre te lleva al cambio, **✓** se queda con todo el
+  archivo y **✕** lo descarta (en **⋯**, el antes y el después, uno al lado del otro); y para
   toda la propuesta, **Quedarme con todo (N)** y **Descartar todo**.
 
 Qué pasa al decidir:
@@ -530,25 +563,25 @@ líneas que cambian: un archivo sin etiqueta también puede estar mal. `devfacto
 pregunta si lo escribe siempre así. Con **Sí** va a las notas del proyecto, que van con todos los mensajes; con **No**, no vuelve a
 preguntarlo. Se detecta en tu PC, sin ningún modelo. `devfactory.learnCorrections` lo apaga.
 
-## 7. Human in the loop, Auto o solo el diff
+## 7. Decidir tú, aplicar al momento o solo el diff
 
-En los modos que cambian código, la lista a la derecha del modo (o el ajuste `devfactory.proposalMode`)
+En los modos que cambian código, la lista que sale al abrir la línea de encima del texto (o el ajuste `devfactory.proposalMode`)
 decide qué pasa con cada propuesta:
 
-- **HITL · Human in the loop** (`review`): tú decides cada cambio, como se describe en la sección anterior.
-- **Auto** (`auto`): los cambios se escriben directamente en los archivos al llegar, sin colores. Ctrl+Z los
+- **Yo decido** (`review`): tú decides cada cambio, como se describe en la sección anterior.
+- **Aplicar al momento** (`auto`): los cambios se escriben directamente en los archivos al llegar, sin colores. Ctrl+Z los
   deshace en cada archivo. Los archivos sensibles nunca se aceptan por ti: te esperan en el archivo, en
   colores. Los borrados de archivos se quedan en el panel para que decidas tú.
-- **Solo el diff** (`diff`, solo desde los ajustes): la propuesta se lista en el panel; **Diff** abre el
-  comparador de VS Code y **Aplicar** escribe el archivo entero.
+- **Solo el diff** (`diff`, solo desde los ajustes): la propuesta se lista en el panel; el nombre
+  de cada archivo abre el comparador de VS Code y **✓** escribe el archivo entero.
 
-El comando **Patogramer: Cambiar entre Human in the loop (HITL) y Auto** cambia entre los dos primeros.
+El comando **Patogramer: Cambiar entre decidir tú los cambios y aplicarlos al momento** cambia entre los dos primeros.
 
 ## 8. Refinar una propuesta y deshacer una ronda
 
 - **Refinar**: mientras haya cambios sin decidir, escribe otra instrucción (*«usa una excepción en vez de
   devolver -1»*) y la propuesta se rehace sobre la anterior. Hasta 10 rondas.
-- **Revisar la propuesta**: pide al asistente que revise el diff antes de quedarte con él.
+- **Que la revise el modelo**: pide al asistente que revise el diff antes de quedarte con él.
 - **Deshacer esta ronda**: en el historial, bajo una propuesta de la que te quedaste con algo, el enlace
   **Deshacer esta ronda** devuelve **todos** los archivos que tocó a como estaban antes de ella (los
   archivos que creó se borran). Pide confirmación. Funciona también después de
@@ -727,12 +760,14 @@ Puedes cambiarlos en **Archivo → Preferencias → Métodos abreviados de tecla
 | `devfactory.model` | `strong` | Qué modelo responde, si el servidor tiene dos: `strong` (el potente) o `fast` (el rápido) |
 | `devfactory.proposalMode` | `review` | `review` (revisar en el archivo), `auto` (escribir al momento) o `diff` (solo listar) |
 | `devfactory.language` | `auto` | Idioma del panel: `auto`, `en` o `es` |
+| `devfactory.systemNotices` | `true` | Avisar con una notificación del sistema cuando el agente acaba o te necesita y estás en otra ventana |
 | `devfactory.firstSteps` | `true` | Enseñar los tres primeros pasos a quien acaba de instalarla |
 | `devfactory.functionButtons` | `cursor` | Botones encima de las funciones: `cursor`, `all` u `off` |
 | `devfactory.failureHelp` | `panel` | Qué ofrecer cuando falla un comando en el terminal: `panel`, `notice` u `off` |
 | `devfactory.rememberSignIn` | `true` | Recordar la sesión entre reinicios (cifrada) |
 | `devfactory.saveAfterApply` | `false` | Guardar los archivos al quedarte con un cambio |
 | `devfactory.sendProblems` | `true` | Enviar los errores y avisos de los archivos |
+| `devfactory.hideSecrets` | `true` | Cambiar las contraseñas y claves escritas en el código antes de enviarlo |
 | `devfactory.includeRelatedFiles` | `true` | Enviar los archivos relacionados (hasta 4) |
 | `devfactory.exploreProject` | `true` | Dejar que el modelo busque y lea en el proyecto por su cuenta |
 | `devfactory.agentPermissions` | `ask` | `ask` (el agente pide permiso) o `auto` (sin preguntar) |
@@ -741,6 +776,8 @@ Puedes cambiarlos en **Archivo → Preferencias → Métodos abreviados de tecla
 | `devfactory.agentTestFirst` | `true` | Un fallo se arregla con un test que falla sin el arreglo y pasa con él |
 | `devfactory.agentRelatedTests` | `true` | Mientras trabaja lanza solo los tests de lo que ha cambiado, y todos al final |
 | `devfactory.agentHelpers` | `false` | En cambios grandes, varios ayudantes pueden escribir a la vez |
+| `devfactory.agentContainer` | vacío | La imagen del contenedor donde el agente ejecuta sus comandos. Vacío: en tu PC |
+| `devfactory.agentContainerNetwork` | `false` | Si tienen red allí |
 | `devfactory.agentMixModels` | `true` | Con dos modelos, cada uno hace lo que se le da mejor |
 | `devfactory.agentModel` | `strong` | Qué modelo trabaja para el agente, si el servidor tiene dos |
 | `devfactory.agentsAtOnce` | `1` | Cuántas tareas hace a la vez, de 1 a 4; las demás esperan |
@@ -782,7 +819,7 @@ han comprobado con capturas reales:
 - el texto sobre el color mantiene un contraste de 4,5:1 o más en todos los temas salvo Abyss y Solarized
   Dark, cuyo propio texto ya tiene poco contraste (5,6:1 y 4,7:1 sin colores); ahí baja a unos 3,5:1;
 - el color **nunca es la única pista**: cada cambio lleva su marca en el margen (**+**, **−**, **~**), las
-  líneas que se quitan van **tachadas** y encima de cada cambio se dice qué es («~1 línea(s) cambiada(s)»).
+  líneas que se quitan van **tachadas** y encima de cada cambio se dice qué es («~1 línea cambiada»).
 
 Si en tu tema se ven demasiado fuertes o flojos, cámbialos solo para ese tema:
 
@@ -794,7 +831,7 @@ Si en tu tema se ven demasiado fuertes o flojos, cámbialos solo para ese tema:
 
 **Lector de pantalla.** Los colores y el texto «antes: …» no se leen en voz alta, así que:
 
-- **Alt+]** y **Alt+[** dicen a qué cambio vas y qué es: «Cambio 2 de 4. ~1 línea(s) cambiada(s): ahora
+- **Alt+]** y **Alt+[** dicen a qué cambio vas y qué es: «Cambio 2 de 4. ~1 línea cambiada: ahora
   `int Sides = 4;`; antes `int Sides = 3;`. Alt+Y te lo quedas, Alt+N lo descartas».
 - **Alt+Y** y **Alt+N** confirman lo hecho y cuántos cambios quedan.
 - Estos avisos salen en la barra de estado, y además como notificación (que el lector lee) cuando VS Code
@@ -820,30 +857,37 @@ animaciones* en desactivado (o *reducir movimiento* en tu sistema), el panel no 
   archivos relacionados o abiertos y tus últimas ediciones, nunca los de archivos que pueden tener secretos.
 - Tus **👍 y 👎** se suman por tipo de tarea, sin tu nombre.
 - **Leer el repositorio entero** envía todo su código a ese servidor y a su modelo, menos los archivos con posibles
-  secretos. Se reconocen por el nombre, y las claves privadas también por el contenido; una contraseña escrita
-  dentro del código sí se enviaría.
+  secretos. Se reconocen por el nombre, y las claves privadas también por el contenido.
+- **Las contraseñas y claves escritas dentro del código** se cambian por algo como `HIDDEN_SECRET_1a2b3c_00001` antes de enviar
+  nada, y se devuelven a su sitio en los cambios que propone. En las respuestas del chat ves lo que las sustituye. Encuentra
+  las habituales: tipos de clave conocidos, cadenas de conexión y lo que se asigna a un nombre como `password` o `apiKey`. Es
+  una **ayuda, no una garantía**, y no se hace en las tareas completas. `devfactory.hideSecrets` lo apaga.
 - Con **explorar el proyecto**, lo mismo vale para lo que el modelo busca y lee por su cuenta: esos archivos no los
-  ve, pero una contraseña escrita dentro del código sí la vería. Todo lo que consulta sale en el chat.
-- El **Agente** ejecuta comandos en tu PC, con tu usuario. Con *Pedir permiso* no lanza ninguno sin tu sí. Con *Sin
+  ve. Todo lo que consulta sale en el chat.
+- El **Agente** ejecuta comandos en tu PC, con tu usuario, o [en un contenedor](#ejecutar-sus-comandos-en-un-contenedor). Con *Pedir permiso* no lanza ninguno sin tu sí. Con *Sin
   preguntar* rechaza los que parecen peligrosos, pero no puede reconocerlos todos. Trabaja en una copia que se borra al
   terminar.
 - El agente puede **leer una página web** si se lo permites: ese sitio recibe la dirección pedida, y nada más tuyo se envía a
   propósito. Mira la dirección antes de permitirla: podría llevar algo dentro.
 - Los cambios en archivos sensibles (CI, configuración, dependencias, `.vscode/`) nunca se aceptan por ti,
-  tampoco en *Auto*.
+  tampoco con *Aplicar al momento*.
 - Nunca se escribe fuera del repositorio, dentro de `.git` ni a través de enlaces simbólicos.
 - Con un servidor que no sea de este mismo PC, solo se acepta `https://`.
 
 ## 20. Problemas frecuentes
 
+**«El servidor está ocupado: esperando tu turno».** Otros han pedido antes que tú, o ya tienes varias peticiones a la vez. Sigue
+solo; también puedes cancelarlo.
+
 **«No conectado» o «No se puede llegar al servidor».** Revisa `devfactory.serverUrl`, que el servidor esté
-en marcha y que uses `https://` si no está en tu PC. Pulsa **Conectar** de nuevo.
+en marcha y que uses `https://` si no está en tu PC. Pulsa **¿Qué falla?** y lo mira por ti (ver
+[Comprobar la conexión](#comprobar-la-conexión)).
 
 **Me pide iniciar sesión otra vez.** La sesión caducó o se revocó. Pulsa **Iniciar sesión con tu cuenta de
-empresa**. En VS Code remoto (SSH, WSL, contenedores) el inicio de sesión no funciona, porque la dirección
-de vuelta estaría en la máquina remota.
+empresa**. En VS Code remoto (SSH, WSL, contenedores), VS Code trae el navegador de vuelta por el mismo puerto de tu
+PC. Si no puede, te da un **código** para escribirlo en la página de tu empresa, si la empresa permite iniciar sesión así.
 
-**No veo los colores.** Comprueba que al lado del modo está elegido **HITL · Human in the loop**. Con el
+**No veo los colores.** Comprueba que encima del texto pone **Yo decido**. Con el
 autoguardado activado, los archivos sensibles se abren como diff (el panel lo dice). Si los colores son flojos para tu tema,
 cámbialos (ver [Accesibilidad y temas](#18-accesibilidad-y-temas)).
 

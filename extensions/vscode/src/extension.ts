@@ -152,6 +152,10 @@ export function activate(context: vscode.ExtensionContext): DevFactoryExtension 
     vscode.commands.registerCommand("devfactory.signIn", () => controller.signIn()),
     vscode.commands.registerCommand("devfactory.signOut", () => controller.signOut()),
     vscode.commands.registerCommand("devfactory.setApiToken", () => controller.setApiToken()),
+    vscode.commands.registerCommand("devfactory.diagnose", async () => {
+      await vscode.commands.executeCommand("devfactory.openPanel");
+      await controller.pages.diagnose();
+    }),
   );
   return { controller, inlineChat, nextEdits };
 }

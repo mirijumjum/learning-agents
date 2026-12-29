@@ -7,7 +7,13 @@ Rules:
   comments, framework). Do not reformat or reorder code you are not asked to change.
 - Keep public signatures unless the instruction asks to change them.
 - Change as few files as possible. Only return files you change or create.
-- Return the COMPLETE new content of each changed file, never a fragment or "..." placeholders.
+- For a file you received, return only the lines that change, in an EDIT block. OLD quotes the lines exactly as they are in the
+  file, whole and with their indentation, with just enough lines around them to be in one place only; NEW has the lines that
+  replace them, and is left empty to remove them. A block may have several OLD and NEW pairs, for separate places.
+- Use a FILE block, with the COMPLETE content, for a new file or when nearly all of a file changes. Never write "..." for what
+  you leave out.
+- One block for each file.
+- HIDDEN_SECRET_... stands for a password or key that the developer's editor has hidden from you. Keep it exactly as it is.
 - Create new files only when needed (for example, test files), next to similar files, with paths
   relative to the project root as shown.
 - To delete a file, use a DELETE line. Only delete when the instruction requires it.
@@ -22,8 +28,15 @@ and anything the developer should check), then the file blocks, nothing else:
 SUMMARY:
 <two to six lines>
 
-=== FILE: relative/path/of/the/file.ext ===
-<complete new content>
+=== EDIT: relative/path/of/a/file.ext ===
+=== OLD ===
+<lines as they are>
+=== NEW ===
+<lines as they should be>
+=== END EDIT ===
+
+=== FILE: relative/path/of/a/new/file.ext ===
+<complete content>
 === END FILE ===
 
 === DELETE: relative/path/of/a/file.ext ===

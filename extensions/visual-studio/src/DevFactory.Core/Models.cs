@@ -196,6 +196,20 @@ public sealed record WeekSummary(
     string From, string To, int Messages, long Tokens, int People, IReadOnlyList<KindUsage> Kinds, WeekTotals Before,
     IReadOnlyList<KindRatings> Ratings, IReadOnlyList<PersonLimit> Near);
 
+/// <param name="Seconds">On average; <paramref name="Waited"/>, of them, waiting for a turn.</param>
+public sealed record KindStatus(string Kind, int Ok, int Failed, double Seconds, double Waited);
+
+/// <param name="Reserve">How many times the reserve model answered instead of it.</param>
+public sealed record ModelStatus(string Model, int Ok, int Failed, double Seconds, int Reserve);
+
+public sealed record HourStatus(string Hour, int Ok, int Failed);
+
+/// <summary>How the server is doing since it started, for the managers (servers with "status").</summary>
+/// <param name="Running">Right now: being answered. <paramref name="Waiting"/>: waiting for a turn. <paramref name="Jobs"/>: full tasks in the queue.</param>
+/// <param name="Hours">The last 24, the oldest first.</param>
+public sealed record ServerStatus(
+    string Since, int Running, int Waiting, int Jobs, IReadOnlyList<KindStatus> Kinds, IReadOnlyList<ModelStatus> Models, IReadOnlyList<HourStatus> Hours);
+
 /// <summary>Asks for the text at the cursor (servers with "complete").</summary>
 /// <param name="Context">Code of other files that may help; <paramref name="Edits"/>, what the developer has just changed. Older servers ignore them.</param>
 public sealed record CompleteRequest(string Path, string Before, string After, IReadOnlyList<Snippet>? Context = null, IReadOnlyList<RecentEdit>? Edits = null);

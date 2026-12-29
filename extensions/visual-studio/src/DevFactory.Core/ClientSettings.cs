@@ -23,6 +23,9 @@ public sealed class ClientSettings
 
     public bool SendProblems { get; set; } = true;
 
+    /// <summary>Replace the passwords and keys written in the code before it is sent.</summary>
+    public bool HideSecrets { get; set; } = true;
+
     public bool IncludeRelatedFiles { get; set; } = true;
 
     public string CheckCommand { get; set; } = "";
@@ -47,6 +50,15 @@ public sealed class ClientSettings
     /// <summary>To fix a bug, the agent first writes a test that shows it, and Patogramer checks that it does.</summary>
     public bool AgentTestFirst { get; set; } = true;
 
+    /// <summary>The image of the container where the commands of the agent run. Empty: in this computer.</summary>
+    public string AgentContainer { get; set; } = "";
+
+    /// <summary>The commands of the agent have network inside its container.</summary>
+    public bool AgentContainerNetwork { get; set; }
+
+    [JsonIgnore]
+    public Container? Container => AgentContainer.Length > 0 ? new Container(AgentContainer, AgentContainerNetwork) : null;
+
     /// <summary>In large changes, the agent may give parts to helpers that write at the same time.</summary>
     public bool AgentHelpers { get; set; }
 
@@ -67,6 +79,9 @@ public sealed class ClientSettings
 
     /// <summary>What to offer when the build fails: panel (buttons in it), notice (also a notice) or off.</summary>
     public string FailureHelp { get; set; } = "panel";
+
+    /// <summary>A notice of the system when the agent finishes or needs the developer, and they are in another window.</summary>
+    public bool SystemNotices { get; set; } = true;
 
     /// <summary>Suggest code while typing. It asks the model very often.</summary>
     public bool Completions { get; set; }
@@ -177,6 +192,7 @@ public sealed class ClientSettings
         Languages ??= "en";
         CompletionsOffFor = (CompletionsOffFor ?? "").Trim();
         CheckCommand = (CheckCommand ?? "").Trim();
+        AgentContainer = (AgentContainer ?? "").Trim();
         AgentPermissions = CleanAutonomy(AgentPermissions);
         Model = CleanModel(Model);
         AgentModel = CleanModel(AgentModel);

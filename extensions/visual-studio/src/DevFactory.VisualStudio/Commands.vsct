@@ -164,7 +164,7 @@
       <Button guid="guidCommands" id="ToggleAutoAccept" priority="0x0070" type="Button">
         <Parent guid="guidCommands" id="MainChanges" />
         <CommandFlag>TextChanges</CommandFlag>
-        <Strings><ButtonText>Switch between reviewing every change and accepting everything</ButtonText><LocCanonicalName>.DevFactory.ToggleAutoAccept</LocCanonicalName></Strings>
+        <Strings><ButtonText>Switch between deciding on the changes yourself and applying them at once</ButtonText><LocCanonicalName>.DevFactory.ToggleAutoAccept</LocCanonicalName></Strings>
       </Button>
       <Button guid="guidCommands" id="RunCheck" priority="0x0030" type="Button">
         <Parent guid="guidCommands" id="MainWork" />
@@ -265,6 +265,11 @@
         <Parent guid="guidCommands" id="MainAccount" />
         <CommandFlag>TextChanges</CommandFlag>
         <Strings><ButtonText>Sign out</ButtonText><LocCanonicalName>.DevFactory.SignOut</LocCanonicalName></Strings>
+      </Button>
+      <Button guid="guidCommands" id="Diagnose" priority="0x0045" type="Button">
+        <Parent guid="guidCommands" id="MainAccount" />
+        <CommandFlag>TextChanges</CommandFlag>
+        <Strings><ButtonText>Check the connection</ButtonText><LocCanonicalName>.DevFactory.Diagnose</LocCanonicalName></Strings>
       </Button>
       <Button guid="guidCommands" id="SetApiToken" priority="0x0050" type="Button">
         <Parent guid="guidCommands" id="MainAccount" />
@@ -376,6 +381,7 @@
       <IDSymbol name="SignOut" value="0x0143" />
       <IDSymbol name="SetApiToken" value="0x0144" />
       <IDSymbol name="Settings" value="0x0145" />
+      <IDSymbol name="Diagnose" value="0x0146" />
       <IDSymbol name="AddFromExplorer" value="0x0150" />
     </GuidSymbol>
     <!-- The Extensions menu: Visual Studio's headers do not name it. -->

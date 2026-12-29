@@ -2,7 +2,7 @@
   "name": "devfactory",
   "displayName": "%displayName%",
   "description": "%description%",
-  "version": "0.19.0",
+  "version": "0.20.0",
   "publisher": "devfactory-local",
   "private": true,
   "license": "UNLICENSED",
@@ -160,6 +160,11 @@
       {
         "command": "devfactory.setApiToken",
         "title": "%command.setApiToken%",
+        "category": "Patogramer"
+      },
+      {
+        "command": "devfactory.diagnose",
+        "title": "%command.diagnose%",
         "category": "Patogramer"
       },
       {
@@ -726,11 +731,29 @@
           "scope": "application",
           "description": "%config.agentTestFirst%"
         },
+        "devfactory.hideSecrets": {
+          "type": "boolean",
+          "default": true,
+          "scope": "application",
+          "description": "%config.hideSecrets%"
+        },
         "devfactory.agentRelatedTests": {
           "type": "boolean",
           "default": true,
           "scope": "application",
           "description": "%config.agentRelatedTests%"
+        },
+        "devfactory.agentContainer": {
+          "type": "string",
+          "default": "",
+          "scope": "application",
+          "description": "%config.agentContainer%"
+        },
+        "devfactory.agentContainerNetwork": {
+          "type": "boolean",
+          "default": false,
+          "scope": "application",
+          "description": "%config.agentContainerNetwork%"
         },
         "devfactory.agentHelpers": {
           "type": "boolean",
@@ -785,6 +808,12 @@
             "%config.functionButtons.all%",
             "%config.functionButtons.off%"
           ]
+        },
+        "devfactory.systemNotices": {
+          "type": "boolean",
+          "default": true,
+          "scope": "application",
+          "description": "%config.systemNotices%"
         },
         "devfactory.failureHelp": {
           "type": "string",

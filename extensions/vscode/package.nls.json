@@ -42,10 +42,11 @@
   "color.deletedLineMarker": "Bar and scroll bar mark of the lines Patogramer proposes to remove.",
   "color.modifiedLineMarker": "Bar and scroll bar mark of the lines Patogramer proposes to modify.",
   "config.proposalMode": "What to do with the changes Patogramer proposes.",
-  "config.proposalMode.review": "Human in the loop (HITL): show them inside the file (green added, red removed, yellow changed) and keep or discard every change.",
-  "config.proposalMode.auto": "Auto: the changes are written into the files at once (Ctrl+Z undoes them). Sensitive files (CI, settings, dependencies) and deleted files wait for you.",
+  "config.proposalMode.review": "I decide: show them inside the file (green added, red removed, yellow changed) and keep or discard every change.",
+  "config.proposalMode.auto": "Apply at once: the changes are written into the files at once (Ctrl+Z undoes them). Sensitive files (CI, settings, dependencies) and deleted files wait for you.",
   "config.proposalMode.diff": "Only list them: check the diff and apply each file by hand.",
-  "command.toggleAutoAccept": "Switch between Human in the loop (HITL) and Auto",
+  "command.diagnose": "Check the connection",
+  "command.toggleAutoAccept": "Switch between deciding on the changes yourself and applying them at once",
   "command.runCheck": "Run the project check (tests or build)",
   "command.conversations": "Conversations…",
   "command.searchHistory": "Search the conversations…",
@@ -112,8 +113,12 @@
   "config.functionButtons.cursor": "Only at the function with the cursor.",
   "config.functionButtons.all": "At every function, method and class.",
   "config.functionButtons.off": "No buttons.",
+  "config.systemNotices": "Give a notice of the system when the agent finishes or needs you and you are in another window.",
   "config.failureHelp": "What to offer when a command fails in the terminal.",
   "config.failureHelp.panel": "Buttons in the panel to explain it or fix it.",
   "config.failureHelp.notice": "Also a notice, if the panel is not on screen.",
-  "config.failureHelp.off": "Nothing."
+  "config.failureHelp.off": "Nothing.",
+  "config.hideSecrets": "Passwords and keys that are written in the code are replaced before the code is sent, and put back in the changes. It finds what looks like one: a help, not a guarantee.",
+  "config.agentContainer": "To run the commands of the agent inside a container, the image to use, such as node:22 or python:3.12. It needs Docker. They only see the agent's copy of the project. Empty: they run on this computer, with your user.",
+  "config.agentContainerNetwork": "Whether the commands of the agent have network inside its container. They need it to install dependencies, and so the agent can call the applications it starts."
 }
