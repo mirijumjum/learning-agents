@@ -1,0 +1,17 @@
+[
+  {"files": {"package.json": "{\"scripts\": {\"test\": \"node --test\"}}"}, "check": "npm test"},
+  {"files": {"package.json": "{\"scripts\": {\"test\": \"echo \\\"Error: no test specified\\\" && exit 1\", \"build\": \"tsc\"}}"}, "check": "npm run build"},
+  {"files": {"App.sln": "", "App.Tests/x.cs": ""}, "check": "dotnet test"},
+  {"files": {"App.csproj": ""}, "check": "dotnet build"},
+  {"files": {"pyproject.toml": ""}, "check": "python -m pytest -q"},
+  {"files": {"go.mod": ""}, "check": "go test ./..."},
+  {"files": {"Cargo.toml": ""}, "check": "cargo test"},
+  {"files": {"pom.xml": ""}, "check": "mvn -q test"},
+  {"files": {"notes.txt": ""}, "check": null},
+  {"files": {"package.json": "{\"scripts\": {\"test\": \"jest\"}}", "api/go.mod": ""}, "changed": ["api/main.go"], "check": "npm test"},
+  {"files": {"server/pyproject.toml": "", "apps/web/package.json": "{\"scripts\": {\"test\": \"jest\"}}"}, "check": "cd apps/web && npm test && cd ../../server && python -m pytest -q"},
+  {"files": {"server/pyproject.toml": "", "apps/web/package.json": "{\"scripts\": {\"test\": \"jest\"}}"}, "changed": ["README.md", "Server/a.py"], "check": "cd server && python -m pytest -q"},
+  {"files": {"server/pyproject.toml": "", "apps/web/package.json": "{\"scripts\": {\"test\": \"jest\"}}"}, "changed": ["README.md"], "check": "cd apps/web && npm test && cd ../../server && python -m pytest -q"},
+  {"files": {"my app/go.mod": ""}, "check": "cd \"my app\" && go test ./..."},
+  {"files": {"node_modules/x/package.json": "{\"scripts\": {\"test\": \"jest\"}}", "examples/go.mod": "", "tests/fixtures/go.mod": "", ".hidden/go.mod": "", "a/b/c/go.mod": ""}, "check": null}
+]

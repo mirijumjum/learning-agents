@@ -1,7 +1,7 @@
 import { t } from "./i18n";
 import type { Secrets } from "./secrets";
 import type {
-  About, AgentRequest, AskRequest, AskResponse, CompleteRequest, Completion, NextEdit, NextEditRequest, GuidePart, GuideRequest, Job, JobRequest, JobSummary, ModelTier, Proposal, ProposeRequest, Rating, Review, ReviewRequest, ServerInfo, ServerStatus, Summary, SummaryRequest, TeamItem, UsageReport, WeekSummary, WhoAmI,
+  About, AgentRequest, AskRequest, AskResponse, CompleteRequest, Completion, NextEdit, NextEditRequest, GuidePart, GuideRequest, ModelTier, Proposal, ProposeRequest, Rating, Review, ReviewRequest, ServerInfo, ServerStatus, Summary, SummaryRequest, TeamItem, UsageReport, WeekSummary, WhoAmI,
 } from "./models";
 
 export class ApiError extends Error {
@@ -36,7 +36,8 @@ export interface DevFactoryApi {
   /** One turn of the agent mode: what it says, or what it wants to do (servers with "agent"). */
   agentStream(request: AgentRequest, onText: (piece: string) => void, signal?: AbortSignal): Promise<AskResponse>;
   summarize(request: SummaryRequest, signal?: AbortSignal): Promise<Summary>;
-  propose(request: ProposeRequest, signal?: AbortSignal): Promise<Proposal>;
+  /** `onText` gets all the model has written so far, each time there is more, if the server can tell. */
+  propose(request: ProposeRequest, signal?: AbortSignal, onText?: (written: string) => void): Promise<Proposal>;
   review(request: ReviewRequest, signal?: AbortSignal): Promise<Review>;
   /** Writes a part of the project guide (servers with "project_guide"). */
   writeGuide(request: GuideRequest, signal?: AbortSignal): Promise<GuidePart>;
@@ -59,11 +60,6 @@ export interface DevFactoryApi {
   /** Adds one (`isNew`: there must be none with that name) or changes it. */
   saveTeamItem(item: Pick<TeamItem, "kind" | "name" | "text" | "project" | "mode">, isNew: boolean): Promise<unknown>;
   deleteTeamItem(kind: string, name: string): Promise<unknown>;
-  createJob(request: JobRequest, signal?: AbortSignal): Promise<JobSummary>;
-  listJobs(signal?: AbortSignal): Promise<{ jobs: JobSummary[] }>;
-  getJob(id: string, signal?: AbortSignal): Promise<Job>;
-  cancelJob(id: string, signal?: AbortSignal): Promise<JobSummary>;
-  downloadArtifacts(id: string, signal?: AbortSignal): Promise<Uint8Array>;
 }
 
 /**
@@ -123,8 +119,8 @@ export class ServerClient implements DevFactoryApi {
     return this.model("v1/assist/ask", this.withModel(request), signal);
   }
 
-  async propose(request: ProposeRequest, signal?: AbortSignal): Promise<Proposal> {
-    const reply = await this.model<Proposal>("v1/assist/propose", this.withModel(request), signal);
+  async propose(request: ProposeRequest, signal?: AbortSignal, onText?: (written: string) => void): Promise<Proposal> {
+    const reply = await this.model<Proposal>("v1/assist/propose", { ...this.withModel(request), stream: onText && true }, signal, onText);
     return { ...reply, changes: this.restored(reply.changes) };
   }
 
@@ -265,33 +261,19 @@ export class ServerClient implements DevFactoryApi {
     return this.json("DELETE", teamPath(kind, name), undefined, undefined);
   }
 
-  createJob(request: JobRequest, signal?: AbortSignal): Promise<JobSummary> {
-    return this.json("POST", "v1/jobs", request, signal);
-  }
-
-  listJobs(signal?: AbortSignal): Promise<{ jobs: JobSummary[] }> {
-    return this.json("GET", "v1/jobs", undefined, signal);
-  }
-
-  getJob(id: string, signal?: AbortSignal): Promise<Job> {
-    return this.json("GET", `v1/jobs/${encodeURIComponent(id)}`, undefined, signal);
-  }
-
-  cancelJob(id: string, signal?: AbortSignal): Promise<JobSummary> {
-    return this.json("POST", `v1/jobs/${encodeURIComponent(id)}/cancel`, {}, signal);
-  }
-
-  async downloadArtifacts(id: string, signal?: AbortSignal): Promise<Uint8Array> {
-    const response = await this.send("GET", `v1/jobs/${encodeURIComponent(id)}/artifacts.zip`, undefined, signal, true);
-    return new Uint8Array(await response.arrayBuffer());
-  }
-
   /** Asks a model for something: without the passwords and keys of the code, and maybe after waiting for a turn. */
-  private async model<T extends object>(path: string, request: unknown, signal?: AbortSignal): Promise<T> {
+  private async model<T extends object>(path: string, request: unknown, signal?: AbortSignal, onText?: (written: string) => void): Promise<T> {
+    let written = "";
     const secrets = this.secrets();
     const response = await this.send("POST", path, secrets?.hide(request) ?? request, signal, true, "application/json, application/x-ndjson");
     const result = response.headers.get("Content-Type")?.startsWith("application/x-ndjson")
-      ? (await this.lines<{ result?: T }>(response, (item) => Boolean(item.result), signal)).result!
+      ? (await this.lines<{ result?: T; delta?: string; again?: boolean }>(response, (item) => {
+        if (item.delta || item.again) {
+          written = item.again ? "" : written + item.delta;
+          onText?.(written);
+        }
+        return Boolean(item.result);
+      }, signal)).result!
       : await this.read<T>(response);
     secrets?.written(result);
     return result;

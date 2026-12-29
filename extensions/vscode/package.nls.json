@@ -15,7 +15,6 @@
   "command.refactor": "Refactor",
   "command.document": "Document",
   "command.reviewChanges": "Review my changes (Git)",
-  "command.fullTask": "Full task on the server",
   "command.addFile": "Add to context",
   "command.connect": "Connect to the server",
   "command.toggleDemo": "Turn demo mode on or off",
@@ -26,7 +25,6 @@
   "config.demoMode": "Demo mode: works without a server or a model. The chat always gives the same answer and proposals add a comment to the open file. To try the extension.",
   "config.language": "Language of the Patogramer panel and messages. `auto` follows VS Code's display language. Menus and settings always follow VS Code's language.",
   "config.rememberSignIn": "Remember the sign-in across restarts (kept encrypted in the system's secure store).",
-  "config.languages": "Languages the documentation of full tasks is translated into, separated by commas.",
   "config.saveAfterApply": "Save files when a proposal is applied. Otherwise they stay modified and unsaved, and Ctrl+Z undoes the change.",
   "config.language.auto": "VS Code's language",
   "config.language.en": "English",
@@ -76,7 +74,6 @@
   "config.exploreProject": "Let the model search and read the project by itself to answer or propose changes. It only reads, never what Git ignores or files that may hold secrets, and the chat shows what it looked at.",
   "command.agent": "Give the agent a task",
   "command.handToAgent": "Give the agent what the chat has talked about",
-  "command.toggleCompletions": "Suggest code while typing: on or off",
   "command.suggestions": "Suggestions while typing…",
   "command.nextEdit": "Go to the next edit, or accept it",
   "command.dismissNextEdit": "Dismiss the next edit",
@@ -120,5 +117,11 @@
   "config.failureHelp.off": "Nothing.",
   "config.hideSecrets": "Passwords and keys that are written in the code are replaced before the code is sent, and put back in the changes. It finds what looks like one: a help, not a guarantee.",
   "config.agentContainer": "To run the commands of the agent inside a container, the image to use, such as node:22 or python:3.12. It needs Docker. They only see the agent's copy of the project. Empty: they run on this computer, with your user.",
-  "config.agentContainerNetwork": "Whether the commands of the agent have network inside its container. They need it to install dependencies, and so the agent can call the applications it starts."
+  "config.agentContainerNetwork": "Whether the commands of the agent have network inside its container. They need it to install dependencies, and so the agent can call the applications it starts.",
+  "config.section.general": "Patogramer: general",
+  "config.section.changes": "Patogramer: the changes it proposes",
+  "config.section.typing": "Patogramer: while you type",
+  "config.section.agent": "Patogramer: the agent",
+  "config.section.context": "Patogramer: what goes with your message",
+  "config.section.advanced": "Patogramer: advanced (the level in the Agent tab chooses most of these)"
 }

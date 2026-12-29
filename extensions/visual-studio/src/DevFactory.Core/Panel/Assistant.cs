@@ -102,6 +102,21 @@ public sealed class Assistant
         Proposal proposal;
         int tokens;
         var looked = new List<string>();
+        Entry? entry = null;
+        void Show(string written)
+        {
+            if (ProposalText.SoFar(written) is { Length: > 0 } soFar)
+            {
+                if (entry is null)
+                {
+                    entry = Entry.Assistant("answer", "");
+                    entry.Streaming = true;
+                    task.Reply(entry);
+                }
+                entry.Text = soFar;
+                host.Notify();
+            }
+        }
         try
         {
             var files = await host.Context.RereadAsync(root, context.Files);
@@ -121,7 +136,7 @@ public sealed class Assistant
                 looked.Add(ProjectTools.Describe(call));
                 task.Working(looked[looked.Count - 1]);
             });
-            (proposal, tokens, var opened) = await ToolLoop.AskAsync(use => client.ProposeAsync(use.In(asked), task.Ct), tools, task.Ct);
+            (proposal, tokens, var opened) = await ToolLoop.AskAsync(use => client.ProposeAsync(use.In(asked), task.Ct, Show), tools, task.Ct);
             task.Ct.ThrowIfCancellationRequested();
             Used(task, tokens);
             if (await Proposals.OverwrittenAsync(root, proposal, [.. asked.Files, .. opened]) is { } unread)
@@ -134,6 +149,13 @@ public sealed class Assistant
         {
             await Proposals.ShowAgainAsync(task.Thread); // nothing came: what was waiting for a decision goes back
             throw;
+        }
+        finally
+        {
+            if (entry is not null)
+            {
+                task.History.RemoveEntry(entry.Id); // the proposal goes in its place
+            }
         }
         await Proposals.PresentAsync(task, new NewProposal(conversation, question.Text, proposal, root, context.Active, looked, host.Settings.ProposalMode, tokens));
     }

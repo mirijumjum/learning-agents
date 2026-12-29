@@ -115,6 +115,28 @@ def test_assistant_endpoints(tmp_path):
     assert review[0] == 200 and review[1]["findings"][0]["path"] == "src/Calc.cs"
 
 
+def test_a_proposal_can_be_seen_as_it_is_written(tmp_path):
+    request = {"instruction": "DEMO-BROKEN", "stream": True, "files": [{"path": "a.cs", "content": CS}]}
+
+    async def scenario():
+        async with TestClient(TestServer(create_app(settings(tmp_path)))) as client:
+            async def post(body, accept):
+                return await client.post("/v1/assist/propose", json=body, headers={"Accept": accept})
+
+            told = await post(request, "application/json, application/x-ndjson")
+            lines = [json.loads(line) for line in (await told.text()).splitlines()]
+            old, bad = await post(request, "application/json"), await post({**request, "kind": "?"}, "application/x-ndjson")
+            return lines, (await old.json())["changes"], bad.status
+
+    lines, changes, bad_status = asyncio.run(scenario())
+    again = lines.index({"again": True})
+    assert "".join(line["delta"] for line in lines[:again]).startswith("SUMMARY:\nBroken.")
+    written = "".join(line["delta"] for line in lines[again + 1:-1])
+    assert written.startswith("SUMMARY:\nDemo change.") and written.rstrip().endswith("=== END FILE ===")
+    assert lines[-1]["result"]["changes"] == changes and changes
+    assert bad_status == 400
+
+
 def test_ask_streams_the_answer_as_it_is_written(tmp_path):
     files = [{"path": "src/Calc.cs", "content": CS}]
 

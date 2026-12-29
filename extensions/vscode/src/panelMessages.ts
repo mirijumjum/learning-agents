@@ -37,7 +37,6 @@ const ACTIONS: Record<string, (c: Controller, m: PanelMessage) => unknown> = {
   proposalMode: (c, m) => c.setProposalMode(text(m.value)),
   agentPermissions: (c, m) => c.setAgentPermissions(text(m.value)),
   agentPlan: (c, m) => c.setAgentPlan(Boolean(m.value)),
-  toggleCompletions: (c) => c.toggleCompletions(),
   pauseSuggestions: (c, m) => c.pauseSuggestions(Boolean(m.value)),
   suggestIn: (c, m) => c.suggestIn(text(m.language), Boolean(m.value)),
   lesson: (c, m) => c.answerLesson(Boolean(m.value)),
@@ -141,19 +140,8 @@ const ACTIONS: Record<string, (c: Controller, m: PanelMessage) => unknown> = {
   openConversation: (c, m) => c.conversations.open(text(m.id)),
   searchHistory: (c) => c.searchHistory(),
   exportConversation: (c) => c.exportConversation(),
-
-  // The full tasks, that run on the server
-  cancelJob: (c) => c.guard(() => c.jobs.cancel()),
-  downloadJob: (c) => c.jobs.download(),
-  listJobs: (c) => c.jobs.listMine(),
-  followJob: (c, m) => {
-    const id = text(m.id);
-    c.jobs.list = undefined;
-    if (!c.history.all.some((e) => e.role === "assistant" && e.kind === "job" && e.job === id)) {
-      c.history.add({ role: "assistant", kind: "job", job: id, prompt: text(m.prompt) });
-    }
-    void c.jobs.watch(id);
-  },
+  projectNotes: (c) => c.openNotes(),
+  forgetPermissions: (c) => c.forgetPermissions(),
 
   // The other pages
   page: (c, m) => c.pages.show(text(m.page)),

@@ -84,6 +84,102 @@ public class SharedCasesTests
     }
 
     [Fact]
+    public void Checks()
+    {
+        foreach (var item in Cases("checks.json"))
+        {
+            using var temp = new TempFolder();
+            foreach (var file in ((JObject)item["files"]!).Properties())
+            {
+                temp.Write(file.Name, (string)file.Value!);
+            }
+            var parts = Check.PartsWith(Check.FindAll(temp.Path), item["changed"]?.ToObject<string[]>() ?? []);
+            Assert.Equal((string?)item["check"], Check.Join(parts));
+        }
+    }
+
+    [Fact]
+    public void Related_tests()
+    {
+        foreach (var item in Cases("testFiles.json"))
+        {
+            var path = (string)item["path"]!;
+            Assert.Equal((path, (bool)item["isTest"]!), (path, RelatedTests.IsTest(path)));
+        }
+        foreach (var item in Cases("relatedTests.json"))
+        {
+            Assert.Equal((string?)item["narrowed"], RelatedTests.Narrow((string)item["command"]!, item["tests"]!.ToObject<string[]>()!, (string)item["script"]!));
+        }
+    }
+
+    [Fact]
+    public void Risks()
+    {
+        foreach (var item in Cases("risk.json"))
+        {
+            var (path, after) = ((string)item["path"]!, (string?)item["after"]);
+            var risk = Risk.Of(path, after is null ? "delete" : "modify", (string)item["before"]!, after);
+            Assert.Equal((path, after, (string)item["level"]!, (string?)item["reason"]), (path, after, risk.Level, risk.Reason));
+        }
+    }
+
+    [Fact]
+    public void What_counts_as_a_correction()
+    {
+        foreach (var item in Cases("corrections.json"))
+        {
+            var found = Corrections.In((string)item["before"]!, (string)item["accepted"]!, (string)item["now"]!);
+            Assert.True(found.SequenceEqual(item["found"]!.Select(c => new Correction((string)c["from"]!, (string)c["to"]!))), $"{item["name"]}: {string.Join(", ", found)}");
+        }
+    }
+
+    [Fact]
+    public void Code_in_grey()
+    {
+        foreach (var item in Cases("completion.json"))
+        {
+            var left = Completions.LeftOf((string)item["before"]!, (string)item["text"]!, (string)item["now"]!);
+            Assert.True((string?)item["left"] == left, $"{item["name"]}: {left}");
+        }
+    }
+
+    [Fact]
+    public void Parts_of_a_file()
+    {
+        foreach (var item in Cases("fileParts.json"))
+        {
+            var text = item["text"] is JObject { } made
+                ? string.Concat(made["parts"]!.Select(p => p is JArray many ? string.Concat(Enumerable.Repeat((string)many[0]!, (int)many[1]!)) : (string)p!))
+                : (string)item["text"]!;
+            var parts = FileParts.For(text, (int)item["caret"]!, new RecentEdit("a", (string)item["before"]!, (string)item["after"]!));
+            var lines = item["lines"]!.ToObject<int?[]>()!;
+            Assert.Equal(lines, parts.Lines);
+            Assert.Equal(string.Join("\n", lines.Select(l => l is { } at ? text.Split('\n')[at] : FileParts.Gap)), parts.Text);
+        }
+        Assert.Null(new FileParts("", [0, null, 5]).LineIn(0, 3));
+        Assert.Equal(4, new FileParts("", [0, null, 4, 5]).LineIn(2, 2));
+    }
+
+    [Fact]
+    public void A_proposal_while_it_is_written()
+    {
+        foreach (var item in Cases("writing.json"))
+        {
+            Assert.Equal((string)item["shown"]!, ProposalText.SoFar((string)item["written"]!));
+        }
+    }
+
+    [Fact]
+    public void Rest_after_a_failure()
+    {
+        foreach (var item in Cases("rest.json"))
+        {
+            var (failures, status) = ((int)item["failures"]!, (int?)item["status"]);
+            Assert.Equal((failures, status, (int)item["seconds"]!), (failures, status, (int)Rest.After(failures, status).TotalSeconds));
+        }
+    }
+
+    [Fact]
     public void Containers()
     {
         foreach (var item in Cases("containers.json").Where(c => (bool)c["windows"]!)) // Visual Studio only runs there

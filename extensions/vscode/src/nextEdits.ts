@@ -1,6 +1,7 @@
 // The next edit: after the developer changes something, the place of the same file that should change too. It is shown
 // there, and Tab goes to it and then accepts it. Esc takes it away.
 import * as vscode from "vscode";
+import { lineIn, partsFor } from "./core/fileParts";
 import { t } from "./core/i18n";
 import type { RecentEdit } from "./core/models";
 import { MAX_FILE_BYTES, normalize } from "./core/workspace";
@@ -8,8 +9,6 @@ import { settings } from "./host";
 import type { TypingHelp } from "./typingHelp";
 
 const PAUSE_MS = 700;
-const MAX_TEXT = 40_000;
-const WINDOW_LINES = 300;
 const MAX_SHOWN = 100;
 const CONTEXT_KEY = "devfactory.nextEdit";
 
@@ -77,7 +76,8 @@ export class NextEdits implements vscode.Disposable {
     if (!worthAsking(edits, name)) {
       return;
     }
-    const { first, text } = windowOf(document, caret);
+    const parts = partsFor(normalize(document.getText()), caret, edits.at(-1)!);
+    const { text } = parts;
     const question = `${name}\n${JSON.stringify(edits)}\n${text}`;
     if (question === this.lastAsked) {
       return;
@@ -86,12 +86,13 @@ export class NextEdits implements vscode.Disposable {
     const { version } = document;
     const abort = this.asking = new AbortController();
     try {
-      const found = await client.nextEdit({ path: name, text, line: caret - first, edits }, abort.signal);
+      const found = await client.nextEdit({ path: name, text, line: Math.max(0, parts.lines.indexOf(caret)), edits }, abort.signal);
       this.help.spent(found.tokens);
-      if (abort.signal.aborted || document.version !== version || !found.old?.length || this.unwanted.has(keyOf(name, found.old, found.new ?? []))) {
+      const line = found.old?.length ? lineIn(parts, found.line, found.old.length) : undefined;
+      if (abort.signal.aborted || document.version !== version || !found.old || line === undefined || this.unwanted.has(keyOf(name, found.old, found.new ?? []))) {
         return;
       }
-      this.shown = { document, version, line: first + found.line, old: found.old, new: found.new ?? [] };
+      this.shown = { document, version, line, old: found.old, new: found.new ?? [] };
       this.help.log.count("nextShown");
       void vscode.commands.executeCommand("setContext", CONTEXT_KEY, true);
       this.draw();
@@ -176,21 +177,4 @@ const isAt = (editor: vscode.TextEditor, { line, old }: Shown) => editor.selecti
 function worthAsking(edits: RecentEdit[], name: string): boolean {
   const last = edits.at(-1);
   return last !== undefined && last.path === name && Boolean(last.before.trim()) && Boolean(last.after.trim());
-}
-
-/** The file, or the lines around the cursor if it is long. */
-function windowOf(document: vscode.TextDocument, caret: number): { first: number; text: string } {
-  const all = normalize(document.getText());
-  if (all.length <= MAX_TEXT) {
-    return { first: 0, text: all };
-  }
-  const lines = all.split("\n");
-  for (let around = WINDOW_LINES; around > 0; around = Math.floor(around / 2)) {
-    const first = Math.max(0, caret - around);
-    const text = lines.slice(first, caret + around).join("\n");
-    if (text.length <= MAX_TEXT) {
-      return { first, text };
-    }
-  }
-  return { first: caret, text: lines[caret].slice(0, MAX_TEXT) };
 }

@@ -58,7 +58,7 @@ public sealed class DevFactoryPackage : AsyncPackage, IVsUpdateSolutionEvents
         moved.Tick += (_, _) =>
         {
             moved.Stop();
-            Controller.Notify();
+            Controller.CaretMoved();
         };
         EditorViews.Moved += () =>
         {

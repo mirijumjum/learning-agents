@@ -482,15 +482,8 @@ body.vscode-light .msg.user .bubble {
 
 .changes,
 .findings,
-.jobs {
-  list-style: none;
-  margin: 6px 0;
-  padding: 0;
-}
-
 .change,
 .findings li,
-.jobs li,
 .changes.static li {
   border: 1px solid var(--vscode-widget-border, var(--vscode-panel-border));
   border-radius: 6px;
@@ -603,13 +596,6 @@ body.vscode-light .msg.user .bubble {
 
 .findings a {
   margin-left: 6px;
-}
-
-.progress {
-  max-height: 180px;
-  overflow-y: auto;
-  margin: 6px 0;
-  font-size: 0.9em;
 }
 
 /* --- Composer -------------------------------------------------------------------------------- */
@@ -1048,6 +1034,8 @@ body.vscode-high-contrast-light .meter .track {
 /* --- Menu and other chats ------------------------------------------------------------------------ */
 .menu {
   list-style: none;
+  max-height: 60vh;
+  overflow-y: auto;
   margin: 0;
   padding: 4px;
   border-bottom: 1px solid var(--vscode-panel-border);
@@ -1811,6 +1799,13 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) .page input[type="dat
   list-style: none;
   margin: 0;
   padding: 0;
+}
+
+.menu h3 {
+  margin: 6px 10px 2px;
+  font-size: 0.85em;
+  font-weight: 600;
+  color: var(--vscode-descriptionForeground);
 }
 
 .menu .account {

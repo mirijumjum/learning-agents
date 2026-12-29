@@ -69,7 +69,6 @@ internal static class Commands
         Add(0x107, () => T("Refactor"), Open("refactor"));
         Add(0x108, () => T("Document"), Open("document", true));
         Add(0x109, () => T("Review my changes (Git)"), Open("review", true));
-        Add(0x10A, () => T("Full task on the server"), Open("job"));
         Add(0x10B, () => T("Add to context"), () => Then(() =>
         {
             if (package.Ide.Active is not { } editor)
@@ -109,7 +108,6 @@ internal static class Commands
         Add(0x125, () => T("Forget what the agent may do in this project"), Do(controller.ForgetPermissions));
         Add(0x126, () => T("Rules and commands of the team"), () => Then(() => controller.Pages.ShowAsync("team")));
         Add(0x127, () => T("Token usage"), () => Then(() => controller.Pages.ShowAsync("usage")));
-        Add(0x128, () => T("Suggest code while typing: on or off"), Do(controller.ToggleCompletions));
         Add(0x129, () => T("Suggestions while typing…"), () => Then(() => controller.Pages.ShowAsync("suggestions")));
         Add(0x130, () => T("New conversation"), () => Then(controller.NewConversationAsync));
         Add(0x131, () => T("Conversations…"), controller.PickConversationAsync);

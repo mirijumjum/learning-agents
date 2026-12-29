@@ -13,10 +13,12 @@ public sealed record PlanReply(bool Approved, IReadOnlyList<string> Steps, strin
 /// <param name="Web">How to read web pages, in the tests.</param>
 /// <param name="Proves">A bug is fixed with a test that shows it.</param>
 /// <param name="Container">Where its commands run. Null: in this computer, as the developer.</param>
-/// <param name="Narrow">The check, only for the tests of these files. Null: it has to be the whole one.</param>
+/// <param name="CheckOf">The check of the projects that these files belong to, if there are several. Null: <paramref name="Check"/>.</param>
+/// <param name="Narrow">The same, only with the tests of these files. Null: it has to be the whole one.</param>
 public sealed record AgentToolsOptions(
     string? Check, bool Changed, Action<IReadOnlyList<PlanStep>> OnPlan, Action<string, string?> OnOutput, Func<IReadOnlyList<string>, string?, Task<PlanReply>>? ApprovePlan = null,
-    HttpMessageHandler? Web = null, bool Proves = false, Func<IReadOnlyList<string>, Task<string?>>? Narrow = null, Container? Container = null);
+    HttpMessageHandler? Web = null, bool Proves = false, Func<IReadOnlyList<string>, Task<string?>>? Narrow = null, Container? Container = null,
+    Func<IReadOnlyList<string>, string?>? CheckOf = null);
 
 /// <summary>A test that shows a bug: it fails with the project as it was, and passes with the changes.</summary>
 /// <param name="State">The copy it was tried on.</param>
@@ -212,9 +214,10 @@ public sealed class AgentTools : IDisposable
     /// <summary>Runs the related tests while it works, and all of them when it finishes or if it asks again.</summary>
     private async Task<string> CheckAsync(int limit, CancellationToken ct)
     {
+        var changed = (await copy.ChangesAsync()).Changes.Select(c => c.Path).ToList();
         var related = Finishing || options.Narrow is null || await copy.StateAsync() == relatedPassed
-            ? null : await options.Narrow((await copy.ChangesAsync()).Changes.Select(c => c.Path).ToList());
-        var command = related ?? options.Check!;
+            ? null : await options.Narrow(changed);
+        var command = related ?? options.CheckOf?.Invoke(changed) ?? options.Check!;
         try
         {
             await AllowAsync(new PermissionRequest("command", T("Run the project's check"), command, options.Check!, Chosen: true));

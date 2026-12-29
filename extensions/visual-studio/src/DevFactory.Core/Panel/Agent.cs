@@ -6,7 +6,7 @@ namespace DevFactory.Core;
 
 /// <summary>What the agent leaves: the changes for the developer to decide, and how sure they can be of them.</summary>
 /// <param name="Files">The files as the developer has them now; <paramref name="Changes"/>, as the agent leaves them.</param>
-/// <param name="Sound">The check passes, or the project has none.</param>
+/// <param name="Sound">The check passes. Without one, nothing says that it works: the developer decides.</param>
 /// <param name="Failure">It stopped half way: there may be changes all the same.</param>
 public sealed record AgentResult(string Summary, IReadOnlyList<SourceFile> Files, IReadOnlyList<WantedFile> Changes, bool Sound, int Tokens, Exception? Failure, AgentReport? Report = null);
 
@@ -16,12 +16,13 @@ internal sealed record AgentStart(SavedRun Run, IReadOnlyList<SourceFile> Files,
 
 /// <summary>What the parts of one task share.</summary>
 /// <param name="Check">The command that checks the project.</param>
+/// <param name="Parts">The projects that it checks.</param>
 /// <param name="Container">Where the commands run. Null: in this computer.</param>
 /// <param name="Mixes">Each of the server's two models does what suits it.</param>
 /// <param name="Did">Shows what is being done.</param>
 /// <param name="Used">Tokens of the whole task, with those of its helpers.</param>
 internal sealed record AgentJob(
-    IDevFactoryApi Client, ServerInfo Info, ChatTask Task, string Root, string Project, string? Guide, string? Check, string Autonomy, Container? Container, Permissions Permissions,
+    IDevFactoryApi Client, ServerInfo Info, ChatTask Task, string Root, string Project, string? Guide, string? Check, IReadOnlyList<ProjectPart> Parts, string Autonomy, Container? Container, Permissions Permissions,
     bool Chooses, bool Mixes, string Chosen, Action<string> Did, Action<int> Spent, Func<int> Used)
 {
     public int ToolChars => Info.ToolChars ?? Agent.DefaultToolChars;
@@ -132,21 +133,33 @@ public sealed class Agent(Controller host, string folder)
     }
 
     /// <summary>How to run only the tests of what changed in a copy, unless the developer always wants all of them.</summary>
-    private Func<IReadOnlyList<string>, Task<string?>>? Narrower(WorkCopy copy, string? check) => check is null || !host.Settings.AgentRelatedTests ? null : async changed =>
+    private Func<IReadOnlyList<string>, Task<string?>>? Narrower(WorkCopy copy, IReadOnlyList<ProjectPart> parts) => !host.Settings.AgentRelatedTests ? null : async changed =>
     {
         var files = (await Repository.FilesAsync(copy.Folder, CancellationToken.None)).Select(f => f.Path).ToList();
-        var tests = RelatedTests.Find(changed, files, copy.Read);
-        var script = "";
+        var narrowed = false;
+        var checks = Check.PartsWith(parts, changed).Select(part =>
+        {
+            string Within(string file) => part.Folder.Length > 0 ? $"{part.Folder}/{file}" : file;
+            var tests = RelatedTests.Find(Check.FilesIn(changed, part), Check.FilesIn(files, part), file => copy.Read(Within(file)));
+            var command = RelatedTests.Narrow(part.Command, tests, TestScript(copy.Read(Within("package.json"))));
+            narrowed |= command is not null;
+            return part with { Command = command ?? part.Command };
+        }).ToList();
+        return narrowed ? Check.Join(checks) : null;
+    };
+
+    /// <summary>The "test" of a package.json.</summary>
+    private static string TestScript(string? json)
+    {
         try
         {
-            script = JObject.Parse(copy.Read("package.json") ?? "{}")["scripts"]?["test"]?.ToString() ?? "";
+            return JObject.Parse(json ?? "{}")["scripts"]?["test"]?.ToString() ?? "";
         }
         catch (JsonException)
         {
-            // it is broken: only the whole check can say so
+            return ""; // it is broken: only the whole check can say so
         }
-        return RelatedTests.Narrow(check, tests, script);
-    };
+    }
 
     /// <summary>Forgets what was allowed for good in a project.</summary>
     public void ForgetPermissions(string root) => host.Memory.Set(AllowedKey(root), null);
@@ -290,12 +303,13 @@ public sealed class Agent(Controller host, string folder)
             }
             copy = await WorkCopy.CreateAsync(root, ProjectTools.Unsaved(host.Previews, root), start.Proposed, ct, withDependencies: container is null); // those of Windows are of no use in Linux
             Copied?.Invoke(task.Thread);
-            var check = settings.CheckCommand.Length > 0 ? settings.CheckCommand : Check.Detect(copy.Folder, InCopy(copy, root), windows: container is null);
+            var parts = settings.CheckCommand.Length > 0 ? [new ProjectPart("", settings.CheckCommand)] : Check.FindAll(copy.Folder, InCopy(copy, root), windows: container is null);
+            var check = Check.Join(parts);
             servers = await ConnectAsync(configured, info.McpAllowed ?? ["*"], Did, ct);
             var external = McpServer.NameAll(servers);
             var box = MakeToolbox(root, copy);
             var job = new AgentJob(
-                client, info, task, root, await Git.ProjectNameAsync(root), state.Guide, check, autonomy, container, MakePermissions(root, autonomy, task),
+                client, info, task, root, await Git.ProjectNameAsync(root), state.Guide, check, parts, autonomy, container, MakePermissions(root, autonomy, task),
                 info.Can("model_choice"), settings.AgentMixModels, settings.AgentModel, Did, Spent, () => tokens);
             var acting = tools = await AgentTools.CreateAsync(copy, box, job.Permissions, new AgentToolsOptions(
                 check, start.Proposed.Count > 0, SetPlan,
@@ -309,7 +323,7 @@ public sealed class Agent(Controller host, string folder)
                     var reply = await ApprovePlanAsync(task, steps, notes);
                     state = state with { Approved = reply.Approved };
                     return reply;
-                }, Proves: settings.AgentTestFirst, Narrow: Narrower(copy, check), Container: container));
+                }, Proves: settings.AgentTestFirst, Narrow: Narrower(copy, parts), Container: container, CheckOf: changed => Check.Join(Check.PartsWith(parts, changed))));
             AddIdeTools(box, acting, copy, root);
             AddTalkingTools(box, acting, job);
             if (settings.AgentHelpers)
@@ -403,8 +417,8 @@ public sealed class Agent(Controller host, string folder)
                 },
                 Run, VerifyAsync, own, job.ToolChars, settings.AgentMaxRounds, settings.AgentMaxTokens, Spent, state.Steps, KeepAsync, ReviewAsync,
                 state.Memory, News, info.Can("agent_summary") ? SummarizeAsync : null, job.Used), ct);
-            var sound = done.Stopped is null && (check is null || (tools.Checked?.ExitCode == 0 && !await tools.NeedsCheckAsync())) && tools.Proof?.Proven != false;
-            var tried = new Tried(new CheckTried(check, tools.Checked?.ExitCode, tools.CheckRefused), tools.Proof is { } proof ? (proof.Command, proof.Proven) : null, reviewed);
+            var sound = done.Stopped is null && tools.Checked?.ExitCode == 0 && !await tools.NeedsCheckAsync() && tools.Proof?.Proven != false;
+            var tried = new Tried(new CheckTried(tools.Checked?.Command ?? check, tools.Checked?.ExitCode, tools.CheckRefused), tools.Proof is { } proof ? (proof.Command, proof.Proven) : null, reviewed);
             var result = await CollectAsync(root, copy, "", sound, tokens, null, tried);
             entry.Report = result.Report;
             if (done.Stopped is null)
@@ -692,7 +706,8 @@ public sealed class Agent(Controller host, string folder)
             return await SharedWork.ShareAsync(copy, parts, async (part, own) =>
             {
                 var mine = MakeToolbox(job.Root, own);
-                using var acting = await AgentTools.CreateAsync(own, mine, job.Permissions, new AgentToolsOptions(job.Check, false, _ => { }, (_, _) => { }, Narrow: Narrower(own, job.Check), Container: job.Container));
+                using var acting = await AgentTools.CreateAsync(own, mine, job.Permissions, new AgentToolsOptions(
+                    job.Check, false, _ => { }, (_, _) => { }, Narrow: Narrower(own, job.Parts), Container: job.Container, CheckOf: changed => Check.Join(Check.PartsWith(job.Parts, changed))));
                 var request = new AgentRequest(part.Task, [], null, job.Guide, Environment(job.Check, job.Autonomy, job.Container), [])
                 {
                     Project = job.Project, Activity = "helper", Model = job.Model(part.Simple ? Part.Simple : Part.Work),

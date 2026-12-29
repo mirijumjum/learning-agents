@@ -69,18 +69,6 @@ public sealed class TypingTests : IDisposable
         Assert.Null((await demo.NextEditAsync(new NextEditRequest("a", "cost", 0, edits), default)).Old);
     }
 
-    [Theory]
-    [InlineData("src/CartTests.cs", true)]
-    [InlineData("tests/test_cart.py", true)]
-    [InlineData("cart.test.ts", true)]
-    [InlineData("TestCart.java", true)]
-    [InlineData("tests/Cart.cs", true)]
-    [InlineData("src/latest.ts", false)]
-    [InlineData("src/Contest.cs", false)]
-    [InlineData("tests/data.json", false)]
-    [InlineData("tests/__init__.py", false)]
-    public void Tests_are_known_by_their_name(string path, bool isTest) => Assert.Equal(isTest, RelatedTests.IsTest(path));
-
     [Fact]
     public void The_tests_of_a_change_are_found()
     {
@@ -90,34 +78,6 @@ public sealed class TypingTests : IDisposable
         Assert.Equal(["tests/CartTests.cs", "tests/ShopTests.cs"], Find("src/Vat.cs", "README.md", "tests/CartTests.cs"));
         Assert.Empty(Find("src/Cart.cs", "src/Alone.cs")); // one has none: all of them
     }
-
-    [Theory]
-    [InlineData("dotnet test", "t/CartTests.cs t/VatTests.cs", "", "dotnet test --filter \"FullyQualifiedName~CartTests|FullyQualifiedName~VatTests\"")]
-    [InlineData("python -m pytest -q", "tests/test_a.py", "", "python -m pytest -q tests/test_a.py")]
-    [InlineData("go test ./...", "a/x_test.go a/y_test.go", "", "go test ./a")]
-    [InlineData("npm test", "a.test.ts", "jest --ci", "npm test -- a.test.ts")]
-    [InlineData("npm test", "a.test.ts", "node --test", null)]
-    [InlineData("mvn -q test", "src/CartTest.java", "", "mvn -q test -Dtest=CartTest -DfailIfNoTests=false -Dsurefire.failIfNoSpecifiedTests=false")]
-    [InlineData("dotnet build", "ATests.cs", "", null)]
-    [InlineData("dotnet test --filter X", "ATests.cs", "", null)]
-    [InlineData("python -m pytest", "-p/test_a.py", "", null)]
-    [InlineData("python -m pytest && x", "test_a.py", "", null)]
-    public void The_check_runs_only_some_tests_when_it_is_known_how(string command, string tests, string script, string? narrowed) =>
-        Assert.Equal(narrowed, RelatedTests.Narrow(command, tests.Split(' '), script));
-
-    [Theory]
-    [InlineData("src/LoginService.cs", "a", "b", "high", "security")]
-    [InlineData("src/a.cs", "x\n", "x\ndb.Run(\"DROP TABLE users\");\n", "high", "data")]
-    [InlineData("src/a.cs", "x\nvar price = 1;\n", "x\nvar price = 2;\n", "high", "money")]
-    [InlineData("src/a.cs", "var price = 1;\nx\n", "var price = 1;\ny\n", "normal", null)]
-    [InlineData("src/a.cs", "x\n", "x\n// the password\n", "low", "comments")]
-    [InlineData("src/Author.cs", "a", "b", "normal", null)]
-    [InlineData("src/a.cs", "x", null, "high", "deleted")]
-    [InlineData("package.json", "{}", "{ }", "high", "settings")]
-    [InlineData("docs/login.md", "a", "b", "low", "docs")]
-    [InlineData("tests/LoginTests.cs", "a", "b", "low", "tests")]
-    public void It_says_how_closely_to_look_at_a_change(string path, string before, string? after, string level, string? reason) =>
-        Assert.Equal(new Risk(level, reason), Risk.Of(path, after is null ? "delete" : "modify", before, after));
 
     [Fact]
     public void Delicate_changes_go_first_and_trivial_ones_last()
@@ -151,10 +111,6 @@ public sealed class TypingTests : IDisposable
     public void What_is_always_corrected_is_offered_as_a_rule_once()
     {
         var habit = new Correction("var", "int");
-        Assert.Equal([habit], Corrections.In("a\n", "a\nvar total = 1;\nvar b = 2;\n", "a\r\nint total = 1;\r\nvar b = 2;\r\n"));
-        Assert.Empty(Corrections.In("var old = 1;\n", "var old = 1;\nx\n", "int old = 1;\nx\n")); // it did not write that line
-        Assert.Empty(Corrections.In("", "var a = 1;\n", "var a = 2;\n")); // only a number
-        Assert.Empty(Corrections.In("", "Foo();\n", "Bar.Baz(1);\nOther();\n")); // written again
         Corrected One(string proposal, string path) => new(proposal, path, [habit]);
         List<Corrected> all = [One("1", "a"), One("1", "b"), One("1", "c")];
         Assert.Null(Corrections.LessonIn(all, [])); // only one proposal

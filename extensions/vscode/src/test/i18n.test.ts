@@ -44,10 +44,10 @@ describe("languages", () => {
   });
 
   it("translates and fills placeholders", () => {
-    assert.equal(t("Saved to {0}.", "x.zip"), "Saved to x.zip.");
+    assert.equal(t("Connected as {0}", "Ana"), "Connected as Ana");
     setLanguage("es", json("l10n/bundle.l10n.es.json"));
     assert.equal(getLanguage(), "es");
-    assert.equal(t("Saved to {0}.", "x.zip"), "Guardado en x.zip.");
+    assert.equal(t("Connected as {0}", "Ana"), "Conectado como Ana");
     assert.equal(t("A message nobody translated"), "A message nobody translated");
     assert.throws(() => checkServerUrl("http://devfactory.lan"), /Usa https:\/\//);
     assert.throws(() => toFull(process.cwd(), "../x"), /no está permitida/);

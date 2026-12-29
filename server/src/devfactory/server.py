@@ -33,6 +33,7 @@ Jobs run one at a time; assistant requests run alongside them, a few at a time (
 
 An immediate request that has to wait for its turn, from a client that accepts application/x-ndjson, is told so: the
 answer is then {"waiting": true}, {"waiting": false} when its turn comes and, later, {"result": {...}} or {"error": "...", "status": n}, one per line.
+With "stream": true, a proposal is also sent as the model writes it: {"delta": "text"}, or {"again": true} if it starts again.
 """
 
 from __future__ import annotations
@@ -221,7 +222,7 @@ class AssistApi:
         return await self._answer(request, "ask", answer)
 
     async def propose(self, request: web.Request) -> web.Response:
-        return await self._answer(request, "propose", self._as_dict(assist.propose))
+        return await self._answer(request, "propose", self._as_dict(assist.propose), written=True)
 
     async def review(self, request: web.Request) -> web.Response:
         return await self._answer(request, "review", self._as_dict(assist.review))
@@ -315,7 +316,8 @@ class AssistApi:
             if outcome == "ok":
                 self.metrics.time("devfactory_request_seconds", time.monotonic() - asked, kind=kind)
 
-    async def _answer(self, request: web.Request, name: str, action, turns: Turns | None = None) -> web.StreamResponse:
+    async def _answer(self, request: web.Request, name: str, action, turns: Turns | None = None, *, written: bool = False) -> web.StreamResponse:
+        """`written`: the action can also give its text as it is written, to who asks for it."""
         if refused := refusal(self.settings, self.usage, request):
             return refused
         body, meter = self._with_rules(await read_json(request)), Meter(self.settings.max_tokens_per_job)
@@ -324,9 +326,13 @@ class AssistApi:
         lines = LineResponse(request)
         failure: tuple[int, str] | None = None
         tell = (lambda waiting: lines.send({"waiting": waiting})) if LINES in request.headers.get("Accept", "") else None
+        if written and tell and body.get("stream") is True:
+            action = partial(action, tell=lambda text: lines.send({"again": True} if text is None else {"delta": text}))
         async with self._turn(request, kind, turns or self.turns, tell) as ended:
             try:
                 result = await action(self.settings, self.client_factory, body, meter)
+            except ConnectionResetError:
+                raise  # the IDE went away
             except Exception as exc:
                 ended("error")
                 failure = self._failure(exc, name)
@@ -343,8 +349,8 @@ class AssistApi:
     def _as_dict(action):
         """Adapts an action that returns a dataclass with its tokens."""
 
-        async def run(settings: Settings, factory: ClientFactory, body: dict, meter: Meter) -> dict:
-            return dataclasses.asdict(await action(settings, factory, body, meter))
+        async def run(settings: Settings, factory: ClientFactory, body: dict, meter: Meter, **more) -> dict:
+            return dataclasses.asdict(await action(settings, factory, body, meter, **more))
 
         return run
 

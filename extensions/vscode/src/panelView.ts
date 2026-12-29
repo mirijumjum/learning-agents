@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import * as vscode from "vscode";
 import type { Controller } from "./controller";
+import { StateSender } from "./core/stateChanges";
 
 type Messages = () => { language: string; bundle: Record<string, string> };
 
@@ -9,6 +10,7 @@ export class PanelView implements vscode.WebviewViewProvider, vscode.Disposable 
   static readonly id = "devfactory.panel";
   private view: vscode.WebviewView | undefined;
   private pendingInput: { text: string; send: boolean } | undefined;
+  private readonly sender = new StateSender();
   private readonly subscriptions: vscode.Disposable[];
 
   constructor(
@@ -37,6 +39,7 @@ export class PanelView implements vscode.WebviewViewProvider, vscode.Disposable 
     view.webview.html = this.html(view.webview, media);
     view.webview.onDidReceiveMessage(async (message) => {
       if (message?.type === "ready") {
+        this.sender.reset();
         this.sendLanguage();
         if (this.pendingInput) {
           void view.webview.postMessage({ type: "input", ...this.pendingInput });
@@ -69,7 +72,7 @@ export class PanelView implements vscode.WebviewViewProvider, vscode.Disposable 
 
   private postState(): void {
     if (this.view?.visible) {
-      void this.view.webview.postMessage({ type: "state", state: this.controller.state() });
+      void this.view.webview.postMessage({ type: "state", ...this.sender.changes(this.controller.state()) });
     }
   }
 

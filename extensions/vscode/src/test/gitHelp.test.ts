@@ -114,8 +114,9 @@ test("the history of some lines tells why they are so", async () => {
 });
 
 test("the levels of the agent, and what is chosen by hand", () => {
-  const manifest = JSON.parse(fs.readFileSync(path.resolve(__dirname, "..", "..", "package.json"), "utf8")) as { contributes: { configuration: { properties: Record<string, { default: unknown }> } } };
-  const defaults = Object.fromEntries(Object.keys(LEVELS.balanced).map((name) => [name, manifest.contributes.configuration.properties[`devfactory.${name}`].default])) as unknown as AgentEffort;
+  const manifest = JSON.parse(fs.readFileSync(path.resolve(__dirname, "..", "..", "package.json"), "utf8")) as { contributes: { configuration: Array<{ properties: Record<string, { default: unknown }> }> } };
+  const properties = Object.assign({}, ...manifest.contributes.configuration.map((section) => section.properties)) as Record<string, { default: unknown }>;
+  const defaults = Object.fromEntries(Object.keys(LEVELS.balanced).map((name) => [name, properties[`devfactory.${name}`].default])) as unknown as AgentEffort;
   assert.equal(levelOf(defaults), "balanced");
   assert.equal(levelOf(LEVELS.quick), "quick");
   assert.equal(levelOf(LEVELS.thorough), "thorough");

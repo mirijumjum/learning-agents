@@ -4,6 +4,10 @@ using Newtonsoft.Json.Linq;
 
 namespace DevFactory.Core;
 
+/// <summary>What checks one of the projects of a repository.</summary>
+/// <param name="Folder">Where it is; empty for the repository itself.</param>
+public sealed record ProjectPart(string Folder, string Command);
+
 public sealed record CheckResult(string Command, int ExitCode, string Output);
 
 /// <summary>Starts a command in a folder, and leaves it running.</summary>
@@ -20,6 +24,12 @@ public static class Check
 
     /// <summary>While it runs, only the last lines are shown.</summary>
     private const int MaxLive = 3000;
+
+    private const int MaxDepth = 2;
+    private const int MaxParts = 6;
+
+    /// <summary>Projects in these folders are not the developer's, or are only there as an example.</summary>
+    private static readonly Regex NotProjects = new(@"^(\..*|node_modules|vendor|venv|bin|obj|out|dist|build|target|tests?|fixtures|examples?|samples?|docs?)$", RegexOptions.IgnoreCase);
 
     private static readonly Regex DotNetProject = new(@"\.(sln|slnx|csproj|fsproj|vbproj)$", RegexOptions.IgnoreCase);
     private static readonly Regex Ansi = new("\u001b\\][^\u0007\u001b]*(\u0007|\u001b\\\\)|\u001b\\[[0-?]*[ -/]*[@-~]|\u001b[@-Z\\\\-_]");
@@ -85,6 +95,77 @@ public static class Check
         return solution is not null && DotNetProject.IsMatch(solution) && Workspace.IsInside(root, solution)
             ? $"dotnet test \"{Workspace.ToRelative(root, solution)}\""
             : null;
+    }
+
+    /// <summary>The projects of a repository that can be checked: the one at its root, the open solution or, if there is none, those in its folders.</summary>
+    public static IReadOnlyList<ProjectPart> FindAll(string root, string? solution = null, bool windows = true)
+    {
+        var parts = new List<ProjectPart>();
+        void Look(string folder, int depth)
+        {
+            var full = Path.Combine(root, folder.Replace('/', '\\'));
+            if (Detect(full, depth == 0 ? solution : null, windows) is { } command)
+            {
+                parts.Add(new ProjectPart(folder, command));
+            }
+            else if (depth < MaxDepth)
+            {
+                foreach (var name in FoldersOf(full).Where(n => !NotProjects.IsMatch(n)).OrderBy(n => n, StringComparer.Ordinal))
+                {
+                    Look(folder.Length > 0 ? $"{folder}/{name}" : name, depth + 1);
+                }
+            }
+        }
+        Look("", 0);
+        return parts.Take(MaxParts).ToList();
+    }
+
+    private static IReadOnlyList<string> FoldersOf(string folder)
+    {
+        try
+        {
+            return Directory.GetDirectories(folder).Select(d => Path.GetFileName(d)!).ToList();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return [];
+        }
+    }
+
+    private static bool IsIn(string file, ProjectPart part) => part.Folder.Length == 0 || file.StartsWith($"{part.Folder}/", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The projects that some files belong to, or all of them if they belong to none.</summary>
+    public static IReadOnlyList<ProjectPart> PartsWith(IReadOnlyList<ProjectPart> parts, IReadOnlyList<string> files)
+    {
+        var own = parts.Where(part => files.Any(file => IsIn(file, part))).ToList();
+        return own.Count > 0 ? own : parts;
+    }
+
+    /// <summary>Some of the files, as seen from the folder of a project.</summary>
+    public static IReadOnlyList<string> FilesIn(IEnumerable<string> files, ProjectPart part) =>
+        files.Where(file => IsIn(file, part)).Select(file => part.Folder.Length > 0 ? file.Substring(part.Folder.Length + 1) : file).ToList();
+
+    /// <summary>One command for several projects, that starts at the root of the repository. Null if there are none.</summary>
+    public static string? Join(IEnumerable<ProjectPart> parts)
+    {
+        var at = "";
+        var steps = new List<string>();
+        foreach (var (folder, command) in parts)
+        {
+            var way = Way(at, folder);
+            at = folder;
+            steps.Add(way.Length == 0 ? command : $"cd {(Regex.IsMatch(way, @"^[\w./-]+$") ? way : $"\"{way}\"")} && {command}");
+        }
+        return steps.Count > 0 ? string.Join(" && ", steps) : null;
+    }
+
+    /// <summary>How to go from a folder of the repository to another.</summary>
+    private static string Way(string from, string to)
+    {
+        string[] Steps(string folder) => folder.Split(['/'], StringSplitOptions.RemoveEmptyEntries);
+        var (a, b) = (Steps(from), Steps(to));
+        var same = a.Zip(b, (x, y) => x == y).TakeWhile(equal => equal).Count();
+        return string.Join("/", Enumerable.Repeat("..", a.Length - same).Concat(b.Skip(same)));
     }
 
     /// <summary>Removes terminal colors and cursor codes.</summary>

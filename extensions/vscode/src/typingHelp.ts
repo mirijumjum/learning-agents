@@ -8,6 +8,7 @@ import { decode } from "./core/encoding";
 import { t } from "./core/i18n";
 import type { CompleteRequest, SourceFile } from "./core/models";
 import { RecentEdits } from "./core/recentEdits";
+import { restAfter } from "./core/rest";
 import { ApiError, DevFactoryApi } from "./core/serverClient";
 import { bestSnippets } from "./core/snippets";
 import { Suggestions } from "./core/suggestions";
@@ -15,19 +16,21 @@ import { mayHoldSecrets, samePath } from "./core/workspace";
 import { describe, settings } from "./host";
 import { relatedFiles } from "./related";
 
-/** After an error, it does not insist for a while. */
-const REST_MS = 5 * 60_000;
 const AROUND_LINES = 30;
 /** The files that the open one uses are looked for again after this. */
 const RELATED_MS = 30_000;
 const MAX_OPEN_FILES = 6;
 const MAX_HELP_CHARS = 100_000;
+/** A rest shorter than this is not worth telling. */
+const SHORT_REST_MS = 60_000;
 
 export class TypingHelp implements vscode.Disposable {
   readonly edits = new RecentEdits();
   private readonly disposables: vscode.Disposable[];
   private readonly statusItem: vscode.StatusBarItem;
   private restUntil = 0;
+  /** How many times in a row the server has failed. */
+  private failures = 0;
   /** The files that a document uses, looked for without making anybody wait. */
   private related: { uri: string; at: number; files: SourceFile[] } | undefined;
   private wakeUp: NodeJS.Timeout | undefined;
@@ -130,15 +133,21 @@ export class TypingHelp implements vscode.Disposable {
     return known?.files ?? [];
   }
 
+  /** The server has answered. */
   spent(tokens: number): void {
+    if (this.failures) {
+      this.failures = 0;
+      this.refresh();
+    }
     this.connection.spent(tokens);
     this.log.count("tokens", tokens);
   }
 
-  /** The server cannot, or this month's tokens are used up: said once, and no more questions for a while. */
+  /** The server cannot, or this month's tokens are used up: no more questions for a while. */
   failed(error: unknown): void {
-    this.restUntil = Date.now() + REST_MS;
-    if (error instanceof ApiError && error.status === 429) {
+    const status = error instanceof ApiError ? error.status : undefined;
+    this.restUntil = Date.now() + restAfter(++this.failures, status);
+    if (status === 429) {
       vscode.window.setStatusBarMessage(`Patogramer: ${describe(error)}`, 10_000);
     }
     console.warn(t("Patogramer could not suggest code: {0}", describe(error)));
@@ -149,6 +158,7 @@ export class TypingHelp implements vscode.Disposable {
   pause(on: boolean): void {
     this.log.pause(on);
     this.restUntil = 0;
+    this.failures = 0;
     clearTimeout(this.wakeUp);
     const until = this.log.paused();
     if (until) {
@@ -185,7 +195,7 @@ export class TypingHelp implements vscode.Disposable {
     const [icon, state] = !completions ? ["$(circle-slash)", t("off")]
       : until ? ["$(debug-pause)", t("paused until {0}", new Date(until).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }))]
         : completionsOffFor.includes(language) ? ["$(circle-slash)", t("off for {0}", language)]
-          : Date.now() < this.restUntil ? ["$(warning)", t("resting for a few minutes: the server failed")]
+          : this.restUntil - Date.now() > SHORT_REST_MS ? ["$(warning)", t("resting for a few minutes: the server failed")]
             : ["$(sparkle)", t("on")];
     this.statusItem.text = icon;
     this.statusItem.tooltip = `${t("Patogramer: suggestions while typing")}: ${state}`;

@@ -22,12 +22,14 @@ public sealed record Risk(string Level, string? Reason = null)
 
     private static readonly (Regex Line, string Reason)[] Lines =
     [
-        (new(@"passw(or)?d|\bsecret|api_?key|(access|auth|bearer|refresh)_?token|encrypt|decrypt|authori[sz]|authenticat|permission|verify_?(ssl|cert)", AnyCase), "security"),
+        (new(@"passw(or)?d|\bsecret(?!ar)|api_?key|(access|auth|bearer|refresh)_?token|encrypt|decrypt|authori[sz]|authenticat|(check|has|grant|require|revoke|deny|allow)\w{0,20}permissions?(?![a-z])|verify_?(ssl|cert)", AnyCase), "security"),
         (new(@"\b(drop|truncate|alter)\s+(table|column|database)\b|\bdelete\s+from\b|(File|Directory)\.Delete\(|\brm\s+-\w*r|\b(rmSync|unlinkSync|unlink|rmtree|deleteMany|DropTable|DropColumn)\(", AnyCase), "data"),
-        (new(@"\b(eval|exec|execSync|spawn|spawnSync|system|popen)\(|Process\.Start\(|subprocess\.|innerHTML\b"), "commands"),
-        (new(@"\b(price|amount|currency|vat|discount|invoice|payment|precio|importe|iva|descuento|factura)", AnyCase), "money"),
+        (new(@"(?<![.\w])(eval|exec|execSync|spawn|spawnSync|system|popen)\(|\b(child_process|cp|os|getRuntime\(\))\.(exec|execSync|spawn|spawnSync|system|popen)\(|Process\.Start\(|subprocess\.|innerHTML\b"), "commands"),
+        (AsWords("price", "amount", "currency", "vat", "discount", "invoice", "payment", "precio", "importe", "iva", "descuento", "factura"), "money"),
     ];
 
+    /// <summary>How something looks, whatever its name says.</summary>
+    private static readonly Regex Style = new(@"\.(css|scss|sass|less|svg)$", AnyCase);
     private static readonly Regex Docs = new(@"\.(md|markdown|txt|rst|adoc)$", AnyCase);
     private static readonly Regex Comment = new(@"^\s*(//|/\*|\*|#(?!\s*(include|define|if|else|endif|pragma|region|nullable)\b)|<!--|--\s|'''|"""""")");
 
@@ -54,9 +56,21 @@ public sealed record Risk(string Level, string? Reason = null)
         {
             return new Risk("low", "comments");
         }
+        if (Style.IsMatch(path))
+        {
+            return new Risk("normal");
+        }
         var reason = Paths.FirstOrDefault(p => p.Path.IsMatch(path)).Reason
             ?? Lines.FirstOrDefault(l => changed.Any(line => !Comment.IsMatch(line) && l.Line.IsMatch(line))).Reason;
         return reason is null ? new Risk("normal") : new Risk("high", reason);
+    }
+
+    /// <summary>Words of a line, alone or inside a name: "price" is in unitPrice, total_price and PRICE, but not in priceless.</summary>
+    private static Regex AsWords(params string[] words)
+    {
+        string All(Func<string, string> written) => string.Join("|", words.Select(written));
+        var capital = All(word => char.ToUpperInvariant(word[0]) + word.Substring(1));
+        return new Regex($"((?<![A-Za-z])({All(word => word)})|({capital}))s?(?![a-z]|Of[A-Z])|(?<![A-Z])({All(word => word.ToUpperInvariant())})(?![A-Z]{{2}})");
     }
 
     /// <summary>The delicate ones first and the trivial ones last; those alike, as they were.</summary>

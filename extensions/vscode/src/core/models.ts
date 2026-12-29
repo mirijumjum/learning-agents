@@ -330,25 +330,5 @@ export interface Completion {
   tokens: number;
 }
 
-export interface JobRequest {
-  prompt: string;
-  languages?: string[];
-}
-
-export interface JobSummary {
-  id: string;
-  status: string;
-  created?: string;
-  finished?: string | null;
-  prompt?: string;
-  error?: string | null;
-}
-
-export interface Job extends JobSummary {
-  started?: string | null;
-  progress: string[];
-  result?: { status?: string } & Record<string, unknown>;
-}
-
 export const KINDS = ["edit", "tests", "fix", "refactor", "document"] as const;
 export type Kind = (typeof KINDS)[number];

@@ -360,20 +360,33 @@
       render();
     }));
     const item = (page, label) => does(label, "page", { page });
+    const group = (id, title, ...items) => (items.some(Boolean) ? el("section", { "aria-labelledby": `menu-${id}` }, el("h3", { id: `menu-${id}` }, title), el("ul", {}, items)) : null);
     return el("div", { id: "menu", class: "menu", onkeydown: (e) => e.key === "Escape" && toggleMenu(false) },
       c.user || c.demo ? el("div", { class: "account" },
         el("strong", {}, c.demo ? t("Demo mode") : c.user),
         el("span", { class: "muted" }, c.demo ? t("The answers and changes are examples.") : [modelsOf(c.mode), c.model, c.server].filter(Boolean).join(" · ")),
         c.allowance ? el("span", { class: "muted" }, t("{0} of this month's tokens used", share(c.allowance.used, c.allowance.tokens))) : null) : null,
-      el("ul", { "aria-label": t("Menu") },
+      group("project", t("Project"),
+        s.check ? does(t("Run the project check (tests or build)"), "runCheck") : null,
+        does(t("Review my changes (Git)"), "quick", { mode: "review", text: "" }),
+        does(t("Write the commit message"), "commitMessage"),
+        does(t("Write the pull request description"), "prDescription"),
+        does(t("Read the whole repository (project guide)…"), "learnProject"),
+        does(t("Open the project notes"), "projectNotes")),
+      group("team", t("Team and server"),
         s.pages.team ? item("team", t("Rules and commands of the team")) : null,
         s.pages.usage ? item("usage", c.manager ? t("Token usage of the team") : t("My token usage")) : null,
         s.pages.summary ? item("summary", t("Summary of the week")) : null,
         s.pages.status ? item("status", t("How the server is doing")) : null,
-        s.completions.available ? item("suggestions", t("Suggestions while typing")) : null,
+        c.demo ? null : does(t("Check the connection"), "diagnose")),
+      group("conversations", t("Conversations"),
         s.history.length ? does(t("Export the conversation to Markdown"), "exportConversation") : null,
-        c.demo ? null : does(t("Check the connection"), "diagnose"),
-        c.demo ? does(t("Leave demo mode"), "demo", { value: false }) : null,
+        s.history.length || (s.thread && s.thread.count > 1) ? does(t("Delete every conversation"), "clearHistory") : null),
+      group("settings", t("Settings"),
+        does(t("All the settings"), "settings"),
+        s.completions.available ? item("suggestions", t("Suggestions while typing")) : null,
+        does(t("Forget what the agent may do in this project"), "forgetPermissions"),
+        does(c.demo ? t("Leave demo mode") : t("Try demo mode"), "demo", { value: !c.demo }),
         c.signIn && c.user ? does(t("Sign out"), "signOut") : null));
   }
 
@@ -805,19 +818,6 @@
       left > 1 ? el("div", { class: "row" }, button(t("Fix all ({0})", left), () => post("fixFindings", { id: e.id }), { disabled: Boolean(s.busy), title: t("Ask for one change that fixes them all") })) : null);
   }
 
-  function jobEntry(s, e) {
-    const head = [el("div", { class: "title" }, t("Full task")), el("p", { class: "muted" }, e.prompt)];
-    const j = s.job;
-    if (!e.live || !j) {
-      return assistant(e, ...head, el("div", { class: "row" }, link(t("Show its progress"), () => post("followJob", { id: e.job, prompt: e.prompt }))));
-    }
-    return assistant(e, ...head,
-      el("p", { class: j.status === "error" ? "error" : "" }, j.text),
-      j.progress.length ? el("pre", { class: "progress" }, j.progress.join("\n")) : null,
-      el("div", { class: "row" },
-        j.finished ? button(t("Download the result"), () => post("downloadJob")) : button(t("Cancel the task"), () => post("cancelJob"), { class: "secondary" })));
-  }
-
   /** The end of what went wrong or was cancelled: a button to send the message again. */
   const retry = (s, e) => (e.retry ? button(t("Try again"), () => post("retry"), { class: "secondary small", disabled: Boolean(s.busy) }) : null);
 
@@ -828,7 +828,6 @@
       case "agent": return agentEntry(e);
       case "proposal": return proposalEntry(s, e);
       case "review": return reviewEntry(s, e);
-      case "job": return jobEntry(s, e);
       case "check": return checkEntry(s, e);
       case "error": return assistant(e, el("p", { class: "error", role: "alert" }, e.text), retry(s, e));
       default: return el("div", { class: "note", "data-id": e.id }, el("span", {}, e.text), retry(s, e));
@@ -839,7 +838,6 @@
   function around(s, e) {
     if (e.role === "user") return [openClips.has(e.id), Boolean(s.busy), Boolean(editing && editing.id === e.id)];
     if (e.kind === "proposal") return e.live ? [s.rates, s.proposal, s.proposalMode, Boolean(s.busy), s.check, [...openChanges]] : [s.rates];
-    if (e.kind === "job") return e.live ? [s.job] : [];
     return [Boolean(s.busy), s.rates];
   }
 
@@ -942,10 +940,6 @@
         rows)) : null,
       tasks.length ? keep("templates", [s.context.active && s.context.active.path], () => el("details", { class: "ideas", open: outputs.get("templates") || false, ontoggle: (event) => outputs.set("templates", event.target.open) },
         el("summary", {}, t("Ready-made tasks")), templateButtons(s))) : null,
-      s.jobs ? keep("jobs", s.jobs, () => el("section", { class: "tasks" }, el("h2", {}, t("My tasks on the server")),
-        s.jobs.length ? el("ul", { class: "jobs" }, s.jobs.map((j) => el("li", {},
-          link((j.prompt || j.id).slice(0, 80), () => post("followJob", { id: j.id, prompt: j.prompt || "" })),
-          el("span", { class: `badge ${j.status}` }, j.status)))) : el("p", { class: "muted" }, t("None.")))) : null,
       s.busy ? keep("busy", s.busy, () => el("p", { class: "muted", role: "status" }, s.busy)) : null,
     ];
   }
@@ -995,10 +989,10 @@
   /** A task: what was asked, its plan, what it needs, what it is doing and the files it changed, each in its place. */
   function taskDetail(s) {
     const all = s.history;
-    const start = all.reduce((found, e, i) => (e.role === "user" && ["agent", "job"].includes(e.mode) ? i : found), 0);
+    const start = all.reduce((found, e, i) => (e.role === "user" && e.mode === "agent" ? i : found), 0);
     const round = all.slice(start);
     const agent = round.find((e) => e.kind === "agent");
-    if (!agent) return chatList(s); // a task of the server, or one that has not started
+    if (!agent) return chatList(s); // it has not started
     const proposal = [...round].reverse().find((e) => e.kind === "proposal");
     const done = agent.plan.filter((step) => step.status === "done").length;
     const others = round.filter((e) => e !== agent && e !== proposal && e !== round[0]);
@@ -1007,7 +1001,7 @@
       proposal.summary && !report ? markdown(proposal.summary, proposal) : null, ...proposedFiles(s, proposal), proposalFoot(s, proposal)))) : null;
     const busy = s.busy && !agent.streaming && !(others.length && others[others.length - 1].streaming);
     return [
-      start ? keep("earlier", [all.slice(0, start), s.busy, s.job, [...openClips], editing, openEarlier], () => el("details", { class: "earlier", open: openEarlier, ontoggle: (event) => (openEarlier = event.target.open) },
+      start ? keep("earlier", [all.slice(0, start), s.busy, [...openClips], editing, openEarlier], () => el("details", { class: "earlier", open: openEarlier, ontoggle: (event) => (openEarlier = event.target.open) },
         el("summary", {}, t("Before ({0} messages)", start)), all.slice(0, start).map((e) => entry(s, e)))) : null,
       drawn(s, round[0]),
       report ? keep("part report", [agent.text, report, s.rates, agent.rating], () => part("report", t("Summary"), "", ...reportOf(agent), agentFoot(agent))) : null,
@@ -1137,7 +1131,7 @@
     if (suggesting) textarea.setAttribute("aria-activedescendant", `mention-${mention.index}`);
     else textarea.removeAttribute("aria-activedescendant");
 
-    const sends = !["review", "job"].includes(s.mode);
+    const sends = s.mode !== "review";
     place(box, [
       sends ? keep("context line", [s.context.active, s.context.includeActive, s.context.files, s.failure, s.guide, s.explore, s.mode, s.tab, s.model, s.proposalMode, contextOpen], () => contextLine(s)) : null,
       sends && contextOpen ? keep("chips", [s.context.active, s.context.includeActive, s.context.files, s.related, s.failure, s.guide, s.explore, s.mode], () => contextChips(s)) : null,
@@ -1320,13 +1314,11 @@
 
   /** The mode, who decides on its changes and the send button. */
   function bar(s, refining) {
-    const choices = s.tab === "agent" ? s.modes.filter((m) => m.agent) : s.modes.filter((m) => !m.agent && (!m.quick || m.id === s.mode));
-    const names = { agent: t("On this computer"), job: t("On the server, from scratch") };
-    const label = s.tab === "agent" ? t("Where it works") : t("Mode");
-    const select = s.tab === "agent" && !s.listing ? null : el("select", { class: `mode-select mode-${s.mode}`, "aria-label": label, title: label, onchange: (e) => post("mode", { mode: e.target.value }), disabled: Boolean(s.busy) },
-      choices.map((m) => el("option", { value: m.id, selected: m.id === s.mode }, names[m.id] || m.label)));
+    const choices = s.modes.filter((m) => !m.agent && (!m.quick || m.id === s.mode));
+    const label = t("Mode");
+    const select = s.tab === "agent" ? null : el("select", { class: `mode-select mode-${s.mode}`, "aria-label": label, title: label, onchange: (e) => post("mode", { mode: e.target.value }), disabled: Boolean(s.busy) },
+      choices.map((m) => el("option", { value: m.id, selected: m.id === s.mode }, m.label)));
     const actions = el("div", { class: "bar" }, select, s.mode === "review" ? modelChoice(s) : null, el("span", { class: "grow" }));
-    if (s.mode === "job") actions.append(button(t("My tasks"), () => post("listJobs"), { class: "secondary small" }));
     if (s.busy) actions.append(button("■", () => post("cancel"), { class: "send", title: t("Cancel"), "aria-label": t("Cancel") }));
     if (s.listens) actions.append(button("➤", send, { class: "send", title: `${t("Tell it")} (Enter)`, "aria-label": t("Tell it") }));
     else if (!s.busy) actions.append(button("➤", send, { class: "send", title: `${refining ? t("Refine") : t("Send")} (Enter)`, "aria-label": refining ? t("Refine") : t("Send") }));
@@ -1573,7 +1565,7 @@
     const name = el("input", { type: "text", value: item.name, maxlength: "40", disabled: !item.isNew, placeholder: command ? t("new-endpoint") : t("error-handling") });
     const text = el("textarea", { class: "comment", rows: "6", maxlength: "8000", placeholder: command ? t("Add an endpoint for {input}, with its validation and its tests.") : t("What everybody's code should do, in a few words.") });
     text.value = item.text;
-    const mode = command ? el("select", {}, s.modes.filter((m) => !["review", "job"].includes(m.id)).map((m) => el("option", { value: m.id, selected: m.id === item.mode }, m.label))) : null;
+    const mode = command ? el("select", {}, s.modes.filter((m) => m.id !== "review").map((m) => el("option", { value: m.id, selected: m.id === item.mode }, m.label))) : null;
     const project = item.project || p.project;
     const here = el("input", { type: "checkbox", checked: item.here, disabled: !project });
     return el("form", {
@@ -1773,7 +1765,7 @@
       keep("connection", state.connection, () => connection(state) || el("span", { hidden: true })),
       state.update ? keep("update", state.update, () => updateNotice(state.update)) : null,
       keep("tabs", [state.tab, Boolean(state.page), state.agentTasks.map((task) => task.state), state.connection, menuOpen], () => tabs(state)),
-      menuOpen ? keep("menu", [state.pages, state.connection, state.completions, Boolean(state.history.length)], () => menu(state)) : null,
+      menuOpen ? keep("menu", [state.pages, state.connection, state.completions, state.check, state.thread, Boolean(state.history.length)], () => menu(state)) : null,
       state.page || state.listing ? null : keep("thread", [state.thread, state.tab, Boolean(state.history.length), Boolean(state.busy)], () => threadBar(state)),
       state.elsewhere.length ? keep("elsewhere", state.elsewhere, () => elsewhere(state)) : null,
       ...(state.page ? [page(state)] : [
@@ -1830,7 +1822,10 @@
       writing = null;
       render();
     } else if (message.type === "state") {
-      state = message.state;
+      const { history = null, ...parts } = message.state;
+      const before = state || { history: [] };
+      state = { ...before, ...parts, history: history ? [...before.history.slice(0, message.from || 0), ...history] : before.history };
+      for (const name of message.gone || []) delete state[name];
       if (mention && mention.command) mention.items = commandItems(mention.query);
       render();
     } else if (message.type === "input") {

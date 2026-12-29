@@ -145,7 +145,11 @@ public sealed record Summary(string Text, int Tokens);
 public sealed record AskResponse(string Answer, int Tokens, IReadOnlyList<ToolCall>? Calls = null) : IToolReply;
 
 public sealed record ProposeRequest(
-    string Instruction, string Kind, IReadOnlyList<SourceFile> Files, Selection? Selection, IReadOnlyList<Round> History, string? Guide = null) : ToolRequest;
+    string Instruction, string Kind, IReadOnlyList<SourceFile> Files, Selection? Selection, IReadOnlyList<Round> History, string? Guide = null) : ToolRequest
+{
+    /// <summary>The server also sends what the model writes, as it does.</summary>
+    public bool? Stream { get; init; }
+}
 
 /// <param name="Action">create, modify or delete</param>
 public sealed record Change(string Path, string Action, string Content, string Diff);
@@ -225,16 +229,6 @@ public sealed record NextEditRequest(string Path, string Text, int Line, IReadOn
 public sealed record NextEdit(int Line, IReadOnlyList<string>? Old, IReadOnlyList<string>? New, int Tokens);
 
 public sealed record Completion(string Text, int Tokens);
-
-public sealed record JobRequest(string Prompt, IReadOnlyList<string>? Languages);
-
-public sealed record JobSummary(string Id, string Status, string? Created = null, string? Finished = null, string? Prompt = null, string? Error = null);
-
-public sealed record JobList(IReadOnlyList<JobSummary> Jobs);
-
-public sealed record Job(
-    string Id, string Status, string? Created, string? Started, string? Finished, string? Prompt,
-    IReadOnlyList<string>? Progress, string? Error, JObject? Result);
 
 public static class Kinds
 {

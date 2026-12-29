@@ -32,6 +32,12 @@ describe("the tasks of the agent", () => {
     assert.deepEqual(history.agentTasks.map((t) => t.id).sort(), ["b", "c"]);
   });
 
+  it("keep as text what was said of the full tasks of the server", () => {
+    const entries = [{ id: "1", time: "", role: "user", mode: "job", text: "x", files: [] }, { id: "2", time: "", role: "assistant", kind: "job", job: "j", prompt: "Make it" }];
+    const history = new ChatHistory({ version: 2, current: "a", threads: [{ id: "a", title: "a", created: "", updated: "", agent: true, entries }] }, () => undefined);
+    assert.deepEqual(history.all.map((e) => [e.role === "user" ? e.mode : e.kind, "text" in e && e.text]), [["agent", "x"], ["answer", "Make it"]]);
+  });
+
   it("goes back to a step with the files, the plan and the steps of then", () => {
     const back: Points = { points: [], texts: {} };
     const change = (after: string): WorkChange[] => [{ path: "a.txt", action: "modify", before: "0", after }];

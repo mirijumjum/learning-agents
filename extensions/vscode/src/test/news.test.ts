@@ -149,6 +149,22 @@ describe("web pages", () => {
   });
 });
 
+it("a proposal is seen while it is written, if the server can tell", async () => {
+  const answers = ['{"delta":"SUM"}\n{"again":true}\n{"delta":"A"}\n{"delta":"B"}\n{"result":{"summary":"AB","changes":[],"tokens":1}}\n', '{"summary":"AB","changes":[],"tokens":1}'];
+  const asked: unknown[] = [];
+  const client = new ServerClient("http://localhost:1", async () => "t", (async (_url: string, init: RequestInit) => {
+    asked.push((JSON.parse(String(init.body)) as { stream?: boolean }).stream);
+    const body = answers.shift()!;
+    return new Response(body, { headers: { "Content-Type": body.includes("\n") ? "application/x-ndjson" : "application/json" } });
+  }) as typeof fetch);
+  const request = { instruction: "x", kind: "edit", files: [], history: [] };
+  const seen: string[] = [];
+  assert.equal((await client.propose(request, undefined, (written) => seen.push(written))).summary, "AB");
+  assert.deepEqual(seen, ["SUM", "", "A", "AB"]);
+  assert.equal((await client.propose(request)).summary, "AB"); // an old server, or nobody looks
+  assert.deepEqual(asked, [true, undefined]);
+});
+
 describe("the model", () => {
   it("goes with every request that may choose it", async () => {
     const sent: Array<[string, unknown]> = [];

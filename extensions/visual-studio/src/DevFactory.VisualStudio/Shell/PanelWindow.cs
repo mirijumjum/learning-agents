@@ -41,6 +41,7 @@ internal sealed class PanelControl : Grid, IDisposable
     private const string Page = $"https://{Host}/panel.html";
     private readonly WebView2 web = new();
     private DevFactoryPackage? package;
+    private readonly StateSender states = new();
     private bool ready;
     private bool drawing;
     private (string Text, bool Send)? pending;
@@ -160,6 +161,7 @@ internal sealed class PanelControl : Grid, IDisposable
         if (type == "ready")
         {
             ready = true;
+            states.Reset();
             Post(Theme.Message());
             OnLanguageChanged();
         }
@@ -207,7 +209,7 @@ internal sealed class PanelControl : Grid, IDisposable
             drawing = false;
             if (ready && package is not null)
             {
-                Post(new { type = "state", state = package.Controller.State() });
+                Post(states.Changes(package.Controller.State()));
             }
         }).Task.Forget();
     }

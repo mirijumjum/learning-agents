@@ -10,7 +10,7 @@ from __future__ import annotations
 import difflib
 import json
 import re
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field
 
 from devfactory.agents import ClientFactory, Meter, ask_agent, make_agent, parse_tier
@@ -483,7 +483,22 @@ class ThinkFilter:
         return rest
 
 
-async def propose(settings: Settings, factory: ClientFactory, body: dict, meter: Meter | None = None) -> Proposal:
+async def _written(agent: ToolAgent, prompt: str, tell: Callable[[str], Awaitable[None]] | None) -> str:
+    """The answer of an agent. Its visible text is given to `tell` as it is written, if somebody wants to see it."""
+    if tell is None:
+        return await agent.ask(prompt)
+    hidden, parts = ThinkFilter(), []
+    async for piece in agent.stream(prompt):
+        parts.append(piece)
+        if text := hidden.feed(piece):
+            await tell(text)
+    return "".join(parts)
+
+
+async def propose(
+    settings: Settings, factory: ClientFactory, body: dict, meter: Meter | None = None, tell: Callable[[str | None], Awaitable[None]] | None = None
+) -> Proposal:
+    """`tell` gets the text as it is written, and None if it has to be written again."""
     instruction = parse_text(body, "instruction")
     kind = body.get("kind", "edit")
     if kind not in KINDS:
@@ -498,7 +513,7 @@ async def propose(settings: Settings, factory: ClientFactory, body: dict, meter:
     meter = meter or Meter(settings.max_tokens_per_job)
     agent = ToolAgent(settings, factory, "assist_propose", use, meter, parse_tier(body))
     prompt = propose_prompt(instruction, kind, files, selection, history, parse_guide(body), rules_of(body))
-    answer = await agent.ask(prompt)
+    answer = await _written(agent, prompt, tell)
     if agent.calls:
         return Proposal(clean_text(answer), tokens=meter.used, calls=agent.calls)
     try:
@@ -506,7 +521,9 @@ async def propose(settings: Settings, factory: ClientFactory, body: dict, meter:
     except FileProtocolError as exc:
         # One retry with the reason: models sometimes cut a block or echo a forbidden path.
         retry = f"{prompt}\n\nYour previous answer could not be used: {exc}\nAnswer again in the exact format."
-        answer = await agent.ask(retry)
+        if tell:
+            await tell(None)
+        answer = await _written(agent, retry, tell)
         if agent.calls:
             return Proposal(clean_text(answer), tokens=meter.used, calls=agent.calls)
         proposal = parse_proposal(answer, files + opened)

@@ -37,7 +37,8 @@ public interface IDevFactoryApi : IDisposable
     /// <summary>Sums up what the agent has done, when it no longer fits (servers with "agent_summary").</summary>
     Task<Summary> SummarizeAsync(SummaryRequest request, CancellationToken ct);
 
-    Task<Proposal> ProposeAsync(ProposeRequest request, CancellationToken ct);
+    /// <param name="onText">Gets all the model has written so far, each time there is more, if the server can tell.</param>
+    Task<Proposal> ProposeAsync(ProposeRequest request, CancellationToken ct, Action<string>? onText = null);
 
     Task<Review> ReviewAsync(ReviewRequest request, CancellationToken ct);
 
@@ -72,16 +73,6 @@ public interface IDevFactoryApi : IDisposable
     Task SaveTeamItemAsync(TeamItem item, bool isNew, CancellationToken ct);
 
     Task DeleteTeamItemAsync(string kind, string name, CancellationToken ct);
-
-    Task<JobSummary> CreateJobAsync(JobRequest request, CancellationToken ct);
-
-    Task<JobList> ListJobsAsync(CancellationToken ct);
-
-    Task<Job> GetJobAsync(string id, CancellationToken ct);
-
-    Task CancelJobAsync(string id, CancellationToken ct);
-
-    Task<byte[]> DownloadArtifactsAsync(string id, CancellationToken ct);
 }
 
 /// <summary>
@@ -142,7 +133,8 @@ public sealed class ServerClient : IDevFactoryApi
 
     public Task<Summary> SummarizeAsync(SummaryRequest request, CancellationToken ct) => ModelAsync<Summary>("v1/assist/agent/summary", WithModel(request), ct);
 
-    public Task<Proposal> ProposeAsync(ProposeRequest request, CancellationToken ct) => ModelAsync<Proposal>("v1/assist/propose", WithModel(request), ct, "changes");
+    public Task<Proposal> ProposeAsync(ProposeRequest request, CancellationToken ct, Action<string>? onText = null) =>
+        ModelAsync<Proposal>("v1/assist/propose", WithModel(request) with { Stream = onText is null ? null : true }, ct, onText, "changes");
 
     public Task<Review> ReviewAsync(ReviewRequest request, CancellationToken ct) => ModelAsync<Review>("v1/assist/review", WithModel(request), ct);
 
@@ -174,21 +166,6 @@ public sealed class ServerClient : IDevFactoryApi
     public Task DeleteTeamItemAsync(string kind, string name, CancellationToken ct) => SendAsync<JObject>(HttpMethod.Delete, TeamPath(kind, name), null, ct);
 
     private static string TeamPath(string kind, string name) => $"v1/team/{Uri.EscapeDataString(kind)}/{Uri.EscapeDataString(name)}";
-
-    public Task<JobSummary> CreateJobAsync(JobRequest request, CancellationToken ct) => SendAsync<JobSummary>(HttpMethod.Post, "v1/jobs", request, ct);
-
-    public Task<JobList> ListJobsAsync(CancellationToken ct) => SendAsync<JobList>(HttpMethod.Get, "v1/jobs", null, ct);
-
-    public Task<Job> GetJobAsync(string id, CancellationToken ct) => SendAsync<Job>(HttpMethod.Get, $"v1/jobs/{Uri.EscapeDataString(id)}", null, ct);
-
-    public Task CancelJobAsync(string id, CancellationToken ct) =>
-        SendAsync<JObject>(HttpMethod.Post, $"v1/jobs/{Uri.EscapeDataString(id)}/cancel", new { }, ct);
-
-    public async Task<byte[]> DownloadArtifactsAsync(string id, CancellationToken ct)
-    {
-        using var response = await SendRawAsync(HttpMethod.Get, $"v1/jobs/{Uri.EscapeDataString(id)}/artifacts.zip", null, ct, true);
-        return await response.Content.ReadAsByteArrayAsync();
-    }
 
     public Task<AskResponse> AskStreamAsync(AskRequest request, Action<string> onText, CancellationToken ct) => StreamAsync("v1/assist/ask/stream", request, onText, ct);
 
@@ -269,12 +246,26 @@ public sealed class ServerClient : IDevFactoryApi
 
     /// <summary>Asks a model for something: without the passwords and keys of the code, and maybe after waiting for a turn.</summary>
     /// <param name="code">The parts of the answer that go to a file, where the real passwords and keys are put back.</param>
-    private async Task<TResult> ModelAsync<TResult>(string path, object request, CancellationToken ct, params string[] code)
+    private Task<TResult> ModelAsync<TResult>(string path, object request, CancellationToken ct, params string[] code) => ModelAsync<TResult>(path, request, ct, null, code);
+
+    /// <param name="onText">Gets all the model has written so far, each time there is more.</param>
+    private async Task<TResult> ModelAsync<TResult>(string path, object request, CancellationToken ct, Action<string>? onText, params string[] code)
     {
+        var written = "";
+        bool IsResult(JObject item)
+        {
+            var again = item.Value<bool?>("again") == true;
+            if (again || item.Value<string>("delta") is { Length: > 0 })
+            {
+                written = again ? "" : written + item.Value<string>("delta");
+                onText?.Invoke(written);
+            }
+            return item["result"] is JObject;
+        }
         var secrets = Secrets();
         using var response = await SendRawAsync(HttpMethod.Post, path, Hidden(request, secrets), ct, true, stream: true, lines: true);
         var result = response.Content.Headers.ContentType?.MediaType == Lines
-            ? (JObject)(await LinesAsync(response, item => item["result"] is JObject, ct))["result"]!
+            ? (JObject)(await LinesAsync(response, IsResult, ct))["result"]!
             : Read<JObject>(response, await TextAsync(response, ct));
         if (secrets is not null)
         {

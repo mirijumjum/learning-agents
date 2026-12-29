@@ -1,6 +1,6 @@
 # Servidor DevFactory: manual de instalación y operación
 
-*Versión 0.14.0 · [English version](manual.en.md)*
+*Versión 0.15.0 · [English version](manual.en.md)*
 
 El servidor DevFactory ejecuta los agentes que usan las extensiones de VS Code y Visual Studio. Recibe una
 pregunta o una instrucción junto con unos archivos, llama a un modelo de lenguaje y devuelve una respuesta, una
@@ -532,7 +532,8 @@ pueda cambiarlos. El servidor no guarda nada entre peticiones. Las herramientas 
 **Esperar.** Cuando hay otros delante, las dos rutas que responden por líneas envían `{"waiting": true}`, y `{"waiting": false}`
 cuando llega el turno. Las demás rutas del asistente también lo hacen si la petición acepta `application/x-ndjson`: entonces la
 respuesta es `{"result": {…}}` o `{"error": "…", "status": n}`, en la última línea. Sin eso, la respuesta es un solo objeto
-JSON, como siempre.
+JSON, como siempre. Con `"stream": true`, `propose` envía además lo que el modelo va escribiendo, `{"delta": "…"}`, y
+`{"again": true}` si tiene que empezar de nuevo.
 
 **Agente.** `agent/stream` funciona igual, con herramientas que además actúan (`edit_file`, `run_command`, `run_check`…), hasta
 120 rondas. `external` describe las de los servidores MCP del desarrollador: `[{"name", "description", "parameters"}]`.

@@ -29,7 +29,6 @@ import { CorrectionWatch } from "./correctionWatch";
 import { GitWriter } from "./gitWriter";
 import { HalfWay } from "./halfWay";
 import { AGENT_MODES, Host, MODES, ModeId, QUICK_MODES, Task, autonomy, describe, explainText, modeText, proposalMode, settings } from "./host";
-import { Jobs } from "./jobs";
 import { Pages } from "./pages";
 import { PanelMessage, handleMessage } from "./panelMessages";
 import { ProjectCheck } from "./projectCheck";
@@ -86,7 +85,6 @@ export class Controller implements Host, vscode.Disposable {
   readonly guide: ProjectGuide;
   readonly git: GitWriter;
   private readonly halfWay: HalfWay;
-  readonly jobs: Jobs;
   readonly pages: Pages;
   readonly typing: TypingHelp;
   private readonly corrections: CorrectionWatch;
@@ -132,7 +130,7 @@ export class Controller implements Host, vscode.Disposable {
     this.queue = new TaskQueue(() => this.history, this.tasks, (thread, waiting) => this.startTask(thread, waiting));
     this.context = new ContextFiles(this, () => void this.commandFailed());
     this.links = new ChatLinks(this.history, this.context);
-    this.connection = new Connection(this, extension.secrets, () => this.jobs?.stop(), () => this.pages?.reset(), (signal, waiting) => this.tasks.waiting(signal, waiting));
+    this.connection = new Connection(this, extension.secrets, () => this.pages?.reset(), (signal, waiting) => this.tasks.waiting(signal, waiting));
     this.proposals = new Proposals({
       history: this.history,
       say: (status, thread) => this.tasks.say(status, thread),
@@ -152,7 +150,6 @@ export class Controller implements Host, vscode.Disposable {
     this.assistant = new Assistant(this, this.connection, this.context, this.proposals, this.agent, () => this.explores);
     this.git = new GitWriter(this, this.context);
     this.halfWay = new HalfWay(() => this.context.anyRoot, () => !this.history.all.length && !this.history.current.agent && this.isPanelVisible(), () => this.notify());
-    this.jobs = new Jobs(this, this.context);
     this.pages = new Pages(this, this.connection, this.context);
     this.corrections = new CorrectionWatch(extension.workspaceState, () => this.notify());
     this.typing = new TypingHelp(
@@ -167,7 +164,6 @@ export class Controller implements Host, vscode.Disposable {
       this.posted,
       this.context,
       this.proposals,
-      this.jobs,
       this.corrections,
       this.typing,
       this.statusItem,
@@ -176,7 +172,6 @@ export class Controller implements Host, vscode.Disposable {
       vscode.workspace.onDidChangeConfiguration((event) => {
         if (event.affectsConfiguration("devfactory.serverUrl") || event.affectsConfiguration("devfactory.demoMode")) {
           this.connection.disconnect();
-          this.jobs.current = undefined;
           void this.connection.connect(true);
         }
       }),
@@ -336,19 +331,6 @@ export class Controller implements Host, vscode.Disposable {
     this.notify();
   }
 
-  /** Completing code while typing: it asks the model very often, so the first time it says so. */
-  async toggleCompletions(): Promise<void> {
-    const on = !settings().completions;
-    if (on && !this.connection.info?.features?.includes("complete")) {
-      void vscode.window.showInformationMessage(t("This server does not complete code while you type: it is an old version, or it is switched off there."));
-      return;
-    }
-    await this.setSetting("completions", on);
-    void vscode.window.showInformationMessage(on
-      ? t("Patogramer now suggests code in grey while you type: Tab accepts it. It asks the model very often, so it uses many more tokens.")
-      : t("Patogramer no longer suggests code while you type."));
-  }
-
   /** No suggestions while typing for an hour, or again now. */
   pauseSuggestions(on: boolean): void {
     this.typing.pause(on);
@@ -496,7 +478,7 @@ export class Controller implements Host, vscode.Disposable {
       this.chatMode = "edit"; // what is written next refines it
     }
     const label = attach ? [attach.label] : [];
-    const files = ["review", "job"].includes(mode.id) ? [] : attach?.about?.files ?? this.context.names();
+    const files = mode.id === "review" ? [] : attach?.about?.files ?? this.context.names();
     const earlier = [...this.history.all];
     const message = this.history.add({ role: "user", mode: mode.id, text: typed || modeText(mode.id).label, files: [...files, ...label] });
     const thread = this.history.current.id;
@@ -507,10 +489,6 @@ export class Controller implements Host, vscode.Disposable {
       const client = await this.ensureConnected();
       if (mode.id === "review") {
         await this.assistant.reviewChanges(client, task, input);
-        return;
-      }
-      if (mode.id === "job") {
-        await this.jobs.start(client, input, task);
         return;
       }
       const noneIsFine = this.explores || mode.id === "agent" || this.context.namesSomething(input) ? Boolean(input) : mode.id === "ask" && this.guide.ready;
@@ -959,7 +937,6 @@ export class Controller implements Host, vscode.Disposable {
   /** Another chat is on screen: with its own changes in the files. */
   private async chatOpened(): Promise<void> {
     this.halfWay.look(true);
-    this.jobs.list = undefined;
     await this.proposals.chatOpened();
   }
 
@@ -1069,7 +1046,7 @@ export class Controller implements Host, vscode.Disposable {
   }
 
   /** What the webview draws. Only data: no tokens. */
-  state(): unknown {
+  state() {
     const now = settings();
     const { agentPermissions, agentPlan, agentReview, agentTestFirst, agentHelpers, agentMixModels, agentModel, agentMaxTokens, completions, model, firstSteps, proposalMode: decides } = now;
     const features = this.connection.info?.features ?? [];
@@ -1115,8 +1092,6 @@ export class Controller implements Host, vscode.Disposable {
       resume: this.stoppedRun() !== undefined,
       waiting: current.waiting && { id: current.id, paused: this.queue.isPaused(current.id) },
       proposal: this.proposals.view(),
-      job: this.jobs.current,
-      jobs: this.jobs.list,
     };
   }
 
@@ -1156,9 +1131,6 @@ export class Controller implements Host, vscode.Disposable {
       return { state: "decide" };
     }
     const last = thread.entries.filter((e) => e.role === "assistant").at(-1);
-    if (last?.kind === "job") {
-      return { state: last.status === "error" ? "failed" : ["done", "cancelled"].includes(last.status ?? "") ? "finished" : "working", label: t("On the server") };
-    }
     return { state: agent && this.agent.canResume(agent.id) ? "stopped" : last?.kind === "error" || last?.kind === "note" && !agent ? "failed" : "finished" };
   }
 
@@ -1171,8 +1143,6 @@ export class Controller implements Host, vscode.Disposable {
       switch (entry.kind) {
         case "proposal":
           return { ...entry, ...this.proposals.entryView(entry), links: this.links.of(entry) };
-        case "job":
-          return { ...entry, live: this.jobs.current?.id === entry.job };
         case "answer":
           return entry.streaming ? entry : { ...entry, doable: this.questionOf(entry.id) !== undefined, links: this.links.of(entry) };
         case "agent":

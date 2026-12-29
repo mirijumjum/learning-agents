@@ -26,7 +26,6 @@ public sealed class Conversations(Controller host)
     /// <summary>Another chat is on screen: with its own changes in the files.</summary>
     public async Task OpenedAsync()
     {
-        host.Jobs.List = null;
         host.HalfWay.Look(changed: true);
         host.Notify();
         await host.Proposals.ChatOpenedAsync();

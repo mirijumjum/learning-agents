@@ -3,16 +3,16 @@ namespace DevFactory.Core;
 /// <summary>Runs the project's tests or build and shows the result in the chat.</summary>
 public sealed class ProjectCheck(Controller host)
 {
-    private static readonly TimeSpan DetectEvery = TimeSpan.FromSeconds(15);
-    private (string Key, DateTime Time, string? Command) detected;
+    private static readonly TimeSpan FindEvery = TimeSpan.FromSeconds(15);
+    private (string Key, DateTime Time, IReadOnlyList<ProjectPart> Parts) found = ("", default, []);
 
     /// <summary>The settings or the solution changed.</summary>
-    public void Forget() => detected = default;
+    public void Forget() => found = ("", default, []);
 
     /// <summary>That of the live proposal of the chat, or else the one that is being worked on.</summary>
     private string? RootOf(string thread) => host.Proposals.Of(thread)?.Root ?? host.Context.AnyRoot;
 
-    /// <summary>The command that checks the project (setting, or found in the repository).</summary>
+    /// <summary>The command that checks the project (the setting, or what is found for the files that changed or the open one).</summary>
     /// <param name="thread">The chat it is for (the open one by default).</param>
     public string? Command(string? thread = null)
     {
@@ -20,17 +20,23 @@ public sealed class ProjectCheck(Controller host)
         {
             return host.Settings.CheckCommand;
         }
-        if (RootOf(thread ?? host.History.Current.Id) is not { } root)
+        thread ??= host.History.Current.Id;
+        if (RootOf(thread) is not { } root)
         {
             return null;
         }
         // Asked every time the panel is drawn: do not read the disk each time.
         var key = $"{root}|{host.Ide.Solution}";
-        if (detected.Key != key || DateTime.UtcNow - detected.Time > DetectEvery)
+        if (found.Key != key || DateTime.UtcNow - found.Time > FindEvery)
         {
-            detected = (key, DateTime.UtcNow, Check.Detect(root, host.Ide.Solution));
+            found = (key, DateTime.UtcNow, Check.FindAll(root, host.Ide.Solution));
         }
-        return detected.Command;
+        var changed = (host.Proposals.Of(thread)?.Changes ?? []).Select(c => c.Path).ToList();
+        if (changed.Count == 0 && host.Ide.Active is { } active && Workspace.IsInside(root, active.Path))
+        {
+            changed.Add(Workspace.ToRelative(root, active.Path));
+        }
+        return Check.Join(Check.PartsWith(found.Parts, changed));
     }
 
     /// <summary>Saves the files the conversation changed, then runs the check. The result goes to its chat.</summary>

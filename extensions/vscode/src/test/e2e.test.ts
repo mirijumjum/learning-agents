@@ -159,19 +159,4 @@ describe("against a DevFactory server", { skip: server ? false : "DEVFACTORY_TES
     const { text } = await client.complete({ path: "src/Calc.cs", before: CS.slice(0, 80), after: CS.slice(80) });
     assert.ok(text.length > 0);
   });
-
-  it("runs a full task and downloads its result", async () => {
-    const created = await client.createJob({ prompt: "A function that adds two numbers", languages: ["en"] });
-    let job = await client.getJob(created.id);
-    for (let i = 0; i < 120 && !["done", "error", "cancelled"].includes(job.status); i++) {
-      await new Promise((r) => setTimeout(r, 500));
-      job = await client.getJob(created.id);
-    }
-    assert.equal(job.status, "done", job.error ?? "");
-    assert.ok(job.progress.length > 0);
-    const zip = await client.downloadArtifacts(created.id);
-    assert.deepEqual([...zip.subarray(0, 2)], [0x50, 0x4b], "a zip file");
-    const { jobs } = await client.listJobs();
-    assert.ok(jobs.some((j) => j.id === created.id));
-  });
 });

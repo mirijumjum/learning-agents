@@ -13,17 +13,25 @@ export interface Risk {
   reason?: RiskReason;
 }
 
+/** Words of a line, alone or inside a name: "price" is in unitPrice, total_price and PRICE, but not in priceless. */
+function asWords(...words: string[]): RegExp {
+  const capital = words.map((word) => word[0].toUpperCase() + word.slice(1));
+  return new RegExp(`((?<![A-Za-z])(${words.join("|")})|(${capital.join("|")}))s?(?![a-z]|Of[A-Z])|(?<![A-Z])(${words.join("|").toUpperCase()})(?![A-Z]{2})`);
+}
+
 const PATHS: Array<[RegExp, RiskReason]> = [
   [/(^|[/_.-])(auth(?!or(?!i[sz]))|oauth|login|signin|security|permissions?|crypto|password)/i, "security"],
   [/(^|[/_.-])migrations?[/_.-]|\.sql$/i, "data"],
   [/(^|[/_.-])(payments?|billing|invoices?|checkout)/i, "money"],
 ];
 const LINES: Array<[RegExp, RiskReason]> = [
-  [/passw(or)?d|\bsecret|api_?key|(access|auth|bearer|refresh)_?token|encrypt|decrypt|authori[sz]|authenticat|permission|verify_?(ssl|cert)/i, "security"],
+  [/passw(or)?d|\bsecret(?!ar)|api_?key|(access|auth|bearer|refresh)_?token|encrypt|decrypt|authori[sz]|authenticat|(check|has|grant|require|revoke|deny|allow)\w{0,20}permissions?(?![a-z])|verify_?(ssl|cert)/i, "security"],
   [/\b(drop|truncate|alter)\s+(table|column|database)\b|\bdelete\s+from\b|(File|Directory)\.Delete\(|\brm\s+-\w*r|\b(rmSync|unlinkSync|unlink|rmtree|deleteMany|DropTable|DropColumn)\(/i, "data"],
-  [/\b(eval|exec|execSync|spawn|spawnSync|system|popen)\(|Process\.Start\(|subprocess\.|innerHTML\b/, "commands"],
-  [/\b(price|amount|currency|vat|discount|invoice|payment|precio|importe|iva|descuento|factura)/i, "money"],
+  [/(?<![.\w])(eval|exec|execSync|spawn|spawnSync|system|popen)\(|\b(child_process|cp|os|getRuntime\(\))\.(exec|execSync|spawn|spawnSync|system|popen)\(|Process\.Start\(|subprocess\.|innerHTML\b/, "commands"],
+  [asWords("price", "amount", "currency", "vat", "discount", "invoice", "payment", "precio", "importe", "iva", "descuento", "factura"), "money"],
 ];
+/** How something looks, whatever its name says. */
+const STYLE = /\.(css|scss|sass|less|svg)$/i;
 const DOCS = /\.(md|markdown|txt|rst|adoc)$/i;
 const COMMENT = /^\s*(\/\/|\/\*|\*|#(?!\s*(include|define|if|else|endif|pragma|region|nullable)\b)|<!--|--\s|'''|""")/;
 const ORDER: Record<RiskLevel, number> = { high: 0, normal: 1, low: 2 };
@@ -44,6 +52,9 @@ export function riskOf(path: string, action: ChangeAction, before: string | unde
   const changed = diffLines(before, after).filter((op: DiffOp) => op.kind !== " " && op.text.trim());
   if (action === "modify" && changed.every((op) => COMMENT.test(op.text))) {
     return { level: "low", reason: "comments" };
+  }
+  if (STYLE.test(path)) {
+    return { level: "normal" };
   }
   const reason = PATHS.find(([pattern]) => pattern.test(path))?.[1] ?? LINES.find(([pattern]) => changed.some((op) => !COMMENT.test(op.text) && pattern.test(op.text)))?.[1];
   return reason ? { level: "high", reason } : { level: "normal" };

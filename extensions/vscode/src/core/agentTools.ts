@@ -34,7 +34,9 @@ export interface AgentToolsOptions {
   approvePlan?(steps: string[], notes: string | undefined): Promise<PlanReply>;
   /** The output of the command that is running; undefined when it ends. */
   onOutput(command: string, output: string | undefined): void;
-  /** The check, only for the tests of these files. Undefined: it has to be the whole one. */
+  /** The check of the projects that these files belong to, if there are several. Undefined: `check`. */
+  checkOf?(changed: string[]): string | undefined;
+  /** The same, only with the tests of these files. Undefined: it has to be the whole one. */
   narrow?(changed: string[]): Promise<string | undefined>;
   /** Where its commands run. Undefined: in this computer, as the developer. */
   container?: Container;
@@ -274,8 +276,9 @@ export class AgentTools {
 
   /** Runs the related tests while it works, and all of them when it finishes or if it asks again. */
   async check(limit: number, signal: AbortSignal): Promise<string> {
-    const related = this.finishing || (await this.copy.state()) === this.relatedPassed ? undefined : await this.options.narrow?.((await this.copy.changes()).changes.map((c) => c.path));
-    const command = related ?? this.options.check!;
+    const changed = (await this.copy.changes()).changes.map((c) => c.path);
+    const related = this.finishing || (await this.copy.state()) === this.relatedPassed ? undefined : await this.options.narrow?.(changed);
+    const command = related ?? this.options.checkOf?.(changed) ?? this.options.check!;
     try {
       await this.allow({ kind: "command", key: this.options.check!, title: t("Run the project's check"), detail: command, chosen: true });
     } catch (error) {

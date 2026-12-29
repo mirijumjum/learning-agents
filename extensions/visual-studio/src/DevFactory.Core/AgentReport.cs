@@ -32,7 +32,7 @@ public sealed record Tried(CheckTried Check, (string Command, bool Proven)? Proo
     }
 
     private ReportCheck OfCheck() =>
-        Check.Command is not { } command ? new ReportCheck("none", T("Not tried: no tests or build were found in the project (Tools > Options > Patogramer, Check command)."))
+        Check.Command is not { } command ? new ReportCheck("none", T("Not tried: no tests or build were found in the project (Tools > Options > Patogramer, Check command), so you decide."))
         : Check.ExitCode is not { } code || Check.Refused ? new ReportCheck("none", T("Not tried: `{0}` has not run.", command))
         : code == 0 ? new ReportCheck("pass", T("Tried with `{0}`: it passes.", command))
         : new ReportCheck("fail", T("Careful: `{0}` still fails with these changes.", command));

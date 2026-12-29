@@ -1,0 +1,14 @@
+[
+  {"path": "src/CartTests.cs", "isTest": true},
+  {"path": "tests/test_cart.py", "isTest": true},
+  {"path": "cart.test.ts", "isTest": true},
+  {"path": "cart_test.go", "isTest": true},
+  {"path": "TestCart.java", "isTest": true},
+  {"path": "tests/Cart.cs", "isTest": true},
+  {"path": "a/__tests__/cart.js", "isTest": true},
+  {"path": "src/latest.ts", "isTest": false},
+  {"path": "src/Contest.cs", "isTest": false},
+  {"path": "tests/data.json", "isTest": false},
+  {"path": "tests/__init__.py", "isTest": false},
+  {"path": "src/attestation.py", "isTest": false}
+]

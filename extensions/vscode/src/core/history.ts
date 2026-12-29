@@ -30,7 +30,6 @@ export type Entry =
     rating?: boolean;
   }
   | { id: string; time: string; role: "assistant"; kind: "review"; source: string; summary: string; findings: Finding[]; root: string; tokens?: number; /** The findings whose fix was asked for. */ asked?: number[]; rating?: boolean }
-  | { id: string; time: string; role: "assistant"; kind: "job"; job: string; prompt: string; /** How it was the last time it was looked at. */ status?: string }
   | { id: string; time: string; role: "assistant"; kind: "check"; command: string; exitCode: number; output: string; /** Still running. */ streaming?: boolean }
   | { id: string; time: string; role: "assistant"; kind: "error" | "note"; text: string };
 
@@ -95,8 +94,6 @@ export function entryText(entry: Entry): string {
       return [entry.summary, ...entry.files.map((f) => f.path)].join("\n");
     case "review":
       return [entry.summary, ...entry.findings.map((f) => `${f.path}:${f.line} ${f.message}`)].join("\n");
-    case "job":
-      return entry.prompt;
     case "check":
       return `${entry.command}\n${entry.output}`;
   }
@@ -113,7 +110,7 @@ export class ChatHistory {
     this.threads = [];
     if (Array.isArray(saved)) {
       // Version 1 kept a single list of messages.
-      const entries = (saved as Entry[]).filter(isEntry).slice(-maxEntries);
+      const entries = (saved as Entry[]).filter(isEntry).map(upToDate).slice(-maxEntries);
       if (entries.length) {
         this.threads.push(this.makeThread(entries));
       }
@@ -121,7 +118,7 @@ export class ChatHistory {
       for (const thread of (saved as Saved).threads) {
         if (thread && typeof thread.id === "string" && Array.isArray(thread.entries)) {
           const agent = thread.agent ?? isTask(thread.entries);
-          this.threads.push({ ...thread, ...(agent && { agent }), entries: thread.entries.filter((e) => isEntry(e) && !(e.role === "assistant" && e.kind === "check" && e.streaming)).map(notWriting).slice(-maxEntries) });
+          this.threads.push({ ...thread, ...(agent && { agent }), entries: thread.entries.filter((e) => isEntry(e) && !(e.role === "assistant" && e.kind === "check" && e.streaming)).map(upToDate).map(notWriting).slice(-maxEntries) });
         }
       }
     }
@@ -232,10 +229,6 @@ export class ChatHistory {
       }
     }
     return undefined;
-  }
-
-  findJob(job: string): Extract<Entry, { kind: "job" }> | undefined {
-    return this.threads.flatMap((t) => t.entries).find((e): e is Extract<Entry, { kind: "job" }> => e.role === "assistant" && e.kind === "job" && e.job === job);
   }
 
   threadOf(entryId: string): Thread | undefined {
@@ -390,9 +383,6 @@ export function toMarkdown(thread: Thread, labels: { you: string; assistant: str
       case "check":
         lines.push(`\`${entry.command}\` → ${entry.exitCode}`, "", "```", entry.output.trimEnd(), "```", "");
         break;
-      case "job":
-        lines.push(entry.prompt, "");
-        break;
       default:
         lines.push(entry.text, "");
     }
@@ -407,6 +397,15 @@ function titleFrom(text: string): string {
 
 function fold(text: string): string {
   return text.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+}
+
+/** The full tasks of the server were once followed from here: what was said of them is kept as text. */
+function upToDate(entry: Entry): Entry {
+  const { id, time, kind, mode, prompt } = entry as { id: string; time: string; kind?: string; mode?: string; prompt?: string };
+  if (kind === "job") {
+    return { id, time, role: "assistant", kind: "answer", text: prompt ?? "" };
+  }
+  return mode === "job" ? { ...entry, mode: "agent" } as Entry : entry;
 }
 
 /** VS Code was closed while a message was being written: it will not go on. */

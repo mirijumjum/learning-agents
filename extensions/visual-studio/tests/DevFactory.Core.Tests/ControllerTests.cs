@@ -349,15 +349,6 @@ public sealed class ControllerTests : IDisposable
         Assert.Contains(DemoClient.Marker, ide.Open[calc]);
         await Panel.CommitMessageAsync(); // not a real repository: an error in the chat, not a crash
         Assert.Equal("error", State()["history"]!.Last!.Value<string>("kind"));
-        await Send(new { type = "mode", mode = "job" });
-        await Send(new { type = "send", text = "Build it" });
-        for (var i = 0; i < 100 && State()["job"]!.Value<bool>("finished") != true; i++)
-        {
-            await Task.Delay(50);
-        }
-        Assert.Equal("Finished: all the tests pass.", State()["job"]!.Value<string>("text"));
-        await Send(new { type = "downloadJob" });
-        Assert.True(File.Exists(temp.Full("devfactory-demo-1.zip")));
     }
 
     [Fact]
@@ -485,6 +476,7 @@ public sealed class ControllerTests : IDisposable
     [Fact]
     public async Task The_agent_without_asking_writes_the_result_and_keeps_what_it_did_when_it_fails()
     {
+        settings.CheckCommand = "exit 0";
         Directory.Delete(temp.Full(".git"));
         await temp.CommitAsync();
         server.Features = ["agent"];
@@ -504,6 +496,42 @@ public sealed class ControllerTests : IDisposable
         Assert.Contains(State()["history"]!, e => e.Value<string>("text") == "no luck");
         Assert.Contains("Not finished", State()["history"]!.Last!.Value<string>("summary"));
         Assert.Equal("Half.cs", State()["proposal"]!["changes"]!.Last!.Value<string>("path"));
+    }
+
+    [Fact]
+    public async Task What_nothing_has_checked_is_not_written_without_asking()
+    {
+        await AgentReadyAsync();
+        await Send(new { type = "tab", tab = "agent" });
+        server.Work = Writes("New.cs");
+        await Send(new { type = "send", text = "Write it" });
+        Assert.Equal("decide", State()["agentTasks"]![0]!.Value<string>("state"));
+        Assert.Contains("so you decide", State()["history"]!.Last!.Value<string>("summary"));
+    }
+
+    [Fact]
+    public async Task The_change_is_seen_while_it_is_written_and_gives_way_to_the_proposal()
+    {
+        server.Written.AddRange(["SUMMARY:\nIt adds.", "SUMMARY:\nIt adds.\n=== FILE: a.cs ===\nnew"]);
+        var seen = "";
+        server.Told = () => seen = State()["history"]!.Last!.Value<string>("text")!;
+        await ProposeAsync();
+        Assert.Equal("It adds.\n\n- `a.cs`\n\n```\nnew\n```", seen);
+        Assert.Equal("proposal", State()["history"]!.Last!.Value<string>("kind"));
+        Assert.Equal(2, State()["history"]!.Count());
+    }
+
+    [Fact]
+    public void The_panel_gets_only_what_changes()
+    {
+        var sender = new StateSender();
+        object State(string? error, params string[] history) => new { error, tab = "chat", history = history.Select(text => new { text }) };
+        string Next(object state) => sender.Changes(state).ToString(Newtonsoft.Json.Formatting.None);
+        Assert.Equal("{\"type\":\"state\",\"state\":{\"error\":\"no\",\"tab\":\"chat\",\"history\":[]},\"gone\":[],\"from\":0}", Next(State("no")));
+        Assert.Equal("{\"type\":\"state\",\"state\":{\"history\":[{\"text\":\"a\"},{\"text\":\"b\"}]},\"gone\":[\"error\"],\"from\":0}", Next(State(null, "a", "b")));
+        Assert.Equal("{\"type\":\"state\",\"state\":{\"history\":[{\"text\":\"bc\"}]},\"gone\":[],\"from\":1}", Next(State(null, "a", "bc")));
+        Assert.Equal("{\"type\":\"state\",\"state\":{},\"gone\":[],\"from\":2}", Next(State(null, "a", "bc")));
+        Assert.Equal("{\"type\":\"state\",\"state\":{\"history\":[]},\"gone\":[],\"from\":1}", Next(State(null, "a")));
     }
 
     [Fact]
@@ -771,6 +799,7 @@ public sealed class ControllerTests : IDisposable
         Assert.Equal(("agent", true, "agent"), (state.Value<string>("tab"), state.Value<bool>("listing"), state.Value<string>("mode")));
         Assert.Empty(state["agentTasks"]!);
 
+        settings.CheckCommand = "exit 0";
         server.Work = Writes("New.cs");
         await Send(new { type = "send", text = "Write it" });
         state = State();
@@ -1017,7 +1046,7 @@ public sealed class ControllerTests : IDisposable
         Panel.Completions.Pause = TimeSpan.Zero;
         Task<string> At(string text) => Panel.Completions.SuggestAsync(calc, text, text.Length, false, default);
         Assert.Equal("", await At("int a"));
-        await Send(new { type = "toggleCompletions" });
+        await Send(new { type = "setting", name = "completions", value = true });
         Assert.True(State()["completions"]!.Value<bool>("on"));
         Assert.Equal(" = 1;", await At("int a"));
         Assert.Equal("1;", await At("int a = ")); // typing what was suggested asks nothing
@@ -1330,6 +1359,12 @@ public sealed class ControllerTests : IDisposable
 
         public List<NextEditRequest> NextAsked { get; } = [];
 
+        /// <summary>What the model has written of a proposal, each time there is more.</summary>
+        public List<string> Written { get; } = [];
+
+        /// <summary>Called when all of it is written, before the proposal comes.</summary>
+        public Action? Told { get; set; }
+
         /// <summary>It always says to change line 4 too.</summary>
         public Task<NextEdit> NextEditAsync(NextEditRequest request, CancellationToken ct)
         {
@@ -1439,23 +1474,15 @@ public sealed class ControllerTests : IDisposable
             return reply;
         }
 
-        public Task<Proposal> ProposeAsync(ProposeRequest request, CancellationToken ct)
+        public Task<Proposal> ProposeAsync(ProposeRequest request, CancellationToken ct, Action<string>? onText = null)
         {
             Proposed.Add(request);
+            Written.ForEach(written => onText?.Invoke(written));
+            Told?.Invoke();
             return Task.FromResult(Propose(request));
         }
 
         public Task<Review> ReviewAsync(ReviewRequest request, CancellationToken ct) => Task.FromResult(new Review("Fine", Findings, 1));
-
-        public Task<JobSummary> CreateJobAsync(JobRequest request, CancellationToken ct) => throw new NotSupportedException();
-
-        public Task<JobList> ListJobsAsync(CancellationToken ct) => throw new NotSupportedException();
-
-        public Task<Job> GetJobAsync(string id, CancellationToken ct) => throw new NotSupportedException();
-
-        public Task CancelJobAsync(string id, CancellationToken ct) => throw new NotSupportedException();
-
-        public Task<byte[]> DownloadArtifactsAsync(string id, CancellationToken ct) => throw new NotSupportedException();
 
         public void Dispose()
         {

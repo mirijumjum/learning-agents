@@ -189,6 +189,22 @@ public sealed class WebPageTests : IDisposable
 public class NewsTests
 {
     [Fact]
+    public async Task A_proposal_is_seen_while_it_is_written()
+    {
+        var web = new FakeHttp((_, _) =>
+        {
+            var response = FakeHttp.Json("{\"delta\":\"SUM\"}\n{\"again\":true}\n{\"delta\":\"A\"}\n{\"delta\":\"B\"}\n{\"result\":{\"summary\":\"AB\",\"changes\":[],\"tokens\":1}}\n");
+            response.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/x-ndjson");
+            return response;
+        });
+        using var client = new ServerClient("http://localhost:1", (_, _) => Task.FromResult<string?>("t"), web);
+        var seen = new List<string>();
+        Assert.Equal("AB", (await client.ProposeAsync(new ProposeRequest("x", "edit", [], null, []), default, seen.Add)).Summary);
+        Assert.Equal(["SUM", "", "A", "AB"], seen);
+        Assert.True((bool)JObject.Parse(web.Requests[0].Body)["stream"]!);
+    }
+
+    [Fact]
     public async Task The_model_goes_with_every_request_that_may_choose_it()
     {
         var web = new FakeHttp((_, _) => FakeHttp.Json("{\"done\":true}\n"));

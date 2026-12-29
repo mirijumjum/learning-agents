@@ -1,0 +1,9 @@
+[
+  {"name": "nothing yet", "written": "", "shown": ""},
+  {"name": "the summary", "written": "SUMMARY:\nIt adds", "shown": "It adds"},
+  {"name": "a mark that is not whole", "written": "SUMMARY:\nIt adds.\n\n=== ED", "shown": "It adds."},
+  {"name": "the lines that go are not shown", "written": "SUMMARY:\nIt adds.\n\n=== EDIT: src/a b.cs ===\n=== OLD ===\nreturn a - b;\n", "shown": "It adds.\n\n- `src/a b.cs`"},
+  {"name": "those that come are", "written": "SUMMARY:\nIt adds.\n\n=== EDIT: a.cs ===\n=== OLD ===\nx\n=== NEW ===\ny\nz", "shown": "It adds.\n\n- `a.cs`\n\n```\ny\nz\n```"},
+  {"name": "a file that is done and another", "written": "A.\n=== FILE: a.md ===\none\n=== END FILE ===\n=== DELETE: b.md ===\n=== FILE: c.md ===\n```js\nx", "shown": "A.\n\n- `a.md`\n- `b.md`\n- `c.md`\n\n```\n\u200b```js\nx\n```"},
+  {"name": "only the end of a long file", "written": "A.\n=== FILE: a.md ===\nline 0\nline 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\nline 12\nline 13\nline 14\nline 15\nline 16\nline 17\nline 18\nline 19\nend", "shown": "A.\n\n- `a.md`\n\n```\nline 9\nline 10\nline 11\nline 12\nline 13\nline 14\nline 15\nline 16\nline 17\nline 18\nline 19\nend\n```"}
+]

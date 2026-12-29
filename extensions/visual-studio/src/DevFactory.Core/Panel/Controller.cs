@@ -41,6 +41,9 @@ public sealed class Controller : IDisposable
     /// <summary>Why the chat cannot be read or kept, if it cannot.</summary>
     private string historyError = "";
 
+    /// <summary>What the panel said of the caret and its file the last time.</summary>
+    private string caretView = "";
+
     public Controller(IIde ide, ClientSettings settings, string? dataFolder = null)
     {
         Ide = ide;
@@ -62,7 +65,6 @@ public sealed class Controller : IDisposable
         Connection = new Connection(this);
         Proposals = new LiveProposals(this, RoundsFolder);
         Conversations = new Conversations(this);
-        Jobs = new Jobs(this);
         Guide = new GuideReader(this);
         Pages = new Pages(this);
         git = new GitWriter(this);
@@ -116,8 +118,6 @@ public sealed class Controller : IDisposable
 
     public Conversations Conversations { get; }
 
-    public Jobs Jobs { get; }
-
     public GuideReader Guide { get; }
 
     public Pages Pages { get; }
@@ -142,7 +142,6 @@ public sealed class Controller : IDisposable
     {
         Settings.Saved -= OnSettingsSaved;
         Tasks.CancelAll();
-        Jobs.Stop();
         Typing.Dispose();
         Corrections.Dispose();
         HalfWay.Dispose();
@@ -156,6 +155,18 @@ public sealed class Controller : IDisposable
         Typing.Look();
         HalfWay.Look();
         Changed?.Invoke();
+    }
+
+    /// <summary>The caret has stopped somewhere else: the panel is drawn again only if it shows something else.</summary>
+    public void CaretMoved()
+    {
+        Typing.Look();
+        var view = JsonConvert.SerializeObject(new { Ide.Active?.Path, view = Context.View(), failure = Context.FailureView() });
+        if (view != caretView)
+        {
+            caretView = view;
+            Notify();
+        }
     }
 
     public string SessionPath(string issuer) => Path.Combine(dataFolder, Path.GetFileName(SignInSession.DefaultStorePath(issuer)));
@@ -183,7 +194,6 @@ public sealed class Controller : IDisposable
         if (connectedTo != ConnectionKey())
         {
             connectedTo = ConnectionKey();
-            Jobs.Stop();
             _ = Connection.ConnectAsync(quiet: true);
         }
         check.Forget();
@@ -330,21 +340,6 @@ public sealed class Controller : IDisposable
         Notify();
     }
 
-    /// <summary>Completing code while typing: it asks the model very often, so it says so.</summary>
-    public void ToggleCompletions()
-    {
-        if (!Settings.Completions && !Typing.Available)
-        {
-            _ = Ide.NoticeAsync(T("This server does not complete code while you type: it is an old version, or it is switched off there."));
-            return;
-        }
-        Settings.Completions = !Settings.Completions;
-        Settings.Save();
-        _ = Ide.NoticeAsync(Settings.Completions
-            ? T("Patogramer now suggests code in grey while you type: Tab accepts it. It asks the model very often, so it uses many more tokens.")
-            : T("Patogramer no longer suggests code while you type."));
-    }
-
     /// <summary>Whether to suggest code while typing in the files with an extension.</summary>
     public void SuggestIn(string extension, bool on)
     {
@@ -418,7 +413,6 @@ public sealed class Controller : IDisposable
         Proposals.Snapshots.Use(RoundsFolder);
         agent.Use(RunsFolder);
         Links.Forget();
-        Jobs.List = null;
         checkSoon.Clear();
         check.Forget();
         Notify();
@@ -551,11 +545,6 @@ public sealed class Controller : IDisposable
             if (current.Id == "review")
             {
                 await assistant.ReviewChangesAsync(client, task, input);
-                return;
-            }
-            if (current.Id == "job")
-            {
-                await Jobs.StartAsync(client, input, task);
                 return;
             }
             var noneIsFine = Explores || current.Id == "agent" || ContextFiles.NamesSomething(input) ? input.Length > 0 : current.Id == "ask" && Guide.Ready;
@@ -1100,8 +1089,6 @@ public sealed class Controller : IDisposable
         resume = StoppedRun() is not null,
         waiting = History.Current.Waiting is null ? null : new { id = History.Current.Id, paused = Queue.IsPaused(History.Current.Id) },
         proposal = Proposals.View(),
-        job = Jobs.Current,
-        jobs = Jobs.List,
     };
 
     /// <summary>How a task can be, those that need the developer first.</summary>
@@ -1145,10 +1132,6 @@ public sealed class Controller : IDisposable
             return ("decide", null, null);
         }
         var last = thread.Entries.LastOrDefault(e => !e.IsUser);
-        if (last?.Kind == "job")
-        {
-            return (last.Status switch { "error" => "failed", "done" or "cancelled" => "finished", _ => "working" }, T("On the server"), null);
-        }
         return (worked is not null && agent.CanResume(worked.Id) ? "stopped" : last?.Kind == "error" || (last?.Kind == "note" && worked is null) ? "failed" : "finished", null, null);
     }
 
@@ -1192,10 +1175,6 @@ public sealed class Controller : IDisposable
         else if (entry.Kind == "agent" && !agent.CanGoBack(entry.Id))
         {
             view.Remove("points");
-        }
-        else if (entry.Kind == "job")
-        {
-            view["live"] = Jobs.Current?.Id == entry.Job;
         }
         return view;
     }

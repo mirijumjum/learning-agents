@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.IO.Compression;
 using System.Text;
 using System.Text.RegularExpressions;
 using Newtonsoft.Json.Linq;
@@ -29,7 +28,6 @@ public sealed class DemoClient(int delayMs = 600, int stepMs = 1500) : IDevFacto
         ("/*", "*/", "css"),
     ];
 
-    private readonly Dictionary<string, DemoJob> jobs = [];
 
     /// <summary>The tokens a month of each person; "" is everybody's.</summary>
     private readonly Dictionary<string, long> limits = new(StringComparer.OrdinalIgnoreCase) { [""] = 2_000_000, ["ana@example.com"] = 5_000_000 };
@@ -71,7 +69,7 @@ public sealed class DemoClient(int delayMs = 600, int stepMs = 1500) : IDevFacto
                 return new AskResponse(Git.DemoPullRequest(diff, File(Git.CommitsFile) ?? ""), 0);
             }
         }
-        return new AskResponse(T("**Demo mode.** This answer is always the same: Patogramer is not connected to a server, so no model has read your code.\n\nWhat you can try:\n\n- **Edit**, **Tests**, **Fix**, **Refactor** and **Document** propose a comment in the open file (above the selection, if there is one). It appears in the file as a green line, with Keep and Discard above it; or write another message to refine it.\n- **Review changes** gives an example finding on your first uncommitted change.\n- **Full task** shows simulated progress and gives you a small zip.\n\nTo use the real agents, turn off demo mode and connect to your DevFactory server."), 0);
+        return new AskResponse(T("**Demo mode.** This answer is always the same: Patogramer is not connected to a server, so no model has read your code.\n\nWhat you can try:\n\n- **Edit**, **Tests**, **Fix**, **Refactor** and **Document** propose a comment in the open file (above the selection, if there is one). It appears in the file as a green line, with Keep and Discard above it; or write another message to refine it.\n- **Review changes** gives an example finding on your first uncommitted change.\n- The **Agent** tab does a small example task, with its plan and its questions.\n\nTo use the real agents, turn off demo mode and connect to your DevFactory server."), 0);
     }
 
     /// <summary>The same answer as AskAsync, a few words at a time, as a model would write it.</summary>
@@ -156,7 +154,22 @@ public sealed class DemoClient(int delayMs = 600, int stepMs = 1500) : IDevFacto
         return new GuidePart($"{T("**Demo mode**: no model read these files. The real notes explain what each one does and how they work together.")}\n\n## Files\n\n{files}", 0);
     }
 
-    public async Task<Proposal> ProposeAsync(ProposeRequest request, CancellationToken ct)
+    public async Task<Proposal> ProposeAsync(ProposeRequest request, CancellationToken ct, Action<string>? onText = null)
+    {
+        var proposal = await ProposeAsync(request, ct);
+        var written = "";
+        foreach (Match piece in Regex.Matches(onText is null ? "" : proposal.Summary, @"\S+\s*|\s+"))
+        {
+            if (stepMs > 100)
+            {
+                await Task.Delay(12, ct);
+            }
+            onText!(written += piece.Value);
+        }
+        return proposal;
+    }
+
+    private async Task<Proposal> ProposeAsync(ProposeRequest request, CancellationToken ct)
     {
         await Task.Delay(delayMs, ct);
         var selected = request.Selection is null ? null : request.Files.FirstOrDefault(f => f.Path == request.Selection.Path);
@@ -322,56 +335,6 @@ public sealed class DemoClient(int delayMs = 600, int stepMs = 1500) : IDevFacto
         return Task.CompletedTask;
     }
 
-    public Task<JobSummary> CreateJobAsync(JobRequest request, CancellationToken ct)
-    {
-        var id = $"demo-{jobs.Count + 1}";
-        jobs[id] = new DemoJob(request.Prompt, DateTime.UtcNow);
-        return Task.FromResult(new JobSummary(id, "queued"));
-    }
-
-    public async Task<JobList> ListJobsAsync(CancellationToken ct)
-    {
-        var all = await Task.WhenAll(jobs.Keys.Reverse().Select(id => GetJobAsync(id, ct)));
-        return new JobList(all.Select(j => new JobSummary(j.Id, j.Status, j.Created, j.Finished, j.Prompt)).ToList());
-    }
-
-    public Task<Job> GetJobAsync(string id, CancellationToken ct)
-    {
-        if (!jobs.TryGetValue(id, out var job))
-        {
-            throw new InvalidOperationException(T("There is no task {0}.", id));
-        }
-        string[] steps = [T("Planning the work"), T("Writing the code"), T("Writing the tests"), T("Running the tests"), T("Writing the documentation")];
-        var elapsed = (DateTime.UtcNow - job.Created).TotalMilliseconds;
-        var reached = Math.Min(steps.Length, (int)(elapsed / stepMs) + 1);
-        var done = !job.Cancelled && elapsed >= steps.Length * stepMs;
-        return Task.FromResult(new Job(
-            id, job.Cancelled ? "cancelled" : done ? "done" : "running", Stamp(job.Created), null,
-            done || job.Cancelled ? Stamp(DateTime.UtcNow) : null, job.Prompt,
-            steps.Take(reached).Select((step, i) => $"{Stamp(job.Created.AddMilliseconds(i * stepMs))} {step}").ToList(),
-            null, done ? new JObject { ["status"] = "passed" } : null));
-    }
-
-    public Task CancelJobAsync(string id, CancellationToken ct)
-    {
-        if (jobs.TryGetValue(id, out var job))
-        {
-            job.Cancelled = true;
-        }
-        return Task.CompletedTask;
-    }
-
-    public Task<byte[]> DownloadArtifactsAsync(string id, CancellationToken ct)
-    {
-        using var bytes = new MemoryStream();
-        using (var zip = new ZipArchive(bytes, ZipArchiveMode.Create, leaveOpen: true))
-        {
-            using var writer = new StreamWriter(zip.CreateEntry("README.txt").Open(), new UTF8Encoding(false));
-            writer.Write(T("Patogramer demo mode\n\nThis is an example result: no code was generated.\nTask: {0}\n", jobs.TryGetValue(id, out var job) ? job.Prompt : id));
-        }
-        return Task.FromResult(bytes.ToArray());
-    }
-
     public void Dispose()
     {
     }
@@ -455,13 +418,4 @@ public sealed class DemoClient(int delayMs = 600, int stepMs = 1500) : IDevFacto
     };
 
     private static string Stamp(DateTime time) => $"{time:yyyy-MM-dd'T'HH:mm:ss}+00:00"; // the server's format
-
-    private sealed class DemoJob(string prompt, DateTime created)
-    {
-        public string Prompt { get; } = prompt;
-
-        public DateTime Created { get; } = created;
-
-        public bool Cancelled { get; set; }
-    }
 }

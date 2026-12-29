@@ -1,6 +1,6 @@
 # DevFactory server — Installation and operation manual
 
-*Version 0.14.0 · [Versión en español](manual.es.md)*
+*Version 0.15.0 · [Versión en español](manual.es.md)*
 
 The DevFactory server runs the agents that the VS Code and Visual Studio extensions use. It receives a
 question or an instruction together with some files, calls a language model and returns an answer, a proposal
@@ -527,7 +527,9 @@ server keeps nothing between requests. The tools are in `devfactory/tools.py`.
 
 **Waiting.** When others go before, the two routes that answer in lines send `{"waiting": true}`, and `{"waiting": false}` when
 the turn comes. The other assistant routes do it too if the request accepts `application/x-ndjson`: then the answer is
-`{"result": {…}}` or `{"error": "…", "status": n}`, in the last line. Without that, the answer is one JSON object, as always.
+`{"result": {…}}` or `{"error": "…", "status": n}`, in the last line. Without that, the answer is one JSON object, as always. With
+`"stream": true`, `propose` also sends what the model writes as it does, `{"delta": "…"}`, and `{"again": true}` if it has to start
+again.
 
 **Agent.** `agent/stream` works the same way, with tools that also act (`edit_file`, `run_command`, `run_check`…), up to 120
 rounds. `external` describes those of the developer's MCP servers: `[{"name", "description", "parameters"}]`. The server

@@ -85,7 +85,7 @@ export function conversationText(entries: readonly Entry[], room: number, talkOn
   for (const entry of entries) {
     if (entry.role === "user") {
       asked = entry.mode;
-      if (asked === "ask" || (!talkOnly && !["commit", "pr", "check", "job"].includes(asked))) {
+      if (asked === "ask" || (!talkOnly && !["commit", "pr", "check"].includes(asked))) {
         turns.push(`Developer: ${clip(entry.text, MAX_TURN)}`);
       }
     } else if (entry.kind === "answer" && asked === "ask") {

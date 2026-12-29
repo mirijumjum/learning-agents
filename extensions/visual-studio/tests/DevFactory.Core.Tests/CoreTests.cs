@@ -1,4 +1,3 @@
-using System.IO.Compression;
 using System.Net;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -49,23 +48,19 @@ public class DemoTests
     [Fact]
     public void Finds_the_first_changed_line() =>
         Assert.Equal(("f.cs", 12), DemoClient.FirstChangedLine("diff --git a/f.cs b/f.cs\n--- a/f.cs\n+++ b/f.cs\n@@ -10,3 +10,4 @@\n a\n b\n+c\n d\n"));
-
-    [Fact]
-    public async Task Simulates_a_task_with_its_zip()
-    {
-        var id = (await demo.CreateJobAsync(new JobRequest("Add a calculator", null), default)).Id;
-        Assert.Equal("running", (await demo.GetJobAsync(id, default)).Status);
-        await Task.Delay(150);
-        var done = await demo.GetJobAsync(id, default);
-        Assert.Equal(("done", 5), (done.Status, done.Progress!.Count));
-        using var zip = new ZipArchive(new MemoryStream(await demo.DownloadArtifactsAsync(id, default)));
-        using var reader = new StreamReader(zip.GetEntry("README.txt")!.Open());
-        Assert.Contains("Task: Add a calculator", reader.ReadToEnd());
-    }
 }
 
 public class HistoryTests
 {
+    [Fact]
+    public void Keeps_as_text_what_was_said_of_the_full_tasks_of_the_server()
+    {
+        var saved = """{"version":2,"current":"a","threads":[{"id":"a","title":"a","agent":true,"entries":[{"id":"1","role":"user","mode":"job","text":"x"},{"id":"2","role":"assistant","kind":"job","job":"j","prompt":"Make it"}]}]}""";
+        var history = new ChatHistory(saved, _ => { });
+        Assert.Equal(["agent", "answer"], history.All.Select(e => e.IsUser ? e.Mode : e.Kind));
+        Assert.Equal("Make it", history.All[1].Text);
+    }
+
     [Fact]
     public void Survives_a_reload_and_keeps_every_kind_of_message()
     {
@@ -144,20 +139,6 @@ public class HistoryTests
 
 public class CheckAndContextTests
 {
-    [Theory]
-    [InlineData("npm test", "package.json", "{\"scripts\":{\"test\":\"node --test\"}}")]
-    [InlineData("npm run build", "package.json", "{\"scripts\":{\"test\":\"echo no test specified\",\"build\":\"tsc\"}}")]
-    [InlineData("dotnet build", "App.csproj", "")]
-    [InlineData("python -m pytest -q", "pyproject.toml", "")]
-    [InlineData("cargo test", "Cargo.toml", "")]
-    [InlineData(null, "notes.txt", "")]
-    public void Finds_the_check_of_the_project(string? expected, string file, string content)
-    {
-        using var temp = new TempFolder();
-        temp.Write(file, content);
-        Assert.Equal(expected, Check.Detect(temp.Path));
-    }
-
     [Fact]
     public async Task Runs_the_command_and_keeps_its_output()
     {
@@ -297,10 +278,8 @@ public class LanguageTests
         var settings = ClientSettings.Load(path);
         settings.ProposalMode = "nonsense";
         settings.DemoMode = true;
-        settings.Languages = "en, es";
         settings.Save();
         var again = ClientSettings.Load(path);
         Assert.Equal(("review", true), (again.ProposalMode, again.DemoMode));
-        Assert.Equal(["en", "es"], again.LanguageList());
     }
 }

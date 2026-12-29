@@ -1,49 +1,47 @@
 {
   "vscode": {
-    "version": "0.20.0",
+    "version": "0.21.0",
     "notes": {
       "en": [
-        "A simpler panel: one line says what goes with your message, and each file of a proposal has just ✓ and ✕.",
-        "The agent says which step it is on, can be answered from the list, and leaves a summary of what was checked and what to look at.",
-        "A notice of the system when it finishes or needs you, and a button that says what is wrong with the connection.",
-        "Passwords and keys written in the code are hidden from the model, and put back in the changes.",
-        "The agent can run its commands inside a container, without network, if you have Docker.",
-        "It says when the server is busy and you are waiting for your turn.",
-        "Proposals of large files arrive sooner: the model only writes what changes.",
-        "You can sign in from a remote window (SSH, WSL, containers)."
+        "You see each change while it is being written, not only when it is finished.",
+        "One menu, in the panel (⋯), and only what is used most in the right-click menu.",
+        "The settings are tidier: those that the level of the agent already chooses are apart.",
+        "The agent finds the tests of projects in subfolders. If nothing proves its work, you decide.",
+        "The suggestions wait only a few seconds after an error, and send much less code.",
+        "The labels of delicate files and what it learns from your corrections are more accurate.",
+        "The full task of the server is no longer in the panel: the agent works in your project."
       ],
       "es": [
-        "Un panel más sencillo: una línea dice lo que va con tu mensaje, y cada archivo de una propuesta tiene solo ✓ y ✕.",
-        "El agente dice por qué paso va, se le contesta desde la lista y deja un resumen de lo comprobado y de lo que conviene mirar.",
-        "Un aviso del sistema cuando termina o te necesita, y un botón que dice qué falla en la conexión.",
-        "Las contraseñas y claves escritas en el código se ocultan al modelo, y se devuelven a su sitio en los cambios.",
-        "El agente puede ejecutar sus comandos dentro de un contenedor, sin red, si tienes Docker.",
-        "Dice cuándo el servidor está ocupado y estás esperando tu turno.",
-        "Las propuestas en archivos grandes llegan antes: el modelo solo escribe lo que cambia.",
-        "Se puede iniciar sesión desde una ventana remota (SSH, WSL, contenedores)."
+        "Ves cada cambio mientras se escribe, y no solo cuando está terminado.",
+        "Un solo menú, en el panel (⋯), y en el clic derecho solo lo que más se usa.",
+        "Los ajustes están más ordenados: los que ya elige el nivel del agente van aparte.",
+        "El agente encuentra los tests de los proyectos en subcarpetas. Si nada prueba su trabajo, decides tú.",
+        "Las sugerencias solo esperan unos segundos tras un error, y envían mucho menos código.",
+        "Las etiquetas de archivos delicados y lo que aprende de tus correcciones aciertan más.",
+        "La tarea completa del servidor ya no está en el panel: el agente trabaja en tu proyecto."
       ]
     }
   },
   "visual_studio": {
-    "version": "3.7.0",
+    "version": "3.8.0",
     "notes": {
       "en": [
-        "A simpler panel: one line says what goes with your message, and each file of a proposal has just ✓ and ✕.",
-        "The agent says which step it is on, can be answered from the list, and leaves a summary of what was checked and what to look at.",
-        "A notice of the system when it finishes or needs you, and a button that says what is wrong with the connection.",
-        "Passwords and keys written in the code are hidden from the model, and put back in the changes.",
-        "The agent can run its commands inside a container, without network, if you have Docker.",
-        "It says when the server is busy and you are waiting for your turn.",
-        "Proposals of large files arrive sooner: the model only writes what changes."
+        "You see each change while it is being written, not only when it is finished.",
+        "One menu, in the panel (⋯), and only what is used most in the right-click menu.",
+        "The settings are tidier: those that the level of the agent already chooses are apart.",
+        "The agent finds the tests of projects in subfolders. If nothing proves its work, you decide.",
+        "The suggestions wait only a few seconds after an error, and send much less code.",
+        "The labels of delicate files and what it learns from your corrections are more accurate.",
+        "The full task of the server is no longer in the panel: the agent works in your project."
       ],
       "es": [
-        "Un panel más sencillo: una línea dice lo que va con tu mensaje, y cada archivo de una propuesta tiene solo ✓ y ✕.",
-        "El agente dice por qué paso va, se le contesta desde la lista y deja un resumen de lo comprobado y de lo que conviene mirar.",
-        "Un aviso del sistema cuando termina o te necesita, y un botón que dice qué falla en la conexión.",
-        "Las contraseñas y claves escritas en el código se ocultan al modelo, y se devuelven a su sitio en los cambios.",
-        "El agente puede ejecutar sus comandos dentro de un contenedor, sin red, si tienes Docker.",
-        "Dice cuándo el servidor está ocupado y estás esperando tu turno.",
-        "Las propuestas en archivos grandes llegan antes: el modelo solo escribe lo que cambia."
+        "Ves cada cambio mientras se escribe, y no solo cuando está terminado.",
+        "Un solo menú, en el panel (⋯), y en el clic derecho solo lo que más se usa.",
+        "Los ajustes están más ordenados: los que ya elige el nivel del agente van aparte.",
+        "El agente encuentra los tests de los proyectos en subcarpetas. Si nada prueba su trabajo, decides tú.",
+        "Las sugerencias solo esperan unos segundos tras un error, y envían mucho menos código.",
+        "Las etiquetas de archivos delicados y lo que aprende de tus correcciones aciertan más.",
+        "La tarea completa del servidor ya no está en el panel: el agente trabaja en tu proyecto."
       ]
     }
   }

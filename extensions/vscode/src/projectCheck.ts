@@ -1,7 +1,7 @@
 // Runs the project's tests or build and shows the result in the chat.
 import * as path from "node:path";
 import * as vscode from "vscode";
-import { detectCheckCommand, runCheck } from "./core/check";
+import { type ProjectPart, findChecks, joinChecks, partsWith, runCheck } from "./core/check";
 import type { Entry } from "./core/history";
 import { t } from "./core/i18n";
 import type { PendingChange } from "./core/proposal";
@@ -9,7 +9,12 @@ import { samePath } from "./core/workspace";
 import type { ContextFiles } from "./contextFiles";
 import { Host, settings } from "./host";
 
+/** The panel asks for the command every time it is drawn: the disk is not read each time. */
+const FIND_EVERY_MS = 15_000;
+
 export class ProjectCheck {
+  private found: { root: string; at: number; parts: ProjectPart[] } | undefined;
+
   constructor(
     private readonly host: Host,
     private readonly context: ContextFiles,
@@ -21,10 +26,19 @@ export class ProjectCheck {
     return this.proposal(thread)?.root ?? this.context.anyRoot;
   }
 
-  /** The command that checks the project (setting, or found in the repository). */
-  command(thread?: string): string | undefined {
+  /** The command that checks the project: the setting, or what is found for the files that changed or the open one. */
+  command(thread = this.host.history.current.id): string | undefined {
     const root = this.root(thread);
-    return root ? settings().checkCommand || detectCheckCommand(root) : undefined;
+    if (!root || settings().checkCommand) {
+      return root && settings().checkCommand;
+    }
+    if (this.found?.root !== root || Date.now() - this.found.at > FIND_EVERY_MS) {
+      this.found = { root, at: Date.now(), parts: findChecks(root) };
+    }
+    const changed = (this.proposal(thread)?.changes ?? []).map((change) => change.path);
+    const open = vscode.window.activeTextEditor?.document.uri;
+    const active = open?.scheme === "file" ? path.relative(root, open.fsPath).replace(/\\/g, "/") : "";
+    return joinChecks(partsWith(this.found.parts, changed.length ? changed : [active]));
   }
 
   /** Saves the files the conversation changed, then runs the check. The result goes to `thread`. */

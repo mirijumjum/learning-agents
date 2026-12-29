@@ -15,7 +15,6 @@
   "command.refactor": "Refactorizar",
   "command.document": "Documentar",
   "command.reviewChanges": "Revisar mis cambios (git)",
-  "command.fullTask": "Tarea completa en el servidor",
   "command.addFile": "Añadir al contexto",
   "command.connect": "Conectar con el servidor",
   "command.toggleDemo": "Activar o desactivar el modo demo",
@@ -26,7 +25,6 @@
   "config.demoMode": "Modo demo: funciona sin servidor ni modelo. El chat responde siempre lo mismo y las propuestas añaden un comentario al archivo abierto. Para probar la extensión.",
   "config.language": "Idioma del panel y de los mensajes de Patogramer. `auto` sigue el idioma de VS Code. Los menús y los ajustes siguen siempre el idioma de VS Code.",
   "config.rememberSignIn": "Recordar la sesión entre reinicios (se guarda cifrada en el almacén seguro del sistema).",
-  "config.languages": "Idiomas a los que se traduce la documentación en las tareas completas, separados por comas.",
   "config.saveAfterApply": "Guardar los archivos al aplicar una propuesta. Si no, quedan modificados sin guardar y Ctrl+Z deshace el cambio.",
   "config.language.auto": "El idioma de VS Code",
   "config.language.en": "Inglés",
@@ -76,7 +74,6 @@
   "config.exploreProject": "Dejar que el modelo busque y lea en el proyecto por su cuenta para responder o proponer cambios. Solo lee, nunca lo que Git ignora ni archivos que puedan tener secretos, y el chat muestra lo que ha consultado.",
   "command.agent": "Darle una tarea al agente",
   "command.handToAgent": "Pasar al agente lo hablado en el chat",
-  "command.toggleCompletions": "Sugerir código mientras escribes: activar o desactivar",
   "command.suggestions": "Sugerencias mientras escribes…",
   "command.nextEdit": "Ir a la siguiente edición, o aceptarla",
   "command.dismissNextEdit": "Descartar la siguiente edición",
@@ -120,5 +117,11 @@
   "config.failureHelp.off": "Nada.",
   "config.hideSecrets": "Las contraseñas y claves que hay escritas en el código se cambian por otra cosa antes de enviarlo, y se devuelven a su sitio en los cambios. Encuentra lo que lo parece: es una ayuda, no una garantía.",
   "config.agentContainer": "Para que los comandos del agente se ejecuten dentro de un contenedor, la imagen que se usa, como node:22 o python:3.12. Necesita Docker. Solo ven la copia del proyecto del agente. Vacío: se ejecutan en este ordenador, con tu usuario.",
-  "config.agentContainerNetwork": "Si los comandos del agente tienen red dentro de su contenedor. La necesitan para instalar dependencias, y para que el agente pueda llamar a las aplicaciones que arranca."
+  "config.agentContainerNetwork": "Si los comandos del agente tienen red dentro de su contenedor. La necesitan para instalar dependencias, y para que el agente pueda llamar a las aplicaciones que arranca.",
+  "config.section.general": "Patogramer: general",
+  "config.section.changes": "Patogramer: los cambios que propone",
+  "config.section.typing": "Patogramer: mientras escribes",
+  "config.section.agent": "Patogramer: el agente",
+  "config.section.context": "Patogramer: lo que va con tu mensaje",
+  "config.section.advanced": "Patogramer: avanzados (casi todos los elige el nivel de la pestaña Agente)"
 }

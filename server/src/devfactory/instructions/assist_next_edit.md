@@ -11,6 +11,7 @@ the same lines as they should be
 === END ===
 
 - Take as few lines as you can: usually one.
+- A line with only [...] stands for lines of the file that were left out. Never quote it.
 - Only what clearly follows from the edits. Do not improve anything else, and never undo what the developer did.
 - If nothing else has to change, or you are not sure, answer only: NONE
 

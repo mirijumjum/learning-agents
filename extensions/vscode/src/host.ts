@@ -9,7 +9,7 @@ import type { ModelTier } from "./core/models";
 import type { Autonomy } from "./core/permissions";
 import type { DevFactoryApi } from "./core/serverClient";
 
-export type ModeId = "ask" | "agent" | "edit" | "tests" | "fix" | "refactor" | "document" | "review" | "job";
+export type ModeId = "ask" | "agent" | "edit" | "tests" | "fix" | "refactor" | "document" | "review";
 
 export interface Mode {
   id: ModeId;
@@ -27,7 +27,6 @@ export const MODES: Mode[] = [
   { id: "refactor", kind: "refactor", optional: true },
   { id: "document", kind: "document", optional: true },
   { id: "review", optional: true },
-  { id: "job" },
 ];
 
 export function modeText(id: ModeId): { label: string; placeholder: string; working: string } {
@@ -48,13 +47,11 @@ export function modeText(id: ModeId): { label: string; placeholder: string; work
       return { label: t("Document"), placeholder: t("(Optional) what to document…"), working: t("Writing the documentation…") };
     case "review":
       return { label: t("Review changes"), placeholder: t("(Optional) what to look at…"), working: t("Reviewing the changes…") };
-    case "job":
-      return { label: t("Full task"), placeholder: t("Describe the full task (it runs on the server)…"), working: t("Sending the task…") };
   }
 }
 
-/** The tab of a mode: these work on their own, on this computer or on the server. */
-export const AGENT_MODES: readonly ModeId[] = ["agent", "job"];
+/** The tab of a mode: these work on their own. */
+export const AGENT_MODES: readonly ModeId[] = ["agent"];
 /** Changes that are asked for with a button, for one message. The next one is an ordinary change. */
 export const QUICK_MODES: readonly ModeId[] = ["tests", "fix", "refactor", "document"];
 

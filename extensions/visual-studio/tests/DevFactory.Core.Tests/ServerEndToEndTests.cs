@@ -56,7 +56,7 @@ public class ServerEndToEndTests
     }
 
     [Fact]
-    public async Task Ask_propose_refine_review_and_jobs()
+    public async Task Ask_propose_refine_and_review()
     {
         if (Url is null)
         {
@@ -136,23 +136,5 @@ public class ServerEndToEndTests
         RecentEdit[] edits = [new("src/Calc.cs", "F(price);", "F(cost);")];
         Assert.NotNull((await client.CompleteAsync(new CompleteRequest("src/Calc.cs", "int a", "", [new Snippet("src/My shop.cs", "class Shop {}")], edits), default)).Text);
         Assert.Equal(1, (await client.NextEditAsync(new NextEditRequest("src/Calc.cs", "F(cost);\nG(price);", 0, edits), default)).Line);
-
-        var job = await client.CreateJobAsync(new JobRequest("An adder", ["en"]), default);
-        Assert.Equal("queued", job.Status);
-        Assert.Contains((await client.ListJobsAsync(default)).Jobs, j => j.Id == job.Id);
-        for (var i = 0; i < 120; i++)
-        {
-            var state = await client.GetJobAsync(job.Id, default);
-            if (state.Status is "done" or "error")
-            {
-                Assert.Equal("done", state.Status);
-                Assert.NotEmpty(state.Progress!);
-                var zip = await client.DownloadArtifactsAsync(job.Id, default);
-                Assert.True(zip.Length > 100);
-                return;
-            }
-            await Task.Delay(500);
-        }
-        Assert.Fail("The job did not finish.");
     }
 }

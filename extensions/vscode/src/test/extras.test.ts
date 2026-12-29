@@ -3,7 +3,8 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, describe, it } from "node:test";
-import { detectCheckCommand, runCheck, stripAnsi, tail } from "../core/check";
+import { runCheck, stripAnsi, tail } from "../core/check";
+import { StateSender } from "../core/stateChanges";
 import type { Entry } from "../core/history";
 import { checkFailedText, conversationText, identifiers, importedFiles, problemsText, withContext } from "../core/context";
 import { DemoClient } from "../core/demo";
@@ -43,18 +44,18 @@ const DIFF = [
   "+new",
 ].join("\n");
 
-describe("project check", () => {
-  it("finds the tests or the build of the project", () => {
-    assert.equal(detectCheckCommand(folder({ "package.json": JSON.stringify({ scripts: { test: "node --test" } }) })), "npm test");
-    assert.equal(detectCheckCommand(folder({ "package.json": JSON.stringify({ scripts: { test: "echo \"Error: no test specified\" && exit 1", build: "tsc" } }) })), "npm run build");
-    assert.equal(detectCheckCommand(folder({ "App.sln": "", "App.Tests/x.cs": "" })), "dotnet test");
-    assert.equal(detectCheckCommand(folder({ "App.csproj": "" })), "dotnet build");
-    assert.equal(detectCheckCommand(folder({ "pyproject.toml": "" })), "python -m pytest -q");
-    assert.equal(detectCheckCommand(folder({ "go.mod": "" })), "go test ./...");
-    assert.equal(detectCheckCommand(folder({ "Cargo.toml": "" })), "cargo test");
-    assert.equal(detectCheckCommand(folder({ "notes.txt": "" })), undefined);
-  });
+it("the panel gets only what changes", () => {
+  const sender = new StateSender();
+  assert.deepEqual(sender.changes({ error: "no", tab: "chat", history: [] }), { state: { error: "no", tab: "chat", history: [] }, gone: [], from: 0 });
+  assert.deepEqual(sender.changes({ error: undefined, tab: "chat", history: ["a", "b"] }), { state: { history: ["a", "b"] }, gone: ["error"], from: 0 });
+  assert.deepEqual(sender.changes({ tab: "chat", history: ["a", "bc"] }), { state: { history: ["bc"] }, gone: [], from: 1 });
+  assert.deepEqual(sender.changes({ tab: "chat", history: ["a", "bc"] }), { state: {}, gone: [], from: 2 });
+  assert.deepEqual(sender.changes({ tab: "chat", history: ["a"] }), { state: { history: [] }, gone: [], from: 1 });
+  sender.reset();
+  assert.deepEqual(sender.changes({ tab: "chat", history: ["a"] }), { state: { tab: "chat", history: ["a"] }, gone: [], from: 0 });
+});
 
+describe("project check", () => {
   it("runs the command and keeps the end of its output without colors", async () => {
     const root = folder({ "fail.js": "console.log('\\u001b[31mred\\u001b[0m line'); console.error('boom'); process.exit(3);" });
     const result = await runCheck("node fail.js", root);

@@ -64,7 +64,6 @@ export function activate(context: vscode.ExtensionContext): DevFactoryExtension 
       await panel.reveal();
       await controller.pages.show("suggestions");
     }),
-    vscode.commands.registerCommand("devfactory.toggleCompletions", () => controller.toggleCompletions()),
     vscode.commands.registerCommand("devfactory.handToAgent", async () => {
       await controller.toAgent("");
       await panel.reveal();
@@ -107,7 +106,6 @@ export function activate(context: vscode.ExtensionContext): DevFactoryExtension 
     vscode.commands.registerCommand("devfactory.refactor", open("refactor")),
     vscode.commands.registerCommand("devfactory.document", open("document", undefined, true)),
     vscode.commands.registerCommand("devfactory.reviewChanges", open("review", undefined, true)),
-    vscode.commands.registerCommand("devfactory.fullTask", open("job")),
     vscode.commands.registerCommand("devfactory.addFile", async (uri?: vscode.Uri, selected?: vscode.Uri[]) => {
       const uris = selected?.length ? selected : uri instanceof vscode.Uri ? [uri] : vscode.window.activeTextEditor ? [vscode.window.activeTextEditor.document.uri] : undefined;
       if (uris) {

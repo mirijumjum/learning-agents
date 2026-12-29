@@ -9,6 +9,7 @@ import type { Entry } from "./core/history";
 import { t } from "./core/i18n";
 import type { About, Proposal, SourceFile, ToolCall } from "./core/models";
 import { ProposalConversation } from "./core/proposal";
+import { proposalSoFar } from "./core/proposalText";
 import type { SavedRun } from "./core/savedRuns";
 import { CancelledError, DevFactoryApi } from "./core/serverClient";
 import { Tools, askWithTools } from "./core/toolLoop";
@@ -116,6 +117,15 @@ export class Assistant {
     let conversation: ProposalConversation;
     let proposal: Proposal;
     let used: number;
+    let entry: Entry | undefined;
+    const show = (written: string) => {
+      const soFar = proposalSoFar(written);
+      if (soFar) {
+        entry ??= task.reply({ role: "assistant", kind: "answer", text: "", streaming: true });
+        this.host.history.update(entry.id, { text: soFar } as Partial<Entry>, false);
+        this.host.notifySoon();
+      }
+    };
     try {
       const files = await this.context.reread(root, context.files);
       if (earlier && samePath(root, earlier.root)) {
@@ -130,7 +140,7 @@ export class Assistant {
         looked.push(describeCall(call));
         task.working(looked.at(-1)!);
       });
-      const { reply, opened, tokens } = await askWithTools((use) => client.propose({ ...asked, ...use }, task.signal), tools, task.signal);
+      const { reply, opened, tokens } = await askWithTools((use) => client.propose({ ...asked, ...use }, task.signal, show), tools, task.signal);
       this.used(task, tokens);
       const unread = await this.proposals.overwritten(root, reply, [...asked.files, ...opened]);
       if (unread) {
@@ -142,6 +152,10 @@ export class Assistant {
     } catch (error) {
       await this.proposals.showAgain(task.thread); // nothing came: what was waiting for a decision goes back
       throw error;
+    } finally {
+      if (entry) {
+        this.host.history.removeEntry(entry.id); // the proposal goes in its place
+      }
     }
     await this.proposals.present(task, { conversation, instruction: text, proposal, root, active, looked, tokens: used, mode: settings().proposalMode });
   }

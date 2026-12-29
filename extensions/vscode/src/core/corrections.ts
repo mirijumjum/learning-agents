@@ -28,10 +28,25 @@ const PROPOSALS = 2;
 const tokens = (line: string) => line.match(/[\p{L}\p{N}_]+|\s+|[^\p{L}\p{N}_\s]/gu) ?? [];
 export const lessonKey = ({ from, to }: Correction) => `${from}\n${to}`;
 
+/**
+ * A name that the code itself gives to something ("total" in "var total = 1"). Calling it another way is about that code;
+ * a habit is about the words that all the code shares, like "var" or "println".
+ */
+function isOwnName(word: string, code: string): boolean {
+  return /^[\p{L}_][\p{L}\p{N}_]*$/u.test(word) && new RegExp(
+    `(?<![.\\w]|:\\s*)${word}\\s*(=(?![=>])|:(?!:))|\\b(def|function|func|fn|class|interface|struct|enum|record)\\s+${word}\\b`
+    + `|\\b(?!(return|as|is|in|of|new|await|yield|else|not|and|or|throw|typeof|case)\\b)\\w+[>\\]?]*\\s+${word}\\s*[;,)=]`, "m").test(code);
+}
+
 /** What one line was changed to in another, if it is a single piece with words. */
 function correctionOf(before: string, after: string): Correction | undefined {
   const a = tokens(before);
   const b = tokens(after);
+  const swapped = new Set(a.length === b.length ? a.flatMap((token, i) => (token === b[i] ? [] : [`${token}\n${b[i]}`])) : []);
+  if (swapped.size === 1) { // the same word, maybe several times
+    const [from, to] = [...swapped][0].split("\n");
+    return worthKeeping(from, to, a.filter((token, i) => token === b[i]));
+  }
   let start = 0;
   while (start < a.length && start < b.length && a[start] === b[start]) {
     start++;
@@ -42,9 +57,13 @@ function correctionOf(before: string, after: string): Correction | undefined {
   }
   const from = a.slice(start, a.length - end).join("").trim();
   const to = b.slice(start, b.length - end).join("").trim();
+  return worthKeeping(from, to, [...a.slice(0, start), ...a.slice(a.length - end)]);
+}
+
+/** `same`: the rest of the line. Without words in it, the line is another one. */
+function worthKeeping(from: string, to: string, same: string[]): Correction | undefined {
   const word = /[\p{L}_]/u;
-  const kept = [...a.slice(0, start), ...a.slice(a.length - end)].some((token) => word.test(token));
-  return kept && word.test(from) && word.test(to) && from.length <= MAX_TEXT && to.length <= MAX_TEXT ? { from, to } : undefined;
+  return same.some((token) => word.test(token)) && word.test(from) && word.test(to) && from.length <= MAX_TEXT && to.length <= MAX_TEXT ? { from, to } : undefined;
 }
 
 /** What was corrected in the lines that a proposal wrote: `before` is the file without it, `accepted` with it, and `now` as the developer left it. */
@@ -57,7 +76,7 @@ export function correctionsIn(before: string | undefined, accepted: string, now:
     if (removed.length === added.length) { // line by line: otherwise it was written again
       removed.forEach((line, i) => {
         const correction = own.has(line) ? correctionOf(line, added[i]) : undefined;
-        if (correction) {
+        if (correction && !isOwnName(correction.from, accepted)) {
           found.push(correction);
         }
       });

@@ -3,9 +3,9 @@
 import * as path from "node:path";
 import * as vscode from "vscode";
 import type { ReadContext } from "./contextFiles";
-import { detectCheckCommand } from "./core/check";
+import { type ProjectPart, filesIn, findChecks, joinChecks, partsWith } from "./core/check";
 import { type Container, checkContainer, containerText } from "./core/container";
-import { AgentTools, PlanReply, PlanStep, applyTextEdits } from "./core/agentTools";
+import { AgentTools, AgentToolsOptions, PlanReply, PlanStep, applyTextEdits } from "./core/agentTools";
 import { Finished, Memory, runAgent } from "./core/agentLoop";
 import { addPoint, runAt } from "./core/checkpoints";
 import { selfReviewText } from "./core/context";
@@ -58,7 +58,7 @@ export interface AgentResult {
   /** The files as the developer has them now, and as the agent leaves them. */
   files: SourceFile[];
   changes: Array<{ path: string; content: string | undefined }>;
-  /** The check passes, or the project has none. */
+  /** The check passes. Without one, nothing says that it works: the developer decides. */
   sound: boolean;
   tokens: number;
   /** It stopped half way: there may be changes all the same. */
@@ -102,6 +102,8 @@ interface Job {
   guide: string | undefined;
   /** The command that checks the project. */
   check: string | undefined;
+  /** The projects that it checks. */
+  parts: ProjectPart[];
   /** Where the commands run. Undefined: in this computer. */
   container: Container | undefined;
   /** What the model has to know about where it works. */
@@ -268,7 +270,8 @@ export class Agent {
       }
       copy = await WorkCopy.create(root, unsavedFiles(root), start.proposed, signal, undefined, !(container && windows)); // those of Windows are of no use in Linux
       this.copied(task.thread);
-      const check = checkCommand || detectCheckCommand(copy.folder, windows && !container);
+      const parts = checkCommand ? [{ folder: "", command: checkCommand }] : findChecks(copy.folder, windows && !container);
+      const check = joinChecks(parts);
       const environment = environmentText(check, autonomy, container && containerText(container, copy.folder, windows, copy.linked.length > 0));
       servers = await this.connect(info.mcp_allowed ?? ["*"], did, signal);
       const external = externalTools(servers);
@@ -276,7 +279,7 @@ export class Agent {
       const project = await projectName(root);
       const chooses = info.features?.includes("model_choice");
       const job: Job = {
-        client, info, root, project, guide: start.guide, check, container, environment, permissions: this.permissions(autonomy, task), task, did, spent,
+        client, info, root, project, guide: start.guide, check, parts, container, environment, permissions: this.permissions(autonomy, task), task, did, spent,
         model: (part) => (!chooses ? undefined : agentMixModels ? modelFor(part, agentModel) : agentModel), used: () => tokens,
       };
       const setPlan = (plan: PlanStep[]) => {
@@ -284,7 +287,7 @@ export class Agent {
         show({ plan });
       };
       const acting = tools = new AgentTools(copy, box, job.permissions, {
-        check, narrow: agentRelatedTests ? narrower(copy, check) : undefined, proves: agentTestFirst, changed: start.proposed.length > 0, container, onPlan: setPlan,
+        check, ...checksIn(copy, parts, agentRelatedTests), proves: agentTestFirst, changed: start.proposed.length > 0, container, onPlan: setPlan,
         onOutput: (command, output) => show({ live: output === undefined ? undefined : { command, output } }),
         ...(agentPlan && autonomy === "ask" && !start.approved && info.features?.includes("agent_plan") && {
           approvePlan: async (steps, notes) => {
@@ -388,9 +391,9 @@ export class Agent {
         },
         onTokens: spent,
       });
-      const sound = (!check || (tools.checked?.result.exitCode === 0 && !(await tools.needsCheck()))) && tools.proof?.proven !== false;
+      const sound = tools.checked?.result.exitCode === 0 && !(await tools.needsCheck()) && tools.proof?.proven !== false;
       const result = await this.collect(root, copy, { summary: "", sound: sound && !done.stopped, tokens, failure: undefined }, {
-        check: { command: check, exitCode: tools.checked?.result.exitCode, refused: Boolean(tools.checkRefused) }, proof: tools.proof, review: reviewed,
+        check: { command: tools.checked?.result.command ?? check, exitCode: tools.checked?.result.exitCode, refused: Boolean(tools.checkRefused) }, proof: tools.proof, review: reviewed,
       });
       if (!done.stopped) {
         this.runs.remove(entry.id); // finished: nothing to go on with
@@ -559,11 +562,11 @@ export class Agent {
     if (tools.planning) {
       throw new ToolError("Not yet: the developer has to approve your plan first.");
     }
-    const { client, info, root, project, guide, check, container, environment, permissions, did, spent, used, task: { signal } } = job;
+    const { client, info, root, project, guide, check, parts: projects, container, environment, permissions, did, spent, used, task: { signal } } = job;
     try {
       return await shareWork(copy, parts, async (part, own) => {
         const mine = this.toolbox(root, own);
-        const acting = new AgentTools(own, mine, permissions, { check, narrow: settings().agentRelatedTests ? narrower(own, check) : undefined, changed: false, container, onPlan: () => undefined, onOutput: () => undefined });
+        const acting = new AgentTools(own, mine, permissions, { check, ...checksIn(own, projects, settings().agentRelatedTests), changed: false, container, onPlan: () => undefined, onOutput: () => undefined });
         const request = { question: part.task, files: [], guide, project, environment, external: [], activity: "helper", model: job.model(part.simple ? "simple" : "work") };
         try {
           const { text, stopped } = await runAgent({
@@ -607,18 +610,31 @@ export class Agent {
   }
 }
 
-/** How to run only the tests of what changed in a copy. */
-const narrower = (copy: WorkCopy, check: string | undefined) => async (changed: string[]): Promise<string | undefined> => {
-  const files = (await repositoryFiles(copy.folder)).map((f) => f.path);
-  const tests = await relatedTests(changed, files, (file) => copy.read(file));
-  let script = "";
+/** How to check only what changed in a copy: the projects it belongs to and, if the developer wants, only its tests. */
+const checksIn = (copy: WorkCopy, parts: ProjectPart[], related: boolean): Pick<AgentToolsOptions, "checkOf" | "narrow"> => ({
+  checkOf: (changed) => joinChecks(partsWith(parts, changed)),
+  narrow: !related ? undefined : async (changed) => {
+    const all = (await repositoryFiles(copy.folder)).map((f) => f.path);
+    let narrowed = false;
+    const checks = await Promise.all(partsWith(parts, changed).map(async (part) => {
+      const within = (file: string) => path.posix.join(part.folder, file);
+      const tests = await relatedTests(filesIn(changed, part), filesIn(all, part), (file) => copy.read(within(file)));
+      const command = narrowCheck(part.command, tests, testScript(copy.read(within("package.json"))));
+      narrowed ||= command !== undefined;
+      return { ...part, command: command ?? part.command };
+    }));
+    return narrowed ? joinChecks(checks) : undefined;
+  },
+});
+
+/** The "test" of a package.json. */
+function testScript(json: string | undefined): string {
   try {
-    script = String((JSON.parse(copy.read("package.json") ?? "{}") as { scripts?: { test?: string } }).scripts?.test ?? "");
+    return String((JSON.parse(json ?? "{}") as { scripts?: { test?: string } }).scripts?.test ?? "");
   } catch {
-    // it is broken: only the whole check can say so
+    return ""; // it is broken: only the whole check can say so
   }
-  return check && narrowCheck(check, tests, script);
-};
+}
 
 function permissionPrompt(request: PermissionRequest, always: boolean, risk: string | undefined): Prompt {
   const lasting = request.kind === "edit" ? t("Allow all changes in this task") : request.kind === "page" ? t("Always this site, in this project") : t("Always in this project");

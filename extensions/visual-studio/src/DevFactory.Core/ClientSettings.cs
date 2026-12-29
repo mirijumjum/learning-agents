@@ -17,8 +17,6 @@ public sealed class ClientSettings
 
     public bool RememberSignIn { get; set; } = true;
 
-    public string Languages { get; set; } = "en";
-
     public bool SaveAfterApply { get; set; }
 
     public bool SendProblems { get; set; } = true;
@@ -154,8 +152,6 @@ public sealed class ClientSettings
         Saved?.Invoke();
     }
 
-    public IReadOnlyList<string> LanguageList() => Languages.Split([',', ' ', ';'], StringSplitOptions.RemoveEmptyEntries);
-
     public IReadOnlyList<string> CompletionsOffList() => CompletionsOffFor.Split([',', ' ', ';'], StringSplitOptions.RemoveEmptyEntries)
         .Select(e => $".{e.TrimStart('*', '.').ToLowerInvariant()}").Distinct().ToList();
 
@@ -189,7 +185,6 @@ public sealed class ClientSettings
         ServerUrl = (ServerUrl ?? "").Trim();
         ProposalMode = CleanMode(ProposalMode);
         Language = Language is "en" or "es" ? Language : "auto";
-        Languages ??= "en";
         CompletionsOffFor = (CompletionsOffFor ?? "").Trim();
         CheckCommand = (CheckCommand ?? "").Trim();
         AgentContainer = (AgentContainer ?? "").Trim();

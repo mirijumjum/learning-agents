@@ -1,0 +1,11 @@
+[
+  {"failures": 1, "status": null, "seconds": 10},
+  {"failures": 2, "status": null, "seconds": 30},
+  {"failures": 3, "status": null, "seconds": 120},
+  {"failures": 4, "status": null, "seconds": 300},
+  {"failures": 9, "status": 500, "seconds": 300},
+  {"failures": 1, "status": 500, "seconds": 10},
+  {"failures": 1, "status": 429, "seconds": 300},
+  {"failures": 1, "status": 403, "seconds": 300},
+  {"failures": 1, "status": 401, "seconds": 300}
+]

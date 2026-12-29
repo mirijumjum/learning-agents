@@ -28,8 +28,6 @@ export class Connection {
   constructor(
     private readonly host: Host,
     private readonly secrets: vscode.SecretStorage,
-    /** Called when the connection is dropped (the settings changed). */
-    private readonly onDisconnect: () => void,
     /** Called when there is a server or a person to ask for, or no longer. */
     private readonly onConnected: () => void,
     /** Called when a request waits for its turn in the server, and when it no longer does. */
@@ -37,7 +35,6 @@ export class Connection {
   ) {}
 
   disconnect(): void {
-    this.onDisconnect();
     this.client = undefined;
     this.demo = false;
     this.info = undefined;

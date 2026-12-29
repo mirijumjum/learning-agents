@@ -28,9 +28,7 @@
       <Group guid="guidCommands" id="MainChats" priority="0x0600"><Parent guid="guidCommands" id="MainMenu" /></Group>
       <Group guid="guidCommands" id="MainAccount" priority="0x0700"><Parent guid="guidCommands" id="MainMenu" /></Group>
       <Group guid="guidCommands" id="EditorHere" priority="0x0100"><Parent guid="guidCommands" id="EditorMenu" /></Group>
-      <Group guid="guidCommands" id="EditorAsk" priority="0x0200"><Parent guid="guidCommands" id="EditorMenu" /></Group>
       <Group guid="guidCommands" id="EditorChange" priority="0x0300"><Parent guid="guidCommands" id="EditorMenu" /></Group>
-      <Group guid="guidCommands" id="EditorWork" priority="0x0400"><Parent guid="guidCommands" id="EditorMenu" /></Group>
       <Group guid="guidCommands" id="EditorFiles" priority="0x0500"><Parent guid="guidCommands" id="EditorMenu" /></Group>
     </Groups>
     <Buttons>
@@ -105,11 +103,6 @@
         <Parent guid="guidCommands" id="MainWork" />
         <CommandFlag>TextChanges</CommandFlag>
         <Strings><ButtonText>Review my changes (Git)</ButtonText><LocCanonicalName>.DevFactory.ReviewChanges</LocCanonicalName></Strings>
-      </Button>
-      <Button guid="guidCommands" id="FullTask" priority="0x0020" type="Button">
-        <Parent guid="guidCommands" id="MainWork" />
-        <CommandFlag>TextChanges</CommandFlag>
-        <Strings><ButtonText>Full task on the server</ButtonText><LocCanonicalName>.DevFactory.FullTask</LocCanonicalName></Strings>
       </Button>
       <Button guid="guidCommands" id="AddFile" priority="0x0010" type="Button">
         <Parent guid="guidCommands" id="MainFiles" />
@@ -206,11 +199,6 @@
         <CommandFlag>TextChanges</CommandFlag>
         <Strings><ButtonText>Token usage</ButtonText><LocCanonicalName>.DevFactory.Usage</LocCanonicalName></Strings>
       </Button>
-      <Button guid="guidCommands" id="ToggleCompletions" priority="0x00B0" type="Button">
-        <Parent guid="guidCommands" id="MainWork" />
-        <CommandFlag>TextChanges</CommandFlag>
-        <Strings><ButtonText>Suggest code while typing: on or off</ButtonText><LocCanonicalName>.DevFactory.ToggleCompletions</LocCanonicalName></Strings>
-      </Button>
       <Button guid="guidCommands" id="Suggestions" priority="0x00C0" type="Button">
         <Parent guid="guidCommands" id="MainWork" />
         <CommandFlag>TextChanges</CommandFlag>
@@ -292,20 +280,12 @@
     <CommandPlacement guid="guidCommands" id="OpenPanel" priority="0x0100"><Parent guid="guidSHLMainMenu" id="IDG_VS_WNDO_OTRWNDWS1" /></CommandPlacement>
     <CommandPlacement guid="guidCommands" id="AddFromExplorer" priority="0x0100"><Parent guid="guidCommands" id="TabGroup" /></CommandPlacement>
     <CommandPlacement guid="guidCommands" id="InlineChat" priority="0x0010"><Parent guid="guidCommands" id="EditorHere" /></CommandPlacement>
-    <CommandPlacement guid="guidCommands" id="Ask" priority="0x0010"><Parent guid="guidCommands" id="EditorAsk" /></CommandPlacement>
-    <CommandPlacement guid="guidCommands" id="Explain" priority="0x0020"><Parent guid="guidCommands" id="EditorAsk" /></CommandPlacement>
-    <CommandPlacement guid="guidCommands" id="Why" priority="0x0030"><Parent guid="guidCommands" id="EditorAsk" /></CommandPlacement>
-    <CommandPlacement guid="guidCommands" id="ResolveConflicts" priority="0x0015"><Parent guid="guidCommands" id="EditorWork" /></CommandPlacement>
-    <CommandPlacement guid="guidCommands" id="Agent" priority="0x0005"><Parent guid="guidCommands" id="EditorChange" /></CommandPlacement>
-    <CommandPlacement guid="guidCommands" id="Propose" priority="0x0010"><Parent guid="guidCommands" id="EditorChange" /></CommandPlacement>
+    <CommandPlacement guid="guidCommands" id="Explain" priority="0x0002"><Parent guid="guidCommands" id="EditorChange" /></CommandPlacement>
+    <CommandPlacement guid="guidCommands" id="ResolveConflicts" priority="0x0005"><Parent guid="guidCommands" id="EditorHere" /></CommandPlacement>
+    <CommandPlacement guid="guidCommands" id="Agent" priority="0x0040"><Parent guid="guidCommands" id="EditorChange" /></CommandPlacement>
     <CommandPlacement guid="guidCommands" id="Tests" priority="0x0020"><Parent guid="guidCommands" id="EditorChange" /></CommandPlacement>
     <CommandPlacement guid="guidCommands" id="Fix" priority="0x0030"><Parent guid="guidCommands" id="EditorChange" /></CommandPlacement>
-    <CommandPlacement guid="guidCommands" id="Refactor" priority="0x0040"><Parent guid="guidCommands" id="EditorChange" /></CommandPlacement>
-    <CommandPlacement guid="guidCommands" id="Document" priority="0x0050"><Parent guid="guidCommands" id="EditorChange" /></CommandPlacement>
-    <CommandPlacement guid="guidCommands" id="ReviewChanges" priority="0x0010"><Parent guid="guidCommands" id="EditorWork" /></CommandPlacement>
-    <CommandPlacement guid="guidCommands" id="FullTask" priority="0x0020"><Parent guid="guidCommands" id="EditorWork" /></CommandPlacement>
     <CommandPlacement guid="guidCommands" id="AddFile" priority="0x0010"><Parent guid="guidCommands" id="EditorFiles" /></CommandPlacement>
-    <CommandPlacement guid="guidCommands" id="AddOpenFiles" priority="0x0020"><Parent guid="guidCommands" id="EditorFiles" /></CommandPlacement>
   </CommandPlacements>
   <KeyBindings>
     <!-- Only in the text editor. Ctrl+I (VS Code's) is Visual Studio's incremental search. -->
@@ -329,9 +309,7 @@
       <IDSymbol name="MainChats" value="0x1029" />
       <IDSymbol name="MainAccount" value="0x102A" />
       <IDSymbol name="EditorHere" value="0x102B" />
-      <IDSymbol name="EditorAsk" value="0x102C" />
       <IDSymbol name="EditorChange" value="0x102D" />
-      <IDSymbol name="EditorWork" value="0x102E" />
       <IDSymbol name="EditorFiles" value="0x102F" />
       <IDSymbol name="OpenPanel" value="0x0100" />
       <IDSymbol name="InlineChat" value="0x0101" />
@@ -343,7 +321,6 @@
       <IDSymbol name="Refactor" value="0x0107" />
       <IDSymbol name="Document" value="0x0108" />
       <IDSymbol name="ReviewChanges" value="0x0109" />
-      <IDSymbol name="FullTask" value="0x010A" />
       <IDSymbol name="AddFile" value="0x010B" />
       <IDSymbol name="AddOpenFiles" value="0x010C" />
       <IDSymbol name="PickFiles" value="0x010D" />
@@ -367,7 +344,6 @@
       <IDSymbol name="ForgetPermissions" value="0x0125" />
       <IDSymbol name="Team" value="0x0126" />
       <IDSymbol name="Usage" value="0x0127" />
-      <IDSymbol name="ToggleCompletions" value="0x0128" />
       <IDSymbol name="Suggestions" value="0x0129" />
       <IDSymbol name="NewConversation" value="0x0130" />
       <IDSymbol name="Conversations" value="0x0131" />

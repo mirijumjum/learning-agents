@@ -24,6 +24,7 @@ public static class Corrections
     private const int Times = 3;
     private const int Proposals = 2;
     private static readonly Regex Token = new(@"[\p{L}\p{N}_]+|\s+|[^\p{L}\p{N}_\s]");
+    private static readonly Regex Identifier = new(@"^[\p{L}_][\p{L}\p{N}_]*$");
     private static readonly Regex Word = new(@"[\p{L}_]");
 
     /// <summary>What was corrected in the lines that a proposal wrote.</summary>
@@ -37,7 +38,7 @@ public static class Corrections
         {
             if (removed.Count == added.Count) // line by line: otherwise it was written again
             {
-                found.AddRange(removed.Zip(added, (from, to) => own.Contains(from) ? Between(from, to) : null).OfType<Correction>());
+                found.AddRange(removed.Zip(added, (from, to) => own.Contains(from) ? Between(from, to) : null).OfType<Correction>().Where(c => !IsOwnName(c.From, accepted)));
             }
             removed.Clear();
             added.Clear();
@@ -78,11 +79,26 @@ public static class Corrections
         return habit is null ? null : new Lesson(habit.Key.From, habit.Key.To, habit.Count());
     }
 
+    /// <summary>
+    /// A name that the code itself gives to something ("total" in "var total = 1"). Calling it another way is about that
+    /// code; a habit is about the words that all the code shares, like "var" or "println".
+    /// </summary>
+    private static bool IsOwnName(string word, string code) => Identifier.IsMatch(word) && Regex.IsMatch(
+        code,
+        $@"(?<![.\w]|:\s*){word}\s*(=(?![=>])|:(?!:))|\b(def|function|func|fn|class|interface|struct|enum|record)\s+{word}\b"
+        + $@"|\b(?!(return|as|is|in|of|new|await|yield|else|not|and|or|throw|typeof|case)\b)\w+[>\]?]*\s+{word}\s*[;,)=]",
+        RegexOptions.Multiline);
+
     /// <summary>What one line was changed to in another, if it is a single piece with words.</summary>
     private static Correction? Between(string before, string after)
     {
         var a = Token.Matches(before).Cast<Match>().Select(m => m.Value).ToList();
         var b = Token.Matches(after).Cast<Match>().Select(m => m.Value).ToList();
+        var swapped = a.Count == b.Count ? a.Zip(b, (from, to) => (from, to)).Where(p => p.from != p.to).Distinct().ToList() : [];
+        if (swapped.Count == 1) // the same word, maybe several times
+        {
+            return WorthKeeping(swapped[0].from, swapped[0].to, a.Where((token, i) => token == b[i]));
+        }
         var start = 0;
         while (start < a.Count && start < b.Count && a[start] == b[start])
         {
@@ -93,9 +109,13 @@ public static class Corrections
         {
             end++;
         }
-        var from = string.Concat(a.Skip(start).Take(a.Count - end - start)).Trim();
-        var to = string.Concat(b.Skip(start).Take(b.Count - end - start)).Trim();
-        var same = a.Take(start).Concat(a.Skip(a.Count - end)).Any(Word.IsMatch);
-        return same && Word.IsMatch(from) && Word.IsMatch(to) && from.Length <= MaxText && to.Length <= MaxText ? new Correction(from, to) : null;
+        return WorthKeeping(
+            string.Concat(a.Skip(start).Take(a.Count - end - start)).Trim(),
+            string.Concat(b.Skip(start).Take(b.Count - end - start)).Trim(),
+            a.Take(start).Concat(a.Skip(a.Count - end)));
     }
+
+    /// <param name="same">The rest of the line. Without words in it, the line is another one.</param>
+    private static Correction? WorthKeeping(string from, string to, IEnumerable<string> same) =>
+        same.Any(Word.IsMatch) && Word.IsMatch(from) && Word.IsMatch(to) && from.Length <= MaxText && to.Length <= MaxText ? new Correction(from, to) : null;
 }

@@ -46,7 +46,7 @@ export function checksOf({ check, proof, review }: Pick<Work, "check" | "proof" 
 
 function checkOf({ command, exitCode, refused }: Work["check"]): Check {
   if (!command) {
-    return { state: "none", text: t("Not tried: no tests or build were found in the project (setting devfactory.checkCommand).") };
+    return { state: "none", text: t("Not tried: no tests or build were found in the project (setting devfactory.checkCommand), so you decide.") };
   }
   if (exitCode === undefined || refused) {
     return { state: "none", text: t("Not tried: `{0}` has not run.", command) };

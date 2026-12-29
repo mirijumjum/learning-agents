@@ -1,6 +1,6 @@
 # Patogramer for VS Code — User manual
 
-*Version 0.20.0 · [Versión en español](manual.es.md)*
+*Version 0.21.0 · [Versión en español](manual.es.md)*
 
 Patogramer is a coding assistant inside VS Code. You ask about your code or ask for a change, and it
 proposes the edits **inside the file itself**, in colors, so you keep what you want and discard the rest.
@@ -134,17 +134,22 @@ In the chat:
 **A new chat** offers what you have half way in the project: fix what has failed, resolve the conflicts, review your changes or write the
 commit message. If there is nothing, the usual: explain the file, generate tests or read the repository.
 
-**The ⋯ button** shows your account, the model and the server, and has the pages of the team and of the usage, exporting the conversation,
-checking the connection and signing out.
+**The ⋯ button** shows your account, the model and the server, and has the pages of the team and of the usage, and all that does not go with a
+message, in four groups:
+
+- **Project**: check it, review your changes, write the commit message or the pull request description, read the whole repository and
+  open the notes.
+- **Team and server**: rules and commands, usage, summary of the week, how the server is doing and checking the connection.
+- **Conversations**: export the open one or delete them all.
+- **Settings**: all the settings, the suggestions while typing, forgetting the permissions of the agent, demo mode and signing out.
+
+The header of the view no longer has a menu of its own: everything is in **⋯**, and in the command palette too.
 
 **👍 and 👎** below an answer say whether it was any good; press the same one again to take it back. Only the kind of work
 is counted (Ask, Fix, Agent…): not your name, your question or your code. The managers see which kinds fail most.
 
 **A new version.** When the server brings a newer Patogramer than yours, a notice at the top says what is new, with **Download**
 if your company has said where from. **Not now** hides it until the next version.
-
-The **…** menu in the header of the view, at the very top, also has: Connect to the server, Run the project check, Write the commit
-message, Write the pull request description and Delete every conversation.
 
 ## 4. Modes
 
@@ -168,10 +173,9 @@ And four **quick buttons**, for the open file or the selected lines:
 They propose a change, just as *Edit* does. If there is something written in the box, they take it into account; what you
 write next refines the proposal.
 
-From the editor too: **right click → Patogramer** has Ask about this code, Explain this code, Propose a
-change, Generate tests, Fix a bug, Refactor, Document, Review my changes, Full task and the context
-options. *Explain*, *Generate tests*, *Document* and *Review my changes* start right away, with nothing to
-type.
+From the editor too: **right click → Patogramer** has what is used most: Ask here, Explain this code,
+Generate tests, Fix a bug, Give the agent a task and Add to context (and Resolve the Git conflicts, if there are any). *Explain* and
+*Generate tests* start right away, with nothing to type. The rest is in the command palette (**Patogramer: …**), in the buttons above the functions and in the panel.
 
 **Tip:** select the lines you care about before sending. The selection is sent marked, and the assistant
 focuses on it.
@@ -206,8 +210,6 @@ and what you should look at. What was checked is said by the extension, not by t
   **Start those that wait**.
 - **Give it what is in the chat**: **Agent →** hands over what you have written, or what you have talked about,
   and the chat.
-- **Where it works**: *On this computer*, in a copy of your project, or *On the server, from scratch* (the
-  [full task](#14-full-tasks-on-the-server)).
 
 ### How the Agent works
 
@@ -231,7 +233,7 @@ Above the box you choose how much it asks you:
 | Use an external tool (MCP) | Warns and shows what is sent: **Allow**, **Always in this project** or **No** | Does it |
 | Read a web page | Shows the address: **Allow**, **Always this site, in this project** or **No** | Only the sites you allowed for good |
 | Remember something about the project | Asks | Does it |
-| The final result | You review it in the file, in colors | Written into your files if the check passes or there is none |
+| The final result | You review it in the file, in colors | Written into your files if the check passes. If there is none that proves it, you decide |
 
 With **Without asking**, sensitive files, deletions and anything that does not pass the check still wait for you. **Undo
 this round** takes it all back. The first time you choose it, Patogramer explains what it means.
@@ -314,7 +316,7 @@ already in your files, it offers to undo it first. You can for 14 days.
 **Each model its part.** If your server has two models, the powerful one plans and reviews, the fast one searches and does what is simple,
 and the one you choose in ⚙ does the rest. The **each model its part** chip turns it off, so yours does everything.
 
-**Forget what the agent may do in this project** (**…** menu) takes back all you marked as *Always*.
+**Forget what the agent may do in this project** (**⋯** menu) takes back all you marked as *Always*.
 
 **Old Windows files.** Files saved in the old encoding (Windows-1252) are read and changed as they are: nobody has to convert them. Two
 limits: a character that does not exist there, such as ✓, cannot be written in them, and the agent does not find words with accents
@@ -387,7 +389,7 @@ long each kind of work takes and how each model answers. It counts since the ser
 
 ## 5. What is sent with your message
 
-With every message (except in *Review changes* and *Full task*) Patogramer sends:
+With every message (except in *Review changes*) Patogramer sends:
 
 - **The open file**, with the selection if there is one. Click its chip (◉) to leave it out (○). If you
   change file, the next message is about the new one; what you left undecided in the other stays there.
@@ -472,7 +474,7 @@ Patogramer can read the complete repository and write a **project guide**: notes
 they fit together and which conventions they follow. From then on, each message carries the overview and the
 notes that have to do with what you ask. You can ask *"where are orders validated?"* with no file open at all.
 
-1. In a new chat, click **Read the whole repository** (it is also in the panel's **…** menu and in the Command
+1. In a new chat, click **Read the whole repository** (it is also in the panel's **⋯** menu and in the Command
    Palette).
 2. **Before it starts** you see how many files it will read, how long it will take, how many tokens it will use
    and what is left out. Nothing is sent until you click **Read it**.
@@ -551,13 +553,17 @@ secrets show their changes in the file like any other, with a **warning** on the
 If VS Code's auto save (`files.autoSave`) is on, showing the change would write it to disk before you decide.
 In that case the **diff** opens instead, and the panel says why.
 
+**While it writes.** The chat shows what it is going to do, the files so far and the last lines it is writing. When it ends, the proposal takes
+its place. It needs server 0.15 or later.
+
 **The delicate ones first.** In a proposal of several files, those that change passwords, prices, the database or run commands go
 first, with a label that says why; documentation, tests and comments go last. They are simple rules over the names and the lines that change: a file
 without a label can also be wrong. `devfactory.riskFirst` turns it off.
 
 **It learns from your corrections.** If you always correct the same thing in what it proposes (it writes `var` and you change it to `int`),
 after three times it asks whether to always write it like that. With **Yes** it goes to the project notes, which go with every message; with
-**No** it does not ask again. It is found on your PC, with no model. `devfactory.learnCorrections` turns it off.
+**No** it does not ask again. The names of that code do not count: only what is a habit. It is found
+on your PC, with no model. `devfactory.learnCorrections` turns it off.
 
 ## 7. You decide, apply at once, or only the diff
 
@@ -626,11 +632,12 @@ Nothing of files that may hold secrets is ever sent.
 
 **Suggestions while typing** (the icon in the bar at the bottom, or the panel's **⋯** button) is where you control all this: turn each thing
 on or off, **pause for an hour**, leave out the language of the open file, and see how many suggestions you accepted in the last 7 days and
-the tokens they took. Those numbers stay on your PC. If the server fails, it stops trying for five minutes.
+the tokens they took. Those numbers stay on your PC. If the server fails,
+it waits ten seconds, and longer each time it fails again, up to five minutes.
 
 ## 11. Checking the project (tests or build)
 
-**Patogramer: Run the project check** (the panel's … menu or the command palette), or the **Run the check
+**Patogramer: Run the project check** (the panel's **⋯** menu or the command palette), or the **Run the check
 (…)** button under a decided proposal:
 
 1. Saves the files the conversation changed.
@@ -666,7 +673,7 @@ if the panel is not in sight) or `off` (nothing).
 - **⌕ Search** (or *Search the conversations…*) searches all of them, ignoring case and accents. Picking a
   result opens that conversation at that message.
 - **⇩ Export** opens the conversation as a Markdown document, to keep it or paste it anywhere.
-- **Delete every conversation** (… menu) removes them after you confirm.
+- **Delete every conversation** (**⋯** menu) removes them after you confirm.
 
 Only the latest round of the current conversation has active buttons; earlier ones stay as a record.
 
@@ -695,16 +702,15 @@ Patogramer does not do it for you. If one side deleted the file, there is nothin
 
 ### Why is this like this?
 
-Select some lines (or leave the cursor on one), right click → **Patogramer → Why is this like this? (Git)**. It answers from the last eight
+Select some lines (or leave the cursor on one), and choose **Why is this like this? (Git)** in the command palette or in **More…**, above the function. It answers from the last eight
 commits that touched those lines, naming them, and says so if none explains it. What it sends is their messages, dates and changes, not who
 wrote them. Lines not committed yet have no history, and that of files that may hold secrets is not sent.
 
 ## 14. Full tasks on the server
 
-Choose the **full task** in the **Agent** tab, under *Where it works* → *On the server, from scratch*. It sends a long job to the server (for example *"add an export endpoint with its tests and
-documentation"*). The chat shows its progress; you can **Cancel the task** and, when it finishes,
-**Download the result** (a zip). **My tasks** lists yours. The `devfactory.languages` setting says which
-languages the documentation it writes is translated into.
+A **full task** is a long job that the server does by itself, from scratch and without seeing your project. It is no longer asked for from
+the panel: to work on your project there is the [Agent](#4-modes). The server still offers it with `devfactory run` and with its API
+(`/v1/jobs`), as its manual explains. Old conversations keep what you asked for.
 
 ## 15. Demo mode
 
@@ -715,7 +721,7 @@ In demo mode:
 
 - *Ask* always gives the same answer (an explanation of demo mode), written bit by bit.
 - The modes that change code add a comment to the open file, above the selection.
-- *Review changes* gives an example finding; *Full task* simulates progress and gives a small zip.
+- *Review changes* gives an example finding.
 - The commit message and the pull request description are written from the diff, with no model.
 - *Explore the project* really searches for the longest word of your question, so you see how it is shown. Nothing
   leaves your PC.
@@ -746,6 +752,9 @@ To leave it: **Leave demo mode** at the top of the panel.
 Change them in **File → Preferences → Keyboard Shortcuts** by searching for "Patogramer". On macOS, Alt is ⌥.
 
 ## 17. Settings
+
+They come in six sections: general, the changes it proposes, while you type, the agent, what goes with your message and **advanced**. The
+last one has those of the agent that its level already chooses (Quick, Balanced or Thorough): there is no need to touch them.
 
 | Setting | Default | What it does |
 |---|---|---|
@@ -787,7 +796,6 @@ Change them in **File → Preferences → Keyboard Shortcuts** by searching for 
 | `devfactory.includeProjectGuide` | `true` | Send the project guide, if there is one |
 | `devfactory.checkCommand` | *(empty)* | The check command; empty = found from the repository |
 | `devfactory.checkAfterApply` | `false` | Run the check by itself at the end of a round |
-| `devfactory.languages` | `en` | Languages of the full tasks' documentation |
 
 **Colors:** change them in `workbench.colorCustomizations` with `devfactory.addedLineBackground`,
 `devfactory.deletedLineBackground` and `devfactory.modifiedLineBackground` (backgrounds),
@@ -857,7 +865,7 @@ animate anything.
 - **Passwords and keys written inside the code** are replaced by something like `HIDDEN_SECRET_1a2b3c_00001` before anything is
   sent, and put back in the changes it proposes. In the answers of the chat you see the replacement. It finds the usual
   ones: known kinds of keys, connection strings and what is assigned to a name such as `password` or `apiKey`. It is a
-  **help, not a guarantee**, and it is not done in the full tasks. `devfactory.hideSecrets` turns it off.
+  **help, not a guarantee**. `devfactory.hideSecrets` turns it off.
 - With **explore the project**, the same goes for what the model searches and reads by itself: it does not see those
   files. All it looks at is shown in the chat.
 - The **Agent** runs commands on your PC, with your user, or [in a container](#running-its-commands-in-a-container). With *Ask permission* it runs none without your yes. With

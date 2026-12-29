@@ -10,6 +10,9 @@ public sealed class Completions(Controller host)
     private const int AfterChars = 2000;
     private const int Remembered = 50;
 
+    /// <summary>Only the last part of a file is compared. With this much in common, it is the same place.</summary>
+    private const int Enough = 1000;
+
     /// <summary>The latest answers, the newest at the end: going back and forth asks nothing again.</summary>
     private readonly List<(string Path, string Before, string After, string Text)> known = [];
 
@@ -87,11 +90,25 @@ public sealed class Completions(Controller host)
             return null;
         }
         var last = known[known.Count - 1];
-        if (last.Path != path || last.After != after || !before.StartsWith(last.Before, StringComparison.Ordinal))
+        return last.Path == path && last.After == after ? LeftOf(last.Before, last.Text, before) : null;
+    }
+
+    /// <summary>
+    /// What is left of a suggestion if what was typed since is its beginning. The code before the caret is only the end
+    /// of what there is, so in a long file its beginning moves as the developer types.
+    /// </summary>
+    /// <param name="before">The code before the caret when it was made; <paramref name="now"/>, as it is now.</param>
+    public static string? LeftOf(string before, string text, string now)
+    {
+        for (var typed = 1; typed < Math.Min(text.Length, now.Length + 1); typed++)
         {
-            return null;
+            var same = now.Length - typed;
+            if (string.CompareOrdinal(now, same, text, 0, typed) == 0
+                && (same == before.Length || (same >= Enough && same < before.Length)) && string.CompareOrdinal(now, 0, before, before.Length - same, same) == 0)
+            {
+                return text.Substring(typed);
+            }
         }
-        var typed = before.Substring(last.Before.Length);
-        return typed.Length > 0 && last.Text.Length > typed.Length && last.Text.StartsWith(typed, StringComparison.Ordinal) ? last.Text.Substring(typed.Length) : null;
+        return null;
     }
 }

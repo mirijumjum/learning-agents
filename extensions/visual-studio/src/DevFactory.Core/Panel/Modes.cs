@@ -14,16 +14,15 @@ public sealed record Mode(string Id, string? Kind = null, bool Optional = false)
         new("refactor", "refactor", true),
         new("document", "document", true),
         new("review", Optional: true),
-        new("job"),
     ];
 
     /// <summary>Of the Agent tab.</summary>
-    public bool Agent => Id is "agent" or "job";
+    public bool Agent => Id is "agent";
 
     /// <summary>A button of the chat, instead of one of its modes.</summary>
     public bool Quick => Id is "tests" or "fix" or "refactor" or "document";
 
-    public bool SendsFiles => Id is not ("review" or "job");
+    public bool SendsFiles => Id is not "review";
 
     public (string Label, string Placeholder, string Working) Texts => Id switch
     {
@@ -34,7 +33,6 @@ public sealed record Mode(string Id, string? Kind = null, bool Optional = false)
         "fix" => (T("Fix"), T("Describe the bug or paste the error…"), T("Looking for the fix…")),
         "refactor" => (T("Refactor"), T("(Optional) what to improve…"), T("Preparing the refactoring…")),
         "document" => (T("Document"), T("(Optional) what to document…"), T("Writing the documentation…")),
-        "review" => (T("Review changes"), T("(Optional) what to look at…"), T("Reviewing the changes…")),
-        _ => (T("Full task"), T("Describe the full task (it runs on the server)…"), T("Sending the task…")),
+        _ => (T("Review changes"), T("(Optional) what to look at…"), T("Reviewing the changes…")),
     };
 }

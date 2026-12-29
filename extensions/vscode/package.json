@@ -2,7 +2,7 @@
   "name": "devfactory",
   "displayName": "%displayName%",
   "description": "%description%",
-  "version": "0.20.0",
+  "version": "0.21.0",
   "publisher": "devfactory-local",
   "private": true,
   "license": "UNLICENSED",
@@ -77,11 +77,6 @@
         "category": "Patogramer"
       },
       {
-        "command": "devfactory.toggleCompletions",
-        "title": "%command.toggleCompletions%",
-        "category": "Patogramer"
-      },
-      {
         "command": "devfactory.suggestions",
         "title": "%command.suggestions%",
         "category": "Patogramer"
@@ -124,11 +119,6 @@
       {
         "command": "devfactory.reviewChanges",
         "title": "%command.reviewChanges%",
-        "category": "Patogramer"
-      },
-      {
-        "command": "devfactory.fullTask",
-        "title": "%command.fullTask%",
         "category": "Patogramer"
       },
       {
@@ -349,69 +339,33 @@
       ],
       "devfactory.editor": [
         {
-          "command": "devfactory.inlineChat",
-          "group": "0_here@1"
-        },
-        {
-          "command": "devfactory.ask",
-          "group": "1_ask@1"
-        },
-        {
-          "command": "devfactory.explain",
-          "group": "1_ask@2"
-        },
-        {
-          "command": "devfactory.why",
-          "group": "1_ask@3"
-        },
-        {
           "command": "devfactory.resolveConflicts",
           "when": "git.activeResourceHasMergeConflicts",
           "group": "0_here@0"
         },
         {
-          "command": "devfactory.propose",
-          "group": "2_change@1"
+          "command": "devfactory.inlineChat",
+          "group": "0_here@1"
+        },
+        {
+          "command": "devfactory.explain",
+          "group": "1_code@1"
         },
         {
           "command": "devfactory.tests",
-          "group": "2_change@2"
+          "group": "1_code@2"
         },
         {
           "command": "devfactory.fix",
-          "group": "2_change@3"
-        },
-        {
-          "command": "devfactory.refactor",
-          "group": "2_change@4"
-        },
-        {
-          "command": "devfactory.document",
-          "group": "2_change@5"
-        },
-        {
-          "command": "devfactory.reviewChanges",
-          "group": "3_review@1"
+          "group": "1_code@3"
         },
         {
           "command": "devfactory.agent",
-          "group": "2_change@0"
-        },
-        {
-          "command": "devfactory.fullTask",
-          "group": "3_review@2"
+          "group": "1_code@4"
         },
         {
           "command": "devfactory.addFile",
-          "group": "4_context@1"
-        },
-        {
-          "command": "devfactory.addOpenFiles",
-          "group": "4_context@2"
-        },
-        {
-          "command": "devfactory.pickFiles",
-          "group": "4_context@3"
+          "group": "2_context@1"
         }
       ],
       "scm/resourceState/context": [
@@ -426,78 +380,6 @@
           "command": "devfactory.addFile",
           "when": "!explorerResourceIsFolder",
           "group": "7_devfactory@1"
-        }
-      ],
-      "view/title": [
-        {
-          "command": "devfactory.newConversation",
-          "when": "view == devfactory.panel",
-          "group": "navigation@1"
-        },
-        {
-          "command": "devfactory.conversations",
-          "when": "view == devfactory.panel",
-          "group": "navigation@2"
-        },
-        {
-          "command": "devfactory.searchHistory",
-          "when": "view == devfactory.panel",
-          "group": "navigation@3"
-        },
-        {
-          "command": "devfactory.toggleDemo",
-          "when": "view == devfactory.panel",
-          "group": "navigation@4"
-        },
-        {
-          "command": "devfactory.exportConversation",
-          "when": "view == devfactory.panel",
-          "group": "1_conversation@1"
-        },
-        {
-          "command": "devfactory.connect",
-          "when": "view == devfactory.panel",
-          "group": "2_server@1"
-        },
-        {
-          "command": "devfactory.runCheck",
-          "when": "view == devfactory.panel",
-          "group": "3_tools@1"
-        },
-        {
-          "command": "devfactory.commitMessage",
-          "when": "view == devfactory.panel",
-          "group": "3_tools@2"
-        },
-        {
-          "command": "devfactory.prDescription",
-          "when": "view == devfactory.panel",
-          "group": "3_tools@3"
-        },
-        {
-          "command": "devfactory.learnProject",
-          "when": "view == devfactory.panel",
-          "group": "3_tools@4"
-        },
-        {
-          "command": "devfactory.projectNotes",
-          "when": "view == devfactory.panel",
-          "group": "3_tools@5"
-        },
-        {
-          "command": "devfactory.forgetPermissions",
-          "when": "view == devfactory.panel",
-          "group": "3_tools@6"
-        },
-        {
-          "command": "devfactory.deleteConversation",
-          "when": "view == devfactory.panel",
-          "group": "4_danger@1"
-        },
-        {
-          "command": "devfactory.clearHistory",
-          "when": "view == devfactory.panel",
-          "group": "4_danger@2"
         }
       ],
       "editor/title/context": [
@@ -515,6 +397,11 @@
         },
         {
           "command": "devfactory.prDescription",
+          "when": "scmProvider == git",
+          "group": "inline"
+        },
+        {
+          "command": "devfactory.reviewChanges",
           "when": "scmProvider == git",
           "group": "inline"
         }
@@ -621,302 +508,368 @@
         }
       ]
     },
-    "configuration": {
-      "title": "Patogramer",
-      "properties": {
-        "devfactory.serverUrl": {
-          "type": "string",
-          "default": "http://localhost:8080",
-          "markdownDescription": "%config.serverUrl%"
-        },
-        "devfactory.demoMode": {
-          "type": "boolean",
-          "default": false,
-          "description": "%config.demoMode%"
-        },
-        "devfactory.proposalMode": {
-          "type": "string",
-          "enum": [
-            "review",
-            "auto",
-            "diff"
-          ],
-          "default": "review",
-          "description": "%config.proposalMode%",
-          "enumDescriptions": [
-            "%config.proposalMode.review%",
-            "%config.proposalMode.auto%",
-            "%config.proposalMode.diff%"
-          ]
-        },
-        "devfactory.language": {
-          "type": "string",
-          "enum": [
-            "auto",
-            "en",
-            "es"
-          ],
-          "default": "auto",
-          "markdownDescription": "%config.language%",
-          "enumDescriptions": [
-            "%config.language.auto%",
-            "%config.language.en%",
-            "%config.language.es%"
-          ]
-        },
-        "devfactory.rememberSignIn": {
-          "type": "boolean",
-          "default": true,
-          "description": "%config.rememberSignIn%"
-        },
-        "devfactory.languages": {
-          "type": "string",
-          "default": "en",
-          "description": "%config.languages%"
-        },
-        "devfactory.saveAfterApply": {
-          "type": "boolean",
-          "default": false,
-          "description": "%config.saveAfterApply%"
-        },
-        "devfactory.sendProblems": {
-          "type": "boolean",
-          "default": true,
-          "description": "%config.sendProblems%"
-        },
-        "devfactory.includeRelatedFiles": {
-          "type": "boolean",
-          "default": true,
-          "description": "%config.includeRelatedFiles%"
-        },
-        "devfactory.includeProjectGuide": {
-          "type": "boolean",
-          "default": true,
-          "description": "%config.includeProjectGuide%"
-        },
-        "devfactory.exploreProject": {
-          "type": "boolean",
-          "default": true,
-          "description": "%config.exploreProject%"
-        },
-        "devfactory.agentPermissions": {
-          "type": "string",
-          "enum": [
-            "ask",
-            "auto"
-          ],
-          "default": "ask",
-          "scope": "application",
-          "description": "%config.agentPermissions%",
-          "enumDescriptions": [
-            "%config.agentPermissions.ask%",
-            "%config.agentPermissions.auto%"
-          ]
-        },
-        "devfactory.agentPlan": {
-          "type": "boolean",
-          "default": true,
-          "scope": "application",
-          "description": "%config.agentPlan%"
-        },
-        "devfactory.agentReview": {
-          "type": "boolean",
-          "default": true,
-          "scope": "application",
-          "description": "%config.agentReview%"
-        },
-        "devfactory.agentTestFirst": {
-          "type": "boolean",
-          "default": true,
-          "scope": "application",
-          "description": "%config.agentTestFirst%"
-        },
-        "devfactory.hideSecrets": {
-          "type": "boolean",
-          "default": true,
-          "scope": "application",
-          "description": "%config.hideSecrets%"
-        },
-        "devfactory.agentRelatedTests": {
-          "type": "boolean",
-          "default": true,
-          "scope": "application",
-          "description": "%config.agentRelatedTests%"
-        },
-        "devfactory.agentContainer": {
-          "type": "string",
-          "default": "",
-          "scope": "application",
-          "description": "%config.agentContainer%"
-        },
-        "devfactory.agentContainerNetwork": {
-          "type": "boolean",
-          "default": false,
-          "scope": "application",
-          "description": "%config.agentContainerNetwork%"
-        },
-        "devfactory.agentHelpers": {
-          "type": "boolean",
-          "default": false,
-          "scope": "application",
-          "description": "%config.agentHelpers%"
-        },
-        "devfactory.agentModel": {
-          "type": "string",
-          "enum": [
-            "strong",
-            "fast"
-          ],
-          "enumDescriptions": [
-            "%config.model.strong%",
-            "%config.model.fast%"
-          ],
-          "default": "strong",
-          "scope": "application",
-          "description": "%config.agentModel%"
-        },
-        "devfactory.agentMixModels": {
-          "type": "boolean",
-          "default": true,
-          "scope": "application",
-          "description": "%config.agentMixModels%"
-        },
-        "devfactory.agentsAtOnce": {
-          "type": "integer",
-          "default": 1,
-          "minimum": 1,
-          "maximum": 4,
-          "scope": "application",
-          "description": "%config.agentsAtOnce%"
-        },
-        "devfactory.firstSteps": {
-          "type": "boolean",
-          "default": true,
-          "description": "%config.firstSteps%"
-        },
-        "devfactory.functionButtons": {
-          "type": "string",
-          "enum": [
-            "cursor",
-            "all",
-            "off"
-          ],
-          "default": "cursor",
-          "description": "%config.functionButtons%",
-          "enumDescriptions": [
-            "%config.functionButtons.cursor%",
-            "%config.functionButtons.all%",
-            "%config.functionButtons.off%"
-          ]
-        },
-        "devfactory.systemNotices": {
-          "type": "boolean",
-          "default": true,
-          "scope": "application",
-          "description": "%config.systemNotices%"
-        },
-        "devfactory.failureHelp": {
-          "type": "string",
-          "enum": [
-            "panel",
-            "notice",
-            "off"
-          ],
-          "default": "panel",
-          "description": "%config.failureHelp%",
-          "enumDescriptions": [
-            "%config.failureHelp.panel%",
-            "%config.failureHelp.notice%",
-            "%config.failureHelp.off%"
-          ]
-        },
-        "devfactory.completions": {
-          "type": "boolean",
-          "default": false,
-          "scope": "application",
-          "description": "%config.completions%"
-        },
-        "devfactory.completionsContext": {
-          "type": "boolean",
-          "default": true,
-          "scope": "application",
-          "description": "%config.completionsContext%"
-        },
-        "devfactory.completionsOffFor": {
-          "type": "array",
-          "items": {
-            "type": "string"
+    "configuration": [
+      {
+        "title": "%config.section.general%",
+        "order": 1,
+        "properties": {
+          "devfactory.serverUrl": {
+            "type": "string",
+            "default": "http://localhost:8080",
+            "markdownDescription": "%config.serverUrl%",
+            "order": 1
           },
-          "default": [],
-          "scope": "application",
-          "description": "%config.completionsOffFor%"
-        },
-        "devfactory.nextEdits": {
-          "type": "boolean",
-          "default": true,
-          "scope": "application",
-          "description": "%config.nextEdits%"
-        },
-        "devfactory.riskFirst": {
-          "type": "boolean",
-          "default": true,
-          "scope": "application",
-          "description": "%config.riskFirst%"
-        },
-        "devfactory.learnCorrections": {
-          "type": "boolean",
-          "default": true,
-          "scope": "application",
-          "description": "%config.learnCorrections%"
-        },
-        "devfactory.agentMaxRounds": {
-          "type": "integer",
-          "default": 60,
-          "minimum": 1,
-          "scope": "application",
-          "description": "%config.agentMaxRounds%"
-        },
-        "devfactory.model": {
-          "type": "string",
-          "enum": [
-            "strong",
-            "fast"
-          ],
-          "default": "strong",
-          "enumDescriptions": [
-            "%config.model.strong%",
-            "%config.model.fast%"
-          ],
-          "description": "%config.model%"
-        },
-        "devfactory.agentMaxTokens": {
-          "type": "integer",
-          "default": 2000000,
-          "minimum": 1000,
-          "scope": "application",
-          "description": "%config.agentMaxTokens%"
-        },
-        "devfactory.mcpServers": {
-          "type": "object",
-          "default": {},
-          "scope": "application",
-          "additionalProperties": {
-            "type": "object"
+          "devfactory.demoMode": {
+            "type": "boolean",
+            "default": false,
+            "description": "%config.demoMode%",
+            "order": 2
           },
-          "markdownDescription": "%config.mcpServers%"
-        },
-        "devfactory.checkCommand": {
-          "type": "string",
-          "default": "",
-          "description": "%config.checkCommand%"
-        },
-        "devfactory.checkAfterApply": {
-          "type": "boolean",
-          "default": false,
-          "description": "%config.checkAfterApply%"
+          "devfactory.language": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "en",
+              "es"
+            ],
+            "default": "auto",
+            "markdownDescription": "%config.language%",
+            "enumDescriptions": [
+              "%config.language.auto%",
+              "%config.language.en%",
+              "%config.language.es%"
+            ],
+            "order": 3
+          },
+          "devfactory.model": {
+            "type": "string",
+            "enum": [
+              "strong",
+              "fast"
+            ],
+            "default": "strong",
+            "enumDescriptions": [
+              "%config.model.strong%",
+              "%config.model.fast%"
+            ],
+            "description": "%config.model%",
+            "order": 4
+          },
+          "devfactory.rememberSignIn": {
+            "type": "boolean",
+            "default": true,
+            "description": "%config.rememberSignIn%",
+            "order": 5
+          },
+          "devfactory.hideSecrets": {
+            "type": "boolean",
+            "default": true,
+            "scope": "application",
+            "description": "%config.hideSecrets%",
+            "order": 6
+          },
+          "devfactory.systemNotices": {
+            "type": "boolean",
+            "default": true,
+            "scope": "application",
+            "description": "%config.systemNotices%",
+            "order": 7
+          }
+        }
+      },
+      {
+        "title": "%config.section.changes%",
+        "order": 2,
+        "properties": {
+          "devfactory.proposalMode": {
+            "type": "string",
+            "enum": [
+              "review",
+              "auto",
+              "diff"
+            ],
+            "default": "review",
+            "description": "%config.proposalMode%",
+            "enumDescriptions": [
+              "%config.proposalMode.review%",
+              "%config.proposalMode.auto%",
+              "%config.proposalMode.diff%"
+            ],
+            "order": 1
+          },
+          "devfactory.saveAfterApply": {
+            "type": "boolean",
+            "default": false,
+            "description": "%config.saveAfterApply%",
+            "order": 2
+          },
+          "devfactory.checkCommand": {
+            "type": "string",
+            "default": "",
+            "description": "%config.checkCommand%",
+            "order": 3
+          },
+          "devfactory.checkAfterApply": {
+            "type": "boolean",
+            "default": false,
+            "description": "%config.checkAfterApply%",
+            "order": 4
+          },
+          "devfactory.riskFirst": {
+            "type": "boolean",
+            "default": true,
+            "scope": "application",
+            "description": "%config.riskFirst%",
+            "order": 5
+          },
+          "devfactory.learnCorrections": {
+            "type": "boolean",
+            "default": true,
+            "scope": "application",
+            "description": "%config.learnCorrections%",
+            "order": 6
+          }
+        }
+      },
+      {
+        "title": "%config.section.typing%",
+        "order": 3,
+        "properties": {
+          "devfactory.functionButtons": {
+            "type": "string",
+            "enum": [
+              "cursor",
+              "all",
+              "off"
+            ],
+            "default": "cursor",
+            "description": "%config.functionButtons%",
+            "enumDescriptions": [
+              "%config.functionButtons.cursor%",
+              "%config.functionButtons.all%",
+              "%config.functionButtons.off%"
+            ],
+            "order": 1
+          },
+          "devfactory.completions": {
+            "type": "boolean",
+            "default": false,
+            "scope": "application",
+            "description": "%config.completions%",
+            "order": 2
+          },
+          "devfactory.completionsContext": {
+            "type": "boolean",
+            "default": true,
+            "scope": "application",
+            "description": "%config.completionsContext%",
+            "order": 3
+          },
+          "devfactory.completionsOffFor": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "default": [],
+            "scope": "application",
+            "description": "%config.completionsOffFor%",
+            "order": 4
+          },
+          "devfactory.nextEdits": {
+            "type": "boolean",
+            "default": true,
+            "scope": "application",
+            "description": "%config.nextEdits%",
+            "order": 5
+          }
+        }
+      },
+      {
+        "title": "%config.section.agent%",
+        "order": 4,
+        "properties": {
+          "devfactory.agentPermissions": {
+            "type": "string",
+            "enum": [
+              "ask",
+              "auto"
+            ],
+            "default": "ask",
+            "scope": "application",
+            "description": "%config.agentPermissions%",
+            "enumDescriptions": [
+              "%config.agentPermissions.ask%",
+              "%config.agentPermissions.auto%"
+            ],
+            "order": 1
+          },
+          "devfactory.agentsAtOnce": {
+            "type": "integer",
+            "default": 1,
+            "minimum": 1,
+            "maximum": 4,
+            "scope": "application",
+            "description": "%config.agentsAtOnce%",
+            "order": 2
+          },
+          "devfactory.mcpServers": {
+            "type": "object",
+            "default": {},
+            "scope": "application",
+            "additionalProperties": {
+              "type": "object"
+            },
+            "markdownDescription": "%config.mcpServers%",
+            "order": 3
+          },
+          "devfactory.agentContainer": {
+            "type": "string",
+            "default": "",
+            "scope": "application",
+            "description": "%config.agentContainer%",
+            "order": 4
+          },
+          "devfactory.agentContainerNetwork": {
+            "type": "boolean",
+            "default": false,
+            "scope": "application",
+            "description": "%config.agentContainerNetwork%",
+            "order": 5
+          }
+        }
+      },
+      {
+        "title": "%config.section.context%",
+        "order": 5,
+        "properties": {
+          "devfactory.includeRelatedFiles": {
+            "type": "boolean",
+            "default": true,
+            "description": "%config.includeRelatedFiles%",
+            "order": 1
+          },
+          "devfactory.includeProjectGuide": {
+            "type": "boolean",
+            "default": true,
+            "description": "%config.includeProjectGuide%",
+            "order": 2
+          },
+          "devfactory.exploreProject": {
+            "type": "boolean",
+            "default": true,
+            "description": "%config.exploreProject%",
+            "order": 3
+          },
+          "devfactory.sendProblems": {
+            "type": "boolean",
+            "default": true,
+            "description": "%config.sendProblems%",
+            "order": 4
+          },
+          "devfactory.failureHelp": {
+            "type": "string",
+            "enum": [
+              "panel",
+              "notice",
+              "off"
+            ],
+            "default": "panel",
+            "description": "%config.failureHelp%",
+            "enumDescriptions": [
+              "%config.failureHelp.panel%",
+              "%config.failureHelp.notice%",
+              "%config.failureHelp.off%"
+            ],
+            "order": 5
+          },
+          "devfactory.firstSteps": {
+            "type": "boolean",
+            "default": true,
+            "description": "%config.firstSteps%",
+            "order": 6
+          }
+        }
+      },
+      {
+        "title": "%config.section.advanced%",
+        "order": 6,
+        "properties": {
+          "devfactory.agentPlan": {
+            "type": "boolean",
+            "default": true,
+            "scope": "application",
+            "description": "%config.agentPlan%",
+            "order": 1
+          },
+          "devfactory.agentReview": {
+            "type": "boolean",
+            "default": true,
+            "scope": "application",
+            "description": "%config.agentReview%",
+            "order": 2
+          },
+          "devfactory.agentTestFirst": {
+            "type": "boolean",
+            "default": true,
+            "scope": "application",
+            "description": "%config.agentTestFirst%",
+            "order": 3
+          },
+          "devfactory.agentHelpers": {
+            "type": "boolean",
+            "default": false,
+            "scope": "application",
+            "description": "%config.agentHelpers%",
+            "order": 4
+          },
+          "devfactory.agentMixModels": {
+            "type": "boolean",
+            "default": true,
+            "scope": "application",
+            "description": "%config.agentMixModels%",
+            "order": 5
+          },
+          "devfactory.agentModel": {
+            "type": "string",
+            "enum": [
+              "strong",
+              "fast"
+            ],
+            "enumDescriptions": [
+              "%config.model.strong%",
+              "%config.model.fast%"
+            ],
+            "default": "strong",
+            "scope": "application",
+            "description": "%config.agentModel%",
+            "order": 6
+          },
+          "devfactory.agentMaxTokens": {
+            "type": "integer",
+            "default": 2000000,
+            "minimum": 1000,
+            "scope": "application",
+            "description": "%config.agentMaxTokens%",
+            "order": 7
+          },
+          "devfactory.agentMaxRounds": {
+            "type": "integer",
+            "default": 60,
+            "minimum": 1,
+            "scope": "application",
+            "description": "%config.agentMaxRounds%",
+            "order": 8
+          },
+          "devfactory.agentRelatedTests": {
+            "type": "boolean",
+            "default": true,
+            "scope": "application",
+            "description": "%config.agentRelatedTests%",
+            "order": 9
+          }
         }
       }
-    },
+    ],
     "colors": [
       {
         "id": "devfactory.addedLineBackground",

@@ -14,6 +14,8 @@ import { relatedFiles } from "./related";
 import { TerminalWatcher } from "./terminalWatcher";
 
 export const SKIP_FOLDERS = "**/{node_modules,.git,bin,obj,out,dist,build,target,.vs,.vscode-test,.venv,venv,__pycache__,.idea}/**";
+/** The cursor moves often: what it says is looked at once it stops. */
+const MOVED_MS = 150;
 const SENT_SECRETS_OK = new Set<string>();
 
 export interface ContextFile {
@@ -74,6 +76,8 @@ export class ContextFiles implements vscode.Disposable {
   lastEditor: vscode.TextEditor | undefined;
   readonly terminal: TerminalWatcher;
   private terminalSentAt = 0;
+  private moving: NodeJS.Timeout | undefined;
+  private lastView = "";
   private workspaceFiles: vscode.Uri[] | undefined;
   private readonly disposables: vscode.Disposable[] = [];
 
@@ -100,13 +104,24 @@ export class ContextFiles implements vscode.Disposable {
       }),
       vscode.window.onDidChangeTextEditorSelection((event) => {
         if (event.textEditor === this.lastEditor) {
-          host.notify();
+          clearTimeout(this.moving);
+          this.moving = setTimeout(() => this.moved(), MOVED_MS);
         }
       }),
     );
   }
 
+  /** The cursor has stopped somewhere else: the panel is drawn again only if it shows something else. */
+  private moved(): void {
+    const view = JSON.stringify(this.view());
+    if (view !== this.lastView) {
+      this.lastView = view;
+      this.host.notify();
+    }
+  }
+
   dispose(): void {
+    clearTimeout(this.moving);
     this.disposables.forEach((d) => d.dispose());
   }
 

@@ -57,8 +57,6 @@ public sealed class Entry
     /// <summary>The repository of the files.</summary>
     public string? Root { get; set; }
 
-    public string? Job { get; set; }
-
     /// <summary>Of a job: how it was the last time it was looked at.</summary>
     public string? Status { get; set; }
 
@@ -121,7 +119,6 @@ public sealed class Entry
     {
         "proposal" => string.Join("\n", new[] { Summary ?? "" }.Concat(FileChanges.Select(f => f.Path))),
         "review" => string.Join("\n", new[] { Summary ?? "" }.Concat((Findings ?? []).Select(f => $"{f.Path}:{f.Line} {f.Message}"))),
-        "job" => Prompt ?? "",
         "check" => $"{Command}\n{Output}",
         _ => Text ?? "",
     };
@@ -196,6 +193,11 @@ public sealed class ChatHistory
                 {
                     entry.Streaming = null; // Visual Studio closed while it was being written
                     entry.Live = null;
+                    if (entry.Kind == "job" || entry.Mode == "job")
+                    {
+                        // The full tasks of the server were once followed from here: what was said of them is kept as text.
+                        (entry.Kind, entry.Mode, entry.Text) = entry.IsUser ? (entry.Kind, "agent", entry.Text) : ("answer", null, entry.Prompt);
+                    }
                 }
                 threads.Add(thread);
             }
@@ -280,8 +282,6 @@ public sealed class ChatHistory
     }
 
     public Entry? Find(string id) => threads.SelectMany(t => t.Entries).FirstOrDefault(e => e.Id == id);
-
-    public Entry? FindJob(string job) => threads.SelectMany(t => t.Entries).FirstOrDefault(e => e.Kind == "job" && e.Job == job);
 
     public ChatThread? ThreadOf(string entryId) => threads.Find(t => t.Entries.Any(e => e.Id == entryId));
 
@@ -438,7 +438,7 @@ public sealed class ChatHistory
                     lines.AddRange([$"`{entry.Command}` → {entry.ExitCode}", "", "```", (entry.Output ?? "").TrimEnd(), "```", ""]);
                     break;
                 default:
-                    lines.AddRange([entry.Kind == "job" ? entry.Prompt ?? "" : entry.Text ?? "", ""]);
+                    lines.AddRange([entry.Text ?? "", ""]);
                     break;
             }
         }

@@ -1,14 +1,11 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
-import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, describe, it } from "node:test";
 import { DEMO_MARKER, DemoClient, addDemoComment, commentSyntax, firstChangedLine } from "../core/demo";
 import { setLanguage } from "../core/i18n";
 import { ProposalConversation } from "../core/proposal";
 import { CancelledError } from "../core/serverClient";
-import { crc32 } from "../core/zip";
 
 const ROOT = path.resolve(__dirname, "..", "..");
 const CS = "namespace Demo;\n\npublic static class Calc\n{\n    public static int Add(int a, int b) => a - b;\n}\n";
@@ -70,46 +67,11 @@ describe("demo mode", () => {
     assert.equal((await demo.review({ diff: "", request: "", files: [] })).findings.length, 0);
   });
 
-  it("simulates a full task, its cancellation and its zip", async (t) => {
-    const { id } = await demo.createJob({ prompt: "Add a calculator" });
-    const running = await demo.getJob(id);
-    assert.equal(running.status, "running");
-    assert.match(running.progress[0], /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\+00:00 Planning the work$/);
-    await new Promise((r) => setTimeout(r, 120));
-    const done = await demo.getJob(id);
-    assert.equal(done.status, "done");
-    assert.equal(done.progress.length, 5);
-    assert.equal(done.result?.status, "passed");
-
-    const other = await demo.createJob({ prompt: "Never mind" });
-    await demo.cancelJob(other.id);
-    assert.equal((await demo.getJob(other.id)).status, "cancelled");
-    assert.deepEqual((await demo.listJobs()).jobs.map((j) => j.id), [other.id, id]);
-
-    const bytes = await demo.downloadArtifacts(id);
-    const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "devfactory-zip-")), "result.zip");
-    fs.writeFileSync(file, bytes);
-    try {
-      const out = execFileSync("python", ["-c", "import sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); assert z.testzip() is None; print(z.read('README.txt').decode())", file], { encoding: "utf8" });
-      assert.match(out, /Task: Add a calculator/);
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-        t.skip("python is not installed: zip not checked");
-        return;
-      }
-      throw error;
-    }
-  });
-
   it("can be cancelled while it 'thinks'", async () => {
     const slow = new DemoClient(5_000);
     const abort = new AbortController();
     const answer = slow.ask({ question: "?", files: [] }, abort.signal);
     abort.abort();
     await assert.rejects(answer, CancelledError);
-  });
-
-  it("computes the standard CRC-32", () => {
-    assert.equal(crc32(Buffer.from("123456789")), 0xcbf43926);
   });
 });

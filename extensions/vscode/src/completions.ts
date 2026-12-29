@@ -1,6 +1,7 @@
 // Code in grey at the cursor while the developer types (Tab accepts it). Off unless they switch it on: it asks the
 // model very often.
 import * as vscode from "vscode";
+import { Suggested, leftOf } from "./core/completion";
 import { t } from "./core/i18n";
 import { MAX_FILE_BYTES, normalize } from "./core/workspace";
 import type { TypingHelp } from "./typingHelp";
@@ -14,7 +15,7 @@ const REMEMBERED = 50;
 export class Completions implements vscode.InlineCompletionItemProvider, vscode.Disposable {
   private readonly disposables: vscode.Disposable[];
   /** The latest answers, by the code around the cursor: going back and forth asks nothing again. */
-  private readonly known = new Map<string, string>();
+  private readonly known = new Map<string, Suggested & { name: string }>();
 
   constructor(private readonly help: TypingHelp) {
     this.disposables = [vscode.languages.registerInlineCompletionItemProvider({ scheme: "file" }, this)];
@@ -44,7 +45,8 @@ export class Completions implements vscode.InlineCompletionItemProvider, vscode.
       return [];
     }
     const key = `${name}\n${before}\0${after}`;
-    let found = this.known.get(key) ?? this.stillTyping(name, before, after);
+    const last = [...this.known.values()].at(-1);
+    let found = this.known.get(key)?.text ?? (last?.name === name ? leftOf(last, { before, after }) : undefined);
     if (found === undefined) {
       await new Promise((resolve) => setTimeout(resolve, asked ? 0 : PAUSE_MS));
       if (token.isCancellationRequested) {
@@ -69,23 +71,11 @@ export class Completions implements vscode.InlineCompletionItemProvider, vscode.
       }
     }
     this.known.delete(key);
-    this.known.set(key, found);
+    this.known.set(key, { name, before, after, text: found });
     if (this.known.size > REMEMBERED) {
       this.known.delete(this.known.keys().next().value!);
     }
     const accepted = { command: "devfactory.completionAccepted", title: t("Suggestion accepted") };
     return found && !token.isCancellationRequested ? [new vscode.InlineCompletionItem(found, new vscode.Range(position, position), accepted)] : [];
-  }
-
-  /** What is left of the last suggestion, if what was typed since is its beginning. */
-  private stillTyping(name: string, before: string, after: string): string | undefined {
-    const [key, text] = [...this.known].at(-1) ?? [];
-    if (!key || !text) {
-      return undefined;
-    }
-    const start = key.slice(0, key.indexOf("\0"));
-    const now = `${name}\n${before}`;
-    const typed = now.slice(start.length);
-    return now.startsWith(start) && key.endsWith(`\0${after}`) && typed && text.startsWith(typed) && text.length > typed.length ? text.slice(typed.length) : undefined;
   }
 }

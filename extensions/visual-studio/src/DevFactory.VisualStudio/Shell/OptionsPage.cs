@@ -28,9 +28,6 @@ public sealed class OptionsPage : DialogPage
     [TypeConverter(typeof(ModelConverter))]
     public string Model { get; set; } = "";
 
-    [TSection("Server"), TName("Documentation languages"), TText("Languages the documentation of full tasks is translated into, separated by commas.")]
-    public string Languages { get; set; } = "";
-
     [TSection("Changes"), TName("Proposed changes"), TText("review: show them inside the file and keep or discard each one. auto: accept everything at once (Ctrl+Z undoes it). diff: only list them.")]
     [TypeConverter(typeof(ModeConverter))]
     public string ProposalMode { get; set; } = "";
@@ -57,16 +54,16 @@ public sealed class OptionsPage : DialogPage
     [TypeConverter(typeof(AutonomyConverter))]
     public string AgentPermissions { get; set; } = "";
 
-    [TSection("Agent"), TName("Agent: show the plan first"), TText("When it asks for permission, the agent shows its plan and waits for your yes before changing anything. You can change the steps.")]
+    [TSection("Agent, advanced (its level chooses most of these)"), TName("Agent: show the plan first"), TText("When it asks for permission, the agent shows its plan and waits for your yes before changing anything. You can change the steps.")]
     public bool AgentPlan { get; set; }
 
-    [TSection("Agent"), TName("Agent: review its own changes"), TText("Before it finishes, the agent reviews its own changes and fixes what it finds. It uses more tokens.")]
+    [TSection("Agent, advanced (its level chooses most of these)"), TName("Agent: review its own changes"), TText("Before it finishes, the agent reviews its own changes and fixes what it finds. It uses more tokens.")]
     public bool AgentReview { get; set; }
 
-    [TSection("Agent"), TName("Agent: test first"), TText("To fix a bug, the agent first writes a test that fails because of it, and Patogramer checks that it fails without the fix and passes with it. It takes longer.")]
+    [TSection("Agent, advanced (its level chooses most of these)"), TName("Agent: test first"), TText("To fix a bug, the agent first writes a test that fails because of it, and Patogramer checks that it fails without the fix and passes with it. It takes longer.")]
     public bool AgentTestFirst { get; set; }
 
-    [TSection("Agent"), TName("Agent: related tests first"), TText("While it works, the agent runs only the tests of what it has changed, and all of them when it finishes. It works with dotnet, pytest, Jest, Vitest, Go and Maven.")]
+    [TSection("Agent, advanced (its level chooses most of these)"), TName("Agent: related tests first"), TText("While it works, the agent runs only the tests of what it has changed, and all of them when it finishes. It works with dotnet, pytest, Jest, Vitest, Go and Maven.")]
     public bool AgentRelatedTests { get; set; }
 
     [TSection("Agent"), TName("Agent: container"), TText("To run the commands of the agent inside a container, the image to use, such as mcr.microsoft.com/dotnet/sdk:8.0 or node:22. It needs Docker, with Linux containers. They only see the agent's copy of the project. Empty: they run on this computer, with your user.")]
@@ -75,23 +72,23 @@ public sealed class OptionsPage : DialogPage
     [TSection("Agent"), TName("Agent: network in the container"), TText("Whether the commands of the agent have network inside its container. They need it to install dependencies, and so the agent can call the applications it starts.")]
     public bool AgentContainerNetwork { get; set; }
 
-    [TSection("Agent"), TName("Agent: helpers that write"), TText("In large changes, the agent may give parts to helpers that write at the same time, each in its own copy. It uses more tokens.")]
+    [TSection("Agent, advanced (its level chooses most of these)"), TName("Agent: helpers that write"), TText("In large changes, the agent may give parts to helpers that write at the same time, each in its own copy. It uses more tokens.")]
     public bool AgentHelpers { get; set; }
 
-    [TSection("Agent"), TName("Agent: each model its part"), TText("If the server has two models, the powerful one plans and reviews, the fast one searches and does what is simple, and the one you choose does the rest. If you turn it off, the one you choose does everything.")]
+    [TSection("Agent, advanced (its level chooses most of these)"), TName("Agent: each model its part"), TText("If the server has two models, the powerful one plans and reviews, the fast one searches and does what is simple, and the one you choose does the rest. If you turn it off, the one you choose does everything.")]
     public bool AgentMixModels { get; set; }
 
-    [TSection("Agent"), TName("Agent: model"), TText("Which model works for the agent, when the server has two. The chat has its own.")]
+    [TSection("Agent, advanced (its level chooses most of these)"), TName("Agent: model"), TText("Which model works for the agent, when the server has two. The chat has its own.")]
     [TypeConverter(typeof(ModelConverter))]
     public string AgentModel { get; set; } = "";
 
     [TSection("Agent"), TName("Agent: tasks at once"), TText("How many tasks of the agent run at the same time (1 to 4). The others wait in a queue.")]
     public int AgentsAtOnce { get; set; }
 
-    [TSection("Agent"), TName("Agent: most steps"), TText("The most steps the agent may take in one task.")]
+    [TSection("Agent, advanced (its level chooses most of these)"), TName("Agent: most steps"), TText("The most steps the agent may take in one task.")]
     public int AgentMaxRounds { get; set; }
 
-    [TSection("Agent"), TName("Agent: most tokens"), TText("The most tokens the agent may use in one task. It is stopped after the step that goes over it.")]
+    [TSection("Agent, advanced (its level chooses most of these)"), TName("Agent: most tokens"), TText("The most tokens the agent may use in one task. It is stopped after the step that goes over it.")]
     public int AgentMaxTokens { get; set; }
 
     [TSection("Agent"), TName("Agent: MCP servers"), TText("MCP servers whose tools the agent may use, by name, as JSON: {\"issues\": {\"command\": \"npx\", \"args\": [\"-y\", \"some-server\"], \"env\": {\"TOKEN\": \"${env:MY_TOKEN}\"}}, \"docs\": {\"url\": \"https://...\"}}. Write secrets as ${env:NAME}, not here.")]
@@ -143,7 +140,7 @@ public sealed class OptionsPage : DialogPage
     public override void LoadSettingsFromStorage()
     {
         var from = Settings;
-        (ServerUrl, DemoMode, RememberSignIn, Languages) = (from.ServerUrl, from.DemoMode, from.RememberSignIn, from.Languages);
+        (ServerUrl, DemoMode, RememberSignIn) = (from.ServerUrl, from.DemoMode, from.RememberSignIn);
         (ProposalMode, SaveAfterApply, SendProblems, IncludeRelatedFiles) = (from.ProposalMode, from.SaveAfterApply, from.SendProblems, from.IncludeRelatedFiles);
         (CheckCommand, CheckAfterApply, Language) = (from.CheckCommand, from.CheckAfterApply, from.Language);
         (IncludeProjectGuide, ExploreProject, McpServers) = (from.IncludeProjectGuide, from.ExploreProject, from.McpServers);
@@ -159,7 +156,7 @@ public sealed class OptionsPage : DialogPage
     public override void SaveSettingsToStorage()
     {
         var to = Settings;
-        (to.ServerUrl, to.DemoMode, to.RememberSignIn, to.Languages) = (ServerUrl, DemoMode, RememberSignIn, Languages);
+        (to.ServerUrl, to.DemoMode, to.RememberSignIn) = (ServerUrl, DemoMode, RememberSignIn);
         (to.ProposalMode, to.SaveAfterApply, to.SendProblems, to.IncludeRelatedFiles) = (ProposalMode, SaveAfterApply, SendProblems, IncludeRelatedFiles);
         (to.CheckCommand, to.CheckAfterApply, to.Language) = (CheckCommand, CheckAfterApply, Language);
         (to.IncludeProjectGuide, to.ExploreProject, to.McpServers) = (IncludeProjectGuide, ExploreProject, McpServers);

@@ -39,7 +39,6 @@ internal static class PanelMessages
         ["suggestIn"] = Do((c, m) => c.SuggestIn(Text(m, "language"), On(m))),
         ["lesson"] = Do((c, m) => c.Corrections.Answer(On(m))),
         ["resolveConflicts"] = (c, _) => c.ResolveConflictsAsync([]),
-        ["toggleCompletions"] = Do((c, _) => c.ToggleCompletions()),
         ["mode"] = (c, m) => c.SetModeAsync(Text(m, "mode")),
         ["send"] = (c, m) => c.RunAsync(Text(m, "text")),
         ["tell"] = Do((c, m) => c.Tell(Text(m, "text"))),
@@ -113,20 +112,8 @@ internal static class PanelMessages
         ["openConversation"] = (c, m) => c.Conversations.OpenAsync(Id(m)),
         ["searchHistory"] = (c, _) => c.SearchHistoryAsync(),
         ["exportConversation"] = (c, _) => c.ExportConversationAsync(),
-
-        // The full tasks, that run on the server
-        ["cancelJob"] = (c, _) => c.GuardAsync(c.Jobs.CancelAsync),
-        ["downloadJob"] = (c, _) => c.Jobs.DownloadAsync(),
-        ["listJobs"] = (c, _) => c.Jobs.ListAsync(),
-        ["followJob"] = (c, m) =>
-        {
-            c.Jobs.List = null;
-            if (!c.History.All.Any(e => e.Kind == "job" && e.Job == Id(m)))
-            {
-                c.History.Add(new Entry { Role = "assistant", Kind = "job", Job = Id(m), Prompt = Text(m, "prompt") });
-            }
-            return c.Jobs.WatchAsync(Id(m));
-        },
+        ["projectNotes"] = (c, _) => c.OpenNotesAsync(),
+        ["forgetPermissions"] = Do((c, _) => c.ForgetPermissions()),
 
         // The other pages
         ["page"] = (c, m) => c.Pages.ShowAsync(Text(m, "page")),

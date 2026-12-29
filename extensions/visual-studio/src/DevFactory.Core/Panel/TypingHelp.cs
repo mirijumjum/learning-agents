@@ -10,14 +10,14 @@ public sealed class TypingHelp : IDisposable
     private const int MaxOpenFiles = 6;
     private const int MaxHelpChars = 100_000;
 
-    /// <summary>After an error, it does not insist for a while.</summary>
-    private static readonly TimeSpan Rest = TimeSpan.FromMinutes(5);
-
     /// <summary>The files that the open one uses are looked for again after this.</summary>
     private static readonly TimeSpan RelatedLife = TimeSpan.FromSeconds(30);
     private readonly Controller host;
     private readonly RecentEdits edits = new();
     private DateTime restUntil;
+
+    /// <summary>How many times in a row the server has failed.</summary>
+    private int failures;
 
     /// <summary>The files that a document uses, looked for without making anybody wait.</summary>
     private (string Path, DateTime At, IReadOnlyList<SourceFile> Files) related = ("", default, []);
@@ -135,8 +135,10 @@ public sealed class TypingHelp : IDisposable
     }
 
     // --- What it uses -------------------------------------------------------------------------------------------
+    /// <summary>The server has answered.</summary>
     public void Spent(int tokens)
     {
+        failures = 0;
         host.Connection.Spent(tokens);
         if (tokens > 0)
         {
@@ -144,11 +146,15 @@ public sealed class TypingHelp : IDisposable
         }
     }
 
-    /// <summary>The server cannot, or this month's tokens are used up: said once, and no more questions for a while.</summary>
+    /// <summary>The server cannot, or this month's tokens are used up: no more questions for a while. A request that only got lost is not worth telling.</summary>
     public void Failed(Exception error)
     {
-        restUntil = DateTime.UtcNow + Rest;
-        host.Ide.Announce(T("Patogramer could not suggest code: {0}", error.Message));
+        var rest = Rest.After(++failures, (error as ApiException)?.Status is { } status && status != 0 ? (int)status : null);
+        restUntil = DateTime.UtcNow + rest;
+        if (rest >= Rest.WorthTelling)
+        {
+            host.Ide.Announce(T("Patogramer could not suggest code: {0}", error.Message));
+        }
     }
 
     // --- What the developer chooses --------------------------------------------------------------------------------
@@ -157,6 +163,7 @@ public sealed class TypingHelp : IDisposable
     {
         Log.Pause(on);
         restUntil = default;
+        failures = 0;
         host.Notify();
     }
 

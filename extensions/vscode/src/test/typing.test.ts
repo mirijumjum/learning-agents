@@ -1,12 +1,12 @@
 // The suggestions while typing, and what helps to decide on the changes: risk, usual cost, habits and related tests.
 import assert from "node:assert/strict";
 import test from "node:test";
-import { Corrected, correctionsIn, keepCorrected, lessonIn, lessonKey } from "../core/corrections";
+import { Corrected, keepCorrected, lessonIn, lessonKey } from "../core/corrections";
 import { DemoClient } from "../core/demo";
 import { DoneTask, addDone, estimate } from "../core/estimate";
 import { RecentEdits } from "../core/recentEdits";
-import { isTestFile, narrowCheck, relatedTests } from "../core/relatedTests";
-import { byRisk, riskOf } from "../core/risk";
+import { relatedTests } from "../core/relatedTests";
+import { byRisk } from "../core/risk";
 import { bestSnippets } from "../core/snippets";
 import { SuggestionDays, Suggestions } from "../core/suggestions";
 
@@ -69,13 +69,7 @@ test("the demo suggests the next place of a word that was changed", async () => 
   assert.equal((await demo.nextEdit({ path: "a", text: "cost", line: 0, edits })).old, null);
 });
 
-test("tests are known by their name, and those of a change are found", async () => {
-  for (const path of ["src/CartTests.cs", "tests/test_cart.py", "cart.test.ts", "cart_test.go", "TestCart.java", "tests/Cart.cs", "a/__tests__/cart.js"]) {
-    assert.ok(isTestFile(path), path);
-  }
-  for (const path of ["src/latest.ts", "src/Contest.cs", "tests/data.json", "tests/__init__.py", "src/attestation.py"]) {
-    assert.ok(!isTestFile(path), path);
-  }
+test("the tests of a change are found", async () => {
   const files = ["src/cart.ts", "src/vat.ts", "src/index.ts", "src/alone.ts", "test/cart.test.ts", "test/shop.test.ts", "test/index.test.ts"];
   const read = (path: string) => (path === "test/shop.test.ts" ? "import { vat } from '../src/vat';" : "alone_ness");
   assert.deepEqual(await relatedTests(["src/cart.ts"], files, read), ["test/cart.test.ts"]);
@@ -84,32 +78,7 @@ test("tests are known by their name, and those of a change are found", async () 
   assert.deepEqual(await relatedTests(["src/cart.ts", "src/alone.ts"], files, read), []); // one has none: all of them
 });
 
-test("the check runs only some tests, when it is known how", () => {
-  assert.equal(narrowCheck("dotnet test", ["t/CartTests.cs", "t/VatTests.cs"]), 'dotnet test --filter "FullyQualifiedName~CartTests|FullyQualifiedName~VatTests"');
-  assert.equal(narrowCheck("python -m pytest -q", ["tests/test_a.py"]), "python -m pytest -q tests/test_a.py");
-  assert.equal(narrowCheck("go test ./...", ["a/x_test.go", "a/y_test.go"]), "go test ./a");
-  assert.equal(narrowCheck("npm test", ["a.test.ts"], "jest --ci"), "npm test -- a.test.ts");
-  assert.equal(narrowCheck("mvn -q test", ["src/CartTest.java"]), "mvn -q test -Dtest=CartTest -DfailIfNoTests=false -Dsurefire.failIfNoSpecifiedTests=false");
-  for (const [command, tests, script] of [
-    ["npm test", ["a.test.ts"], "node --test out/*.js"], ["dotnet build", ["ATests.cs"]], ["dotnet test --filter X", ["ATests.cs"]], ["python -m pytest tests/unit", ["test_a.py"]],
-    ["dotnet test", []], ["python -m pytest", ["a & b/test_a.py"]], ["python -m pytest", ["-p/test_a.py"]], ["python -m pytest && x", ["test_a.py"]],
-  ] as Array<[string, string[], string?]>) {
-    assert.equal(narrowCheck(command, tests, script), undefined, command);
-  }
-});
-
-test("delicate changes go first and trivial ones last, and it says why", () => {
-  const risk = (path: string, before: string | undefined, after: string | undefined) => riskOf(path, after === undefined ? "delete" : before === undefined ? "create" : "modify", before, after);
-  assert.deepEqual(risk("src/LoginService.cs", "a", "b"), { level: "high", reason: "security" });
-  assert.deepEqual(risk("src/a.cs", "x\n", 'x\ndb.Run("DROP TABLE users");\n'), { level: "high", reason: "data" });
-  assert.deepEqual(risk("src/a.cs", "x\nvar price = 1;\n", "x\nvar price = 2;\n"), { level: "high", reason: "money" });
-  assert.deepEqual(risk("src/a.cs", "var price = 1;\nx\n", "var price = 1;\ny\n"), { level: "normal" }); // the price did not change
-  assert.deepEqual(risk("src/a.cs", "x\n", "x\n// the password\n"), { level: "low", reason: "comments" });
-  assert.deepEqual(risk("src/author.ts", "a", "b"), { level: "normal" });
-  assert.deepEqual(risk("src/a.cs", "x", undefined), { level: "high", reason: "deleted" });
-  assert.deepEqual(risk("package.json", "{}", "{ }"), { level: "high", reason: "settings" });
-  assert.deepEqual(risk("docs/login.md", "a", "b"), { level: "low", reason: "docs" });
-  assert.deepEqual(risk("tests/LoginTests.cs", "a", "b"), { level: "low", reason: "tests" });
+test("delicate changes go first and trivial ones last", () => {
   const change = (name: string, level: "high" | "normal" | "low") => ({ name, risk: { level } });
   assert.deepEqual(byRisk([change("a", "low"), change("b", "normal"), change("c", "high"), change("d", "normal")]).map((c) => c.name), ["c", "b", "d", "a"]);
 });
@@ -132,10 +101,6 @@ test("what a task usually takes comes from those of the same level", () => {
 });
 
 test("what is always corrected is offered as a rule, once", () => {
-  assert.deepEqual(correctionsIn("a\n", "a\nvar total = 1;\nvar b = 2;\n", "a\r\nint total = 1;\r\nvar b = 2;\r\n"), [{ from: "var", to: "int" }]);
-  assert.deepEqual(correctionsIn("var old = 1;\n", "var old = 1;\nx\n", "int old = 1;\nx\n"), []); // it did not write that line
-  assert.deepEqual(correctionsIn("", "var a = 1;\n", "var a = 2;\n"), []); // only a number
-  assert.deepEqual(correctionsIn("", "foo();\n", "bar.baz(1);\nother();\n"), []); // written again
   const found = [{ from: "var", to: "int" }];
   const one = (proposal: string, path: string): Corrected => ({ proposal, path, found });
   let all = [one("1", "a"), one("1", "b"), one("1", "c")];

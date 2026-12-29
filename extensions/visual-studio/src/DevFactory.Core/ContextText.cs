@@ -102,7 +102,7 @@ public static class ContextText
             if (entry.IsUser)
             {
                 asked = entry.Mode ?? "";
-                if (asked == "ask" || (!talkOnly && asked is not ("commit" or "pr" or "check" or "job")))
+                if (asked == "ask" || (!talkOnly && asked is not ("commit" or "pr" or "check")))
                 {
                     turns.Add($"Developer: {Clip(entry.Text, MaxTurn)}");
                 }

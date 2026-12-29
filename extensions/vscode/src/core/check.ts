@@ -63,6 +63,65 @@ export function detectCheckCommand(root: string, windows = process.platform === 
   return undefined;
 }
 
+/** What checks one of the projects of a repository. `folder`: where it is, "" for the repository itself. */
+export interface ProjectPart {
+  folder: string;
+  command: string;
+}
+
+/** Projects in these folders are not the developer's, or are only there as an example. */
+const NOT_PROJECTS = /^(\..*|node_modules|vendor|venv|bin|obj|out|dist|build|target|tests?|fixtures|examples?|samples?|docs?)$/i;
+const MAX_DEPTH = 2;
+const MAX_PARTS = 6;
+
+/** The projects of a repository that can be checked: the one at its root or, if there is none, those in its folders. */
+export function findChecks(root: string, windows = process.platform === "win32"): ProjectPart[] {
+  const parts: ProjectPart[] = [];
+  const look = (folder: string, depth: number) => {
+    const full = path.join(root, folder);
+    const command = detectCheckCommand(full, windows);
+    if (command) {
+      parts.push({ folder, command });
+    } else if (depth < MAX_DEPTH) {
+      for (const name of folders(full).filter((n) => !NOT_PROJECTS.test(n)).sort()) {
+        look(folder ? `${folder}/${name}` : name, depth + 1);
+      }
+    }
+  };
+  look("", 0);
+  return parts.slice(0, MAX_PARTS);
+}
+
+function folders(root: string): string[] {
+  try {
+    return fs.readdirSync(root, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name);
+  } catch {
+    return [];
+  }
+}
+
+const isIn = (file: string, { folder }: ProjectPart) => !folder || file.toLowerCase().startsWith(`${folder.toLowerCase()}/`);
+
+/** The projects that some files belong to, or all of them if they belong to none. */
+export function partsWith(parts: ProjectPart[], files: string[]): ProjectPart[] {
+  const own = parts.filter((part) => files.some((file) => isIn(file, part)));
+  return own.length ? own : parts;
+}
+
+/** Some of the files, as seen from the folder of a project. */
+export const filesIn = (files: string[], part: ProjectPart): string[] => files.filter((file) => isIn(file, part)).map((file) => (part.folder ? file.slice(part.folder.length + 1) : file));
+
+/** One command for several projects, that starts at the root of the repository. */
+export function joinChecks(parts: ProjectPart[]): string | undefined {
+  let at = "";
+  const steps = parts.map(({ folder, command }) => {
+    const way = path.posix.relative(`/${at}`, `/${folder}`);
+    at = folder;
+    return way ? `cd ${/^[\w./-]+$/.test(way) ? way : `"${way}"`} && ${command}` : command;
+  });
+  return steps.join(" && ") || undefined;
+}
+
 export interface CheckResult {
   command: string;
   exitCode: number;

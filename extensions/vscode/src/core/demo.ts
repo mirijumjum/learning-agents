@@ -2,12 +2,11 @@ import { conflictsIn, keepBoth } from "./conflicts";
 import { withoutContext } from "./context";
 import { t } from "./i18n";
 import {
-  AgentRequest, AskRequest, AskResponse, CompleteRequest, Completion, NextEdit, NextEditRequest, GuidePart, GuideRequest, Job, JobRequest, JobSummary, KINDS, Proposal, ProposeRequest, Rating, Review, ReviewRequest, ServerInfo, ServerStatus, Summary, SummaryRequest, TeamItem, ToolStep, UsageReport, WeekSummary, WhoAmI,
+  AgentRequest, AskRequest, AskResponse, CompleteRequest, Completion, NextEdit, NextEditRequest, GuidePart, GuideRequest, KINDS, Proposal, ProposeRequest, Rating, Review, ReviewRequest, ServerInfo, ServerStatus, Summary, SummaryRequest, TeamItem, ToolStep, UsageReport, WeekSummary, WhoAmI,
 } from "./models";
 import { CancelledError, DevFactoryApi } from "./serverClient";
 import { COMMITS_FILE, COMMIT_PROMPT, DIFF_FILE, PR_PROMPT, demoCommitMessage, demoPrDescription } from "./gitText";
 import { addDays } from "./usage";
-import { zip } from "./zip";
 
 /** Marks the comment the demo adds, so a refinement replaces it instead of adding another. */
 export const DEMO_MARKER = "Patogramer demo";
@@ -160,21 +159,12 @@ function demoItem(kind: TeamItem["kind"], name: string, text: string, mode = "")
   return { kind, name, text, mode, project: "", author: t("demo"), updated: timestamp(new Date()), editable: true };
 }
 
-interface DemoJob {
-  id: string;
-  prompt: string;
-  created: number;
-  cancelled: boolean;
-}
-
 /**
  * Stands in for the DevFactory server, with no server, model or network: to try the extension.
  * The chat always gives the same answer; proposals add a comment to the open file.
  */
 export class DemoClient implements DevFactoryApi {
   readonly baseUrl = "demo://devfactory/";
-  private readonly jobs = new Map<string, DemoJob>();
-  private nextJob = 1;
   /** Rules and commands: they last until VS Code closes. */
   private items: TeamItem[] | undefined;
   /** The tokens a month of each person; "" is everybody's. */
@@ -205,7 +195,7 @@ export class DemoClient implements DevFactoryApi {
     }
     return {
       answer: t(
-        "**Demo mode.** This answer is always the same: Patogramer is not connected to a server, so no model has read your code.\n\nWhat you can try:\n\n- **Edit**, **Tests**, **Fix**, **Refactor** and **Document** propose a comment in the open file (above the selection, if there is one). It appears in the file as a green line, with Keep and Discard above it; or write another message to refine it.\n- **Review changes** gives an example finding on your first uncommitted change.\n- **Full task** shows simulated progress and gives you a small zip.\n\nTo use the real agents, turn off demo mode and connect to your DevFactory server.",
+        "**Demo mode.** This answer is always the same: Patogramer is not connected to a server, so no model has read your code.\n\nWhat you can try:\n\n- **Edit**, **Tests**, **Fix**, **Refactor** and **Document** propose a comment in the open file (above the selection, if there is one). It appears in the file as a green line, with Keep and Discard above it; or write another message to refine it.\n- **Review changes** gives an example finding on your first uncommitted change.\n- The **Agent** tab does a small example task, with its plan and its questions.\n\nTo use the real agents, turn off demo mode and connect to your DevFactory server.",
       ),
       tokens: 0,
     };
@@ -268,7 +258,17 @@ export class DemoClient implements DevFactoryApi {
     return { text: `${t("**Demo mode**: no model was used.")} (${request.steps.length})`, tokens: 0 };
   }
 
-  async propose(request: ProposeRequest, signal?: AbortSignal): Promise<Proposal> {
+  async propose(request: ProposeRequest, signal?: AbortSignal, onText?: (written: string) => void): Promise<Proposal> {
+    const proposal = await this.makeProposal(request, signal);
+    let written = "";
+    for (const piece of onText ? proposal.summary.match(/\S+\s*|\s+/g) ?? [] : []) {
+      await pause(this.delayMs && 12, signal);
+      onText!(written += piece);
+    }
+    return proposal;
+  }
+
+  private async makeProposal(request: ProposeRequest, signal?: AbortSignal): Promise<Proposal> {
     await pause(this.delayMs, signal);
     const selected = request.selection && request.files.find((f) => f.path === request.selection?.path);
     const file = selected ?? request.files[0];
@@ -429,55 +429,5 @@ export class DemoClient implements DevFactoryApi {
 
   async deleteTeamItem(kind: string, name: string): Promise<void> {
     this.items = (await this.team()).items.filter((i) => i.kind !== kind || i.name !== name);
-  }
-
-  async createJob(request: JobRequest): Promise<JobSummary> {
-    const id = `demo-${this.nextJob++}`;
-    this.jobs.set(id, { id, prompt: request.prompt, created: Date.now(), cancelled: false });
-    return { id, status: "queued" };
-  }
-
-  async listJobs(): Promise<{ jobs: JobSummary[] }> {
-    const jobs = await Promise.all([...this.jobs.keys()].reverse().map((id) => this.getJob(id)));
-    return { jobs };
-  }
-
-  async getJob(id: string): Promise<Job> {
-    const job = this.jobs.get(id);
-    if (!job) {
-      throw new Error(t("There is no task {0}.", id));
-    }
-    const steps = [t("Planning the work"), t("Writing the code"), t("Writing the tests"), t("Running the tests"), t("Writing the documentation")];
-    const elapsed = Date.now() - job.created;
-    const reached = Math.min(steps.length, Math.floor(elapsed / this.stepMs) + 1);
-    const progress = steps.slice(0, reached).map((step, i) => `${timestamp(new Date(job.created + i * this.stepMs))} ${step}`);
-    const done = !job.cancelled && elapsed >= steps.length * this.stepMs;
-    const status = job.cancelled ? "cancelled" : done ? "done" : "running";
-    return {
-      id,
-      status,
-      prompt: job.prompt,
-      created: timestamp(new Date(job.created)),
-      finished: done || job.cancelled ? timestamp(new Date()) : null,
-      progress,
-      error: null,
-      result: done ? { status: "passed" } : undefined,
-    };
-  }
-
-  async cancelJob(id: string): Promise<JobSummary> {
-    const job = this.jobs.get(id);
-    if (job) {
-      job.cancelled = true;
-    }
-    return { id, status: "cancelling" };
-  }
-
-  async downloadArtifacts(id: string): Promise<Uint8Array> {
-    const job = this.jobs.get(id);
-    return zip([{
-      name: "README.txt",
-      content: t("Patogramer demo mode\n\nThis is an example result: no code was generated.\nTask: {0}\n", job?.prompt ?? id),
-    }]);
   }
 }

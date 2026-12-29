@@ -1,0 +1,14 @@
+[
+  {"name": "a word of the language", "before": "a\n", "accepted": "a\nvar total = 1;\nvar b = 2;\n", "now": "a\r\nint total = 1;\r\nvar b = 2;\r\n", "found": [{"from": "var", "to": "int"}]},
+  {"name": "a line that it did not write", "before": "var old = 1;\n", "accepted": "var old = 1;\nx\n", "now": "int old = 1;\nx\n", "found": []},
+  {"name": "only a number", "before": "", "accepted": "var a = 1;\n", "now": "var a = 2;\n", "found": []},
+  {"name": "written again", "before": "", "accepted": "foo();\n", "now": "bar.baz(1);\nother();\n", "found": []},
+  {"name": "a function that all the code shares", "before": "", "accepted": "println(total);\n", "now": "log(total);\n", "found": [{"from": "println", "to": "log"}]},
+  {"name": "part of a name with dots", "before": "", "accepted": "console.log(a);\n", "now": "console.error(a);\n", "found": [{"from": "log", "to": "error"}]},
+  {"name": "a variable called another way", "before": "", "accepted": "let total = 0;\nreturn total;\n", "now": "let subtotal = 0;\nreturn subtotal;\n", "found": []},
+  {"name": "a parameter called another way", "before": "", "accepted": "int F(string name) => G(name);\n", "now": "int F(string title) => G(title);\n", "found": []},
+  {"name": "a function called another way", "before": "", "accepted": "def total(a):\n", "now": "def subtotal(a):\n", "found": []},
+  {"name": "a typed parameter called another way", "before": "", "accepted": "f(name: string) {\n", "now": "f(title: string) {\n", "found": []},
+  {"name": "the type of a variable", "before": "", "accepted": "let a: any = 1;\n", "now": "let a: number = 1;\n", "found": [{"from": "any", "to": "number"}]},
+  {"name": "a value", "before": "", "accepted": "return null;\n", "now": "return undefined;\n", "found": [{"from": "null", "to": "undefined"}]}
+]
