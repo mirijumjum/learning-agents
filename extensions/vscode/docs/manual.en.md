@@ -82,6 +82,15 @@ The file is left in `dist\devfactory-vscode.vsix`, and the last command installs
 When everything is ready, the top of the panel shows a green dot with your e-mail and which
 models answer: **Palantir**, **Local model** or **Server in demo mode**.
 
+### What each color means
+
+It is always the same one, with a drawing and a word: **green**, it is well or done; **yellow**, it needs you; **red**, it failed or is deleted;
+**blue**, it is under way or is a normal change; and **grey**, it has not started or you have discarded it. In **Agent**, the tasks are in three groups:
+**They need you**, **Under way** and **Done** (folded: click to see them).
+
+The duck says it too: calm, swimming while it works, and red with a crossed eye if something is wrong. In each changed file,
+a **+** is a new one, a **pencil** one that changes and a **bin** one that is deleted.
+
 ### Change the server or the model
 
 **⋯ → More… → Connection and model**, in the panel, says how the connection is and lets you change it without restarting anything:
@@ -113,7 +122,7 @@ click. To ask for your own change:
 
 1. Open a code file.
 2. Type in the message box at the bottom, for example: *"Check that b is not zero"*.
-3. Choose **Edit** in the mode list and press Enter.
+3. Choose **Edit**, below the box, and press Enter.
 4. The change shows up in the file, in colors. Click **Keep** or **Discard** above each change.
 
 ## 3. The panel
@@ -124,7 +133,7 @@ The panel has two tabs: **Chat**, to ask and to ask for changes, and **Agent**, 
 In the chat:
 
 - **Top**: a colored dot with the state of the connection (green: the server answers; red: no connection; yellow: demo mode, or you have to sign in), the **⋯** button and the conversation bar: its name
-  (click to see the others), ⌕ search and **+** new conversation. If you are not connected, the button you need is there, with
+  (click to see the others), the magnifying glass to search and **+** new conversation. If you are not connected, the button you need is there, with
   **What is wrong?** (see [Check the connection](#check-the-connection)).
 - **Middle**: the history. Your messages are on the right, under "You", in **one color per
   mode** (blue for Ask, green for Edit, red for Fix…); the **clip** below shows the files sent with them. The answers
@@ -136,8 +145,8 @@ In the chat:
   - Above the text, **one line** says what goes with your message: "2 files + project · I decide". Click it to see and change the
     files (see [section 5](#5-what-is-sent-with-your-message)), who decides on the changes (see
     [section 7](#7-you-decide-apply-at-once-or-only-the-diff)) and the model. **+** adds files.
-  - The **quick buttons** (Tests, Fix, Refactor and Document) and **Agent →**, which hands it over to the agent.
-  - Below it, the **mode** list and the send button (■ cancels while it works).
+  - The **quick buttons** (Tests, Fix, Refactor and Document) and **Agent**, which hands it over to the agent. Those that do not fit in the row are behind the three dots.
+  - Below it, the **modes**, side by side, and the send button (it turns red, to cancel, while it works).
   - **Powerful** or **Fast**, when you open that line, if your server has two models: the powerful one for difficult work, the fast
     one for simple questions and changes.
 
@@ -154,7 +163,7 @@ something to do it with) and all the settings. On top, it says your account, the
 
 The header of the view no longer has a menu of its own: everything is in **⋯**, and in the command palette too.
 
-**👍 and 👎** below an answer say whether it was any good; press the same one again to take it back. Only the kind of work
+The **thumbs** (up and down) below an answer say whether it was any good; press the same one again to take it back. Only the kind of work
 is counted (Ask, Fix, Agent…): not your name, your question or your code. The managers see which kinds fail most.
 
 **A new version.** When the server brings a newer Patogramer than yours, a notice at the top says what is new, with **Download**
@@ -217,7 +226,7 @@ and what you should look at. What was checked is said by the extension, not by t
 - **Leave several**: write another while it works, and it waits in the **queue**. They are done one at a time; with
   `devfactory.agentsAtOnce`, up to four at once. If you close VS Code, those that waited do not start by themselves: press
   **Start those that wait**.
-- **Give it what is in the chat**: **Agent →** hands over what you have written, or what you have talked about,
+- **Give it what is in the chat**: **Agent** hands over what you have written, or what you have talked about,
   and the chat.
 
 ### How the Agent works
@@ -259,7 +268,7 @@ models you trust. Commands do not get the environment variables that look like p
 | **Balanced** | Plan, test first, reviews itself, and each model its part | 2 million |
 | **Thorough** | The same with the powerful model for everything, and helpers that write at the same time | 5 million |
 
-The **⚙** button opens the details, to choose each thing yourself: the list then says **My way**. Choosing a level puts them all back. It
+The **fine settings** button (two sliders) opens the details, to choose each thing yourself: the list then says **My way**. Choosing a level puts them all back. It
 never changes whether it asks for permission. If your server has one model, the levels do not change it. The chat has its own model.
 
 **Before it starts it shows you its plan** (with *Ask permission*). Change, add or delete steps and press **Go ahead**, or write
@@ -271,7 +280,7 @@ While it works:
 - The **plan** is ticked off in the chat, and under it you see the last thing it did. Click it for the list.
 - The **output** of the tests and the commands appears live.
 - You can go on in the **chat**, or leave it more tasks. A notification tells you when it finishes or needs an answer.
-- You can **talk to it**: write in the same box and press ➤. It reads it before its next step (✓✓), without stopping.
+- You can **talk to it**: write in the same box and press send. It reads it before its next step (a green tick appears), without stopping.
 - When you say **no**, you can write why or what to do instead: the agent reads it and goes on.
 - If in doubt, it **asks you**, with options (only with *Ask permission*). If the panel is not on screen, a
   notification appears.
@@ -323,7 +332,7 @@ already in your files, it offers to undo it first. You can for 14 days.
   all your messages, in every mode. Open and correct it with **Patogramer: Open the project notes**.
 
 **Each model its part.** If your server has two models, the powerful one plans and reviews, the fast one searches and does what is simple,
-and the one you choose in ⚙ does the rest. The **each model its part** chip turns it off, so yours does everything.
+and the one you choose in the details does the rest. The **each model its part** chip turns it off, so yours does everything.
 
 **Forget what the agent may do in this project** (**⋯** menu) takes back all you marked as *Always*.
 
@@ -400,7 +409,7 @@ long each kind of work takes and how each model answers. It counts since the ser
 
 With every message (except in *Review changes*) Patogramer sends:
 
-- **The open file**, with the selection if there is one. Click its chip (◉) to leave it out (○). If you
+- **The open file**, with the selection if there is one. Click its chip (with a tick while it goes) to leave it out. If you
   change file, the next message is about the new one; what you left undecided in the other stays there.
   An added file of another repository is shown struck through and is not sent.
 - **The files you add**:
@@ -679,9 +688,9 @@ if the panel is not in sight) or `off` (nothing).
   - **+** (or *New conversation*) starts another, even if the current one is still working (up to 4 at a time). Each
     chat's undecided changes leave the files when you leave it, and come back when you open it again.
   - Click the name (or *Conversations…*) to list them: open, **rename** (pencil) or **delete** (trash can).
-- **⌕ Search** (or *Search the conversations…*) searches all of them, ignoring case and accents. Picking a
+- **The magnifying glass** (or *Search the conversations…*) searches all of them, ignoring case and accents. Picking a
   result opens that conversation at that message.
-- **⇩ Export** opens the conversation as a Markdown document, to keep it or paste it anywhere.
+- **Export** opens the conversation as a Markdown document, to keep it or paste it anywhere.
 - **Delete every conversation** (**⋯** menu) removes them after you confirm.
 
 Only the latest round of the current conversation has active buttons; earlier ones stay as a record.
@@ -868,7 +877,7 @@ animate anything.
   not keep what you ask or your code.
 - With the **suggestions while typing** on, the code around the cursor, pieces of related or open files and your latest edits are
   sent each time you stop typing, never those of files that may hold secrets.
-- Your **👍 and 👎** are added up by kind of work, without your name.
+- Your **thumbs** are added up by kind of work, without your name.
 - **Reading the whole repository** sends all its code to that server and its model, except the files that may hold
   secrets. They are recognised by their name, and private keys also by their content.
 - **Passwords and keys written inside the code** are replaced by something like `HIDDEN_SECRET_1a2b3c_00001` before anything is

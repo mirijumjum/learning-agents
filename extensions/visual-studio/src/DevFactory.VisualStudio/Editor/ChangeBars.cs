@@ -107,7 +107,7 @@ internal sealed class ChangeBars : ITagger<InterLineAdornmentTag>
             }
             if (Proposals.Previews?.IsSensitive(path) == true)
             {
-                top.Children.Add(Label($"⚠ {T("Sensitive file (CI, settings, dependencies or secrets): check it before keeping it")}", null));
+                top.Children.Add(Label(T("Sensitive file (CI, settings, dependencies or secrets): check it before keeping it"), null));
             }
             bar.Children.Add(top);
         }

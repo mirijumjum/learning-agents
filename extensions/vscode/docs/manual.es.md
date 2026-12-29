@@ -83,6 +83,15 @@ El fichero queda en `dist\devfactory-vscode.vsix`, y la última orden lo instala
 
 Arriba del panel verás un punto verde con tu nombre cuando todo esté listo.
 
+### Qué significa cada color
+
+Es siempre el mismo, y va con un dibujo y una palabra: **verde**, está bien o terminado; **amarillo**, te necesita; **rojo**, ha fallado o se borra;
+**azul**, está en marcha o es un cambio normal; y **gris**, aún no ha empezado o lo has descartado. En **Agente**, las tareas van en tres grupos:
+**Te necesitan**, **En marcha** y **Terminadas** (plegadas: pulsa para verlas).
+
+El pato también lo dice: tranquilo, nadando mientras trabaja, y en rojo y con el ojo en cruz si algo va mal. En cada archivo cambiado,
+un **+** es uno nuevo, un **lápiz** uno que cambia y una **papelera** uno que se borra.
+
 ### Cambiar el servidor o el modelo
 
 **⋯ → Más… → Conexión y modelo**, en el panel, dice cómo está la conexión y deja cambiarla sin reiniciar nada:
@@ -114,7 +123,7 @@ con un clic. Para pedir tu propio cambio:
 
 1. Abre un archivo de código.
 2. Escribe abajo, en la caja de mensaje, por ejemplo: *«Añade validación de que b no sea cero»*.
-3. Elige el modo **Editar** en el desplegable y pulsa Enter.
+3. Elige **Editar**, debajo de la caja, y pulsa Enter.
 4. El cambio aparece en el archivo en colores. Pulsa **Quedármelo** o **Descartar** encima de cada cambio.
 
 ## 3. El panel
@@ -125,7 +134,7 @@ El panel tiene dos pestañas: **Chat**, para preguntar y pedir cambios, y **Agen
 En el chat:
 
 - **Arriba**: un punto de color con el estado de la conexión (verde, el servidor responde; rojo, no hay conexión; amarillo, modo demo o falta iniciar sesión), el botón **⋯** y la barra de la conversación: su
-  nombre (clic para ver las demás), ⌕ buscar y **+** nueva conversación. Si no estás conectado, ahí sale el botón que hace falta y
+  nombre (clic para ver las demás), la lupa para buscar y **+** nueva conversación. Si no estás conectado, ahí sale el botón que hace falta y
   **¿Qué falla?** (ver [Comprobar la conexión](#comprobar-la-conexión)).
 - **En medio**: el historial. Tus mensajes van a la derecha, con «Tú» y **un color por modo** (azul para
   Preguntar, verde para Editar, rojo para Corregir…); el **clip** de debajo enseña los archivos enviados. Las respuestas, a la
@@ -138,8 +147,8 @@ En el chat:
   - Encima del texto, **una línea** dice lo que va con tu mensaje: «2 archivos + proyecto · Yo decido». Púlsala para ver y cambiar
     los archivos (ver [sección 5](#5-qué-se-envía-con-tu-mensaje)), quién decide los cambios (ver
     [sección 7](#7-decidir-tú-aplicar-al-momento-o-solo-el-diff)) y el modelo. **+** añade archivos.
-  - Los **botones rápidos** (Tests, Corregir, Refactorizar y Documentar) y **Agente →**, que se lo pasa al agente.
-  - Debajo, el desplegable de **modo** y el botón de enviar (■ para cancelar mientras trabaja).
+  - Los **botones rápidos** (Tests, Corregir, Refactorizar y Documentar) y **Agente**, que se lo pasa al agente. Los que no caben en la fila están detrás de los tres puntos.
+  - Debajo, los **modos**, uno al lado del otro, y el botón de enviar (se vuelve rojo, para cancelar, mientras trabaja).
   - **Potente** o **Rápido**, al abrir esa línea, si tu servidor tiene dos modelos: el potente para trabajo difícil y el rápido
     para preguntas y cambios sencillos.
 
@@ -156,7 +165,7 @@ con qué) y todos los ajustes. Arriba dice tu cuenta, el modelo y el servidor. E
 
 La cabecera de la vista ya no tiene un menú propio: todo está en el **⋯**, y también en la paleta de comandos.
 
-**👍 y 👎** debajo de una respuesta dicen si ha servido; pulsa el mismo otra vez para quitarlo. Solo se cuenta el tipo de
+Los **pulgares** (arriba y abajo) debajo de una respuesta dicen si ha servido; pulsa el mismo otra vez para quitarlo. Solo se cuenta el tipo de
 tarea (Preguntar, Corregir, Agente…): ni tu nombre, ni tu pregunta, ni tu código. Los gestores ven qué tipos fallan más.
 
 **Una versión nueva.** Cuando el servidor trae un Patogramer más nuevo que el tuyo, un aviso arriba dice qué hay de nuevo, con
@@ -218,7 +227,7 @@ revisión) y qué deberías mirar tú. Lo comprobado lo dice la extensión, no e
   fallo… Se escribe en la caja para que completes lo que va entre [corchetes]; no se envía nada hasta que tú lo envíes.
 - **Dejar varias**: escribe otra mientras trabaja y espera en la **cola**. Se hacen de una en una; con `devfactory.agentsAtOnce`,
   hasta cuatro a la vez. Si cierras VS Code, las que esperaban no empiezan solas: pulsa **Empezar las que esperan**.
-- **Pasarle lo del chat**: **Agente →** le da lo que tengas escrito, o lo que habéis hablado, y el chat.
+- **Pasarle lo del chat**: **Agente** le da lo que tengas escrito, o lo que habéis hablado, y el chat.
 
 ### Cómo trabaja el Agente
 
@@ -258,7 +267,7 @@ proyectos y modelos de confianza. Los comandos no reciben las variables de entor
 | **Equilibrado** | Plan, primero el test, se revisa, y cada modelo lo suyo | 2 millones |
 | **A fondo** | Lo mismo con el modelo potente para todo, y ayudantes que escriben a la vez | 5 millones |
 
-El botón **⚙** abre los detalles, para elegir tú cada cosa: la lista dice entonces **A mi manera**. Al elegir un nivel vuelven todos a su
+El botón **de los ajustes finos** (dos deslizadores) abre los detalles, para elegir tú cada cosa: la lista dice entonces **A mi manera**. Al elegir un nivel vuelven todos a su
 sitio. Nunca cambia si pide permiso. Si tu servidor tiene un solo modelo, los niveles no lo cambian. El chat tiene su propio modelo.
 
 **Antes de empezar te enseña su plan** (con *Pedir permiso*). Cambia, añade o quita pasos y pulsa **Adelante**, o escribe qué
@@ -270,7 +279,7 @@ Mientras trabaja:
 - El **plan** se va tachando en el chat, y debajo ves lo último que ha hecho. Pulsa para ver la lista.
 - La **salida** de los tests y los comandos aparece en directo.
 - Puedes seguir en el **chat**, o dejarle más tareas. Un aviso te dice cuándo termina o si necesita una respuesta.
-- Puedes **hablarle**: escribe en la misma caja y pulsa ➤. Lo lee antes de su siguiente paso (✓✓), sin pararse.
+- Puedes **hablarle**: escribe en la misma caja y pulsa enviar. Lo lee antes de su siguiente paso (sale una marca verde), sin pararse.
 - Si dices que **no**, puedes escribir por qué o qué hacer en su lugar: el agente lo lee y sigue.
 - Si duda, **te pregunta** con opciones (solo en *Pedir permiso*). Si el panel no se ve, sale una notificación.
 - **Parar** lo detiene. Lo que haya hecho se enseña para que decidas; nunca se escribe solo.
@@ -321,7 +330,7 @@ archivos, antes te propone deshacerlo. Se puede durante 14 días.
   mensajes, en todos los modos. Ábrelo y corrígelo con **Patogramer: Abrir las notas del proyecto**.
 
 **Cada modelo lo suyo.** Si tu servidor tiene dos modelos, el potente planea y revisa, el rápido busca y hace lo sencillo, y el que elijas
-en ⚙ hace el resto. El chip **cada modelo lo suyo** lo apaga, y entonces el tuyo lo hace todo.
+en los detalles hace el resto. El chip **cada modelo lo suyo** lo apaga, y entonces el tuyo lo hace todo.
 
 **Olvidar los permisos del agente en este proyecto** (menú **⋯**) quita todo lo que marcaste como *Siempre*.
 
@@ -400,7 +409,7 @@ horas, cuánto tarda cada tipo de tarea y cómo responde cada modelo. Cuenta des
 
 Con cada mensaje (salvo en *Revisar cambios*) se envía:
 
-- **El archivo abierto**, con la selección si la hay. Su chip (◉) se puede pulsar para dejarlo fuera (○).
+- **El archivo abierto**, con la selección si la hay. Su chip (con una marca cuando va) se puede pulsar para dejarlo fuera.
   Si cambias de archivo, el siguiente mensaje trata del nuevo. Lo que dejaste sin decidir en el anterior
   sigue ahí. Un archivo añadido de otro repositorio sale tachado y no se envía.
 - **Los archivos que añadas**:
@@ -682,9 +691,9 @@ VS Code, que viene activada en los shells habituales. Con `devfactory.failureHel
     decidir de cada chat salen de los archivos al dejarlo, y vuelven al abrirlo otra vez.
   - Clic en el nombre (o *Conversaciones…*) las lista: ábrelas, **renómbralas** (lápiz) o **bórralas**
     (papelera).
-- **⌕ Buscar** (o *Buscar en las conversaciones…*) busca en todas, sin importar mayúsculas ni acentos.
+- **La lupa** (o *Buscar en las conversaciones…*) busca en todas, sin importar mayúsculas ni acentos.
   Al elegir un resultado se abre esa conversación en ese mensaje.
-- **⇩ Exportar** abre la conversación como un documento Markdown, para guardarla o pegarla donde quieras.
+- **Exportar** abre la conversación como un documento Markdown, para guardarla o pegarla donde quieras.
 - **Borrar este chat**: el botón de la **papelera**, arriba en el panel. Retira también sus cambios sin decidir.
   El aviso que sale permite **Deshacer** el borrado, pero no vuelve a poner esos cambios.
 - **Borrar todas las conversaciones** (menú **⋯** o al final de la lista) las elimina tras confirmar.
@@ -872,7 +881,7 @@ animaciones* en desactivado (o *reducir movimiento* en tu sistema), el panel no 
   preguntas ni tu código.
 - Con las **sugerencias mientras escribes** encendidas, cada vez que paras de escribir se envía el código de alrededor del cursor, trozos de
   archivos relacionados o abiertos y tus últimas ediciones, nunca los de archivos que pueden tener secretos.
-- Tus **👍 y 👎** se suman por tipo de tarea, sin tu nombre.
+- Tus **pulgares** se suman por tipo de tarea, sin tu nombre.
 - **Leer el repositorio entero** envía todo su código a ese servidor y a su modelo, menos los archivos con posibles
   secretos. Se reconocen por el nombre, y las claves privadas también por el contenido.
 - **Las contraseñas y claves escritas dentro del código** se cambian por algo como `HIDDEN_SECRET_1a2b3c_00001` antes de enviar

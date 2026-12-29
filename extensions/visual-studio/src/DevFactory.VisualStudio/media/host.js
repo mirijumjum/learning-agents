@@ -20,6 +20,7 @@
     }
     document.documentElement.style.colorScheme = message.dark ? "dark" : "light";
     document.body.classList.toggle("vscode-high-contrast", message.highContrast);
+    document.body.classList.toggle("vscode-light", !message.dark && !message.highContrast);
   });
 
   // A page cannot read where a dropped file is: WebView2 gives the path to the extension.

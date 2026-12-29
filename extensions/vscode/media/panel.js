@@ -15,6 +15,11 @@
   let mentionSeq = 0;
   /** The menu of the top bar is open. */
   let menuOpen = false;
+  /** It has just been opened: it comes in, and only then. */
+  let menuOpening = false;
+  /** The messages already shown: only a new one comes in moving. */
+  const met = new Set();
+  let arriving = false;
   /** With all it has, not only what is used every day. */
   let menuMore = false;
   /** The tab to put the focus on when it opens: it was chosen with the arrows. */
@@ -97,36 +102,77 @@
   const button = (label, onclick, attrs) => el("button", Object.assign({ type: "button", onclick }, attrs || {}), label);
   const link = (label, onclick, attrs) => el("a", Object.assign({ href: "#", onclick: (e) => { e.preventDefault(); onclick(); } }, attrs || {}), label);
 
-  // The duck (Material Design Icons "duck", Apache 2.0), in the theme's text color. A constant drawing (no data in it), so parsing it is safe.
-  const DUCK = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><path d="M8.5,5A1.5,1.5 0 0,0 7,6.5A1.5,1.5 0 0,0 8.5,8A1.5,1.5 0 0,0 10,6.5A1.5,1.5 0 0,0 8.5,5M10,2A5,5 0 0,1 15,7C15,8.7 14.15,10.2 12.86,11.1C14.44,11.25 16.22,11.61 18,12.5C21,14 22,12 22,12C22,12 21,21 15,21H9C9,21 4,21 4,16C4,13 7,12 6,10C2,10 2,6.5 2,6.5C3,7 4.24,7 5,6.65C5.19,4.05 7.36,2 10,2Z"/></svg>';
-  function duck(size) {
-    const box = el("span", { class: `avatar ${size || ""}` });
+  // The duck (from Material Design Icons "duck", Apache 2.0), with the line of the other drawings. It is calm, at work (on
+  // the water) or in trouble. Constant drawings (no data in them), so parsing them is safe.
+  const DUCK = "M10,2A5,5 0 0,1 15,7C15,8.7 14.15,10.2 12.86,11.1C14.44,11.25 16.22,11.61 18,12.5C21,14 22,12 22,12C22,12 21,21 15,21H9C9,21 4,21 4,16C4,13 7,12 6,10C2,10 2,6.5 2,6.5C3,7 4.24,7 5,6.65C5.19,4.05 7.36,2 10,2Z";
+  const DUCK_EYES = { calm: "M9 6.5h.01", work: "M9 6.5h.01", trouble: "M8 5.6l1.9 1.9M9.9 5.6 8 7.5" };
+  function duck(mood = "calm", size = "") {
     const template = document.createElement("template");
-    template.innerHTML = DUCK;
-    box.append(template.content);
-    return box;
+    template.innerHTML = `<svg viewBox="0 0 24 26" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="${size ? 1.2 : 1.9}" stroke-linecap="round" stroke-linejoin="round"><g class="swim"><path d="${DUCK}"/><path class="eye" d="${DUCK_EYES[mood]}"/></g>${mood === "work" ? '<path class="water" d="M1 24.5c1.8-1.3 3.7-1.3 5.5 0s3.7 1.3 5.5 0 3.7-1.3 5.5 0 3.7 1.3 5.5 0"/>' : ""}</svg>`;
+    return el("span", { class: `avatar ${size} ${mood}` }, template.content.firstChild);
   }
 
-  /** A bin, in the theme's text color (a constant drawing, as the duck). */
-  function bin() {
+  // Drawings in the color of the text around them: 16 x 16, all with the same line. Constant (no data in them), as the duck.
+  const ICONS = {
+    agent: "M3.5 6h9v6.5h-9zM8 6V3.2M6 9.2h.01M10 9.2h.01",
+    alert: "M8 2.5 14 13H2zM8 6.5v3M8 11.3h.01",
+    ask: "M2.5 3.5h11V11H7l-3 2.5V11H2.5z",
+    back: "M9.5 3.5 5 8l4.5 4.5",
+    bin: "M2.5 4h11M6 4V2.5h4V4M4 4l.6 9.5h6.8L12 4M6.6 6.5v4.5M9.4 6.5v4.5",
+    chart: "M2.5 13.5h11M4.5 11V8M8 11V3.5M11.5 11V6",
+    check: "M3 8.5 6.5 12 13 4.5",
+    clip: "M13 7.3 7.9 12.4a3 3 0 0 1-4.3-4.3l5.5-5.5a2 2 0 0 1 2.9 2.9l-5.5 5.4a1 1 0 0 1-1.4-1.4l4.9-4.9",
+    clock: "M14 8a6 6 0 1 1-12 0 6 6 0 0 1 12 0M8 4.8V8l2.2 1.5",
+    close: "M4 4l8 8M12 4l-8 8",
+    command: "M3 4.5 6.5 8 3 11.5M8 12h5",
+    commit: "M10.5 8a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0M1.5 8h4M10.5 8h4",
+    document: "M4 2.5h8v11H4zM6 5.5h4M6 8h4M6 10.5h2.5",
+    copy: "M5.5 5.5h8v8h-8zM10.5 5.5v-3h-8v8h3",
+    down: "M3.5 6 8 10.5 12.5 6",
+    edit: "M10.8 2.7l2.5 2.5L5.5 13l-3.2.7.7-3.2z",
+    exit: "M6.5 3H3v10h3.5M7 8h6.5M10.8 5.3 13.5 8l-2.7 2.7",
+    file: "M4 2.5h5l3 3v8H4zM9 2.5v3h3",
+    fix: "M13 4.6a3.3 3.3 0 0 1-4.5 3.9L4.6 12.9a1.2 1.2 0 0 1-1.7-1.7l4.4-3.9A3.3 3.3 0 0 1 11.2 3L9.4 4.8l.3 1.5 1.5.3z",
+    folder: "M2.5 4.5a1 1 0 0 1 1-1h3L8 5.5h4.5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1z",
+    info: "M14 8a6 6 0 1 1-12 0 6 6 0 0 1 12 0M8 7.5V11M8 5h.01",
+    learn: "M8 4.2C6.8 3.2 5 3 2.5 3v9.2c2.5 0 4.3.2 5.5 1.2 1.2-1 3-1.2 5.5-1.2V3C11 3 9.2 3.2 8 4.2zM8 4.2v9.2",
+    lock: "M4 7.5h8v6H4zM5.5 7.5V5.3a2.5 2.5 0 0 1 5 0v2.2",
+    minus: "M4 8h8",
+    more: "M3.5 8h.01M8 8h.01M12.5 8h.01",
+    next: "M6.5 3.5 11 8l-4.5 4.5",
+    people: "M8.3 5.2a2.3 2.3 0 1 1-4.6 0 2.3 2.3 0 0 1 4.6 0M1.8 13c0-2.3 1.9-3.7 4.2-3.7s4.2 1.4 4.2 3.7M10.5 3.2a2.2 2.2 0 0 1 0 4.1M12 9.6c1.4.5 2.2 1.7 2.2 3.4",
+    play: "M5 3.5v9l7.5-4.5z",
+    plus: "M8 3v10M3 8h10",
+    pulse: "M1.5 8h3l2-4.5 3 9 2-4.5h3",
+    refactor: "M13 6.5A5.3 5.3 0 0 0 3.6 5M3.2 2.5V5h2.5M3 9.5a5.3 5.3 0 0 0 9.4 1.5M12.8 13.5V11h-2.5",
+    review: "M1.5 8S4 3.8 8 3.8 14.5 8 14.5 8 12 12.2 8 12.2 1.5 8 1.5 8M9.8 8a1.8 1.8 0 1 1-3.6 0 1.8 1.8 0 0 1 3.6 0",
+    save: "M8 2.5V10M5 7l3 3 3-3M3 13.5h10",
+    search: "M10.3 10.3 13.5 13.5M11.5 7a4.5 4.5 0 1 1-9 0 4.5 4.5 0 0 1 9 0",
+    send: "M8 13V3M3.5 7.5 8 3l4.5 4.5",
+    server: "M2.5 3h11v4h-11zM2.5 9h11v4h-11zM5 5h.01M5 11h.01",
+    stop: "M4.5 4.5h7v7h-7z",
+    symbol: "M6 3C4 3 5 7.2 3 8c2 .8 1 5 3 5M10 3c2 0 1 4.2 3 5-2 .8-1 5-3 5",
+    tests: "M6.5 2.5h3M7 2.5v4L3.5 12.2a.9.9 0 0 0 .8 1.3h7.4a.9.9 0 0 0 .8-1.3L9 6.5v-4M5.3 9.5h5.4",
+    thumb: "M5 7.2 7.6 2.5c.9 0 1.6.7 1.6 1.6v2.4h3a1.3 1.3 0 0 1 1.3 1.5l-.8 4.3a1.4 1.4 0 0 1-1.4 1.2H5M5 7.2v6.3H2.5V7.2z",
+    tune: "M2.5 5h6M11.5 5h2M2.5 11h2M7.5 11h6M11.5 5a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0M7.5 11a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0",
+  };
+  Object.assign(ICONS, { job: ICONS.server, pr: ICONS.commit, guide: ICONS.learn, complete: ICONS.edit });
+
+  function icon(name, className) {
     const template = document.createElement("template");
-    template.innerHTML = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 4h11M6 4V2.5h4V4M4 4l.6 9.5h6.8L12 4M6.6 6.5v4.5M9.4 6.5v4.5"/></svg>';
-    return template.content;
+    template.innerHTML = `<svg class="i" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="${ICONS[name] || ICONS.info}"/></svg>`;
+    const drawing = template.content.firstChild;
+    if (className) drawing.classList.add(...className.split(" "));
+    return drawing;
   }
 
-  /** A paper clip (a constant drawing, as the duck). */
-  function clip() {
-    const template = document.createElement("template");
-    template.innerHTML = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 7.3 7.9 12.4a3 3 0 0 1-4.3-4.3l5.5-5.5a2 2 0 0 1 2.9 2.9l-5.5 5.4a1 1 0 0 1-1.4-1.4l4.9-4.9"/></svg>';
-    return template.content;
-  }
+  const dots = (attrs) => el("span", { class: "typing", ...(attrs || { "aria-hidden": "true" }) }, el("i"), el("i"), el("i"));
 
-  /** A pencil (a constant drawing, as the duck). */
-  function pencil() {
-    const template = document.createElement("template");
-    template.innerHTML = '<svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.8 2.7l2.5 2.5L5.5 13l-3.2.7.7-3.2z"/></svg>';
-    return template.content;
-  }
+  /** How something is, always in the same colors: green (well), yellow (it needs you), red (wrong), blue (at it) and grey (nothing yet). */
+  const pill = (tone, sign, label) => el("span", { class: `pill s-${tone}` }, sign === "dots" ? dots() : icon(sign), label);
+
+  /** What a card is, on top of it, apart from what it says. */
+  const head = (sign, label, ...more) => el("div", { class: "title head" }, icon(sign), el("span", { class: "grow" }, label), ...more);
 
   /** A file named in a message: a click opens it. */
   const fileLink = (e, name, ...content) => link(content.length ? content : name, () => post("openLink", { id: e.id, text: name }), { class: "file-link", title: t("Open {0}", name) });
@@ -169,9 +215,7 @@
         list = null;
         const code = [];
         for (i++; i < lines.length && !/^\s*```/.test(lines[i]); i++) code.push(lines[i]);
-        const pre = el("pre", {}, el("code", {}, code.join("\n")));
-        const copy = button(t("Copy"), () => navigator.clipboard.writeText(code.join("\n")), { class: "copy", title: t("Copy the block") });
-        root.append(el("div", { class: "code" }, copy, pre));
+        root.append(codeBlock(code.join("\n"), fence[1].toLowerCase()));
         continue;
       }
       const heading = line.match(/^(#{1,4})\s+(.*)$/);
@@ -197,6 +241,60 @@
     }
     flush();
     return root;
+  }
+
+  /** Code with its language, a way to copy it and its colors. */
+  function codeBlock(code, language) {
+    const copy = button([icon("copy"), t("Copy")], () => {
+      navigator.clipboard.writeText(code);
+      copy.replaceChildren(icon("check"), t("Copied"));
+      setTimeout(() => copy.replaceChildren(icon("copy"), t("Copy")), 1500);
+    }, { class: "copy", title: t("Copy the block") });
+    return el("div", { class: "code" }, el("div", { class: "code-head" }, el("span", { class: "grow" }, LANGUAGES[language] || language), copy),
+      el("pre", {}, el("code", {}, colored(code, language))));
+  }
+
+  const LANGUAGES = { cs: "C#", csharp: "C#", cpp: "C++", c: "C", js: "JavaScript", javascript: "JavaScript", ts: "TypeScript", typescript: "TypeScript", tsx: "TSX", jsx: "JSX", py: "Python", python: "Python", sql: "SQL", json: "JSON", xml: "XML", html: "HTML", xaml: "XAML", css: "CSS", sh: "Shell", bash: "Bash", powershell: "PowerShell", ps1: "PowerShell", yaml: "YAML", yml: "YAML", java: "Java", go: "Go", rust: "Rust", php: "PHP", vb: "Visual Basic", diff: "Diff" };
+  const words = (text) => new Set(text.split(" "));
+  const C_WORDS = words("abstract as async await base bool boolean break byte case catch char class const continue decimal default defer delete do double else enum export extends extern false final finally float fn for foreach from func function get if implements import in int interface internal is let long mut namespace new null nullptr object out override package private protected public readonly record ref return sealed set short sizeof static string struct super switch template this throw throws true try type typeof uint undefined using var virtual void volatile where while yield");
+  const KEYWORDS = {
+    python: words("and as assert async await break class continue def del elif else except False finally for from global if import in is lambda None nonlocal not or pass raise return self True try while with yield match case"),
+    sql: words("add all alter and as asc begin between by case create cross declare default delete desc distinct drop else end exec exists foreign from full group having if in index inner insert into is join key left like limit not null on or order outer primary procedure references return right select set table then top union unique update values view when where with"),
+    shell: words("begin break case continue do done elif else end esac exit export fi for foreach function if in local param process return switch then throw try catch finally until while"),
+    vb: words("as boolean byref byval case class dim do each else end exit false for friend function get if imports in integer is loop me module mybase namespace new next not nothing of on option or overrides private property public return select set shared string sub then throw true try catch finally using while with"),
+    none: new Set(),
+  };
+  const FAMILIES = { py: "python", python: "python", sql: "sql", sh: "shell", bash: "shell", shell: "shell", zsh: "shell", powershell: "shell", ps1: "shell", pwsh: "shell", yaml: "none", yml: "none", toml: "none", ini: "none", json: "none", jsonc: "none", css: "none", vb: "vb", vbnet: "vb" };
+  const COMMENTS = { python: "#.*", shell: "#.*", sql: "--.*|\\/\\*[^]*?(?:\\*\\/|$)", vb: "'.*" };
+
+  /** The pieces of some code, each with the color of what it is. By its looks alone: it does not need to understand it. */
+  function colored(code, language) {
+    if (!language || ["text", "txt", "plaintext", "console", "output", "markdown", "md"].includes(language) || code.length > 20_000) return [code];
+    const paint = (kind, text) => (kind ? el("span", { class: `c-${kind}` }, text) : text);
+    if (["diff", "patch"].includes(language)) {
+      return code.split("\n").map((line, i) => paint(/^(\+\+\+|---|@@)/.test(line) ? "comment" : line.startsWith("+") ? "added" : line.startsWith("-") ? "removed" : "", (i ? "\n" : "") + line));
+    }
+    const markup = ["xml", "html", "xaml", "svg", "csproj", "vue", "cshtml", "razor"].includes(language);
+    const family = FAMILIES[language];
+    const known = KEYWORDS[family] || C_WORDS;
+    const loose = family === "sql" || family === "vb" || family === "shell";
+    const comment = markup ? "<!--[^]*?(?:-->|$)" : COMMENTS[family] || (["yaml", "yml", "toml", "ini"].includes(language) ? "#.*" : "\\/\\/.*|\\/\\*[^]*?(?:\\*\\/|$)");
+    const string = `${family === "python" ? '"""[^]*?(?:"""|$)|' : ""}"(?:[^"\\\\\\n]|\\\\.)*"?${family === "vb" ? "" : "|'(?:[^'\\\\\\n]|\\\\.)*'?"}|\`(?:[^\`\\\\]|\\\\[^])*\`?`;
+    const pattern = new RegExp(markup ? `(${comment})|("[^"]*"?)|()(<\\/?[\\w:.-]+|\\/?>)` : `(${comment})|(${string})|\\b(\\d[\\w.]*)|([\\p{L}_$@][\\p{L}\\p{N}_$]*)`, "gu");
+    const parts = [];
+    let last = 0;
+    for (const match of code.matchAll(pattern)) {
+      const [text, note, quoted, number, word] = match;
+      if (!text) continue;
+      const next = /^\s*(.)/.exec(code.slice(match.index + text.length, match.index + text.length + 20));
+      const kind = note ? "comment" : quoted ? (language.startsWith("json") && next && next[1] === ":" ? "name" : "string") : number ? "number"
+        : markup || known.has(loose ? word.toLowerCase() : word) ? "keyword" : next && next[1] === "(" ? "name" : /^\p{Lu}/u.test(word) && !loose ? "type" : "";
+      if (match.index > last) parts.push(code.slice(last, match.index));
+      parts.push(paint(kind, text));
+      last = match.index + text.length;
+    }
+    parts.push(code.slice(last));
+    return parts;
   }
 
   function inline(text, e) {
@@ -258,7 +356,7 @@
     const c = s.connection;
     if (c.demo) return null;
     if (isOff(c)) {
-      return el("header", { class: "top off" },
+      return el("header", { class: "top off s-bad" },
         el("span", { class: "dot off", title: c.error || c.server }, c.lost ? t("The server does not answer. Trying again…") : c.error ? t("Not connected: {0}", c.error) : t("Not connected to {0}", c.server)),
         el("span", { class: "row" },
           button(t("Connect"), () => post("connect"), { class: "small" }),
@@ -267,22 +365,22 @@
           button(t("Try demo mode"), () => post("demo", { value: true }), { class: "secondary small", title: t("Without a server or a model: example answers and changes") })));
     }
     if (c.user && badModel(c)) {
-      return el("header", { class: "top off" }, el("span", { class: "dot warn" }, badModel(c)),
+      return el("header", { class: "top off s-warn" }, el("span", { class: "dot warn" }, badModel(c)),
         el("span", { class: "row" },
           button(t("Connection and model"), () => post("page", { page: "connection" }), { class: "small" }),
           button(t("What is wrong?"), () => post("diagnose"), { class: "secondary small", title: t("Checks the connection step by step and says how to fix it") })));
     }
     if (c.user) {
       const near = allowanceNote(c.allowance);
-      return near || !c.enabled ? el("header", { class: "top" }, near,
+      return near || !c.enabled ? el("header", { class: "top s-warn" }, near,
         !c.enabled ? el("span", { class: "warning" }, t("The agents are switched off on the server.")) : null) : null;
     }
     if (c.signIn) {
-      return el("header", { class: "top sign-in" },
+      return el("header", { class: "top sign-in s-warn" },
         el("span", { class: "dot warn" }, t("Connected to {0}", c.server)),
         button(t("Sign in with your company account"), () => post("signIn"), { class: "small" }));
     }
-    return el("header", { class: "top sign-in" },
+    return el("header", { class: "top sign-in s-warn" },
       el("span", { class: "dot warn", title: c.server }, t("The API token is missing or wrong")),
       button(t("Save the API token…"), () => post("setApiToken"), { class: "small" }));
   }
@@ -308,16 +406,16 @@
     const task = s.tab === "agent";
     const spent = thread.tokens ? t("Used in this conversation: {0}", tokensOf(thread.tokens)) : "";
     return el("nav", { class: "thread", "aria-label": task ? t("Task") : t("Conversation") },
-      task ? button("←", () => post("tab", { tab: "agent" }), { class: "icon", title: t("All the tasks"), "aria-label": t("All the tasks") }) : null,
+      task ? button(icon("back"), () => post("tab", { tab: "agent" }), { class: "icon", title: t("All the tasks"), "aria-label": t("All the tasks") }) : null,
       task ? el("span", { class: "thread-name static", title: [thread.title, spent].filter(Boolean).join("\n") }, el("span", { class: "label" }, thread.title))
         : el("button", { type: "button", class: "thread-name", title: [t("Conversations: open, rename or delete"), spent].filter(Boolean).join("\n"), onclick: () => post("conversations") },
           el("span", { class: "label" }, thread.title || t("New conversation")),
           thread.count > 1 ? el("span", { class: "count" }, String(thread.count)) : null,
-          el("span", { class: "caret" }, "▾")),
-      button("⌕", () => post("searchHistory"), { class: "icon", title: t("Search the conversations"), "aria-label": t("Search the conversations") }),
-      task ? null : button("+", () => post("newConversation"), { class: "icon", title: t("New conversation"), "aria-label": t("New conversation") }),
+          icon("down", "caret")),
+      button(icon("search"), () => post("searchHistory"), { class: "icon", title: t("Search the conversations"), "aria-label": t("Search the conversations") }),
+      task ? null : button(icon("plus"), () => post("newConversation"), { class: "icon", title: t("New conversation"), "aria-label": t("New conversation") }),
       s.history.length || thread.count > 1
-        ? button(bin(), () => post("deleteConversation"), { class: "icon delete", title: task ? t("Delete this task") : t("Delete this chat"), "aria-label": task ? t("Delete this task") : t("Delete this chat"), disabled: Boolean(s.busy) })
+        ? button(icon("bin"), () => post("deleteConversation"), { class: "icon delete", title: task ? t("Delete this task") : t("Delete this chat"), "aria-label": task ? t("Delete this task") : t("Delete this chat"), disabled: Boolean(s.busy) })
         : null);
   }
 
@@ -325,7 +423,7 @@
   function tabs(s) {
     const needed = s.agentTasks.filter((task) => ["asking", "decide"].includes(task.state)).length;
     const working = s.agentTasks.some((task) => task.state === "working");
-    const tab = (id, label, ...more) => el("button", { type: "button", role: "tab", id: `tab-${id}`, class: "tab", "aria-selected": s.tab === id && !s.page ? "true" : "false", tabindex: s.tab === id ? "0" : "-1", onclick: () => post("tab", { tab: id }) }, label, ...more);
+    const tab = (id, label, ...more) => el("button", { type: "button", role: "tab", id: `tab-${id}`, class: "tab", "aria-selected": s.tab === id && !s.page ? "true" : "false", tabindex: s.tab === id ? "0" : "-1", onclick: () => post("tab", { tab: id }) }, icon(id === "chat" ? "ask" : "agent"), label, ...more);
     const other = (e) => {
       if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
       const id = s.tab === "agent" ? "chat" : "agent";
@@ -356,11 +454,12 @@
     const how = c.demo ? t("Demo mode: no server or model. The answers and changes are examples.") : isOff(c) ? t("Not connected to {0}", c.server) : badModel(c) || (c.user ? t("Connected as {0}", c.user) : t("Not connected or not signed in"));
     const label = `${t("Menu")}. ${how}`;
     return el("button", { type: "button", id: "menu-button", class: "menu-button", onclick: () => toggleMenu(!menuOpen), title: label, "aria-label": label, "aria-expanded": menuOpen ? "true" : "false" },
-      el("span", { class: `dot ${c.demo ? "demo" : isOff(c) ? "off" : c.user && !badModel(c) ? "on" : "warn"}` }), c.demo ? t("Demo") : null, el("span", { "aria-hidden": "true" }, "⋯"));
+      el("span", { class: `dot ${c.demo ? "demo" : isOff(c) ? "off" : c.user && !badModel(c) ? "on" : "warn"}` }), c.demo ? t("Demo") : null, icon("more", "dots"));
   }
 
   function toggleMenu(open) {
     menuOpen = open;
+    menuOpening = open;
     menuMore = false;
     render();
     const target = document.getElementById(open ? "menu" : "menu-button");
@@ -369,22 +468,23 @@
 
   /** A click anywhere else, or in the editor, closes the menu and leaves the focus where it went. */
   function closeMenu() {
-    if (!menuOpen) return;
+    if (!menuOpen && !quickOpen) return;
     menuOpen = false;
+    quickOpen = false;
     render();
   }
-  document.addEventListener("click", (e) => e.target.closest("#menu, #menu-button") || closeMenu());
+  document.addEventListener("click", (e) => e.target.closest("#menu, #menu-button, .quick-menu, .quick-more") || closeMenu());
   window.addEventListener("blur", closeMenu);
 
   /** What is used every day; the rest, in groups, under "More…". It floats over the chat. */
   function menu(s) {
     const c = s.connection;
-    const does = (label, type, extra) => el("li", {}, button(label, () => {
+    const does = (sign, label, type, extra) => el("li", {}, button([icon(sign), label], () => {
       menuOpen = false;
       post(type, extra);
       render();
     }));
-    const item = (page, label) => does(label, "page", { page });
+    const item = (sign, page, label) => does(sign, label, "page", { page });
     const group = (id, title, ...items) => (items.some(Boolean) ? el("section", { "aria-labelledby": `menu-${id}` }, el("h3", { id: `menu-${id}` }, title), el("ul", {}, items)) : null);
     const more = () => {
       menuMore = !menuMore;
@@ -393,7 +493,9 @@
     };
     const about = c.demo ? t("The answers and changes are examples.") : [modelsOf(c.mode), c.model, c.server].filter(Boolean).join(" · ");
     const spent = c.allowance ? t("{0} of this month's tokens used", share(c.allowance.used, c.allowance.tokens)) : "";
-    return el("div", { class: "menu-place" }, el("div", { id: "menu", class: "menu", onkeydown: (e) => e.key === "Escape" && toggleMenu(false) },
+    const pop = menuOpening ? " pop" : "";
+    menuOpening = false;
+    return el("div", { class: "menu-place" }, el("div", { id: "menu", class: `menu${pop}`, onkeydown: (e) => e.key === "Escape" && toggleMenu(false) },
       c.user || c.demo ? el("button", { type: "button", class: "account", onclick: () => {
         menuOpen = false;
         post("page", { page: "connection" });
@@ -401,44 +503,44 @@
       }, title: [c.user, about, spent].filter(Boolean).join("\n") },
         el("strong", {}, c.demo ? t("Demo mode") : c.user), " ", el("span", { class: "muted" }, about)) : null,
       el("ul", {},
-        does(t("Review my changes (Git)"), "quick", { mode: "review", text: "" }),
-        does(t("Write the commit message"), "commitMessage"),
-        s.check ? does(t("Run the project check (tests or build)"), "runCheck") : null,
-        does(t("All the settings"), "settings"),
-        el("li", {}, button([t("More…"), el("span", { "aria-hidden": "true" }, menuMore ? "▴" : "▾")], more, { id: "menu-more", class: "more", "aria-expanded": menuMore ? "true" : "false" }))),
+        does("review", t("Review my changes (Git)"), "quick", { mode: "review", text: "" }),
+        does("commit", t("Write the commit message"), "commitMessage"),
+        s.check ? does("tests", t("Run the project check (tests or build)"), "runCheck") : null,
+        does("tune", t("All the settings"), "settings"),
+        el("li", {}, button([icon("more"), el("span", { class: "grow" }, t("More…")), icon("down", menuMore ? "caret up" : "caret")], more, { id: "menu-more", class: "more", "aria-expanded": menuMore ? "true" : "false" }))),
       menuMore ? [
         group("project", t("Project"),
-          does(t("Write the pull request description"), "prDescription"),
-          does(t("Read the whole repository (project guide)…"), "learnProject"),
-          does(t("Open the project notes"), "projectNotes")),
+          does("commit", t("Write the pull request description"), "prDescription"),
+          does("learn", t("Read the whole repository (project guide)…"), "learnProject"),
+          does("document", t("Open the project notes"), "projectNotes")),
         group("team", t("Team and server"),
-          s.pages.team ? item("team", t("Rules and commands of the team")) : null,
-          s.pages.usage ? item("usage", c.manager ? t("Token usage of the team") : t("My token usage")) : null,
-          s.pages.summary ? item("summary", t("Summary of the week")) : null,
-          s.pages.status ? item("status", t("How the server is doing")) : null,
-          item("connection", t("Connection and model")),
-          c.demo ? null : does(t("Check the connection"), "diagnose")),
+          s.pages.team ? item("document", "team", t("Rules and commands of the team")) : null,
+          s.pages.usage ? item("chart", "usage", c.manager ? t("Token usage of the team") : t("My token usage")) : null,
+          s.pages.summary ? item("clock", "summary", t("Summary of the week")) : null,
+          s.pages.status ? item("pulse", "status", t("How the server is doing")) : null,
+          item("server", "connection", t("Connection and model")),
+          c.demo ? null : does("pulse", t("Check the connection"), "diagnose")),
         group("conversations", t("Conversations"),
-          s.history.length ? does(t("Export the conversation to Markdown"), "exportConversation") : null,
-          s.history.length || (s.thread && s.thread.count > 1) ? does(t("Delete every conversation"), "clearHistory") : null),
+          s.history.length ? does("save", t("Export the conversation to Markdown"), "exportConversation") : null,
+          s.history.length || (s.thread && s.thread.count > 1) ? does("bin", t("Delete every conversation"), "clearHistory") : null),
         group("settings", t("Settings"),
-          s.completions.available ? item("suggestions", t("Suggestions while typing")) : null,
-          does(t("Forget what the agent may do in this project"), "forgetPermissions"),
-          does(c.demo ? t("Leave demo mode") : t("Try demo mode"), "demo", { value: !c.demo }),
-          c.signIn && c.user ? does(t("Sign out"), "signOut") : null),
+          s.completions.available ? item("edit", "suggestions", t("Suggestions while typing")) : null,
+          does("lock", t("Forget what the agent may do in this project"), "forgetPermissions"),
+          does("play", c.demo ? t("Leave demo mode") : t("Try demo mode"), "demo", { value: !c.demo }),
+          c.signIn && c.user ? does("exit", t("Sign out"), "signOut") : null),
       ] : null));
   }
 
   /** What goes on in the other chats, while this one is open. */
   function elsewhere(s) {
-    return el("ul", { class: "elsewhere", "aria-label": t("Working in other chats") }, s.elsewhere.map((chat) => el("li", { class: chat.asking ? "asking" : "" },
-      chat.asking ? el("span", { "aria-hidden": "true" }, "?") : el("span", { class: "typing", "aria-hidden": "true" }, el("i"), el("i"), el("i")),
+    return el("ul", { class: "elsewhere", "aria-label": t("Working in other chats") }, s.elsewhere.map((chat) => el("li", { class: chat.asking ? "asking s-warn" : "s-run" },
+      chat.asking ? icon("alert") : dots(),
       el("span", { class: "label", title: chat.label }, chat.asking ? t("“{0}” needs your answer", chat.title) : t("Working in “{0}”", chat.title)),
       button(t("Go"), () => post("openConversation", { id: chat.id }), { class: chat.asking ? "small" : "secondary small", "aria-label": t("Go to the chat “{0}”", chat.title) }))));
   }
 
   /** Who wrote a message, when and what it used, above it. */
-  const byline = (who, at, tokens) => el("div", { class: "who" }, el("span", { class: "name" }, who), at ? el("span", { class: "time", title: tokensOf(tokens) }, time(at)) : null);
+  const byline = (who, at, tokens, tag) => el("div", { class: "who" }, tag, el("span", { class: "name" }, who), at ? el("span", { class: "time", title: tokensOf(tokens) }, time(at)) : null);
 
   // --- Chat --------------------------------------------------------------------------------------
   /** The first three steps, until they are done or skipped. The next one has its buttons. */
@@ -459,7 +561,7 @@
     const next = steps.findIndex(([done]) => !done);
     return el("section", { class: "first-steps", "aria-label": t("First steps") },
       el("div", { class: "row" }, el("h3", {}, t("First steps")), el("span", { class: "grow" }), link(t("Skip"), () => post("skipFirstSteps"))),
-      el("ol", {}, steps.map(([done, title, hint, actions], i) => el("li", { class: done ? "done" : i === next ? "next" : "" },
+      el("ol", {}, steps.map(([done, title, hint, actions], i) => el("li", { class: done ? "done" : i === next ? "next" : "" }, el("span", { class: "number", "aria-hidden": "true" }, done ? icon("check") : String(i + 1)),
         el("strong", {}, title, done ? el("span", { class: "sr-only" }, ` (${t("done")})`) : null),
         i === next ? el("p", { class: "hint" }, hint) : null,
         i === next ? el("div", { class: "row" }, actions()) : null))));
@@ -468,17 +570,17 @@
   /** A command of the terminal, or the build, has just failed. */
   function failureHelp(s) {
     return el("aside", { class: "failure-help", "aria-label": t("Something failed") },
-      el("span", { class: "label", title: s.failure.command }, t("{0} failed.", s.failure.command)),
+      icon("alert"), el("span", { class: "label", title: s.failure.command }, t("{0} failed.", s.failure.command)),
       el("div", { class: "row" },
         button(t("Explain it"), () => post("explainFailure"), { class: "small" }),
         button(t("Fix it"), () => post("fixFailure"), { class: "secondary small" }),
-        button("✕", () => post("dismissFailure"), { class: "icon", title: t("Dismiss"), "aria-label": t("Dismiss") })));
+        button(icon("close"), () => post("dismissFailure"), { class: "icon", title: t("Dismiss"), "aria-label": t("Dismiss") })));
   }
 
   /** Something the developer always corrects: maybe a rule of the project. */
   function lessonOffer({ from, to, times }) {
     return el("aside", { class: "failure-help lesson", "aria-label": t("Something you always correct") },
-      el("span", { class: "label" }, t("You have changed {0} to {1} {2} times. Should I always write it like that?", `“${from}”`, `“${to}”`, times)),
+      icon("info"), el("span", { class: "label" }, t("You have changed {0} to {1} {2} times. Should I always write it like that?", `“${from}”`, `“${to}”`, times)),
       el("div", { class: "row" },
         button(t("Yes, in this project"), () => post("lesson", { value: true }), { class: "small", title: t("It is written in the notes of the project (.patogramer/notes.md), that go with every message") }),
         button(t("No"), () => post("lesson", { value: false }), { class: "secondary small" })));
@@ -491,10 +593,10 @@
       class: `starter mode-${{ explain: "ask" }[action] || action}`,
       disabled: needsFile && !file,
       onclick: () => post("starter", { action }),
-    }, el("strong", {}, label), el("span", {}, needsFile && !file ? t("Open a file first") : hint));
+    }, el("span", { class: "tile" }, icon({ explain: "ask" }[action] || action)), el("span", { class: "words" }, el("strong", {}, label), el("span", {}, needsFile && !file ? t("Open a file first") : hint)));
     const pending = s.firstSteps ? [] : halfWay(s);
     return el("div", { class: "welcome" },
-      duck("big"),
+      duck(isOff(s.connection) || badModel(s.connection) ? "trouble" : "calm", "big"),
       el("h2", {}, t("Hi! What are we doing?")),
       s.firstSteps ? firstSteps(s) : [pending.length ? el("section", {}, el("h3", {}, t("You have this half way")), el("div", { class: "starters now" }, pending)) : null,
         el("div", { class: "starters" },
@@ -509,7 +611,7 @@
   /** What is half way in the project, the most urgent first: something that failed, conflicts and changes without a commit. */
   function halfWay(s) {
     const { conflicts, changes } = s.moment || { conflicts: 0, changes: 0 };
-    const offer = (mode, label, hint, type, extra) => el("button", { type: "button", class: `starter mode-${mode}`, disabled: Boolean(s.busy), onclick: () => post(type, extra) }, el("strong", {}, label), el("span", {}, hint));
+    const offer = (mode, label, hint, type, extra) => el("button", { type: "button", class: `starter mode-${mode}`, disabled: Boolean(s.busy), onclick: () => post(type, extra) }, el("span", { class: "tile" }, icon(mode)), el("span", { class: "words" }, el("strong", {}, label), el("span", {}, hint)));
     return [
       s.failure ? offer("fix", t("Fix what has failed"), s.failure.command, "fixFailure") : null,
       conflicts ? offer("fix", t("Resolve the conflicts"), t("In {0} file(s)", conflicts), "resolveConflicts") : null,
@@ -523,7 +625,7 @@
     const g = s.guide;
     const hint = g.reading ? t("Reading it now…") : g.exists ? t("Written on {0}. Only what changed is read", g.updated) : t("It says first how long it takes and the tokens it uses");
     return el("button", { type: "button", class: "starter mode-learn", disabled: g.reading, onclick: () => post("learnProject") },
-      el("strong", {}, g.exists ? t("Update the project guide") : t("Read the whole repository")), el("span", {}, hint));
+      el("span", { class: "tile" }, icon("learn")), el("span", { class: "words" }, el("strong", {}, g.exists ? t("Update the project guide") : t("Read the whole repository")), el("span", {}, hint)));
   }
 
   function userEntry(s, e) {
@@ -533,11 +635,9 @@
     const files = e.files || [];
     const open = openClips.has(e.id);
     if (editing && editing.id === e.id) return editForm(s, e);
-    // Only the text: the color says what was asked for (the tooltip and screen readers, in words).
     return el("div", { class: `msg user mode-${e.mode}`, "data-id": e.id },
-      byline(t("You"), e.time),
-      el("div", { class: "bubble", title: label },
-        label ? el("span", { class: "sr-only" }, `${label}: `) : null,
+      byline(t("You"), e.time, 0, label ? el("span", { class: "mode-tag" }, icon(e.mode), label) : null),
+      el("div", { class: "bubble" },
         el("div", { class: "text" }, e.text)),
       el("div", { class: "under" },
         mode && !e.fixed ? el("button", {
@@ -547,7 +647,7 @@
           title: t("Edit and send again from here"),
           "aria-label": t("Edit and send again from here"),
           onclick: () => edit({ id: e.id, text: e.text === label ? "" : e.text }), // sent with no text: the chat shows the mode's name
-        }, pencil()) : null,
+        }, icon("edit")) : null,
         files.length ? el("button", {
           type: "button",
           class: "clip",
@@ -561,7 +661,7 @@
             const again = document.querySelector(`[data-clip="${CSS.escape(e.id)}"]`);
             if (again) again.focus();
           },
-        }, clip(), String(files.length)) : null),
+        }, icon("clip"), String(files.length)) : null),
       files.length && open ? el("ul", { class: "attached" }, files.map((f) => el("li", {}, (e.links || []).includes(f) ? fileLink(e, f) : f))) : null);
   }
 
@@ -597,8 +697,8 @@
   }
 
   function assistant(e, ...body) {
-    return el("div", { class: `msg assistant ${e.kind}`, "data-id": e.id }, duck(),
-      el("div", { class: "body" }, byline("Patogramer", e.time, e.tokens), el("div", { class: "bubble" }, ...body)));
+    return el("div", { class: `msg assistant ${e.kind}`, "data-id": e.id },
+      el("div", { class: "body" }, byline("Patogramer", e.time, e.tokens, duck(e.kind === "error" ? "trouble" : e.streaming ? "work" : "calm")), el("div", { class: "bubble" }, ...body)));
   }
 
   /** What the model looked at in the project by itself: the last thing while it works, then a list to open. */
@@ -613,8 +713,8 @@
   /** Whether it was any good. Pressing the same one again takes it back. */
   function rating(e) {
     if (!state.rates || e.streaming) return null;
-    const thumb = (good, icon, label) => button(icon, () => post("rate", { id: e.id, good }), { class: `thumb ${e.rating === good ? "on" : ""}`, title: `${label}. ${t("Only the kind of work is counted: not your name, nor what you asked")}`, "aria-label": label, "aria-pressed": e.rating === good ? "true" : "false" });
-    return el("span", { class: "rating", role: "group", "aria-label": t("Was it any good?") }, thumb(true, "👍", t("It was good")), thumb(false, "👎", t("It was not good")));
+    const thumb = (good, sign, label) => button(sign, () => post("rate", { id: e.id, good }), { class: `thumb ${good ? "s-ok" : "s-bad"} ${e.rating === good ? "on" : ""}`, title: `${label}. ${t("Only the kind of work is counted: not your name, nor what you asked")}`, "aria-label": label, "aria-pressed": e.rating === good ? "true" : "false" });
+    return el("span", { class: "rating", role: "group", "aria-label": t("Was it any good?") }, thumb(true, icon("thumb"), t("It was good")), thumb(false, icon("thumb", "bad"), t("It was not good")));
   }
 
   function answerEntry(s, e) {
@@ -635,10 +735,10 @@
   }
 
   function planList(e) {
-    const marks = { done: "✓", doing: "▸", pending: "○" };
+    const marks = { done: () => icon("check"), doing: () => dots(), pending: () => null };
     const names = { done: t("done"), doing: t("in progress"), pending: t("to do") };
     return e.plan.length ? el("ol", { class: "plan", "aria-label": t("Plan") }, e.plan.map((step) => el("li", { class: step.status },
-      el("span", { class: "mark", title: names[step.status], role: "img", "aria-label": names[step.status] }, marks[step.status]), step.text))) : null;
+      el("span", { class: "mark", title: names[step.status], role: "img", "aria-label": names[step.status] }, marks[step.status]()), el("span", {}, step.text)))) : null;
   }
 
   const agentLog = (e) => (e.looked.length ? el("details", { class: "looked", open: outputs.get(e.id) || false, ontoggle: (event) => outputs.set(e.id, event.target.open) },
@@ -648,14 +748,14 @@
   /** What the developer said to the agent while it worked. */
   const saidWhile = (e) => (e.said && e.said.length ? el("ul", { class: "said", "aria-label": t("What you said while it worked") }, e.said.map((said) => {
     const state = said.read ? t("It has read it") : e.streaming ? t("It reads it before its next step") : t("It finished without reading it");
-    return el("li", { class: said.read ? "read" : "" }, el("span", {}, said.text), el("span", { class: "muted", title: state, role: "img", "aria-label": state }, said.read ? "✓✓" : e.streaming ? "✓" : "–"));
+    return el("li", { class: said.read ? "s-ok" : "s-idle" }, el("span", {}, said.text), el("span", { class: "muted", title: state, role: "img", "aria-label": state }, icon(said.read ? "check" : e.streaming ? "clock" : "minus")));
   })) : null);
 
   const liveCommand = (e) => (e.live ? el("div", { class: "live" }, el("code", {}, `$ ${e.live.command}`), liveOutput(e.live.output)) : null);
 
   const agentFoot = (e) => (e.streaming
     ? el("div", { class: "row" }, el("span", { class: "typing", role: "status", "aria-label": t("Working…") }, el("i"), el("i"), el("i")), el("span", { class: "grow" }),
-      button(t("Stop"), () => post("cancel"), { class: "secondary small", title: t("Stop the agent. What it has done so far is shown for you to decide.") }))
+      button(t("Stop"), () => post("cancel"), { class: "secondary danger small", title: t("Stop the agent. What it has done so far is shown for you to decide.") }))
     : e.text ? el("div", { class: "row end" }, rating(e), link(t("Copy"), () => post("copy", { id: e.id }))) : null);
 
   /** The end of what a command is writing, scrolled to its last line. */
@@ -666,7 +766,7 @@
   }
 
   /** The agent stopped half way (a limit, an error, the editor closed): it can go on with all it knew. */
-  const resumeCard = () => el("div", { class: "msg assistant resume" }, duck(), el("div", { class: "body" }, el("div", { class: "bubble" },
+  const resumeCard = () => el("div", { class: "msg assistant resume" }, el("div", { class: "body" }, byline("Patogramer", "", 0, duck()), el("div", { class: "bubble" },
     el("p", {}, t("The agent stopped half way. It can go on with what it already knows.")),
     el("div", { class: "row" }, button(t("Continue"), () => post("resume"))))));
 
@@ -676,8 +776,8 @@
     steps.value = p.steps.map((step, i) => `${i + 1}. ${step}`).join("\n");
     const comment = el("textarea", { class: "comment", rows: "1", "aria-label": t("What the other plan should be like"), placeholder: t("For another plan: what should be different?") });
     const [start, other] = p.options;
-    return el("div", { class: "msg assistant prompt plan-prompt", role: "group", "aria-label": p.title }, duck(), el("div", { class: "body" }, byline("Patogramer"), el("div", { class: "bubble" },
-      el("div", { class: "title" }, p.title),
+    return el("div", { class: "msg assistant prompt plan-prompt", role: "group", "aria-label": p.title }, el("div", { class: "body" }, byline("Patogramer", "", 0, duck()), el("div", { class: "bubble" },
+      head("info", p.title),
       p.reason ? el("p", { class: "muted" }, p.reason) : null,
       steps,
       el("p", { class: "hint" }, t("You can change the steps. Nothing is touched until you say so.")),
@@ -685,15 +785,15 @@
       el("div", { class: "row" },
         button(start.label, () => post("answer", { id: p.id, value: start.value, text: steps.value })),
         button(other.label, () => (comment.value.trim() ? post("answer", { id: p.id, value: other.value, text: comment.value }) : comment.focus()), { class: "secondary" }),
-        button(t("Stop"), () => post("cancel"), { class: "secondary" })))));
+        button(t("Stop"), () => post("cancel"), { class: "secondary danger" })))));
   }
 
   /** The agent asks something and waits: permission for one thing, or a question. */
   function promptCard(p) {
-    const comment = p.input ? el("textarea", { class: "comment", rows: "1", "aria-label": p.kind === "question" ? t("Your answer") : t("Why not, or what to do instead"), placeholder: p.kind === "question" ? t("Or write your answer…") : t("If not, say why or what to do instead (optional)") }) : null;
+    const comment = p.input ? el("textarea", { class: "comment", rows: "2", "aria-label": p.kind === "question" ? t("Your answer") : t("Why not, or what to do instead"), placeholder: p.kind === "question" ? t("Or write your answer…") : t("If not, say why or what to do instead (optional)") }) : null;
     const answer = (value) => post("answer", { id: p.id, value, text: comment ? comment.value : "" });
-    return el("div", { class: `msg assistant prompt ${p.kind}`, role: "group", "aria-label": p.title }, duck(), el("div", { class: "body" }, byline("Patogramer"), el("div", { class: "bubble" },
-      el("div", { class: "title" }, p.title),
+    return el("div", { class: `msg assistant prompt ${p.kind}`, role: "group", "aria-label": p.title }, el("div", { class: "body" }, byline("Patogramer", "", 0, duck()), el("div", { class: "bubble" },
+      head(p.kind === "question" ? "ask" : "lock", p.title),
       p.reason ? el("p", { class: "muted" }, p.reason) : null,
       promptDetail(p),
       p.warning ? el("p", { class: "warning", role: "alert" }, p.warning) : null,
@@ -716,15 +816,15 @@
   function checkEntry(s, e) {
     if (e.streaming) {
       return assistant(e,
-        el("div", { class: "title" }, t("Check")),
+        head("tests", t("Check"), pill("run", "dots", t("working"))),
         el("p", {}, el("code", {}, e.command)),
         liveOutput(e.output),
-        el("div", { class: "row" }, el("span", { class: "typing", role: "status", "aria-label": t("Working…") }, el("i"), el("i"), el("i")), el("span", { class: "grow" }), button(t("Stop"), () => post("cancel"), { class: "secondary small" })));
+        el("div", { class: "row" }, el("span", { class: "typing", role: "status", "aria-label": t("Working…") }, el("i"), el("i"), el("i")), el("span", { class: "grow" }), button(t("Stop"), () => post("cancel"), { class: "secondary danger small" })));
     }
     const passed = e.exitCode === 0;
     const lines = e.output ? e.output.split("\n").length : 0;
     return assistant(e,
-      el("div", { class: "title" }, t("Check"), " ", el("span", { class: `badge ${passed ? "pass" : "fail"}` }, passed ? t("passes") : t("fails ({0})", e.exitCode))),
+      head("tests", t("Check"), passed ? pill("ok", "check", t("passes")) : pill("bad", "close", t("fails ({0})", e.exitCode))),
       el("p", {}, el("code", {}, e.command)),
       e.output ? el("details", { open: outputs.has(e.id) ? outputs.get(e.id) : !passed, ontoggle: (event) => outputs.set(e.id, event.target.open) }, el("summary", {}, t("Output ({0} lines)", lines)), el("pre", { class: "output" }, e.output)) : el("p", { class: "muted" }, t("No output.")),
       el("div", { class: "row" },
@@ -732,7 +832,7 @@
         button(t("Run again"), () => post("runCheck"), { class: "secondary small", disabled: Boolean(s.busy) })));
   }
 
-  const proposalEntry = (s, e) => assistant(e, el("div", { class: "title" }, t("Proposal")), lookedAt(e), e.summary ? markdown(e.summary, e) : null, ...proposedFiles(s, e), proposalFoot(s, e));
+  const proposalEntry = (s, e) => assistant(e, head("edit", t("Proposal"), proposalPill(s, e)), lookedAt(e), e.summary ? markdown(e.summary, e) : null, ...proposedFiles(s, e), proposalFoot(s, e));
 
   /** Another look by the model, and whether the proposal was any good. */
   function proposalFoot(s, e) {
@@ -741,7 +841,23 @@
       left && !s.busy ? link(t("Let the model review it"), () => post("reviewProposal"), { title: t("The model looks for mistakes in these changes") }) : null, el("span", { class: "grow" }), rating(e)) : null;
   }
 
-  const counts = ({ added, removed }) => el("span", { class: "counts" }, el("span", { class: "add" }, `+${added}`), " ", el("span", { class: "del" }, `−${removed}`));
+  /** How much of the proposal is decided. */
+  function proposalPill(s, e) {
+    if (!e.live || !s.proposal || !s.proposal.changes.length) return null;
+    const pending = s.proposal.changes.filter((c) => c.status === "pending").length;
+    return pending ? pill("warn", "clock", t("{0} to decide", pending)) : pill("ok", "check", t("decided"));
+  }
+
+  const counts = ({ added, removed }) => el("span", { class: "counts" }, added || !removed ? el("span", { class: "add" }, `+${added}`) : null, added && removed ? " " : null, removed ? el("span", { class: "del" }, `−${removed}`) : null);
+
+  /** A new file, one that changes or one that goes. */
+  function actionIcon(action) {
+    const what = { create: t("new"), delete: t("delete"), modify: t("changed") }[action] || action;
+    return el("span", { class: "action", role: "img", title: what, "aria-label": what }, icon({ create: "plus", delete: "bin" }[action] || "edit"));
+  }
+
+  /** How each change was the last time it was drawn, to show that it has just been decided. */
+  const looks = new Map();
 
   /** The files of a proposal, with what can still be decided. */
   function proposedFiles(s, e) {
@@ -749,9 +865,8 @@
     if (!e.live || !s.proposal) {
       return [
         e.files.length
-          ? el("ul", { class: "changes static" }, e.files.map((f) => el("li", {},
-            el("span", { class: "file-name", title: f.path }, fileName(f.path)),
-            f.action === "modify" ? null : el("span", { class: `badge ${f.action}` }, action[f.action] || f.action),
+          ? el("ul", { class: "changes static" }, e.files.map((f) => el("li", { class: `is-${f.action}` },
+            actionIcon(f.action), el("span", { class: "file-name", title: f.path }, fileName(f.path)),
             counts(f))))
           : el("p", { class: "muted" }, t("No changes.")),
         e.undo ? el("div", { class: "row" }, undoLink(e)) : null];
@@ -764,24 +879,23 @@
       const open = () => post(c.action === "delete" || s.proposalMode === "diff" ? "diff" : "showInFile", { id: c.id });
       const more = openChanges.has(c.id);
       const decide = (type, sign, label) => button(sign, () => post(type, { id: c.id }), { class: `verdict ${type}`, title: label, "aria-label": `${label}: ${c.path}` });
-      return el("li", { class: `change ${c.status}` },
-        el("div", { class: "change-head" }, link(fileName(c.path), open, { title: c.path }), counts(c)),
-        c.status === "pending" && !inFile && c.note ? el("p", { class: "hint why" }, c.note) : null,
-        el("div", { class: "change-foot" },
-          c.action === "modify" ? null : el("span", { class: `badge ${c.action}` }, action[c.action]),
-          c.sensitive ? el("span", { class: "badge warn", title: t("CI, settings, dependencies or secrets: never accepted without you") }, t("sensitive")) : null,
-          riskBadge(c),
-          inFile ? el("span", { class: "blocks" }, t("{0} change(s) to look at", c.blocks)) : null,
-          el("span", { class: "grow" }),
-          c.status !== "pending" ? el("span", { class: `state ${c.status}`, title: c.error || "" }, status[c.status]) : el("span", { class: "verdicts" },
-            decide("apply", "✓", c.action === "delete" ? t("Delete the file") : t("Keep every change in this file")),
-            decide("discard", "✕", t("Discard every change in this file")),
-            button("⋯", () => {
+      const about = [action[c.action], c.path, c.error, inFile ? t("{0} change(s) to look at", c.blocks) : "", c.risk && c.risk.level === "low" ? risks()[c.risk.reason]?.[1] : ""].filter(Boolean).join("\n");
+      const warn = [c.sensitive ? el("span", { class: "badge warn", title: t("CI, settings, dependencies or secrets: never accepted without you") }, t("sensitive")) : null, c.risk && c.risk.level === "high" ? riskBadge(c) : null].filter(Boolean);
+      const decidedNow = c.status !== "pending" && looks.get(c.id) === "pending";
+      looks.set(c.id, c.status);
+      return el("li", { class: `change ${c.status} is-${c.action}${decidedNow ? " settled" : ""}` },
+        el("div", { class: "change-head" }, actionIcon(c.action), link(fileName(c.path), open, { title: about }), counts(c),
+          c.status !== "pending" ? (c.status === "applied" ? pill("ok", "check", status.applied) : c.status === "failed" ? pill("bad", "alert", status.failed) : pill("idle", "minus", status.discarded)) : el("span", { class: "verdicts" },
+            decide("apply", icon("check"), c.action === "delete" ? t("Delete the file") : t("Keep every change in this file")),
+            decide("discard", icon("close"), t("Discard every change in this file")),
+            button(icon("more", "dots"), () => {
               if (!openChanges.delete(c.id)) openChanges.add(c.id);
               render();
               const again = document.querySelector(`[data-more="${CSS.escape(c.id)}"]`);
               if (again) again.focus();
             }, { class: "verdict more", "data-more": c.id, title: t("Other ways to see it"), "aria-label": `${t("Other ways to see it")}: ${c.path}`, "aria-expanded": more ? "true" : "false" }))),
+        c.status === "pending" && warn.length ? el("div", { class: "change-foot" }, warn) : null,
+        c.status === "pending" && !inFile && c.note ? el("p", { class: "hint why" }, c.note) : null,
         more && c.status === "pending" ? el("div", { class: "row end" },
           c.action === "delete" ? null : button(t("Show in file"), () => post("showInFile", { id: c.id }), { class: "secondary small", title: t("Show the change in the file, block by block") }),
           button(t("Before and after, side by side"), () => post("diff", { id: c.id }), { class: "secondary small" })) : null);
@@ -792,7 +906,7 @@
       changes.length ? el("ul", { class: "changes" }, rows) : el("p", { class: "muted" }, t("No changes.")),
       pending ? el("div", { class: "row" },
         button(t("Keep all ({0})", pending), () => post("applyAll"), { disabled: Boolean(s.busy) }),
-        button(t("Discard all"), () => post("discardAll"), { class: "secondary" })) : null,
+        button(t("Discard all"), () => post("discardAll"), { class: "secondary danger" })) : null,
       pending ? el("p", { class: "hint" }, t("Write another message to refine it.")) : null,
       !pending && (e.undo || s.check) ? el("div", { class: "row" },
         s.check && changes.some((c) => c.status === "applied")
@@ -824,12 +938,12 @@
 
   /** What the agent leaves, at a glance: what it changed and why, what was checked (by the extension, whatever the model says) and what to look at. */
   function reportOf(e) {
-    const signs = { pass: ["✓", t("passes")], fail: ["✕", t("fails")], none: ["–", t("not tried")] };
+    const signs = { pass: ["check", t("passes")], fail: ["close", t("fails")], none: ["minus", t("not tried")] };
     const { checks, look, notes } = e.report;
     return [
       e.text ? markdown(e.text, e) : null,
       el("h4", {}, t("What was checked")),
-      el("ul", { class: "checks" }, checks.map((c) => el("li", { class: c.state }, el("span", { class: "mark", role: "img", "aria-label": signs[c.state][1] }, signs[c.state][0]), el("div", {}, inline(c.text, e))))),
+      el("ul", { class: "checks" }, checks.map((c) => el("li", { class: c.state }, el("span", { class: "mark", role: "img", "aria-label": signs[c.state][1] }, icon(signs[c.state][0])), el("div", {}, inline(c.text, e))))),
       look.length || notes.length ? el("h4", {}, t("What you should look at")) : null,
       look.length || notes.length ? el("ul", { class: "look" }, look.map((f) => el("li", {}, el("span", { class: "file-name", title: f.path }, fileName(f.path)), el("span", { class: "muted" }, (risks()[f.reason] || ["", ""])[1]))), notes.map((note) => el("li", {}, note))) : null,
     ];
@@ -841,18 +955,18 @@
     const order = { error: 0, warning: 1, info: 2 };
     const findings = e.findings.map((f, index) => Object.assign({ index }, f)).sort((a, b) => (order[a.severity] ?? 3) - (order[b.severity] ?? 3));
     return assistant(e,
-      el("div", { class: "title" }, t("Review")),
+      head("review", t("Review"), findings.length ? null : pill("ok", "check", t("No findings."))),
       el("p", { class: "muted" }, e.source),
       markdown(e.summary, e),
       findings.length
-        ? el("ul", { class: "findings" }, findings.map((f) => el("li", {},
-          el("span", { class: `badge ${f.severity}` }, f.severity),
+        ? el("ul", { class: "findings" }, findings.map((f) => el("li", { class: `finding ${f.severity}` },
+          el("span", { class: `badge ${f.severity}` }, { error: t("error"), warning: t("warning"), info: t("note") }[f.severity] || f.severity),
           link(fileName(f.path, f.line), () => post("finding", { id: e.id, index: f.index }), { class: "file-name", title: `${f.path}:${f.line}` }),
           el("div", { class: "message" }, f.message),
           el("div", { class: "change-foot" }, asked.includes(f.index)
             ? el("span", { class: "muted" }, t("fix asked for"), " ", link(t("Ask again"), () => post("fixFindings", { id: e.id, index: f.index })))
             : button(t("Fix it"), () => post("fixFindings", { id: e.id, index: f.index }), { class: "secondary small", disabled: Boolean(s.busy), title: t("Ask for a change that fixes this") })))))
-        : el("p", { class: "muted" }, t("No findings.")),
+        : null,
       state.rates ? el("div", { class: "row end" }, rating(e)) : null,
       left > 1 ? el("div", { class: "row" }, button(t("Fix all ({0})", left), () => post("fixFindings", { id: e.id }), { disabled: Boolean(s.busy), title: t("Ask for one change that fixes them all") })) : null);
   }
@@ -868,7 +982,7 @@
       case "proposal": return proposalEntry(s, e);
       case "review": return reviewEntry(s, e);
       case "check": return checkEntry(s, e);
-      case "error": return assistant(e, el("p", { class: "error", role: "alert" }, e.text), retry(s, e));
+      case "error": return assistant(e, el("p", { class: "with-icon s-bad", role: "alert" }, icon("alert"), el("span", {}, e.text)), retry(s, e));
       default: return el("div", { class: "note", "data-id": e.id }, el("span", {}, e.text), retry(s, e));
     }
   }
@@ -886,14 +1000,32 @@
     return chatBox;
   }
 
-  const drawn = (s, e) => keep(`entry ${e.id}`, [e, around(s, e)], () => entry(s, e));
+  const drawn = (s, e) => keep(`entry ${e.id}`, [e, around(s, e)], () => {
+    const node = entry(s, e);
+    if (arriving && !met.has(e.id)) node.classList.add("arrives");
+    met.add(e.id);
+    return node;
+  });
+
+  /** "Today", "Yesterday" or the date. */
+  function dayOf(date) {
+    const days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(date).setHours(0, 0, 0, 0)) / 86_400_000);
+    return days === 0 ? t("Today") : days === 1 ? t("Yesterday") : date.toLocaleDateString(document.documentElement.lang || undefined, { weekday: "long", day: "numeric", month: "long", ...(date.getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" }) });
+  }
 
   function chatList(s) {
     const list = [];
     if (!s.history.length && !s.busy) {
-      list.push(keep("welcome", [s.context.active && s.context.active.path, s.connection.connected, s.connection.signIn, s.firstSteps, s.guide, s.moment, s.failure && s.failure.command], () => welcome(s)));
+      list.push(keep("welcome", [s.context.active && s.context.active.path, isOff(s.connection), badModel(s.connection), s.connection.connected, s.connection.signIn, s.firstSteps, s.guide, s.moment, s.failure && s.failure.command], () => welcome(s)));
     }
-    for (const e of s.history) list.push(drawn(s, e));
+    let before = t("Today"); // a conversation of today says nothing
+    for (const e of s.history) {
+      const date = new Date(e.time);
+      const day = isNaN(date) ? before : dayOf(date);
+      if (day !== before) list.push(keep(`day ${e.id}`, day, () => el("div", { class: "note day" }, el("span", {}, day))));
+      before = day;
+      list.push(drawn(s, e));
+    }
     list.push(...atTheEnd(s));
     if (s.history.length && s.firstSteps && !s.busy) {
       list.push(keep("first steps", [s.firstSteps, s.context.active && s.context.active.path, s.connection.signIn], () => firstSteps(s)));
@@ -906,9 +1038,9 @@
     const list = [];
     const last = s.history[s.history.length - 1];
     if (s.busy && (s.turn || !(last && last.streaming))) {
-      list.push(keep("busy", s.busy, () => el("div", { class: "msg assistant busy", role: "status" }, duck(),
-        el("div", { class: "body" }, byline("Patogramer"), el("div", { class: "bubble" },
-          el("span", { class: "typing" }, el("i"), el("i"), el("i")), el("span", { class: "muted" }, s.busy),
+      list.push(keep("busy", s.busy, () => el("div", { class: "msg assistant busy", role: "status" },
+        el("div", { class: "body" }, byline("Patogramer", "", 0, duck("work")), el("div", { class: "bubble" },
+          dots(), el("span", { class: "muted" }, s.busy),
           button(t("Cancel"), () => post("cancel"), { class: "secondary small" }))))));
     }
     if (s.waiting) {
@@ -960,22 +1092,46 @@
     if (missing) textarea.setSelectionRange(missing.index, missing.index + missing[0].length);
   }
 
-  const templateButtons = (s) => el("div", { class: "starters templates" }, templates(s).map(([label, text]) => el("button", { type: "button", class: "starter mode-agent", title: text, onclick: () => useTemplate(text) }, el("strong", {}, label))));
+  const templateButtons = (s) => el("div", { class: "starters templates" }, templates(s).map(([label, text]) => el("button", { type: "button", class: "starter mode-agent", title: text, onclick: () => useTemplate(text) }, el("strong", { class: "words" }, label), icon("next"))));
 
-  const rows = el("ul", { class: "task-list" });
+  /** Which part of the list a task is in: those that need the developer go first. */
+  const taskGroup = (task) => (["asking", "decide"].includes(task.state) ? "yours" : ["working", "waiting"].includes(task.state) ? "going" : "over");
+
+  const TASK_LOOKS = { asking: ["warn", "alert"], decide: ["warn", "edit"], working: ["run", "dots"], waiting: ["idle", "clock"], stopped: ["idle", "stop"], failed: ["bad", "close"] };
+
+  const rows = el("div", { class: "task-groups" });
+  const groupRows = { yours: el("ul", { class: "task-list" }), going: el("ul", { class: "task-list" }), over: el("ul", { class: "task-list" }) };
+  // What is over is folded, unless there is nothing else.
+  const overBox = el("details", { class: "over", ontoggle: () => overBox.dataset.auto === String(overBox.open) || outputs.set("over", overBox.open) });
+  function finished(own, alone) {
+    const failed = own.filter((task) => task.state === "failed").length;
+    const open = outputs.has("over") ? outputs.get("over") : alone;
+    overBox.dataset.auto = String(open);
+    if (overBox.open !== open) overBox.open = open;
+    place(overBox, [keep("tasks over", [own.length, failed], () => el("summary", { class: "group-title" }, icon("next", "caret"), t("Done"), el("span", { class: "count" }, String(own.length)),
+      failed ? pill("bad", "close", t("{0} failed", failed)) : null)), groupRows.over]);
+    return overBox;
+  }
+
   function taskList(s) {
     const tasks = s.agentTasks;
-    place(rows, tasks.map((task) => keep(`task ${task.id}`, task, () => taskRow(task)))); // each on its own: the others keep the focus
+    const titles = { yours: t("They need you"), going: t("Under way") };
+    place(rows, Object.keys(groupRows).flatMap((group) => {
+      const own = tasks.filter((task) => taskGroup(task) === group);
+      place(groupRows[group], own.map((task) => keep(`task ${task.id}`, task, () => taskRow(task)))); // each on its own: the others keep the focus
+      if (group === "over") return own.length ? [finished(own, own.length === tasks.length)] : [];
+      return own.length ? [keep(`tasks ${group}`, own.length, () => el("h3", { class: `group-title ${group}` }, titles[group], el("span", { class: "count" }, String(own.length)))), groupRows[group]] : [];
+    }));
     return [
-      tasks.length ? null : keep("no tasks", [s.connection.connected, s.context.active && s.context.active.path], () => el("div", { class: "welcome" }, duck("big"),
+      tasks.length ? null : keep("no tasks", [isOff(s.connection), badModel(s.connection), s.connection.connected, s.context.active && s.context.active.path], () => el("div", { class: "welcome" }, duck(isOff(s.connection) || badModel(s.connection) ? "trouble" : "calm", "big"),
         el("h2", {}, t("What shall I take care of?")),
         el("p", { class: "hint" }, t("Describe a whole task below. The agent works in a separate copy of your project: it looks for what it needs, changes files, runs the tests and fixes what fails. At the end you decide what stays.")),
         el("p", { class: "hint" }, t("You can leave several: they are done in order, and you go on with your work meanwhile.")),
         el("h3", {}, t("Or start from one of these")),
         templateButtons(s),
         s.connection.connected ? null : el("p", { class: "hint" }, t("Without a server, try demo mode.")))),
-      tasks.length ? keep("tasks", tasks.some((task) => task.paused), () => el("section", { class: "tasks" }, el("h2", {}, t("Tasks")),
-        tasks.some((task) => task.paused) ? el("div", { class: "row" }, button(t("Start those that wait"), () => post("startQueue"), { class: "small" })) : null,
+      tasks.length ? keep("tasks", tasks.some((task) => task.paused), () => el("section", { class: "tasks", "aria-label": t("Tasks") },
+        tasks.some((task) => task.paused) ? el("div", { class: "row" }, button([icon("play"), t("Start those that wait")], () => post("startQueue"), { class: "small" })) : null,
         rows)) : null,
       tasks.length ? keep("templates", [s.context.active && s.context.active.path], () => el("details", { class: "ideas", open: outputs.get("templates") || false, ontoggle: (event) => outputs.set("templates", event.target.open) },
         el("summary", {}, t("Ready-made tasks")), templateButtons(s))) : null,
@@ -985,16 +1141,15 @@
 
   function taskRow(task) {
     const open = () => post("openConversation", { id: task.id });
-    return el("li", { class: `task ${task.state}` },
+    const [tone, sign] = TASK_LOOKS[task.state] || ["ok", "check"];
+    return el("li", { class: `task s-${tone}` },
       el("button", { type: "button", class: "task-open", onclick: open, "aria-label": `${task.title}: ${taskState(task)}` },
         el("span", { class: "task-title" }, task.title || t("(no name)")),
-        el("span", { class: "task-under" },
-          task.state === "working" ? el("span", { class: "typing", "aria-hidden": "true" }, el("i"), el("i"), el("i")) : null,
-          el("span", { class: "state" }, taskState(task)),
+        el("span", { class: "task-under" }, pill(tone, sign, taskState(task)),
           el("span", { class: "muted doing", title: tokensOf(task.tokens) }, task.state === "working" ? task.doing || task.label : time(task.updated)))),
-      task.state === "waiting" ? button("✕", () => post("unqueue", { id: task.id }), { class: "clip", title: t("Take it out of the queue"), "aria-label": t("Take it out of the queue") })
-        : ["working", "asking"].includes(task.state) ? (task.label === t("On the server") ? null : button("■", () => post("cancelTask", { id: task.id }), { class: "clip", title: t("Stop"), "aria-label": t("Stop") }))
-          : button(bin(), () => post("deleteConversation", { id: task.id }), { class: "clip", title: t("Delete this task"), "aria-label": t("Delete this task") }),
+      task.state === "waiting" ? button(icon("close"), () => post("unqueue", { id: task.id }), { class: "clip", title: t("Take it out of the queue"), "aria-label": t("Take it out of the queue") })
+        : ["working", "asking"].includes(task.state) ? (task.label === t("On the server") ? null : button(icon("stop"), () => post("cancelTask", { id: task.id }), { class: "clip", title: t("Stop"), "aria-label": t("Stop") }))
+          : button(icon("bin"), () => post("deleteConversation", { id: task.id }), { class: "clip", title: t("Delete this task"), "aria-label": t("Delete this task") }),
       task.started ? el("div", { class: "progress-line" }, stepsBar(task.done || 0, task.steps || 0), since(task.started)) : null,
       task.prompt ? taskQuestion(task, open) : null);
   }
@@ -1023,7 +1178,8 @@
   }
 
   /** A part of a task, with its title. */
-  const part = (name, title, className, ...body) => el("section", { class: `part ${className || ""}`, "aria-label": title }, el("h3", {}, title), ...body);
+  const part = (name, title, className, ...body) => el("section", { class: `part ${className || ""}`, "aria-label": title },
+    el("h3", {}, icon({ report: "check", plan: "document", work: "command", files: "edit" }[name]), el("span", { class: "grow" }, title), className === "working" ? pill("run", "dots", t("working")) : null), ...body);
 
   /** A task: what was asked, its plan, what it needs, what it is doing and the files it changed, each in its place. */
   function taskDetail(s) {
@@ -1134,7 +1290,10 @@
     },
   });
   textarea.value = draft;
-  window.addEventListener("resize", () => grow(textarea));
+  window.addEventListener("resize", () => {
+    grow(textarea);
+    fitQuick();
+  });
 
   /** Changes the text being written, also on screen. */
   function setDraft(text) {
@@ -1185,7 +1344,7 @@
       keep("status", s.status, () => el("p", { class: "status", role: "status", "aria-live": "polite" }, s.status || "")),
       s.tab === "agent"
         ? s.mode === "agent" ? keep("agent settings", [s.agentPermissions, s.agentLevel, s.agentPlan, s.agentReview, s.agentTestFirst, s.agentHelpers, s.agentMixModels, s.agentModel, s.agentMaxTokens, s.model, s.agentEstimate, Boolean(s.busy), tuning], () => agentSettings(s)) : null
-        : keep("quick", [s.modes, Boolean(s.context.active && s.context.active.conflicts), Boolean(s.context.active || s.context.files.length), Boolean(s.history.length), Boolean(s.busy)], () => quickButtons(s)),
+        : keep("quick", [s.modes, Boolean(s.context.active && s.context.active.conflicts), Boolean(s.context.active || s.context.files.length), Boolean(s.history.length), Boolean(s.busy), quickOpen], () => quickButtons(s)),
       box,
     ]);
     return footer;
@@ -1211,13 +1370,13 @@
     };
     return el("div", { class: "context-line" },
       el("button", { type: "button", id: "context-line", class: "context-toggle", onclick: toggle, "aria-expanded": contextOpen ? "true" : "false", title: t("What goes with your message, who decides on the changes and which model answers") },
-        el("span", { class: "caret", "aria-hidden": "true" }, contextOpen ? "▾" : "▸"),
+        icon("clip"),
         el("span", { class: "label" }, project ? t("{0} + project", files) : files,
           s.failure && s.failure.include ? el("span", { class: "warning" }, ` · ${t("failed: {0}", s.failure.command)}`) : null,
           chat && CHANGE_MODES.includes(s.mode) ? el("span", { class: s.proposalMode === "auto" ? "warning" : "" }, ` · ${decides(s.proposalMode)}`) : null,
-          chat && s.model.available && s.model.chosen === "fast" ? ` · ${t("fast model")}` : null)),
-      secret ? el("span", { class: "warning", role: "img", title: t("May hold secrets: you will be asked before it is sent"), "aria-label": t("May hold secrets: you will be asked before it is sent") }, "⚠") : null,
-      button("+", () => post("pickFiles"), { class: "chip add", title: t("Add files (several at once)"), "aria-label": t("Add files (several at once)") }));
+          chat && s.model.available && s.model.chosen === "fast" ? ` · ${t("fast model")}` : null), icon("down", contextOpen ? "caret up" : "caret")),
+      secret ? el("span", { class: "warning", role: "img", title: t("May hold secrets: you will be asked before it is sent"), "aria-label": t("May hold secrets: you will be asked before it is sent") }, icon("lock")) : null,
+      button(icon("plus"), () => post("pickFiles"), { class: "chip add", title: t("Add files (several at once)"), "aria-label": t("Add files (several at once)") }));
   }
 
   const decides = (mode) => ({ review: t("I decide"), auto: t("Apply at once"), diff: t("Only the diff") })[mode] || "";
@@ -1234,14 +1393,14 @@
         "aria-label": t("Send the open file: {0}", ctx.active.path),
         title: ctx.includeActive ? t("The open file goes with your message (click to leave it out)") : t("The open file is left out (click to send it)"),
         onclick: () => post("includeActive", { value: !ctx.includeActive }),
-      }, el("span", { "aria-hidden": "true" }, ctx.includeActive ? "◉ " : "○ "), ctx.active.path.split("/").pop(), ctx.active.selection ? ` :${ctx.active.selection}` : ""));
+      }, icon(ctx.includeActive ? "check" : "plus"), ctx.active.path.split("/").pop(), ctx.active.selection ? ` :${ctx.active.selection}` : ""));
     }
     for (const f of ctx.files) {
       if (ctx.active && ctx.includeActive && f.path === ctx.active.path) continue;
       const about = f.other ? t("In another repository than the open file: it is not sent") : f.secret ? t("May hold secrets: you will be asked before it is sent") : "";
       chips.append(el("span", { class: `chip file${f.secret ? " secret" : ""}${f.other ? " other" : ""}`, role: "group", "aria-label": about ? `${f.path}, ${about}` : f.path, title: about ? `${f.path} — ${about}` : f.path },
         f.path.split("/").pop(),
-        button("✕", () => post("removeFile", { path: f.path }), { class: "x", title: t("Remove {0}", f.path), "aria-label": t("Remove {0}", f.path) })));
+        button(icon("close"), () => post("removeFile", { path: f.path }), { class: "x", title: t("Remove {0}", f.path), "aria-label": t("Remove {0}", f.path) })));
     }
     if (ctx.active) {
       chips.append(el("button", {
@@ -1250,7 +1409,7 @@
         "aria-pressed": s.related ? "true" : "false",
         title: s.related ? t("Also sends the files the code near the cursor uses (click to stop)") : t("Only the files above are sent (click to add the related ones)"),
         onclick: () => post("includeRelated", { value: !s.related }),
-      }, el("span", { "aria-hidden": "true" }, s.related ? "◉ " : "○ "), t("related files")));
+      }, icon(s.related ? "check" : "plus"), t("related files")));
     }
     if (s.explore.available && s.mode !== "agent") { // the agent always does
       const on = s.explore.on;
@@ -1262,7 +1421,7 @@
           ? t("Patogramer can search and read the project by itself, never files that may hold secrets (click to allow only what you send)")
           : t("Patogramer only sees what you send (click to let it search and read the project)"),
         onclick: () => post("explore", { value: !on }),
-      }, el("span", { "aria-hidden": "true" }, on ? "◉ " : "○ "), t("explore the project")));
+      }, icon(on ? "check" : "plus"), t("explore the project")));
     }
     if (s.guide.exists) {
       const on = s.guide.include;
@@ -1272,7 +1431,7 @@
         "aria-pressed": on ? "true" : "false",
         title: on ? t("What Patogramer knows about the whole project goes with your message (guide of {0}; click to leave it out)", s.guide.updated) : t("The project guide is left out (click to send it)"),
         onclick: () => post("includeGuide", { value: !on }),
-      }, el("span", { "aria-hidden": "true" }, on ? "◉ " : "○ "), t("project guide")));
+      }, icon(on ? "check" : "plus"), t("project guide")));
     }
     if (s.failure) {
       chips.append(el("button", {
@@ -1281,7 +1440,7 @@
         "aria-pressed": s.failure.include ? "true" : "false",
         title: s.failure.include ? t("The output of “{0}” goes with your message (click to leave it out)", s.failure.command) : t("Click to send the output of “{0}”", s.failure.command),
         onclick: () => post("includeTerminal", { value: !s.failure.include }),
-      }, el("span", { "aria-hidden": "true" }, s.failure.include ? "◉ " : "○ "), t("failed: {0}", s.failure.command.length > 28 ? s.failure.command.slice(0, 27) + "…" : s.failure.command)));
+      }, icon(s.failure.include ? "check" : "plus"), t("failed: {0}", s.failure.command.length > 28 ? s.failure.command.slice(0, 27) + "…" : s.failure.command)));
     }
     return chips;
   }
@@ -1298,14 +1457,51 @@
         textarea.focus();
       }
     };
-    return el("div", { class: "quick", role: "group", "aria-label": t("Quick actions") },
-      s.context.active && s.context.active.conflicts ? button(t("Resolve the conflicts"), () => post("resolveConflicts"), { class: "quick-button urgent", disabled: Boolean(s.busy), title: t("Proposes how to join both sides of every conflict of this file, and says what each one wanted") }) : null,
-      file ? s.modes.filter((m) => m.quick).map((m) => button(m.label, () => quick(m), { class: `quick-button mode-${m.id}`, disabled: Boolean(s.busy) })) : null,
-      el("span", { class: "grow" }),
-      button(t("Agent →"), () => {
-        post("toAgent", { text: draft });
-        setDraft("");
-      }, { class: "quick-button mode-agent", disabled: Boolean(s.busy), title: s.history.length ? t("The agent does what you have written, or what you have talked about here, and knows the whole chat") : t("The agent does the whole task on its own, in a copy of your project") }));
+    const all = file ? s.modes.filter((m) => m.quick) : [];
+    const one = (m, className) => button([icon(m.id), m.label], () => {
+      quickOpen = false;
+      quick(m);
+      render();
+    }, { class: `${className} mode-${m.id}`, "data-quick": m.id, disabled: Boolean(s.busy) });
+    return el("div", { class: "quick-place" },
+      el("div", { class: "quick", role: "group", "aria-label": t("Quick actions") },
+        s.context.active && s.context.active.conflicts ? button([icon("alert"), t("Resolve the conflicts")], () => post("resolveConflicts"), { class: "quick-button urgent s-warn", disabled: Boolean(s.busy), title: t("Proposes how to join both sides of every conflict of this file, and says what each one wanted") }) : null,
+        all.map((m) => one(m, "quick-button")),
+        button(icon("more", "dots"), () => {
+          quickOpen = !quickOpen;
+          render();
+          document.querySelector(quickOpen ? ".quick-menu button:not([hidden])" : ".quick-more")?.focus();
+        }, { class: "quick-button quick-more", hidden: true, title: t("More…"), "aria-label": t("More…"), "aria-expanded": quickOpen ? "true" : "false" }),
+        el("span", { class: "grow" }),
+        button([icon("agent"), t("Agent"), icon("next")], () => {
+          post("toAgent", { text: draft });
+          setDraft("");
+        }, { class: "quick-button to-agent mode-agent", disabled: Boolean(s.busy), title: s.history.length ? t("The agent does what you have written, or what you have talked about here, and knows the whole chat") : t("The agent does the whole task on its own, in a copy of your project") })),
+      quickOpen ? el("div", { class: "menu quick-menu pop", onkeydown: (e) => {
+        if (e.key !== "Escape") return;
+        quickOpen = false;
+        render();
+        document.querySelector(".quick-more").focus();
+      } }, all.map((m) => one(m, "quick-item"))) : null);
+  }
+
+  /** The quick actions that do not fit in one line are behind a button. */
+  let quickOpen = false;
+  function fitQuick() {
+    const row = document.querySelector(".quick");
+    if (!row || !row.clientWidth) return;
+    const all = [...row.querySelectorAll("[data-quick]")];
+    const more = row.querySelector(".quick-more");
+    const over = () => row.scrollWidth > row.clientWidth;
+    for (const one of all) one.hidden = false;
+    more.hidden = true;
+    for (let i = all.length - 1; i >= 0 && over(); i--) {
+      more.hidden = false;
+      all[i].hidden = true;
+    }
+    const menu = document.querySelector(".quick-menu");
+    if (menu) menu.hidden = more.hidden; // there is room for all of them now
+    for (const item of document.querySelectorAll(".quick-menu [data-quick]")) item.hidden = !all.some((one) => one.hidden && one.dataset.quick === item.dataset.quick);
   }
 
   /** The details of how the agent works are open. */
@@ -1317,7 +1513,7 @@
     return el("div", { class: "agent-settings", role: "group", "aria-label": t("How the agent works") },
       permissionChoice(s),
       levelChoice(s),
-      button("⚙", () => {
+      button(icon("tune"), () => {
         tuning = !tuning;
         render();
       }, { class: `chip extra tune ${tuning ? "on" : "off"}`, title: t("Details: choose each thing yourself"), "aria-label": t("Details: choose each thing yourself"), "aria-expanded": String(tuning) }),
@@ -1338,7 +1534,7 @@
   }
 
   function agentDetails(s) {
-    const toggle = (on, label, title, change) => el("button", { type: "button", class: `chip extra ${on ? "on" : "off"}`, "aria-pressed": on ? "true" : "false", title, onclick: change }, el("span", { "aria-hidden": "true" }, on ? "◉ " : "○ "), label);
+    const toggle = (on, label, title, change) => el("button", { type: "button", class: `chip extra ${on ? "on" : "off"}`, "aria-pressed": on ? "true" : "false", title, onclick: change }, icon(on ? "check" : "plus"), label);
     const limits = [...new Set([250_000, 500_000, 1_000_000, 2_000_000, 5_000_000, 10_000_000, s.agentMaxTokens])].sort((a, b) => a - b);
     return el("div", { class: "agent-details" },
       modelChoice(s, "agentModel", s.agentModel),
@@ -1355,12 +1551,15 @@
   function bar(s, refining) {
     const choices = s.modes.filter((m) => !m.agent && (!m.quick || m.id === s.mode));
     const label = t("Mode");
-    const select = s.tab === "agent" ? null : el("select", { class: `mode-select mode-${s.mode}`, "aria-label": label, title: label, onchange: (e) => post("mode", { mode: e.target.value }), disabled: Boolean(s.busy) },
-      choices.map((m) => el("option", { value: m.id, selected: m.id === s.mode }, m.label)));
+    const select = s.tab === "agent" ? null : el("div", { class: "segments", role: "group", "aria-label": label },
+      choices.map((m) => button([icon(m.id), el("span", {}, m.label)], () => {
+        post("mode", { mode: m.id });
+        textarea.focus();
+      }, { class: `segment mode-${m.id}`, "aria-pressed": m.id === s.mode ? "true" : "false", "aria-label": m.label, title: m.label, disabled: Boolean(s.busy) })));
     const actions = el("div", { class: "bar" }, select, s.mode === "review" ? modelChoice(s) : null, el("span", { class: "grow" }));
-    if (s.busy) actions.append(button("■", () => post("cancel"), { class: "send", title: t("Cancel"), "aria-label": t("Cancel") }));
-    if (s.listens) actions.append(button("➤", send, { class: "send", title: `${t("Tell it")} (Enter)`, "aria-label": t("Tell it") }));
-    else if (!s.busy) actions.append(button("➤", send, { class: "send", title: `${refining ? t("Refine") : t("Send")} (Enter)`, "aria-label": refining ? t("Refine") : t("Send") }));
+    if (s.busy) actions.append(button(icon("stop"), () => post("cancel"), { class: "send stop", title: t("Cancel"), "aria-label": t("Cancel") }));
+    if (s.listens) actions.append(button(icon("send"), send, { class: "send", title: `${t("Tell it")} (Enter)`, "aria-label": t("Tell it") }));
+    else if (!s.busy) actions.append(button(icon("send"), send, { class: "send", title: `${refining ? t("Refine") : t("Send")} (Enter)`, "aria-label": refining ? t("Refine") : t("Send") }));
     return actions;
   }
 
@@ -1442,7 +1641,7 @@
           chooseMention(item);
         },
       },
-      el("span", { class: `kind ${item.kind}`, "aria-hidden": "true" }, { file: "📄", folder: "📁", special: "@", command: "/" }[item.kind] || "ƒ"),
+      el("span", { class: `kind ${item.kind}`, "aria-hidden": "true" }, { special: "@", command: "/" }[item.kind] || icon({ file: "file", folder: "folder" }[item.kind] || "symbol")),
       el("span", { class: "name" }, item.label),
       el("span", { class: "where" }, item.detail))));
   }
@@ -1522,7 +1721,7 @@
     const title = p.id === "suggestions" ? t("Suggestions while typing") : p.id === "team" ? t("Rules and commands of the team") : p.id === "summary" ? t("Summary of the week") : p.id === "status" ? t("How the server is doing") : p.id === "diagnosis" ? t("Check the connection") : p.id === "connection" ? t("Connection and model") : p.everybody ? t("Token usage of the team") : t("My token usage");
     place(pageBox, [
       keep("page head", [p.id, title], () => el("div", { class: "row page-head" },
-        button("←", () => {
+        button(icon("back"), () => {
           writing = null;
           post("page", { page: "" });
         }, { class: "icon", title: t("Back"), "aria-label": t("Back") }), el("h2", {}, title))),
@@ -1575,8 +1774,8 @@
             i.mode ? el("span", { class: "badge" }, modeName(s, i.mode)) : null,
             i.project ? el("span", { class: "badge", title: t("Only for this project") }, i.project) : null,
             el("span", { class: "grow" }),
-            i.editable ? button(pencil(), () => write({ ...i, here: Boolean(i.project), isNew: false }), { class: "clip", title: t("Change {0}", i.name), "aria-label": t("Change {0}", i.name) }) : null,
-            i.editable ? button(bin(), () => post("deleteTeam", { kind, name: i.name }), { class: "clip", title: t("Delete {0}", i.name), "aria-label": t("Delete {0}", i.name) }) : null),
+            i.editable ? button(icon("edit"), () => write({ ...i, here: Boolean(i.project), isNew: false }), { class: "clip", title: t("Change {0}", i.name), "aria-label": t("Change {0}", i.name) }) : null,
+            i.editable ? button(icon("bin"), () => post("deleteTeam", { kind, name: i.name }), { class: "clip", title: t("Delete {0}", i.name), "aria-label": t("Delete {0}", i.name) }) : null),
           el("div", { class: "message pre" }, i.text),
           el("div", { class: "muted small-text" }, i.author)))) : null,
         button(add, () => write({ kind, name: "", text: "", mode: "agent", here: false, isNew: true }), { class: "secondary small" })));
@@ -1655,7 +1854,7 @@
     const figure = (now, before, label) => el("li", {}, el("strong", {}, compact(now)), el("span", {}, label), el("span", { class: "muted small-text" }, before ? trend(now, before) : t("nothing the week before")));
     return [
       week ? keep("summary week", [p.weeksAgo, week.from, week.to], () => el("div", { class: "row week" },
-        go(p.weeksAgo + 1, t("The week before"), "‹"), el("strong", {}, t("{0} to {1}", day(week.from), day(week.to))), go(p.weeksAgo - 1, t("The week after"), "›", p.weeksAgo === 0))) : null,
+        go(p.weeksAgo + 1, t("The week before"), icon("back")), el("strong", {}, t("{0} to {1}", day(week.from), day(week.to))), go(p.weeksAgo - 1, t("The week after"), icon("next"), p.weeksAgo === 0))) : null,
       week ? keep("summary", [week, s.modes], () => el("div", {},
         el("ul", { class: "figures" },
           figure(week.tokens, week.before.tokens, t("tokens")), figure(week.messages, week.before.messages, t("messages")), figure(week.people, week.before.people, t("people"))),
@@ -1685,7 +1884,7 @@
       el("div", { class: "row" }, el("span", { class: "muted grow" }, t("Since {0}, when the server started.", new Date(r.since).toLocaleString(s.language || "en", { dateStyle: "medium", timeStyle: "short" }))),
         button(t("Read again"), () => post("page", { page: "status" }), { class: "secondary small" })),
       s.connection.demo ? el("p", { class: "hint" }, t("Demo mode: these numbers are invented.")) : null,
-      el("ul", { class: "figures" },
+      el("ul", { class: "figures four" },
         figure(numbers(r.running), t("answering now")), figure(numbers(r.waiting), t("waiting their turn"), t("If there are often some, the server takes fewer requests at once than people need")),
         figure(numbers(r.jobs), t("full tasks waiting")), figure(share(all.failed, all.ok + all.failed), t("of the requests fail"))),
       el("section", {}, el("h4", {}, t("Requests of the last 24 hours")),
@@ -1705,15 +1904,15 @@
 
   /** The connection step by step: what works, what does not and how to fix it. */
   function diagnosisPage(p) {
-    const signs = { ok: ["✓", t("well")], fail: ["✕", t("failed")], warn: ["!", t("careful")], skip: ["–", t("not tried")], running: ["…", t("checking")] };
+    const signs = { ok: ["check", t("well")], fail: ["close", t("failed")], warn: ["alert", t("careful")], skip: ["minus", t("not tried")], running: ["", t("checking")] };
     const running = p.steps.some((step) => step.state === "running");
     return [keep("diagnosis", p.steps, () => el("div", {},
       el("ol", { class: "checks diagnosis", "aria-live": "polite" }, p.steps.map((step) => el("li", { class: step.state },
-        el("span", { class: "mark", role: "img", "aria-label": signs[step.state][1] }, signs[step.state][0]),
+        el("span", { class: "mark", role: "img", "aria-label": signs[step.state][1] }, step.state === "running" ? dots() : icon(signs[step.state][0])),
         el("div", {}, el("strong", {}, step.title), step.detail ? el("div", { class: "muted pre" }, step.detail) : null, step.fix ? el("p", {}, step.fix) : null)))),
       el("div", { class: "row" }, button(t("Check again"), () => post("diagnose"), { class: "small", disabled: running }),
         button(t("Connection and model"), () => post("page", { page: "connection" }), { class: "secondary small" }),
-        button(t("Copy"), () => navigator.clipboard.writeText(p.steps.map((step) => [`${signs[step.state][0]} ${step.title}`, step.detail, step.fix].filter(Boolean).join("\n   ")).join("\n")), { class: "secondary small", disabled: running, title: t("To send it to whoever takes care of the server") })),
+        button(t("Copy"), () => navigator.clipboard.writeText(p.steps.map((step) => [`${step.title}: ${signs[step.state][1]}`, step.detail, step.fix].filter(Boolean).join("\n   ")).join("\n")), { class: "secondary small", disabled: running, title: t("To send it to whoever takes care of the server") })),
       el("p", { class: "hint" }, t("The last step asks the model for one word, so it uses a few tokens."))))];
   }
 
@@ -1733,13 +1932,14 @@
     const model = p.model;
     const at = p.found || model;
     return [
-      keep("connection state", [dot, how], () => el("p", { class: "connection-state", role: "status" }, el("span", { class: `dot ${dot}` }), how)),
-      keep("connection server", p.server, () => {
-        const input = el("input", { type: "url", value: p.server, required: true, spellcheck: "false" });
+      keep("connection state", [dot, how], () => el("p", { class: `connection-state s-${{ on: "ok", off: "bad" }[dot] || "warn"}`, role: "status" }, el("span", { class: `dot ${dot}` }), el("span", {}, how))),
+      keep("connection server", [p.server, isOff(c)], () => {
+        const save = el("button", { type: "submit", class: isOff(c) ? "small" : "secondary small" }, t("Save and connect"));
+        const input = el("input", { type: "url", value: p.server, required: true, spellcheck: "false", oninput: () => save.classList.toggle("secondary", !isOff(c) && input.value === p.server) });
         return el("form", { onsubmit: sends(() => post("server", { url: input.value })) },
           el("h4", {}, t("Patogramer server")), el("label", {}, t("Address"), input),
           el("p", { class: "hint" }, t("https:// for a server of your company; http:// only for this computer.")),
-          el("div", { class: "row" }, el("button", { type: "submit", class: "small" }, t("Save and connect")), button(t("Check the connection"), () => post("diagnose"), { class: "secondary small" })));
+          el("div", { class: "row" }, save, button(t("Check the connection"), () => post("diagnose"), { class: "secondary small" })));
       }),
       model ? keep("connection model", [at.url, at.models, model.url, model.strong, model.fast], () => {
         const url = el("input", { type: "url", value: at.url, required: true, spellcheck: "false", oninput: () => { use.disabled = url.value !== at.url; } });
@@ -1753,14 +1953,14 @@
           el("form", { onsubmit: sends(() => post("findModels", { url: url.value })) },
             el("label", {}, t("Address of the model server"), url),
             el("div", { class: "row" }, MODEL_SERVERS.map(([name, address]) => button(name, () => post("findModels", { url: address }), { class: "secondary small", title: address })),
-              el("button", { type: "submit", class: "small" }, t("Look for models")))),
+              el("button", { type: "submit", class: names.length ? "secondary small" : "small" }, t("Look for models")))),
           names.length ? el("form", { onsubmit: sends(() => post("saveModel", { url: at.url, strong: strong.value, fast: fast.value })) },
             el("label", {}, t("Model"), strong),
             el("label", {}, t("Fast model, for simple things"), fast),
             use) : el("p", { class: "hint" }, t("There are no models there yet: look for them, or download one in the model server.")));
       }) : c.connected && !p.loading && !p.choosesModel ? keep("connection model", 0, () => el("p", { class: "hint" }, c.demo ? t("To choose a model, leave demo mode and connect to a server of this computer.") : t("Whoever takes care of this server chooses its model."))) : null,
       model && model.context ? keep("connection context", [model.context, model.max_output_tokens], () => el("p", { class: "hint" }, t("This model takes {0} tokens at a time. Its answers have up to {1}.", numbers(model.context), numbers(model.max_output_tokens)))) : null,
-      p.saved ? keep("connection saved", 0, () => el("p", { role: "status" }, t("Saved. The first answer may take a few minutes, while the model loads."))) : null,
+      p.saved ? keep("connection saved", 0, () => el("p", { class: "with-icon s-ok", role: "status" }, icon("check"), t("Saved. The first answer may take a few minutes, while the model loads."))) : null,
     ];
   }
 
@@ -1864,6 +2064,7 @@
       if (!shown.has(name)) pieces.delete(name);
     }
     if (first) grow(textarea);
+    fitQuick();
     if (focusTab === state.tab) {
       focusTab = "";
       document.getElementById(`tab-${state.tab}`).focus();
@@ -1912,6 +2113,8 @@
       const before = state || { history: [] };
       state = { ...before, ...parts, history: history ? [...before.history.slice(0, message.from || 0), ...history] : before.history };
       for (const name of message.gone || []) delete state[name];
+      // Not when another conversation opens: only when this one grows.
+      arriving = before.history.length ? before.history[0].id === state.history[0]?.id : Boolean(before.tab) && state.history.length < 3;
       if (mention && mention.command) mention.items = commandItems(mention.query);
       render();
     } else if (message.type === "input") {
