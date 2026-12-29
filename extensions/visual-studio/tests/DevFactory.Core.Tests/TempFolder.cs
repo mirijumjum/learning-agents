@@ -31,20 +31,20 @@ public sealed class TempFolder : IDisposable
 
     public void Dispose()
     {
-        foreach (var file in Directory.EnumerateFiles(Path, "*", SearchOption.AllDirectories))
-        {
-            File.SetAttributes(file, FileAttributes.Normal);
-        }
         for (var attempt = 0; ; attempt++)
         {
             try
             {
+                foreach (var file in Directory.EnumerateFiles(Path, "*", SearchOption.AllDirectories))
+                {
+                    File.SetAttributes(file, FileAttributes.Normal);
+                }
                 Directory.Delete(Path, true);
                 return;
             }
-            catch (IOException) when (attempt < 50)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && attempt < 50)
             {
-                Thread.Sleep(50); // Git may still be closing
+                Thread.Sleep(50); // Git, or something being saved, may still be closing
             }
         }
     }

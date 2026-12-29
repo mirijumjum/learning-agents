@@ -185,13 +185,12 @@ public sealed class AgentWorkTests : IDisposable
         }
         """;
 
+    /// <summary>Below those that Windows gives to anybody (from 49152): another test cannot take it meanwhile.</summary>
     private static int FreePort()
     {
-        var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
-        listener.Stop();
-        return port;
+        var used = System.Net.NetworkInformation.IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners().Select(l => l.Port).ToList();
+        var random = new Random(Guid.NewGuid().GetHashCode());
+        return Enumerable.Repeat(0, 100).Select(_ => random.Next(20_000, 45_000)).First(p => !used.Contains(p));
     }
 
     [Fact]

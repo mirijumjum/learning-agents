@@ -14,6 +14,9 @@ public sealed record Container(string Image, bool Network)
     private const string Place = "/work";
     private static readonly Regex ImageName = new("^[a-z0-9][a-z0-9_./:@-]*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
+    /// <summary>Docker, wherever it is; the tests bring their own.</summary>
+    public string Program { get; init; } = "docker";
+
     /// <summary>What to say to Docker.</summary>
     /// <param name="name">Of this container, to stop it.</param>
     /// <param name="folder">The copy of the project, in this computer.</param>
@@ -39,7 +42,7 @@ public sealed record Container(string Image, bool Network)
     {
         var name = $"patogramer-{Guid.NewGuid():N}".Substring(0, 24);
         var inside = extra?.ContainsKey("CI") == true ? new Dictionary<string, string> { ["CI"] = "1" } : [];
-        var program = Processes.Start("docker", Line(Arguments(name, folder, command, port, inside)), folder, merge: true, keep: Check.MaxOutput * 4, without: without);
+        var program = Processes.Start(Program, Line(Arguments(name, folder, command, port, inside)), folder, merge: true, keep: Check.MaxOutput * 4, without: without);
         program.StopFirst = () => RunAsync(Directory.Exists(folder) ? folder : Path.GetTempPath(), CancellationToken.None, "rm", "--force", name);
         return program;
     }
@@ -78,11 +81,11 @@ public sealed record Container(string Image, bool Network)
     private static string Line(IEnumerable<string> arguments) => string.Join(" ", arguments.Select(Processes.Quote));
 
     /// <summary>What Docker says, or nothing if it fails or is not installed.</summary>
-    private static async Task<string> RunAsync(string folder, CancellationToken ct, params string[] arguments)
+    private async Task<string> RunAsync(string folder, CancellationToken ct, params string[] arguments)
     {
         try
         {
-            var result = await Processes.RunAsync("docker", Line(arguments), folder, ct).ConfigureAwait(false);
+            var result = await Processes.RunAsync(Program, Line(arguments), folder, ct).ConfigureAwait(false);
             return result.ExitCode == 0 ? result.Output.Trim() : "";
         }
         catch (Win32Exception)
