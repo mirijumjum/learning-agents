@@ -355,6 +355,22 @@ describe("proposal conversation", () => {
     assert.deepEqual(conversation.changes.map((c) => [c.path, c.action]), [["a.cs", "modify"], ["b.cs", "delete"], ["c.cs", "create"]]);
   });
 
+  it("takes back a round that was no good, and does not tell the model what it said", () => {
+    const conversation = new ProposalConversation("edit", [{ path: "a.cs", content: "one\n" }, { path: "b.cs", content: "two\n" }], undefined);
+    const change = (path: string, content: string, action: "modify" | "create" = "modify") => ({ path, action, content, diff: "" });
+    conversation.accept("first", proposal("s1", [change("a.cs", "ONE\n")]));
+    conversation.judge("s1", false);
+    assert.deepEqual(conversation.request("x").history, [{ instruction: "first", summary: "" }]);
+    conversation.judge("s1", true);
+    conversation.accept("second", proposal("s2", [change("a.cs", "bad\n"), change("b.cs", "kept\n"), change("c.cs", "new\n", "create")]));
+    conversation.markApplied(conversation.changes.find((c) => c.path === "b.cs")!);
+    conversation.takeBack();
+    const request = conversation.request("again");
+    assert.deepEqual(request.history, [{ instruction: "first", summary: "s1" }]);
+    assert.deepEqual(request.files.map((f) => [f.path, f.content]).sort(), [["a.cs", "ONE\n"], ["b.cs", "kept\n"]]);
+    assert.deepEqual(conversation.changes.map((c) => [c.path, c.after, c.status]), [["a.cs", "ONE\n", "pending"]]);
+  });
+
   it("detects conflicts, applies and discards", () => {
     const conversation = new ProposalConversation("fix", [{ path: "a.cs", content: "x\r\n" }], undefined);
     conversation.accept("go", proposal("s", [{ path: "a.cs", action: "modify", content: "y\n", diff: "" }]));

@@ -168,6 +168,12 @@ La cabecera de la vista ya no tiene un menú propio: todo está en el **⋯**, y
 Los **pulgares** (arriba y abajo) debajo de una respuesta dicen si ha servido; pulsa el mismo otra vez para quitarlo. Solo se cuenta el tipo de
 tarea (Preguntar, Corregir, Agente…): ni tu nombre, ni tu pregunta, ni tu código. Los gestores ven qué tipos fallan más.
 
+**Una respuesta mala se puede volver a pedir.** Con el pulgar hacia abajo en la última respuesta sale **¿Qué ha fallado?**: elige un
+motivo (*No cambia nada*, *Tiene errores*…), cuéntalo con tus palabras si quieres, y pulsa **Reintentar**. Tu mensaje se envía otra
+vez con ese motivo, y la respuesta nueva sustituye a la mala. Si la mala ya había cambiado archivos, antes te pregunta si deshacerlo. El
+motivo va al modelo con tu mensaje, no a la cuenta de los gestores. Además, una respuesta con el pulgar hacia abajo deja de
+enviarse con los mensajes siguientes, para que el modelo no la repita; si quitas el voto, vuelve a contar.
+
 **Una versión nueva.** Cuando el servidor trae un Patogramer más nuevo que el tuyo, un aviso arriba dice qué hay de nuevo, con
 **Descargar** si tu empresa ha dicho de dónde. **Ahora no** lo esconde hasta la versión siguiente.
 
@@ -411,7 +417,8 @@ Con cada mensaje (salvo en *Revisar cambios*) se envía:
 
 - **El archivo abierto**, con la selección si la hay. Su chip (con una marca cuando va) se puede pulsar para dejarlo fuera.
   Si cambias de archivo, el siguiente mensaje trata del nuevo. Lo que dejaste sin decidir en el anterior
-  sigue ahí. Un archivo añadido de otro repositorio sale tachado y no se envía.
+  sigue ahí. Un archivo añadido de otro repositorio sale tachado y no se envía. En **Preguntar** no hace falta ningún
+  archivo: sin ninguno, va solo tu pregunta, con lo demás de esta lista que haya. Ni siquiera hace falta un proyecto abierto.
 - **Los archivos que añadas**:
   - el botón **+** abre un buscador con los archivos abiertos y los del proyecto (Espacio marca varios);
   - clic derecho en una pestaña o en el explorador → **Añadir al contexto** (admite varios);

@@ -8,7 +8,7 @@ import { DiagnosticRequest, diagnosticMessage } from "./codeActions";
 import { ContextFiles } from "./contextFiles";
 import { Connection } from "./connection";
 import { Conversations } from "./conversations";
-import { MAX_TEXT, answerText, checkFailedText, conversationText, failedCommandText, findingsText, fitExtras, openFileText, withContext } from "./core/context";
+import { againText, MAX_TEXT, answerText, checkFailedText, conversationText, failedCommandText, findingsText, fitExtras, openFileText, withContext } from "./core/context";
 import { conflictText, conflictedFiles, conflictsIn } from "./core/conflicts";
 import { duration } from "./core/duration";
 import { LEVELS, isLevel, levelOf } from "./core/effort";
@@ -93,7 +93,7 @@ export class Controller implements Host, vscode.Disposable {
   private readonly check: ProjectCheck;
   private readonly links: ChatLinks;
   /** The messages sent since VS Code opened, as they were written, to send them again. */
-  private readonly sent = new Map<string, { mode: ModeId; text: string; attach?: Attachment }>();
+  private readonly sent = new Map<string, { mode: ModeId; text: string; attach?: Attachment; again?: string }>();
   private readonly statusItem: vscode.StatusBarItem;
   private readonly disposables: vscode.Disposable[] = [];
   private redraw: NodeJS.Timeout | undefined;
@@ -303,7 +303,12 @@ export class Controller implements Host, vscode.Disposable {
     }
     const before = (entry as { rating?: boolean }).rating;
     const now = before === good ? undefined : good;
-    const mark = (rating: boolean | undefined) => this.history.update(id, { rating } as Partial<Entry>);
+    const mark = (rating: boolean | undefined) => {
+      this.history.update(id, { rating } as Partial<Entry>);
+      if (entry.role === "assistant" && entry.kind === "proposal") {
+        this.proposals.of(this.history.threadOf(id)?.id ?? "")?.conversation.judge(entry.summary, rating !== false);
+      }
+    };
     mark(now);
     await this.guard(async () => {
       try {
@@ -449,8 +454,11 @@ export class Controller implements Host, vscode.Disposable {
     this.tasks.cancel();
   }
 
-  /** Sends a message in the mode of the tab or in another, or the command of the team it names ("/name ..."). */
-  async run(text: string, attach?: Attachment, wanted = this.mode): Promise<void> {
+  /**
+   * Sends a message in the mode of the tab or in another, or the command of the team it names ("/name ...").
+   * `again` is what was wrong with its earlier answer.
+   */
+  async run(text: string, attach?: Attachment, wanted = this.mode, again?: string): Promise<void> {
     if (!this.tasks.canStart()) {
       return;
     }
@@ -478,26 +486,27 @@ export class Controller implements Host, vscode.Disposable {
     if (QUICK_MODES.includes(mode.id)) {
       this.chatMode = "edit"; // what is written next refines it
     }
-    const label = attach ? [attach.label] : [];
+    const label = [...(attach ? [attach.label] : []), ...(again ? [t("what was wrong with the earlier answer")] : [])];
     const files = mode.id === "review" ? [] : attach?.about?.files ?? this.context.names();
     const earlier = [...this.history.all];
     const message = this.history.add({ role: "user", mode: mode.id, text: typed || modeText(mode.id).label, files: [...files, ...label] });
     const thread = this.history.current.id;
     this.links.forget();
-    this.sent.set(message.id, { mode: wanted, text: typed, attach });
+    this.sent.set(message.id, { mode: wanted, text: typed, attach, again });
     let waiting: WaitingTask | undefined;
     await this.withBusy(mode.id === "agent" ? t("Preparing the task…") : modeText(mode.id).working, async (_, task) => {
       const client = await this.ensureConnected();
       if (mode.id === "review") {
-        await this.assistant.reviewChanges(client, task, input);
+        await this.assistant.reviewChanges(client, task, withContext(input, [again ?? ""]));
         return;
       }
-      const noneIsFine = this.explores || mode.id === "agent" || this.context.namesSomething(input) ? Boolean(input) : mode.id === "ask" && this.guide.ready;
-      const context = await this.context.read(true, this.connection.demo, noneIsFine, attach?.about);
+      const asks = mode.id === "ask"; // a question may be about anything: it needs no file, nor a project
+      const noneIsFine = asks || (this.explores || mode.id === "agent" || this.context.namesSomething(input)) && Boolean(input);
+      const context = await this.context.read(true, this.connection.demo, noneIsFine, attach?.about, asks);
       const sentNames = context.files.map((f) => f.path);
-      this.history.update(message.id, { root: context.root, files: [...sentNames, ...label] });
+      this.history.update(message.id, { root: context.root || undefined, files: [...sentNames, ...label] });
       const named = await this.context.named(input, context.root, task.signal);
-      const extras = fitExtras([openFileText(context.active), ...(attach ? [attach.extra] : []), ...named, ...this.context.extras(context.problems)], MAX_TEXT - input.length);
+      const extras = fitExtras([again ?? "", openFileText(context.active), ...(attach ? [attach.extra] : []), ...named, ...this.context.extras(context.problems)], MAX_TEXT - input.length);
       if (!attach) {
         // One that brings its own (the answer to apply, the output to fix) is about that and nothing else.
         extras.push(conversationText(earlier, MAX_TEXT - withContext(input, extras).length, mode.id !== "ask"));
@@ -535,6 +544,9 @@ export class Controller implements Host, vscode.Disposable {
   }
 
   private guideFor(root: string, text: string, files: string[]): string | undefined {
+    if (!root) {
+      return undefined;
+    }
     return [readProjectNotes(root), this.guide.textFor(root, text, files)].filter(Boolean).join("\n\n") || undefined;
   }
 
@@ -607,9 +619,9 @@ export class Controller implements Host, vscode.Disposable {
 
   /**
    * What was proposed after a message is no longer wanted. If some of it is in the files already, the developer decides:
-   * to undo it, or to keep it if `mayKeep`. Returns false if they change their mind.
+   * to undo it, or to keep it if `mayKeep`. Returns false if they change their mind. Without `drop`, what is only proposed stays.
    */
-  private async leaveRounds(id: string, mayKeep: boolean): Promise<boolean> {
+  private async leaveRounds(id: string, mayKeep: boolean, drop = true): Promise<boolean> {
     const thread = this.history.current.id;
     const after = this.history.all.slice(this.history.all.findIndex((e) => e.id === id));
     const written = after.filter((e) => e.role === "assistant" && e.kind === "proposal" && this.proposals.snapshots.has(e.id));
@@ -629,8 +641,43 @@ export class Controller implements Host, vscode.Disposable {
         }
       }
     }
-    await this.proposals.drop(thread);
+    if (drop) {
+      await this.proposals.drop(thread);
+    }
     return true;
+  }
+
+  /** The latest message of the chat, if this is its answer and it can be asked again. */
+  private askedFor(answerId: string): Extract<Entry, { role: "user" }> | undefined {
+    const all = this.history.all;
+    const question = [...all].reverse().find((e) => e.role === "user" && e.mode !== "check");
+    return question?.role === "user" && !question.fixed && MODES.some((m) => m.id === question.mode)
+      && all.indexOf(question) < all.findIndex((e) => e.id === answerId) && ratedKind(all, answerId) ? question : undefined;
+  }
+
+  /** Asks the latest message again because its answer was no good, saying why. The new answer takes its place. */
+  async askAgain(answerId: string, reason: string, said: string): Promise<void> {
+    const question = this.askedFor(answerId);
+    if (!question || !this.tasks.canStart()) {
+      return;
+    }
+    const thread = this.history.current.id;
+    const agent = question.mode === "agent";
+    if (!(await this.leaveRounds(question.id, true, agent))) {
+      return;
+    }
+    const all = this.history.all;
+    const live = this.proposals.of(thread);
+    if (!agent && live && all.slice(all.indexOf(question)).some((e) => e.id === live.entry)) {
+      await this.proposals.takeBack(thread);
+    }
+    const before = this.sent.get(question.id);
+    const mode = before?.mode ?? question.mode as ModeId;
+    const text = before?.text ?? (question.text === modeText(mode).label ? "" : question.text);
+    this.queue.remove(thread);
+    this.history.removeFrom(question.id);
+    await this.run(text, before?.attach, mode, againText(reason, said));
+    await this.proposals.showAgain(thread); // if nothing came, what was waiting from before goes back to the files
   }
 
   /** The agent's message of the open chat that stopped half way, if it can go on: nothing was asked after it. */
@@ -681,7 +728,7 @@ export class Controller implements Host, vscode.Disposable {
     }
     this.history.removeFrom(id);
     this.sent.delete(id);
-    await this.run(message.text, message.attach, message.mode);
+    await this.run(message.text, message.attach, message.mode, message.again);
   }
 
   /** Opens a file named in a message, at its line. */
@@ -1137,7 +1184,11 @@ export class Controller implements Host, vscode.Disposable {
 
   private historyView(): unknown[] {
     const failed = this.failedMessage() !== undefined && this.history.all.at(-1)?.id;
+    const again = (id: string) => (!this.isBusy && this.askedFor(id) ? { again: true } : {});
     return this.history.all.map((entry) => {
+      if (entry.role === "assistant" && "rating" in entry && entry.rating === false) {
+        entry = { ...entry, ...again(entry.id) };
+      }
       if (entry.role === "user") {
         return entry.files.length ? { ...entry, links: this.links.of(entry) } : entry;
       }

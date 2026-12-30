@@ -110,6 +110,7 @@ const ACTIONS: Record<string, (c: Controller, m: PanelMessage) => unknown> = {
     }
   },
   rate: (c, m) => c.rate(text(m.id), Boolean(m.good)),
+  again: (c, m) => c.askAgain(text(m.id), text(m.reason), text(m.text)),
   explainFailure: (c) => c.helpWithFailure(false),
   fixFailure: (c) => c.helpWithFailure(true),
   dismissFailure: (c) => c.dismissFailure(),

@@ -12,7 +12,7 @@ public sealed class LiveProposal(ProposalConversation conversation, string root,
     /// <summary>Numbers the conversations and their rounds, to know which proposal of the chat is the live one.</summary>
     public long Number { get; } = number;
 
-    public int Round { get; } = round;
+    public int Round { get; set; } = round;
 
     /// <summary>The message of the chat that shows the current round.</summary>
     public string Entry { get; set; } = "";
@@ -150,6 +150,22 @@ public sealed class LiveProposals : IDisposable
             live.Remove(thread);
         }
         await ChatOpenedAsync();
+    }
+
+    /// <summary>Takes back the latest round of a chat, which is going to be asked again. What was undecided before it stays.</summary>
+    public async Task TakeBackAsync(string thread)
+    {
+        await WithdrawAsync();
+        if (Of(thread) is not { } one
+            || host.History.Get(thread)?.Entries.FirstOrDefault(e => e.Kind == "proposal" && e.Conversation == one.Number && e.Round == one.Round - 1) is not { } earlier)
+        {
+            live.Remove(thread);
+            return;
+        }
+        one.Conversation.TakeBack();
+        one.Round--;
+        one.Entry = earlier.Id;
+        one.Hidden = one.Hidden.Count > 0 ? one.Undecided : [];
     }
 
     /// <summary>Shows a change in its file without asking anything; if it cannot, the panel says why and the rest go on.</summary>

@@ -61,6 +61,7 @@ export class PendingChange {
 }
 
 const key = (p: string) => p.toLowerCase();
+const short = (summary: string) => summary.slice(0, 1000);
 
 /**
  * A conversation of proposals over some files. The baseline is what the editor had; each round is
@@ -69,6 +70,10 @@ const key = (p: string) => p.toLowerCase();
  */
 export class ProposalConversation {
   private readonly rounds: Round[] = [];
+  /** What rounds said that the developer found no good: the model is not told again. */
+  private readonly bad = new Set<string>();
+  /** The files before the latest round, to take it back. */
+  private before: Map<string, SourceFile> | undefined;
   private readonly baseline = new Map<string, SourceFile>();
   private readonly working = new Map<string, SourceFile>();
   changes: PendingChange[] = [];
@@ -99,7 +104,7 @@ export class ProposalConversation {
   }
 
   request(instruction: string, guide?: string): ProposeRequest {
-    return { instruction, kind: this.kind, files: this.files, selection: this.selection, history: [...this.rounds], guide };
+    return { instruction, kind: this.kind, files: this.files, selection: this.selection, history: this.rounds.map((r) => (this.bad.has(r.summary) ? { ...r, summary: "" } : r)), guide };
   }
 
   /** Files the model read by itself: it may change them, so they are now part of the conversation. */
@@ -115,6 +120,7 @@ export class ProposalConversation {
 
   /** Takes a proposal. Files it does not mention keep their earlier proposed content. */
   accept(instruction: string, proposal: Proposal): void {
+    this.before = new Map(this.working);
     for (const change of proposal.changes) {
       if (change.action === "delete") {
         this.working.delete(key(change.path));
@@ -123,10 +129,39 @@ export class ProposalConversation {
       }
     }
     this.lastSummary = proposal.summary;
-    this.rounds.push({ instruction, summary: proposal.summary.slice(0, 1000) });
+    this.rounds.push({ instruction, summary: short(proposal.summary) });
     if (this.rounds.length > 10) {
       this.rounds.shift(); // the server accepts at most 10 earlier rounds
     }
+    this.changes = this.recompute();
+  }
+
+  /** Whether what a round said is any good. */
+  judge(summary: string, good: boolean): void {
+    if (good) {
+      this.bad.delete(short(summary));
+    } else {
+      this.bad.add(short(summary));
+    }
+  }
+
+  /** Takes back the latest round: what it proposed and is not decided goes, and what was proposed before it stays. */
+  takeBack(): void {
+    if (!this.before) {
+      return;
+    }
+    for (const { path, status } of this.changes) {
+      if (status === "pending") {
+        const was = this.before.get(key(path));
+        if (was) {
+          this.working.set(key(path), was);
+        } else {
+          this.working.delete(key(path));
+        }
+      }
+    }
+    this.before = undefined;
+    this.rounds.pop();
     this.changes = this.recompute();
   }
 

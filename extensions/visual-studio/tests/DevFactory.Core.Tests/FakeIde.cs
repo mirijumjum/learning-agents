@@ -21,7 +21,7 @@ public sealed class FakeIde(string folder) : IIde
 
     public ActiveEditor? Active { get; set; }
 
-    public string? WorkspaceFolder => folder;
+    public string? WorkspaceFolder { get; set; } = folder;
 
     public string? Solution => null;
 

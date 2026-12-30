@@ -57,7 +57,7 @@ export class Assistant {
   }
 
   private tools(root: string, known: SourceFile[], onCall: (call: ToolCall) => void): Tools | undefined {
-    return this.explores() ? projectTools(root, this.connection.info?.tool_chars ?? 60_000, known, onCall) : undefined;
+    return root && this.explores() ? projectTools(root, this.connection.info?.tool_chars ?? 60_000, known, onCall) : undefined;
   }
 
   private used(task: Task, tokens: number): void {
@@ -67,7 +67,7 @@ export class Assistant {
 
   /** Answers a question; with a server that streams, the answer appears as it is written. */
   async answer(client: DevFactoryApi, task: Task, { full, context, guide }: Request): Promise<void> {
-    const about: About = { project: await projectName(context.root) };
+    const about: About = context.root ? { project: await projectName(context.root) } : {};
     const request = { question: full, files: context.files, selection: context.selection, guide, ...about };
     if (!this.connection.streams) {
       const { answer, tokens } = await client.ask(request, task.signal);

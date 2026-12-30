@@ -70,6 +70,12 @@ public sealed class ProposalConversation
         }
     }
 
+    /// <summary>What rounds said that the developer found no good: the model is not told again.</summary>
+    private readonly HashSet<string> bad = [];
+
+    /// <summary>The files before the latest round, to take it back.</summary>
+    private IReadOnlyList<SourceFile>? before;
+
     public string Kind { get; set; }
 
     public IReadOnlyList<Round> History => rounds;
@@ -86,7 +92,7 @@ public sealed class ProposalConversation
         }
     }
 
-    public ProposeRequest Request(string instruction, string? guide = null) => new(instruction, Kind, Files, selection, rounds.ToList(), guide);
+    public ProposeRequest Request(string instruction, string? guide = null) => new(instruction, Kind, Files, selection, rounds.Select(r => bad.Contains(r.Summary) ? r with { Summary = "" } : r).ToList(), guide);
 
     /// <summary>Files the model read by itself: it may change them, so they are now part of the conversation.</summary>
     public void Open(IEnumerable<SourceFile> files)
@@ -101,6 +107,7 @@ public sealed class ProposalConversation
     /// <summary>Takes a proposal. Files it does not mention keep their earlier proposed content.</summary>
     public void Accept(string instruction, Proposal proposal)
     {
+        before = working.All.ToList();
         foreach (var change in proposal.Changes)
         {
             if (change.Action == "delete")
@@ -112,11 +119,49 @@ public sealed class ProposalConversation
                 working.Set(new SourceFile(change.Path, change.Content));
             }
         }
-        rounds.Add(new Round(instruction, proposal.Summary.Length > 1000 ? proposal.Summary.Substring(0, 1000) : proposal.Summary));
+        rounds.Add(new Round(instruction, Short(proposal.Summary)));
         if (rounds.Count > MaxRounds)
         {
             rounds.RemoveAt(0);
         }
+        Changes = Recompute();
+    }
+
+    private static string Short(string summary) => summary.Length > 1000 ? summary.Substring(0, 1000) : summary;
+
+    /// <summary>Whether what a round said is any good.</summary>
+    public void Judge(string summary, bool good)
+    {
+        if (good)
+        {
+            bad.Remove(Short(summary));
+        }
+        else
+        {
+            bad.Add(Short(summary));
+        }
+    }
+
+    /// <summary>Takes back the latest round: what it proposed and is not decided goes, and what was proposed before it stays.</summary>
+    public void TakeBack()
+    {
+        if (before is null)
+        {
+            return;
+        }
+        foreach (var path in Changes.Where(c => c.Status == ChangeStatus.Pending).Select(c => c.Path))
+        {
+            if (before.FirstOrDefault(f => Same(f.Path, path)) is { } was)
+            {
+                working.Set(was);
+            }
+            else
+            {
+                working.Remove(path);
+            }
+        }
+        before = null;
+        rounds.RemoveAt(rounds.Count - 1);
         Changes = Recompute();
     }
 

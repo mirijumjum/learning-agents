@@ -356,10 +356,10 @@ export class ContextFiles implements vscode.Disposable {
 
   /**
    * The files to send (active file first) and the selection, after asking about possible secrets. With
-   * `noneIsFine` (the project guide goes with the message) there may be no file at all. With `about`, only those
-   * files, whatever is open.
+   * `noneIsFine` (a question, or the model looks for them) there may be no file at all; with `noProjectIsFine`, no
+   * project either: `root` is then empty. With `about`, only those files, whatever is open.
    */
-  async read(related: boolean, demo: boolean, noneIsFine = false, about?: { root: string; files: string[] }): Promise<ReadContext> {
+  async read(related: boolean, demo: boolean, noneIsFine = false, about?: { root: string; files: string[] }, noProjectIsFine = false): Promise<ReadContext> {
     const editor = this.lastEditor; // the developer may open another file while this is being read
     const active = this.includeActive && !about ? this.activeFile() : undefined;
     const items = about ? about.files.map((relative) => ({ full: toFull(about.root, relative), relative, root: about.root })) : this.items();
@@ -373,8 +373,8 @@ export class ContextFiles implements vscode.Disposable {
       }
     }
     const start = this.startPath();
-    if (items.length === 0 && noneIsFine && start) {
-      return { root: this.rootFor(start), files: [], problems: [] };
+    if (items.length === 0 && noneIsFine && (start || noProjectIsFine)) {
+      return { root: start ? this.rootFor(start) : "", files: [], problems: [] };
     }
     if (items.length === 0) {
       throw new Error(t("Open a file or add some to the context (the + button, or right click → Patogramer)."));
@@ -452,6 +452,9 @@ export class ContextFiles implements vscode.Disposable {
   /** What the message brings by naming it: @changes, @terminal and @errors. */
   async named(text: string, root: string, signal: AbortSignal): Promise<string[]> {
     return Promise.all(namedIn(text).map(async (id) => {
+      if (!root && id !== "terminal") {
+        return "The developer has no project open.";
+      }
       switch (id) {
         case "changes":
           return gitDiff(root, Infinity, signal).then(changesText, (error: Error) => {

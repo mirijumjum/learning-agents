@@ -102,6 +102,7 @@ public sealed class ContextFiles(Controller host)
         {
             found.Add(id switch
             {
+                not "build" when root.Length == 0 => "The developer has no project open.",
                 "changes" => await ChangesAsync(root, ct),
                 "build" => latest is null ? "Nothing is known of the build: there has been none since Visual Studio was opened." : ContextText.LastBuild(latest),
                 _ => await AllProblemsAsync(root),
@@ -369,14 +370,16 @@ public sealed class ContextFiles(Controller host)
     }
 
     /// <summary>The files to send (open file first) and the selection, after asking about possible secrets.</summary>
-    /// <param name="noneIsFine">The model can do without files: it looks for them, or it has the project guide.</param>
+    /// <param name="noneIsFine">The message can go without files: it is a question, or the model looks for them.</param>
     /// <param name="about">Only these files, whatever is open.</param>
-    public async Task<ReadContext> ReadAsync(CancellationToken ct, bool noneIsFine = false, (string Root, IReadOnlyList<string> Files)? about = null)
+    /// <param name="noProjectIsFine">With no files, there may be no project either: the root is then empty.</param>
+    public async Task<ReadContext> ReadAsync(
+        CancellationToken ct, bool noneIsFine = false, (string Root, IReadOnlyList<string> Files)? about = null, bool noProjectIsFine = false)
     {
         var editor = Ide.Active; // the developer may open another file while this is being read
         var active = IncludeActive && about is null ? ActiveFile() : null;
         var items = about is var (place0, wanted) ? wanted.Select(f => new ContextFile(Workspace.ToFull(place0, f), f, place0)).ToList() : Items();
-        if (items.Count == 0 && noneIsFine && AnyRoot is { } place)
+        if (items.Count == 0 && noneIsFine && (AnyRoot ?? (noProjectIsFine ? "" : null)) is { } place)
         {
             return new ReadContext(place, null, [], null, []);
         }

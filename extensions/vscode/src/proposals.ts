@@ -167,6 +167,22 @@ export class Proposals implements vscode.Disposable {
     await this.chatOpened();
   }
 
+  /** Takes back the latest round of a chat, which is going to be asked again. What was undecided before it stays. */
+  async takeBack(thread: string): Promise<void> {
+    await this.withdraw();
+    const live = this.live.get(thread);
+    const earlier = live && this.host.history.get(thread)?.entries.find((e) =>
+      e.role === "assistant" && e.kind === "proposal" && e.conversation === live.number && e.round === live.round - 1);
+    if (!live || !earlier) {
+      this.live.delete(thread);
+      return;
+    }
+    live.conversation.takeBack();
+    live.round--;
+    live.entry = earlier.id;
+    live.hidden = live.hidden.length ? live.conversation.changes.filter(isPending) : [];
+  }
+
   /** Shows a change in its file without asking anything; if it cannot, the panel says why and the rest go on. */
   private async showQuietly(live: Live, change: PendingChange, reveal: boolean): Promise<boolean> {
     try {

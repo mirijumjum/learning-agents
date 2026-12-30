@@ -424,6 +424,29 @@ public sealed class ControllerTests : IDisposable
         Assert.Contains("Developer: What is this?", server.Asked.Last().Question);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_question_needs_no_file_nor_a_project(bool project)
+    {
+        ide.Active = null;
+        ide.WorkspaceFolder = project ? temp.Path : null;
+        server.Features = ["ask_stream", "tools"];
+        server.Reply = _ => new AskResponse("A list", 1);
+        await Send(new { type = "explore", value = project });
+        await Send(new { type = "mode", mode = "ask" });
+        await Send(new { type = "send", text = "What is a tuple? @changes" });
+        Assert.Equal("A list", State()["history"]!.Last!.Value<string>("text"));
+        var asked = server.Asked.Last();
+        Assert.Empty(asked.Files);
+        Assert.Equal(project, asked.Tools is not null);
+        Assert.Equal(project, asked.Project is not null);
+        await Send(new { type = "explore", value = false });
+        await Send(new { type = "mode", mode = "edit" });
+        await Send(new { type = "send", text = "Change it" });
+        Assert.Equal("error", State()["history"]!.Last!.Value<string>("kind"));
+    }
+
     [Fact]
     public async Task Does_not_write_over_a_file_it_never_read()
     {
@@ -986,6 +1009,60 @@ public sealed class ControllerTests : IDisposable
         await Send(new { type = "resend", id, text = "Other" });
         Assert.StartsWith("Other", server.Asked.Last().Question);
         Assert.Equal(["Other", "Hello you"], State()["history"]!.Select(e => e.Value<string>("text")));
+    }
+
+    [Fact]
+    public async Task An_answer_that_was_no_good_is_asked_again_saying_why()
+    {
+        await Send(new { type = "send", text = "One" });
+        await Send(new { type = "send", text = "Two" });
+        string Id(int at) => State()["history"]![at]!.Value<string>("id")!;
+        await Send(new { type = "rate", id = Id(1), good = false });
+        await Send(new { type = "rate", id = Id(3), good = false });
+        Assert.Equal([null, true], new[] { 1, 3 }.Select(i => State()["history"]![i]!.Value<bool?>("again"))); // only the latest one
+        await Send(new { type = "again", id = Id(1), reason = "wrong" });
+        Assert.Equal(2, server.Asked.Count);
+        await Send(new { type = "again", id = Id(3), reason = "wrong", text = "it is blue" });
+        var asked = server.Asked.Last().Question;
+        Assert.StartsWith("Two", asked);
+        Assert.Contains("It had mistakes", asked);
+        Assert.Contains("In their words: it is blue", asked);
+        Assert.Contains("Developer: One", asked);
+        Assert.DoesNotContain("Hello you", asked);
+        Assert.Equal(["One", "Hello you", "Two", "Hello you"], State()["history"]!.Select(e => e.Value<string>("text")));
+        Assert.Null(State()["history"]![3]!["rating"]);
+    }
+
+    [Fact]
+    public async Task A_proposal_that_was_no_good_is_taken_back_and_the_one_before_it_stays()
+    {
+        server.Propose = _ => new Proposal("one", [new Change("src/Calc.cs", "modify", Better, "")], 5);
+        await ProposeAsync();
+        server.Propose = _ => new Proposal("two", [new Change("src/Calc.cs", "modify", "bad\n", ""), new Change("New.cs", "create", "n\n", "")], 5);
+        await Send(new { type = "send", text = "More" });
+        var second = State()["history"]!.Last(e => e.Value<string>("kind") == "proposal").Value<string>("id");
+        await Send(new { type = "rate", id = second, good = false });
+        server.Propose = _ => throw new InvalidOperationException("no luck");
+        await Send(new { type = "again", id = second, reason = "other" });
+        var request = server.Proposed.Last();
+        Assert.StartsWith("More", request.Instruction);
+        Assert.Contains("It was not what was asked", request.Instruction);
+        Assert.Equal([("Fix Add", "one")], request.History.Select(r => (r.Instruction.Split('\n')[0], r.Summary)));
+        Assert.Contains("a + b", request.Files.Single().Content);
+        // Nothing came: the first proposal is still there to decide.
+        Assert.Equal(["src/Calc.cs"], State()["proposal"]!["changes"]!.Select(c => c.Value<string>("path")));
+        Assert.True(State()["history"]!.Single(e => e.Value<string>("kind") == "proposal").Value<bool>("live"));
+        Assert.Equal(2, State()["proposal"]!["changes"]![0]!.Value<int>("blocks"));
+    }
+
+    [Fact]
+    public async Task What_a_bad_proposal_said_is_not_told_again()
+    {
+        server.Propose = _ => new Proposal("It is the other way round", [], 5);
+        await ProposeAsync();
+        await Send(new { type = "rate", id = State()["history"]![1]!.Value<string>("id"), good = false });
+        await Send(new { type = "send", text = "Give me the code" });
+        Assert.Equal("", server.Proposed.Last().History.Single().Summary);
     }
 
     [Fact]

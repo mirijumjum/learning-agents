@@ -65,6 +65,7 @@ internal static class PanelMessages
         ["starter"] = (c, m) => c.StarterAsync(Text(m, "action")),
         ["answer"] = Do((c, m) => c.Tasks.Answer(Id(m), Text(m, "value"), Text(m, "text"))),
         ["rate"] = (c, m) => c.RateAsync(Id(m), On(m, "good")),
+        ["again"] = (c, m) => c.AskAgainAsync(Id(m), Text(m, "reason"), Text(m, "text")),
         ["retry"] = (c, _) => c.RetryAsync(),
         ["resume"] = (c, _) => c.ResumeAsync(),
         ["goBack"] = (c, m) => c.GoBackAsync(Id(m), m.Value<int?>("index") ?? -1, Text(m, "text")),

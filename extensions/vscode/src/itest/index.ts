@@ -863,7 +863,12 @@ export async function run(): Promise<void> {
       await controller.handle({ type: "includeGuide", value: false });
       await controller.handle({ type: "explore", value: false });
       await controller.run("And now?");
-      assert.equal(state().history.at(-1).kind, "error", "without the guide it does need one");
+      assert.equal(state().history.at(-1).kind, "answer", "nor without the guide");
+      assert.deepEqual([sent.at(-1)!.files, sent.at(-1)!.guide], [[], undefined]);
+      await controller.setMode("edit");
+      await controller.run("Change something");
+      assert.equal(state().history.at(-1).kind, "error", "a change does need one");
+      await controller.setMode("ask");
       await controller.handle({ type: "includeGuide", value: true });
       await controller.handle({ type: "explore", value: true });
       await controller.handle({ type: "includeActive", value: true });
@@ -1300,6 +1305,33 @@ export async function run(): Promise<void> {
       const found = await controller.context.suggest("cha", 8);
       assert.equal(found[0].kind, "special");
       assert.ok((await controller.context.suggest("src", 8)).some((m) => m.kind === "folder" && m.label === "src/"));
+    });
+
+    await step("an answer that was no good is asked again, saying why, and the new one takes its place", async () => {
+      await controller.newConversation();
+      await controller.setMode("ask");
+      await controller.run("First");
+      await controller.run("Second");
+      const client = await controller.ensureConnected() as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+      const stream = client.askStream;
+      const requests: any[] = []; // eslint-disable-line @typescript-eslint/no-explicit-any
+      client.askStream = async (request: unknown, ...rest: unknown[]) => (requests.push(structuredClone(request)), stream.call(client, request, ...rest));
+      try {
+        const [, first, , second] = state().history;
+        await controller.handle({ type: "rate", id: first.id, good: false });
+        await controller.handle({ type: "rate", id: second.id, good: false });
+        assert.deepEqual([1, 3].map((i) => Boolean(state().history[i].again)), [false, true], "only the latest one");
+        await controller.handle({ type: "again", id: first.id, reason: "wrong", text: "" });
+        assert.equal(requests.length, 0);
+        await controller.handle({ type: "again", id: second.id, reason: "wrong", text: "it is blue" });
+      } finally {
+        delete client.askStream;
+      }
+      assert.equal(state().history.length, 4);
+      assert.match(requests[0].question, /^Second[^]*It had mistakes[^]*it is blue/);
+      assert.match(requests[0].question, /Developer: First/);
+      assert.doesNotMatch(requests[0].question, /\n\nYou: /);
+      assert.equal(state().history[3].rating, undefined);
     });
 
     await step("a quick button does its thing and leaves the mode ready to refine", async () => {

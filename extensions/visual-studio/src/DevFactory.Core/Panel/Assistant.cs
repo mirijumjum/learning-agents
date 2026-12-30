@@ -28,7 +28,7 @@ public sealed class Assistant
     private LiveProposals Proposals => host.Proposals;
 
     private ToolSet? Tools(string root, IReadOnlyList<SourceFile> known, Action<ToolCall> onCall) =>
-        host.Explores ? ProjectTools.Create(host.Ide, host.Previews, root, host.Connection.Info?.ToolChars ?? DefaultToolChars, known, onCall) : null;
+        root.Length > 0 && host.Explores ? ProjectTools.Create(host.Ide, host.Previews, root, host.Connection.Info?.ToolChars ?? DefaultToolChars, known, onCall) : null;
 
     private void Used(ChatTask task, int tokens)
     {
@@ -42,7 +42,10 @@ public sealed class Assistant
     public async Task AnswerAsync(IDevFactoryApi client, ChatTask task, Question question)
     {
         var context = question.Context;
-        var request = new AskRequest(question.Full, context.Files, context.Selection, question.Guide) { Project = await Git.ProjectNameAsync(context.Root) };
+        var request = new AskRequest(question.Full, context.Files, context.Selection, question.Guide)
+        {
+            Project = context.Root.Length > 0 ? await Git.ProjectNameAsync(context.Root) : null,
+        };
         if (!host.Connection.Streams)
         {
             var whole = await client.AskAsync(request, task.Ct);

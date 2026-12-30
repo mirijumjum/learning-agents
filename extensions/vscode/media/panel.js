@@ -717,6 +717,41 @@
     return el("span", { class: "rating", role: "group", "aria-label": t("Was it any good?") }, thumb(true, icon("thumb"), t("It was good")), thumb(false, icon("thumb", "bad"), t("It was not good")));
   }
 
+  /** What is being said of the answers that were no good, by message: it is not lost when they are drawn again. */
+  const complaints = new Map();
+  /** An answer that was no good: what was wrong with it, to ask for another. */
+  function complaint(e) {
+    if (e.rating !== false || !state.rates || e.streaming) return null;
+    if (!e.again) return el("p", { class: "hint" }, t("The next answers will not take this one into account."));
+    const said = complaints.get(e.id) || { reason: "", text: "" };
+    complaints.set(e.id, said);
+    const reasons = [
+      ...(e.kind === "proposal" || e.kind === "agent" ? [["same", t("It changes nothing")]] : []),
+      ["wrong", t("It has mistakes")], ["other", t("It is not what I asked for")],
+      ...(e.kind === "answer" || e.kind === "review" ? [["vague", t("It is too general")]] : []),
+    ];
+    const chips = reasons.map(([id, label]) => button(label, () => {
+      said.reason = said.reason === id ? "" : id;
+      chips.forEach((chip, i) => chip.setAttribute("aria-pressed", String(reasons[i][0] === said.reason)));
+    }, { class: "chip reason", "aria-pressed": String(said.reason === id) }));
+    const words = el("textarea", { class: "comment", rows: "2", "aria-label": t("What was wrong, in your words"), placeholder: t("Tell it more, if you want…"), oninput: () => (said.text = words.value) });
+    words.value = said.text;
+    const send = () => {
+      complaints.delete(e.id);
+      post("again", { id: e.id, reason: said.reason, text: said.text });
+    };
+    words.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+        event.preventDefault();
+        send();
+      }
+    });
+    return el("div", { class: "complaint", role: "group", "aria-label": t("What was wrong?") },
+      el("strong", {}, t("What was wrong?")), el("div", { class: "row" }, chips), words,
+      el("div", { class: "row" }, button(t("Try again"), send, { class: "small", title: t("Asks for another answer, which takes the place of this one") }),
+        el("span", { class: "hint" }, t("It takes the place of this answer."))));
+  }
+
   function answerEntry(s, e) {
     if (e.streaming) {
       return assistant(e, lookedAt(e), e.text ? markdown(e.text, e) : null, el("span", { class: "typing", role: "status", "aria-label": t("Writing…") }, el("i"), el("i"), el("i")),
@@ -726,7 +761,7 @@
       e.doable ? button(t("Do it in the file"), () => post("doIt", { id: e.id }), { class: "secondary small", disabled: Boolean(s.busy), title: t("Propose in the file the change this answer describes") }) : null,
       e.doable ? el("span", { class: "grow" }) : null,
       rating(e),
-      link(t("Copy"), () => post("copy", { id: e.id }))));
+      link(t("Copy"), () => post("copy", { id: e.id }))), complaint(e));
   }
 
   /** The agent at work inside a chat (of before it had its own tab): all in one message. */
@@ -756,7 +791,7 @@
   const agentFoot = (e) => (e.streaming
     ? el("div", { class: "row" }, el("span", { class: "typing", role: "status", "aria-label": t("Working…") }, el("i"), el("i"), el("i")), el("span", { class: "grow" }),
       button(t("Stop"), () => post("cancel"), { class: "secondary danger small", title: t("Stop the agent. What it has done so far is shown for you to decide.") }))
-    : e.text ? el("div", { class: "row end" }, rating(e), link(t("Copy"), () => post("copy", { id: e.id }))) : null);
+    : e.text ? [el("div", { class: "row end" }, rating(e), link(t("Copy"), () => post("copy", { id: e.id }))), complaint(e)] : null);
 
   /** The end of what a command is writing, scrolled to its last line. */
   function liveOutput(output) {
@@ -837,8 +872,8 @@
   /** Another look by the model, and whether the proposal was any good. */
   function proposalFoot(s, e) {
     const left = e.live && s.proposal && s.proposal.changes.some((c) => c.status === "pending");
-    return left || state.rates ? el("div", { class: "row end" },
-      left && !s.busy ? link(t("Let the model review it"), () => post("reviewProposal"), { title: t("The model looks for mistakes in these changes") }) : null, el("span", { class: "grow" }), rating(e)) : null;
+    return left || state.rates ? [el("div", { class: "row end" },
+      left && !s.busy ? link(t("Let the model review it"), () => post("reviewProposal"), { title: t("The model looks for mistakes in these changes") }) : null, el("span", { class: "grow" }), rating(e)), complaint(e)] : null;
   }
 
   /** How much of the proposal is decided. */
@@ -967,7 +1002,7 @@
             ? el("span", { class: "muted" }, t("fix asked for"), " ", link(t("Ask again"), () => post("fixFindings", { id: e.id, index: f.index })))
             : button(t("Fix it"), () => post("fixFindings", { id: e.id, index: f.index }), { class: "secondary small", disabled: Boolean(s.busy), title: t("Ask for a change that fixes this") })))))
         : null,
-      state.rates ? el("div", { class: "row end" }, rating(e)) : null,
+      state.rates ? [el("div", { class: "row end" }, rating(e)), complaint(e)] : null,
       left > 1 ? el("div", { class: "row" }, button(t("Fix all ({0})", left), () => post("fixFindings", { id: e.id }), { disabled: Boolean(s.busy), title: t("Ask for one change that fixes them all") })) : null);
   }
 
@@ -1199,7 +1234,7 @@
       start ? keep("earlier", [all.slice(0, start), s.busy, [...openClips], editing, openEarlier], () => el("details", { class: "earlier", open: openEarlier, ontoggle: (event) => (openEarlier = event.target.open) },
         el("summary", {}, t("Before ({0} messages)", start)), all.slice(0, start).map((e) => entry(s, e)))) : null,
       drawn(s, round[0]),
-      report ? keep("part report", [agent.text, report, s.rates, agent.rating], () => part("report", t("Summary"), "", ...reportOf(agent), agentFoot(agent))) : null,
+      report ? keep("part report", [agent.text, report, s.rates, agent.rating, agent.again], () => part("report", t("Summary"), "", ...reportOf(agent), agentFoot(agent))) : null,
       report ? files : null,
       agent.streaming ? keep("progress", [agent.plan, agent.time], () => el("div", { class: "progress-line" }, stepsBar(done, agent.plan.length), since(agent.time))) : null,
       s.prompt ? prompted(s) : null,

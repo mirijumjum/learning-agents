@@ -87,6 +87,46 @@ public static class ContextText
 
     private static string Clip(string? text, int max) => text is null ? "" : text.Length > max ? text.Substring(0, max) + "…" : text;
 
+    /// <summary>What answered a message when the developer said it was no good: a model that reads it again tends to repeat it.</summary>
+    private static HashSet<Entry> BadAnswers(IReadOnlyList<Entry> entries)
+    {
+        var bad = new HashSet<Entry>();
+        var answers = new List<Entry>();
+        foreach (var entry in entries)
+        {
+            if (entry.IsUser)
+            {
+                answers.Clear();
+                continue;
+            }
+            answers.Add(entry);
+            if (answers.Any(e => e.Rating == false))
+            {
+                bad.UnionWith(answers);
+            }
+        }
+        return bad;
+    }
+
+    /// <summary>
+    /// With a message that is sent again because its answer was no good: why, by the button of the panel and in the words
+    /// of the developer. The answer itself is not here: it would be repeated.
+    /// </summary>
+    public static string Again(string reason, string said)
+    {
+        var wrong = reason switch
+        {
+            "same" => "It changed nothing, or it described a change without its code. Give the whole code of the change. If the code is already right, say so.",
+            "wrong" => "It had mistakes. Look at the code again from the start, without taking for granted what you would answer first, and check your answer before you give it.",
+            "other" => "It was not what was asked. Read the message again and do exactly that, and nothing else.",
+            "vague" => "It was too general. Be specific: name the files and the lines, and give the code.",
+            _ => "",
+        };
+        said = said.Trim();
+        var words = said.Length == 0 ? "" : $"In their words: {(said.Length > 2000 ? said.Substring(0, 2000) : said)}";
+        return string.Join(" ", new[] { "You answered this message before, and the developer says that the answer was no good.", wrong, words }.Where(t => t.Length > 0));
+    }
+
     /// <summary>
     /// What was said before in the chat, so "and why?" makes sense: the newest messages that fit in
     /// <paramref name="room"/>, oldest first. With <paramref name="talkOnly"/>, without the changes asked for (a
@@ -97,7 +137,8 @@ public static class ContextText
         const string Head = "Earlier in this conversation, oldest first (the files sent are as they are now):";
         var turns = new List<string>();
         var asked = "";
-        foreach (var entry in entries)
+        var bad = BadAnswers(entries);
+        foreach (var entry in entries.Where(e => !bad.Contains(e)))
         {
             if (entry.IsUser)
             {

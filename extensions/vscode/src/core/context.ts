@@ -81,8 +81,12 @@ const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0
  */
 export function conversationText(entries: readonly Entry[], room: number, talkOnly = false): string {
   const turns: string[] = [];
+  const bad = badAnswers(entries);
   let asked = "";
   for (const entry of entries) {
+    if (bad.has(entry)) {
+      continue;
+    }
     if (entry.role === "user") {
       asked = entry.mode;
       if (asked === "ask" || (!talkOnly && !["commit", "pr", "check"].includes(asked))) {
@@ -109,6 +113,37 @@ export function conversationText(entries: readonly Entry[], room: number, talkOn
     kept.unshift(turn);
   }
   return kept.length ? [head, ...kept].join("\n\n") : "";
+}
+
+/** What answered a message when the developer said it was no good: a model that reads it again tends to repeat it. */
+function badAnswers(entries: readonly Entry[]): Set<Entry> {
+  const bad = new Set<Entry>();
+  let answers: Entry[] = [];
+  for (const entry of entries) {
+    if (entry.role === "user") {
+      answers = [];
+      continue;
+    }
+    answers.push(entry);
+    if (answers.some((e) => "rating" in e && e.rating === false)) {
+      answers.forEach((e) => bad.add(e));
+    }
+  }
+  return bad;
+}
+
+/** What was wrong with the earlier answer to a message, by the buttons of the panel. */
+const WRONG: Record<string, string> = {
+  same: "It changed nothing, or it described a change without its code. Give the whole code of the change. If the code is already right, say so.",
+  wrong: "It had mistakes. Look at the code again from the start, without taking for granted what you would answer first, and check your answer before you give it.",
+  other: "It was not what was asked. Read the message again and do exactly that, and nothing else.",
+  vague: "It was too general. Be specific: name the files and the lines, and give the code.",
+};
+
+/** With a message that is sent again because its answer was no good. The answer itself is not here: it would be repeated. */
+export function againText(reason: string, said: string): string {
+  const words = said.trim().slice(0, 2000);
+  return ["You answered this message before, and the developer says that the answer was no good.", WRONG[reason] ?? "", words && `In their words: ${words}`].filter(Boolean).join(" ");
 }
 
 /** An earlier question and its answer, to make the change it describes. The server limits the instruction, so long ones are cut. */

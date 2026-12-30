@@ -6,7 +6,7 @@ import { afterEach, describe, it } from "node:test";
 import { runCheck, stripAnsi, tail } from "../core/check";
 import { StateSender } from "../core/stateChanges";
 import type { Entry } from "../core/history";
-import { checkFailedText, conversationText, identifiers, importedFiles, problemsText, withContext } from "../core/context";
+import { againText, checkFailedText, conversationText, identifiers, importedFiles, problemsText, withContext } from "../core/context";
 import { DemoClient } from "../core/demo";
 import { COMMIT_PROMPT, DIFF_FILE, PR_PROMPT, cleanAnswer, demoCommitMessage, diffStats } from "../core/gitText";
 import { ApiError, ServerClient } from "../core/serverClient";
@@ -76,6 +76,22 @@ describe("project check", () => {
 });
 
 describe("extra context", () => {
+  it("does not send the answers that were no good, only why", () => {
+    const base = { id: "x", time: "2026-01-01T00:00:00Z" };
+    const chat: Entry[] = [
+      { ...base, role: "user", mode: "ask", text: "What does Add do?", files: [] },
+      { ...base, role: "assistant", kind: "answer", text: "It cooks.", rating: false },
+      { ...base, role: "user", mode: "agent", text: "Fix it", files: [] },
+      { ...base, role: "assistant", kind: "agent", text: "Done.", looked: [], plan: [] },
+      { ...base, role: "assistant", kind: "proposal", summary: "Nothing.", conversation: 1, round: 1, files: [], rating: false },
+      { ...base, role: "user", mode: "ask", text: "And now?", files: [] },
+      { ...base, role: "assistant", kind: "answer", text: "It adds.", rating: true },
+    ];
+    assert.match(conversationText(chat, 19_000), /:\n\nDeveloper: What does Add do\?\n\nDeveloper: Fix it\n\nDeveloper: And now\?\n\nYou: It adds\.$/);
+    assert.match(againText("same", " use + "), /no good\. It changed nothing.*In their words: use \+$/);
+    assert.match(againText("", ""), /no good\.$/);
+  });
+
   it("sends what was said before, the newest that fits", () => {
     const base = { id: "x", time: "2026-01-01T00:00:00Z" };
     const chat: Entry[] = [

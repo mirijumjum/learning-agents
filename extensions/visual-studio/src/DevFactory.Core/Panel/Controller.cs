@@ -26,7 +26,7 @@ public sealed class Controller : IDisposable
     private readonly FirstSteps firstSteps;
 
     /// <summary>The messages sent since Visual Studio opened, as they were written, to send them again.</summary>
-    private readonly Dictionary<string, (string Mode, string Text, Attachment? Extra)> sent = [];
+    private readonly Dictionary<string, (string Mode, string Text, Attachment? Extra, string? Again)> sent = [];
 
     /// <summary>The chats whose changes are all decided: their check runs as soon as nothing else does there.</summary>
     private readonly HashSet<string> checkSoon = [];
@@ -303,7 +303,15 @@ public sealed class Controller : IDisposable
             return;
         }
         var before = entry.Rating;
-        entry.Rating = before == good ? null : good;
+        void Mark(bool? rating)
+        {
+            entry.Rating = rating;
+            if (entry.Kind == "proposal" && History.ThreadOf(id) is { } chat)
+            {
+                Proposals.Of(chat.Id)?.Conversation.Judge(entry.Summary ?? "", rating != false);
+            }
+        }
+        Mark(before == good ? null : good);
         Notify();
         await GuardAsync(async () =>
         {
@@ -313,7 +321,7 @@ public sealed class Controller : IDisposable
             }
             catch
             {
-                entry.Rating = before;
+                Mark(before);
                 throw;
             }
             finally
@@ -494,7 +502,8 @@ public sealed class Controller : IDisposable
     }
 
     /// <summary>Sends a message in the mode of the tab or in another, or the command of the team it names ("/name ...").</summary>
-    public async Task RunAsync(string text, Attachment? extra = null, string? mode = null)
+    /// <param name="again">What was wrong with its earlier answer.</param>
+    public async Task RunAsync(string text, Attachment? extra = null, string? mode = null, string? again = null)
     {
         var wanted = mode ?? Mode;
         if (!Tasks.CanStart())
@@ -531,31 +540,32 @@ public sealed class Controller : IDisposable
         {
             chatMode = "edit"; // what is written next refines it
         }
-        string[] label = extra is null ? [] : [extra.Label];
+        string[] label = [.. extra is null ? Array.Empty<string>() : [extra.Label], .. again is null ? Array.Empty<string>() : [T("what was wrong with the earlier answer")]];
         var files = current.SendsFiles ? extra?.About?.Files ?? Context.Names() : [];
         var earlier = History.All.ToList();
         var message = History.Add(Entry.User(current.Id, typed.Length > 0 ? typed : current.Texts.Label, current.SendsFiles ? [.. files, .. label] : []));
         var thread = History.Current.Id;
         Links.Forget();
-        sent[message.Id] = (wanted, typed, extra);
+        sent[message.Id] = (wanted, typed, extra, again);
         WaitingTask? waiting = null;
         await Tasks.RunAsync(current.Id == "agent" ? T("Preparing the task…") : current.Texts.Working, async task =>
         {
             var client = await Connection.EnsureAsync();
             if (current.Id == "review")
             {
-                await assistant.ReviewChangesAsync(client, task, input);
+                await assistant.ReviewChangesAsync(client, task, ContextText.With(input, [again ?? ""]));
                 return;
             }
-            var noneIsFine = Explores || current.Id == "agent" || ContextFiles.NamesSomething(input) ? input.Length > 0 : current.Id == "ask" && Guide.Ready;
-            var context = await Context.ReadAsync(task.Ct, noneIsFine, extra?.About);
+            var asks = current.Id == "ask"; // a question may be about anything: it needs no file, nor a project
+            var noneIsFine = asks || ((Explores || current.Id == "agent" || ContextFiles.NamesSomething(input)) && input.Length > 0);
+            var context = await Context.ReadAsync(task.Ct, noneIsFine, extra?.About, asks);
             task.Ct.ThrowIfCancellationRequested();
             var names = context.Files.Select(f => f.Path).ToList();
-            message.Root = context.Root;
+            message.Root = context.Root.Length > 0 ? context.Root : null;
             message.Files = Entry.Names([.. names, .. label]);
             var named = await Context.NamedAsync(input, context.Root, task.Ct);
             var extras = ContextText.Fit(
-                [ContextText.OpenFile(context.Active), extra?.Text ?? "", .. named, .. Context.Extras(context.Problems)], ContextText.MaxText - input.Length);
+                [again ?? "", ContextText.OpenFile(context.Active), extra?.Text ?? "", .. named, .. Context.Extras(context.Problems)], ContextText.MaxText - input.Length);
             if (extra is null)
             {
                 // One that brings its own (the answer to apply, the output to fix) is about that and nothing else.
@@ -587,6 +597,10 @@ public sealed class Controller : IDisposable
 
     private async Task<string?> GuideForAsync(string root, string text, IReadOnlyList<string> files)
     {
+        if (root.Length == 0)
+        {
+            return null;
+        }
         var known = string.Join("\n\n", new[] { ProjectNotes.Read(root), await Guide.TextForAsync(root, text, files) }.Where(t => t.Length > 0));
         return known.Length > 0 ? known : null;
     }
@@ -670,8 +684,9 @@ public sealed class Controller : IDisposable
     /// <summary>
     /// What was proposed after a message is no longer wanted. If some of it is in the files already, the developer
     /// decides: to undo it, or to keep it if <paramref name="mayKeep"/>. False if they change their mind.
+    /// Without <paramref name="drop"/>, what is only proposed stays.
     /// </summary>
-    private async Task<bool> LeaveRoundsAsync(string id, bool mayKeep)
+    private async Task<bool> LeaveRoundsAsync(string id, bool mayKeep, bool drop = true)
     {
         var thread = History.Current.Id;
         var written = History.All.SkipWhile(e => e.Id != id).Where(e => e.Kind == "proposal" && Proposals.Snapshots.Has(e.Id)).Reverse().ToList();
@@ -690,8 +705,40 @@ public sealed class Controller : IDisposable
                 await Proposals.UndoRoundAsync(round.Id);
             }
         }
-        await Proposals.DropAsync(thread);
+        if (drop)
+        {
+            await Proposals.DropAsync(thread);
+        }
         return true;
+    }
+
+    /// <summary>The latest message of the chat, if this is its answer and it can be asked again.</summary>
+    private Entry? AskedFor(string answerId) =>
+        History.All.LastOrDefault(e => e.IsUser && e.Mode != "check") is { } question && question.Fixed != true && Core.Mode.All.Any(m => m.Id == question.Mode)
+        && History.All.SkipWhile(e => e != question).Any(e => e.Id == answerId) && Ratings.KindOf(History.All, answerId) is not null ? question : null;
+
+    /// <summary>Asks the latest message again because its answer was no good, saying why. The new answer takes its place.</summary>
+    public async Task AskAgainAsync(string answerId, string reason, string said)
+    {
+        if (AskedFor(answerId) is not { Mode: { } mode } question || !Tasks.CanStart())
+        {
+            return;
+        }
+        var thread = History.Current.Id;
+        if (!await LeaveRoundsAsync(question.Id, mayKeep: true, drop: mode == "agent"))
+        {
+            return;
+        }
+        if (mode != "agent" && Proposals.Of(thread) is { } one && History.All.SkipWhile(e => e != question).Any(e => e.Id == one.Entry))
+        {
+            await Proposals.TakeBackAsync(thread);
+        }
+        var known = sent.TryGetValue(question.Id, out var before);
+        var text = known ? before.Text : question.Text == Core.Mode.All.First(m => m.Id == mode).Texts.Label ? "" : question.Text ?? "";
+        Queue.Remove(thread);
+        History.RemoveFrom(question.Id);
+        await RunAsync(text, known ? before.Extra : null, known ? before.Mode : mode, ContextText.Again(reason, said));
+        await Proposals.ShowAgainAsync(thread); // if nothing came, what was waiting from before goes back to the files
     }
 
     /// <summary>The agent's message of the open chat that stopped half way, if it can go on: nothing was asked after it.</summary>
@@ -740,7 +787,7 @@ public sealed class Controller : IDisposable
         var message = sent[id];
         sent.Remove(id);
         History.RemoveFrom(id);
-        await RunAsync(message.Text, message.Extra, message.Mode);
+        await RunAsync(message.Text, message.Extra, message.Mode, message.Again);
     }
 
     /// <summary>The question an answer replies to, if the answer can be turned into a change.</summary>
@@ -1162,6 +1209,10 @@ public sealed class Controller : IDisposable
         if (entry.Id == failed)
         {
             view["retry"] = true;
+        }
+        if (entry.Rating == false && !Tasks.IsBusy() && AskedFor(entry.Id) is not null)
+        {
+            view["again"] = true;
         }
         if (entry.Kind == "answer" && entry.Streaming != true)
         {

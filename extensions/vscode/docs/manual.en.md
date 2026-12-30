@@ -166,6 +166,12 @@ The header of the view no longer has a menu of its own: everything is in **⋯**
 The **thumbs** (up and down) below an answer say whether it was any good; press the same one again to take it back. Only the kind of work
 is counted (Ask, Fix, Agent…): not your name, your question or your code. The managers see which kinds fail most.
 
+**A bad answer can be asked for again.** With the thumb down on the latest answer, **What was wrong?** appears: choose a reason
+(*It changes nothing*, *It has mistakes*…), tell more in your words if you want, and press **Try again**. Your message is sent again
+with that reason, and the new answer takes the place of the bad one. If the bad one had already changed files, it asks first whether to
+undo that. The reason goes to the model with your message, not to what the managers see. Also, an answer with the thumb down is no
+longer sent with the messages that follow, so the model does not repeat it; take the vote back and it counts again.
+
 **A new version.** When the server brings a newer Patogramer than yours, a notice at the top says what is new, with **Download**
 if your company has said where from. **Not now** hides it until the next version.
 
@@ -411,7 +417,8 @@ With every message (except in *Review changes*) Patogramer sends:
 
 - **The open file**, with the selection if there is one. Click its chip (with a tick while it goes) to leave it out. If you
   change file, the next message is about the new one; what you left undecided in the other stays there.
-  An added file of another repository is shown struck through and is not sent.
+  An added file of another repository is shown struck through and is not sent. In **Ask** no file is needed: with none, only
+  your question goes, with the rest of this list that there is. You do not even need a project open.
 - **The files you add**:
   - the **+** button opens a picker with the open files and the project's files (Space marks several);
   - right click a tab or a file in the explorer → **Add to context** (several at once);
