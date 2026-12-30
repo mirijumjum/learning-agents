@@ -164,7 +164,12 @@ public sealed record ProposeRequest(
 /// <param name="Action">create, modify or delete</param>
 public sealed record Change(string Path, string Action, string Content, string Diff);
 
-public sealed record Proposal(string Summary, IReadOnlyList<Change> Changes, int Tokens, IReadOnlyList<ToolCall>? Calls = null) : IToolReply;
+public sealed record Proposal(string Summary, IReadOnlyList<Change> Changes, int Tokens, IReadOnlyList<ToolCall>? Calls = null) : IToolReply
+{
+    /// <summary>What the agent leaves that is not text. The server never sends any.</summary>
+    [JsonIgnore]
+    public IReadOnlyList<DocumentChange> Documents { get; init; } = [];
+}
 
 public sealed record ReviewRequest(string Diff, string Request, IReadOnlyList<SourceFile> Files) : ModelRequest;
 

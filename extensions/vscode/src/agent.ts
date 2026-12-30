@@ -22,6 +22,7 @@ import { Autonomy, PermissionRequest, Permissions } from "./core/permissions";
 import type { FileStore, SavedRun } from "./core/savedRuns";
 import { CancelledError, DevFactoryApi } from "./core/serverClient";
 import { narrowCheck, relatedTests } from "./core/relatedTests";
+import { DocumentChange, readBytes, sameBytes } from "./core/documents";
 import { AgentReport, Work, checksOf, notesOf, reportOf } from "./core/report";
 import { repositoryFiles } from "./core/repository";
 import { partsOf, shareWork } from "./core/sharedWork";
@@ -52,12 +53,17 @@ const MAX_REVIEW_CHARS = 200_000;
 /** Tells the model that what it did after the steps it sees is gone. */
 const goesBack = (text: string) => `(The developer has gone back to this moment of your work: what you did after the steps below no longer exists. From here they want something else: ${text})`;
 
+/** What is not text is not kept between one time and the next. */
+const madeAgain = (names: string[]) => `(These files that you had made or changed are not text and are now as they were before your work: ${names.join(", ")}. If they are still needed, make them again.)`;
+
 /** What the agent leaves: the changes for the developer to decide, and how sure they can be of them. */
 export interface AgentResult {
   summary: string;
   /** The files as the developer has them now, and as the agent leaves them. */
   files: SourceFile[];
   changes: Array<{ path: string; content: string | undefined }>;
+  /** What it leaves that is not text, over what the developer has now. */
+  documents: DocumentChange[];
   /** The check passes. Without one, nothing says that it works: the developer decides. */
   sound: boolean;
   tokens: number;
@@ -91,6 +97,8 @@ interface Start {
 interface Wanted {
   path: string;
   content: string | undefined;
+  /** If it is not text. */
+  bytes?: Buffer;
 }
 
 /** What the parts of one task share. */
@@ -207,7 +215,7 @@ export class Agent {
       const current = await readProject(vscode.Uri.file(toFull(root, change.path)));
       return { path: change.path, content: (await mergeWith(current, change)).content };
     }));
-    const question = `${saved.question.replace(GOES_ON, "").trimEnd()}\n\n${other === undefined ? GOES_ON : goesBack(other)}`;
+    const question = `${saved.question.replace(GOES_ON, "").trimEnd()}\n\n${other === undefined ? GOES_ON : goesBack(other)}${!undecided && saved.documents?.length ? `\n\n${madeAgain(saved.documents)}` : ""}`;
     return this.run(client, info, task, { root, task: saved.task, question, files, selection, guide, active, proposed, steps, changes: saved.changes, plan, approved, back, memory, unread });
   }
 
@@ -380,7 +388,8 @@ export class Agent {
           state.memory = memory;
           if (acting.touched || (start.proposed.length && !state.changes.length)) {
             acting.touched = false;
-            const { changes } = await copy!.changes();
+            const { changes, documents } = await copy!.changes();
+            state.documents = documents.map((d) => d.path);
             if (!state.back!.points.length && changes.length) {
               addPoint(state.back!, t("Before changing anything"), steps.length - 1, start.plan.length ? start.plan : state.plan, state.changes);
             }
@@ -411,7 +420,7 @@ export class Agent {
       // What it had done is not lost: the developer decides.
       const failure = signal.aborted ? new CancelledError() : error;
       const left = copy && (await this.collect(root, copy, { summary: t("Not finished: this is what was done so far."), sound: false, tokens, failure }).catch(() => undefined));
-      if (!left?.files.length && !left?.changes.length) {
+      if (!left?.files.length && !left?.changes.length && !left?.documents.length) {
         throw failure;
       }
       return left;
@@ -456,8 +465,8 @@ export class Agent {
   }
 
   /** The changes, over the files as the developer has them now (they may have gone on working meanwhile). */
-  private async collect(root: string, copy: WorkCopy, base: Omit<AgentResult, "files" | "changes" | "report">, tried?: Pick<Work, "check" | "proof" | "review">): Promise<AgentResult> {
-    const { changes, skipped } = await copy.changes();
+  private async collect(root: string, copy: WorkCopy, base: Omit<AgentResult, "files" | "changes" | "documents" | "report">, tried?: Pick<Work, "check" | "proof" | "review">): Promise<AgentResult> {
+    const { changes, documents, skipped } = await copy.changes();
     const files: SourceFile[] = [];
     const wanted: AgentResult["changes"] = [];
     const clashes: string[] = [];
@@ -472,10 +481,20 @@ export class Agent {
         clashes.push(change.path);
       }
     }
+    const whole = documents.flatMap((document) => {
+      const current = readBytes(toFull(root, document.path));
+      if (sameBytes(current, document.after)) {
+        return []; // the developer already has it
+      }
+      if (!sameBytes(current, document.before)) {
+        clashes.push(document.path);
+      }
+      return [{ ...document, before: current, action: document.after === undefined ? "delete" as const : current ? "modify" as const : "create" as const }];
+    });
     const notes = [base.summary, tried ? checksOf(tried).map((c) => c.text).join(" ") : "", ...notesOf({ clashes, skipped })];
     return {
-      ...base, files, changes: wanted, summary: notes.filter(Boolean).join("\n\n"), sound: base.sound && !clashes.length,
-      report: tried && reportOf({ ...tried, changes, clashes, skipped }),
+      ...base, files, changes: wanted, documents: whole, summary: notes.filter(Boolean).join("\n\n"), sound: base.sound && !clashes.length,
+      report: tried && reportOf({ ...tried, changes, documents: whole.map((d) => d.path), clashes, skipped }),
     };
   }
 

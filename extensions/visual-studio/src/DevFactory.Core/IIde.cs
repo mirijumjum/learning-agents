@@ -141,6 +141,9 @@ public interface IIde
 
     void OpenBrowser(string url);
 
+    /// <summary>Opens a document or a picture with the program that this computer has for it.</summary>
+    void OpenWithItsProgram(string path);
+
     /// <summary>Side by side; null: that side does not exist.</summary>
     Task ShowDiffAsync(string relative, string? before, string? after, string title);
 

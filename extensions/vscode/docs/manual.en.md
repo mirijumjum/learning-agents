@@ -325,6 +325,10 @@ already in your files, it offers to undo it first. You can for 14 days.
   Paste a link in the task and it will ask to read it.
 - **Start your application and try it**: it runs it in the copy, calls it, reads what it writes and stops it. Starting it asks for
   permission like any other command. It can only call what it has started itself, on your PC, and all of it is stopped when the task ends.
+- **Make documents**: Word, Excel, PowerPoint, PDF, pictures, audio… It makes them with a program, so what it needs must be installed (for
+  example, Python with `python-docx` or `openpyxl`), and running it asks for permission like any other command. They are in the proposal with their size: **Open**
+  shows you a copy, and you keep or discard it whole, because it cannot be compared line by line. **Undo this round** works for them too.
+  Up to 25 MB each, without macros. If the task stops and you go on after closing the editor, it has to make again those you had not kept.
 - **Share a large change**: up to four helpers write at the same time, each in its own copy, and then all of it is put together. What two of
   them changed in the same lines is left for the agent. It uses more tokens, so only *Thorough* does it.
 - **Ask helpers**: up to four searches at a time, that only read.

@@ -10,7 +10,7 @@ export type Entry =
     id: string; time: string; role: "assistant"; kind: "proposal"; summary: string;
     /** Which conversation and round: only the latest round of the current conversation has live buttons. */
     conversation: number; round: number;
-    files: Array<{ path: string; action: string; added: number; removed: number }>;
+    files: Array<{ path: string; action: string; added: number; removed: number; /** In bytes, if it is not text. */ size?: number }>;
     looked?: string[];
     tokens?: number;
     /** What the developer thinks of it: true is good, false is bad. */
@@ -375,7 +375,7 @@ export function toMarkdown(thread: Thread, labels: { you: string; assistant: str
     lines.push(`## ${labels.assistant} · ${when}`, "");
     switch (entry.kind) {
       case "proposal":
-        lines.push(entry.summary, "", ...entry.files.map((f) => `- \`${f.path}\` (${f.action}, +${f.added} −${f.removed})`), "");
+        lines.push(entry.summary, "", ...entry.files.map((f) => `- \`${f.path}\` (${f.action}${f.size === undefined ? `, +${f.added} −${f.removed}` : ""})`), "");
         break;
       case "review":
         lines.push(entry.summary, "", ...entry.findings.map((f) => `- **${f.severity}** \`${f.path}:${f.line}\`: ${f.message}`), "");

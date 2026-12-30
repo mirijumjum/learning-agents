@@ -1161,6 +1161,31 @@ export async function run(): Promise<void> {
       }
     });
 
+    await step("the agent delivers documents and pictures, that are opened, kept and undone whole", async () => {
+      await controller.newConversation();
+      await controller.setAgentPermissions("ask");
+      const program = "const fs = require('fs'); fs.writeFileSync('report.docx', Buffer.from([80, 75, 0, 13, 10, 255])); fs.writeFileSync('dot.png', Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64'));";
+      const { last } = await runAgentTask("Write a report", [
+        { calls: [act("write_file", { path: "bad.docx", content: "text" }), act("write_file", { path: "make.js", content: program }), act("run_command", { command: "node make.js", reason: "To make it" })] },
+        { calls: [act("delete_file", { path: "make.js" })] },
+        { answer: "Made." },
+      ], [{ value: "always" }, { value: "once" }]);
+      assert.match(last(0)[0], /not a text file/);
+      const changes = () => state().proposal.changes as Array<{ id: string; path: string; size: number; status: string; blocks: unknown }>;
+      assert.deepEqual(changes().map((c) => [c.path, c.size > 0, c.status, c.blocks]), [["dot.png", true, "pending", null], ["report.docx", true, "pending", null]]);
+      const report = path.join(folder, "report.docx");
+      assert.equal(fs.existsSync(report), false);
+      await controller.handle({ type: "showInFile", id: changes()[0].id });
+      await waitFor(() => vscode.window.tabGroups.all.some((g) => g.tabs.some((tab) => tab.label === "dot.png")), "the picture is open");
+      await controller.handle({ type: "applyAll" });
+      assert.deepEqual(changes().map((c) => c.status), ["applied", "applied"]);
+      assert.deepEqual([...fs.readFileSync(report)], [80, 75, 0, 13, 10, 255]);
+      await controller.proposals.undoRound(state().history.at(-1).id, false);
+      assert.equal(fs.existsSync(report), false);
+      assert.equal(fs.existsSync(path.join(folder, "dot.png")), false);
+      await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+    });
+
     await step("Git helps: the conflicts of a file are resolved, and some lines say why they are so", async () => {
       await controller.newConversation();
       await vscode.commands.executeCommand("workbench.action.closeAllEditors");

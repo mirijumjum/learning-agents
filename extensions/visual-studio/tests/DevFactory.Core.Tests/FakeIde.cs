@@ -17,6 +17,10 @@ public sealed class FakeIde(string folder) : IIde
 
     public string? Document { get; private set; }
 
+    public string? OpenedOutside { get; private set; }
+
+    public void OpenWithItsProgram(string path) => OpenedOutside = path;
+
     public int Shown { get; private set; } = -1;
 
     public ActiveEditor? Active { get; set; }

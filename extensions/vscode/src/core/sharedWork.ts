@@ -1,5 +1,6 @@
 // Several helpers change different parts of the project at once, each in its own copy of what the agent has done so far.
 // Then all of it is put together in the agent's copy.
+import { sameBytes } from "./documents";
 import { t } from "./i18n";
 import { ToolError } from "./toolbox";
 import { WorkCopy, mergeChanges } from "./workCopy";
@@ -69,7 +70,7 @@ export async function shareWork(copy: WorkCopy, parts: WorkPart[], work: (part: 
 
 /** Brings the changes of a helper's copy to the agent's. */
 async function bring(from: WorkCopy, to: WorkCopy): Promise<{ done: string[]; clashes: string[] }> {
-  const { changes, skipped } = await from.changes();
+  const { changes, documents, skipped } = await from.changes();
   const done: string[] = [];
   const clashes = [...skipped];
   for (const { path, before, after } of changes) {
@@ -85,6 +86,19 @@ async function bring(from: WorkCopy, to: WorkCopy): Promise<{ done: string[]; cl
       to.write(path, merged);
       done.push(path);
     }
+  }
+  for (const { path, before, after } of documents) {
+    const now = to.readBytes(path);
+    if (!sameBytes(now, before) && !sameBytes(now, after)) {
+      clashes.push(path);
+      continue;
+    }
+    if (after) {
+      to.writeBytes(path, after);
+    } else {
+      to.remove(path);
+    }
+    done.push(path);
   }
   return { done, clashes };
 }

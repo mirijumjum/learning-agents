@@ -79,7 +79,7 @@ public static class SharedWork
     /// <summary>Brings the changes of a helper's copy to the agent's.</summary>
     private static async Task<(List<string> Done, List<string> Clashes)> BringAsync(WorkCopy from, WorkCopy to)
     {
-        var (changes, skipped) = await from.ChangesAsync();
+        var (changes, documents, skipped) = await from.ChangesAsync();
         var done = new List<string>();
         var clashes = skipped.ToList();
         foreach (var (path, before, after) in changes)
@@ -101,6 +101,24 @@ public static class SharedWork
                 to.Write(path, merged);
             }
             done.Add(path);
+        }
+        foreach (var document in documents)
+        {
+            var now = to.ReadBytes(document.Path);
+            if (!Documents.Same(now, document.Before) && !Documents.Same(now, document.After))
+            {
+                clashes.Add(document.Path);
+                continue;
+            }
+            if (document.After is null)
+            {
+                to.Remove(document.Path);
+            }
+            else
+            {
+                to.WriteBytes(document.Path, document.After);
+            }
+            done.Add(document.Path);
         }
         return (done, clashes);
     }

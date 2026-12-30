@@ -20,7 +20,11 @@ namespace DevFactory.Core;
 public sealed record SavedRun(
     string Root, string Task, string Question, IReadOnlyList<string> Files, Selection? Selection, string? Guide, string? Active,
     IReadOnlyList<ToolStep> Steps, IReadOnlyList<WorkChange> Changes, IReadOnlyList<PlanStep> Plan, bool Approved,
-    bool Reviewed = false, Checkpoints? Back = null, WorkSummary? Memory = null, IReadOnlyList<string>? Unread = null);
+    bool Reviewed = false, Checkpoints? Back = null, WorkSummary? Memory = null, IReadOnlyList<string>? Unread = null)
+{
+    /// <summary>The names of what it made that is not text: its content is not kept.</summary>
+    public IReadOnlyList<string>? Documents { get; init; }
+}
 
 /// <summary>One file per item, in a folder of the extension's own data. The old ones are deleted.</summary>
 public sealed class FileStore<T> where T : class

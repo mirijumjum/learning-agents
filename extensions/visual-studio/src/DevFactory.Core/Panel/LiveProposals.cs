@@ -155,6 +155,10 @@ public sealed class LiveProposals : IDisposable
     /// <summary>Shows a change in its file without asking anything; if it cannot, the panel says why and the rest go on.</summary>
     private async Task<bool> ShowQuietlyAsync(LiveProposal one, PendingChange pending, bool reveal)
     {
+        if (pending.Document is not null)
+        {
+            return false; // it is decided in the panel
+        }
         try
         {
             return await Previews.ShowAsync(one.Root, pending, focus: false, reveal);
@@ -215,7 +219,7 @@ public sealed class LiveProposals : IDisposable
             Summary = what.Proposal.Summary,
             Conversation = one.Number,
             Round = one.Round,
-            Files = Entry.Changes(one.Changes.Select(c => new FileChange(c.Path, c.Action, c.Counts.Added, c.Counts.Removed))),
+            Files = Entry.Changes(one.Changes.Select(c => new FileChange(c.Path, c.Action, c.Counts.Added, c.Counts.Removed, c.Size))),
             Looked = what.Looked.Count > 0 ? what.Looked : null,
             Tokens = what.Tokens is > 0 ? what.Tokens : null,
         }).Id;
@@ -282,10 +286,15 @@ public sealed class LiveProposals : IDisposable
                     visible++;
                 }
             }
-            if (visible == 0 && one.Undecided.FirstOrDefault() is { } first)
+            if (visible == 0 && one.Undecided.FirstOrDefault(c => c.Document is null) is { } first)
             {
                 await ShowDiffAsync(first.Id); // nothing can go in the files (deleted ones): still show something
             }
+        }
+        if (one.Changes.All(c => c.Document is not null))
+        {
+            task.Say(T("{0} file(s) to decide: open them from here, and keep or discard each one.", one.Changes.Count));
+            return;
         }
         task.Say(visible > 0
             ? T("The changes are in the file: green is added, red is removed, yellow is changed. Keep or discard each one there (Alt+Y / Alt+N), or everything here.")
@@ -341,6 +350,15 @@ public sealed class LiveProposals : IDisposable
         {
             return;
         }
+        if (pending.Document is not null)
+        {
+            await host.GuardAsync(() =>
+            {
+                OpenDocument(one.Root, pending);
+                return Task.CompletedTask;
+            });
+            return;
+        }
         var title = pending.Action switch
         {
             "create" => T("{0} (new file proposed by Patogramer)", pending.Path),
@@ -350,10 +368,27 @@ public sealed class LiveProposals : IDisposable
         await host.GuardAsync(async () => await Ide.ShowDiffAsync(pending.Path, await Ide.ReadAsync(Workspace.ToFull(one.Root, pending.Path)), pending.After, title));
     }
 
+    /// <summary>Opens a file that is not text. Until it is kept, a copy to look at: what is saved in it is not in the project.</summary>
+    private void OpenDocument(string root, PendingChange pending)
+    {
+        var path = Workspace.ToFull(root, pending.Path);
+        if (pending.Status != ChangeStatus.Applied && (pending.Document!.After ?? pending.Document.Before) is { } bytes)
+        {
+            // The old ones are deleted with the copies of the agent.
+            path = Path.Combine(Path.GetTempPath(), $"patogramer-view-{Guid.NewGuid():N}", Path.GetFileName(path));
+            Documents.Write(path, pending.Path, bytes);
+        }
+        Ide.OpenWithItsProgram(path);
+    }
+
     /// <summary>Shows a change inside its file (or goes to it if it is already shown).</summary>
     public async Task ShowInFileAsync(string id)
     {
-        if (FindPending(id) is var (one, pending))
+        if (Find(id) is { Change.Document: not null })
+        {
+            await ShowDiffAsync(id);
+        }
+        else if (FindPending(id) is var (one, pending))
         {
             await host.GuardAsync(() => Previews.ShowAsync(one.Root, pending, focus: true, reveal: true));
         }
@@ -370,9 +405,15 @@ public sealed class LiveProposals : IDisposable
             await host.GuardAsync(() => Previews.DecideChangeAsync(pending, true));
             return;
         }
+        pending.Error = null;
         try
         {
             var path = Workspace.ToFull(one.Root, pending.Path);
+            if (pending.Document is not null)
+            {
+                await KeepDocumentAsync(one, pending, path);
+                return;
+            }
             var before = await Ide.ReadAsync(path);
             if (await WriteAsync(path, pending, before))
             {
@@ -385,10 +426,37 @@ public sealed class LiveProposals : IDisposable
         }
         catch (Exception ex)
         {
-            pending.Status = ChangeStatus.Failed;
+            if (pending.Document is null) // one that another program has open can be tried again
+            {
+                pending.Status = ChangeStatus.Failed;
+            }
             pending.Error = ex.Message;
             host.Tasks.Fail(ex.Message, one.Thread);
         }
+        RoundDecided(one);
+        host.Notify();
+    }
+
+    /// <summary>Writes a file that is not text, whole. Asks in the same cases as <see cref="WriteAsync"/>.</summary>
+    private async Task KeepDocumentAsync(LiveProposal one, PendingChange pending, string path)
+    {
+        var document = pending.Document!;
+        var now = Documents.Read(path);
+        if (!Documents.Same(now, document.Before) && !await Ide.ConfirmAsync(
+            T("{0} has changed since the proposal was made.", pending.Path),
+            now is null ? T("The file no longer exists.") : T("You edited it, or another proposal was applied. If you continue, those changes are replaced by the proposal."),
+            T("Apply anyway")))
+        {
+            return;
+        }
+        if (!await InlinePreviews.ConfirmSensitiveAsync(Ide, pending))
+        {
+            return;
+        }
+        Documents.Write(path, pending.Path, document.After);
+        Snapshots.Remember(one.Entry, one.Root, document with { Before = now });
+        one.Conversation.MarkApplied(pending);
+        host.Tasks.Say(T("Applied and saved: {0}.", pending.Path), one.Thread);
         RoundDecided(one);
         host.Notify();
     }
@@ -437,7 +505,7 @@ public sealed class LiveProposals : IDisposable
                 break;
             }
             await ApplyAsync(pending.Id);
-            if (pending.Status == ChangeStatus.Pending)
+            if (pending is { Status: ChangeStatus.Pending, Error: null })
             {
                 break; // the developer said no: stop asking
             }
@@ -508,6 +576,7 @@ public sealed class LiveProposals : IDisposable
             status = c.Status.ToString().ToLowerInvariant(),
             sensitive = c.Sensitive,
             risk = host.Settings.RiskFirst ? c.Risk : null,
+            size = c.Size,
             error = c.Error ?? "",
             note = c.Note ?? "",
             blocks = Previews.BlocksLeft(c),

@@ -8,7 +8,11 @@ namespace DevFactory.Core;
 /// <param name="Files">The files as the developer has them now; <paramref name="Changes"/>, as the agent leaves them.</param>
 /// <param name="Sound">The check passes. Without one, nothing says that it works: the developer decides.</param>
 /// <param name="Failure">It stopped half way: there may be changes all the same.</param>
-public sealed record AgentResult(string Summary, IReadOnlyList<SourceFile> Files, IReadOnlyList<WantedFile> Changes, bool Sound, int Tokens, Exception? Failure, AgentReport? Report = null);
+public sealed record AgentResult(string Summary, IReadOnlyList<SourceFile> Files, IReadOnlyList<WantedFile> Changes, bool Sound, int Tokens, Exception? Failure, AgentReport? Report = null)
+{
+    /// <summary>What it leaves that is not text, over what the developer has now.</summary>
+    public IReadOnlyList<DocumentChange> Documents { get; init; } = [];
+}
 
 /// <summary>What the agent starts from: a new message, or a run that stopped.</summary>
 /// <param name="Proposed">Changes it goes on from: of this chat, still to be decided, or its own of an earlier time.</param>
@@ -200,6 +204,10 @@ public sealed class Agent(Controller host, string folder)
             }
         }
         var note = instead is null ? GoesOn : string.Format(GoesBack, instead);
+        if (undecided is null && saved.Documents is { Count: > 0 } lost)
+        {
+            note += $"\n\n(These files that you had made or changed are not text and are now as they were before your work: {string.Join(", ", lost)}. If they are still needed, make them again.)";
+        }
         var run = saved with { Question = $"{saved.Question.Replace(GoesOn, "").TrimEnd()}\n\n{note}" };
         var store = runs;
         var result = await RunAsync(client, info, task, new AgentStart(run, files, proposed));
@@ -356,12 +364,12 @@ public sealed class Agent(Controller host, string folder)
                 if (acting.Touched || (start.Proposed.Count > 0 && state.Changes.Count == 0))
                 {
                     acting.Touched = false;
-                    var changes = (await copy!.ChangesAsync()).Changes;
+                    var (changes, documents, _) = await copy!.ChangesAsync();
                     if (back.Points.Count == 0 && changes.Count > 0)
                     {
                         back.Add(T("Before changing anything"), steps.Count - 1, start.Run.Plan.Count > 0 ? start.Run.Plan : state.Plan, state.Changes);
                     }
-                    state = state with { Changes = changes };
+                    state = state with { Changes = changes, Documents = documents.Select(d => d.Path).ToList() };
                     back.Add(activity.LastOrDefault() ?? "", steps.Count, state.Plan, changes);
                 }
                 store.Save(entry.Id, state);
@@ -537,7 +545,7 @@ public sealed class Agent(Controller host, string folder)
     /// <summary>The changes, over the files as the developer has them now (they may have gone on working meanwhile).</summary>
     private async Task<AgentResult> CollectAsync(string root, WorkCopy copy, string summary, bool sound, int tokens, Exception? failure, Tried? tried = null)
     {
-        var (changes, skipped) = await copy.ChangesAsync();
+        var (changes, made, skipped) = await copy.ChangesAsync();
         var files = new List<SourceFile>();
         var wanted = new List<WantedFile>();
         var clashes = new List<string>();
@@ -555,10 +563,24 @@ public sealed class Agent(Controller host, string folder)
                 clashes.Add(change.Path);
             }
         }
+        var documents = new List<DocumentChange>();
+        foreach (var document in made)
+        {
+            var current = Documents.Read(Workspace.ToFull(root, document.Path));
+            if (Documents.Same(current, document.After))
+            {
+                continue; // the developer already has it
+            }
+            if (!Documents.Same(current, document.Before))
+            {
+                clashes.Add(document.Path);
+            }
+            documents.Add(document with { Before = current });
+        }
         string[] notes = [summary, string.Join(" ", tried?.Checks().Select(c => c.Text) ?? []), .. AgentReport.NotesOf(clashes, skipped)];
         return new AgentResult(
             string.Join("\n\n", notes.Where(n => n.Length > 0)), files, wanted, sound && clashes.Count == 0, tokens, failure,
-            tried is null ? null : AgentReport.Of(tried, changes, clashes, skipped));
+            tried is null ? null : AgentReport.Of(tried, changes, clashes, skipped, documents)) { Documents = documents };
     }
 
     private Permissions MakePermissions(string root, string autonomy, ChatTask task)

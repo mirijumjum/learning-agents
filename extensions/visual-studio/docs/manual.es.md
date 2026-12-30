@@ -314,6 +314,10 @@ archivos, antes te propone deshacerlo. Se puede durante 14 días.
   Pega un enlace en la tarea y te pedirá leerlo.
 - **Arrancar tu aplicación y probarla**: la lanza en la copia, la llama, lee lo que escribe y la para. Para arrancarla pide permiso,
   como con cualquier comando. Solo puede llamar a lo que ha arrancado él, en tu PC, y todo se para al acabar la tarea.
+- **Hacer documentos**: Word, Excel, PowerPoint, PDF, imágenes, audio… Los crea con un programa, así que necesita tener instalado con qué
+  (por ejemplo, Python y `python-docx` u `openpyxl`), y lanzarlo pide permiso como cualquier otro comando. Salen en la propuesta con su tamaño: **Abrir**
+  te enseña una copia, y te lo quedas o lo descartas entero, porque no se puede comparar línea a línea. **Deshacer esta ronda** también vale para ellos.
+  Hasta 25 MB cada uno, sin macros. Si la tarea se corta y sigues después de cerrar el editor, los que no te habías quedado los tiene que volver a hacer.
 - **Repartir un cambio grande**: hasta cuatro ayudantes escriben a la vez, cada uno en su copia, y luego se junta todo. Lo que dos hayan
   cambiado en las mismas líneas se lo queda el agente para hacerlo él. Gasta más tokens, así que solo lo hace *A fondo*.
 - **Preguntar a ayudantes**: hasta cuatro búsquedas a la vez, que solo leen.

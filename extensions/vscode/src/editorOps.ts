@@ -1,4 +1,8 @@
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
 import * as vscode from "vscode";
+import { isPicture } from "./core/documents";
 import { t } from "./core/i18n";
 import type { PendingChange } from "./core/proposal";
 import { matchLineEndings, readText, samePath, toFull } from "./core/workspace";
@@ -127,6 +131,56 @@ export async function applyChange(root: string, pending: PendingChange, saveAfte
     }
   }
   return true;
+}
+
+/** Writes a proposed file that is not text, whole. Asks in the same cases as `applyChange`. */
+export async function applyDocument(root: string, pending: PendingChange): Promise<boolean> {
+  const { after } = pending.document!;
+  const full = toFull(root, pending.path);
+  if (pending.documentConflicts(root) && !(await confirm(
+    t("{0} has changed since the proposal was made.", pending.path), t("Apply anyway"),
+    t("You edited it, or another proposal was applied. If you continue, those changes are replaced by the proposal."),
+  ))) {
+    return false;
+  }
+  if (!(await confirmSensitive(pending))) {
+    return false;
+  }
+  writeDocument(full, pending.path, after);
+  return true;
+}
+
+/** Leaves a file with these bytes; undefined deletes it. */
+export function writeDocument(full: string, name: string, bytes: Buffer | undefined): void {
+  try {
+    if (bytes) {
+      fs.mkdirSync(path.dirname(full), { recursive: true });
+      fs.writeFileSync(full, bytes);
+    } else {
+      fs.rmSync(full, { force: true });
+    }
+  } catch (error) {
+    if (["EBUSY", "EPERM", "EACCES"].includes((error as NodeJS.ErrnoException).code ?? "")) {
+      throw new Error(t("{0} cannot be written: if it is open in another program, close it and try again.", name));
+    }
+    throw error;
+  }
+}
+
+/** Opens a file that is not text: pictures here, and the rest with the program the computer has for them. */
+export async function openDocumentFile(root: string, pending: PendingChange): Promise<void> {
+  let full = toFull(root, pending.path);
+  const bytes = pending.document?.after ?? pending.document?.before;
+  if (pending.status !== "applied" && bytes) { // a copy to look at: what is saved in it is not in the project. Old ones are deleted with those of the agent
+    full = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "patogramer-view-")), path.basename(pending.path));
+    fs.writeFileSync(full, bytes);
+  }
+  const uri = vscode.Uri.file(full);
+  if (isPicture(full)) {
+    await vscode.commands.executeCommand("vscode.open", uri, { preview: true, preserveFocus: true });
+  } else if (!(await vscode.env.openExternal(uri))) {
+    throw new Error(t("{0} could not be opened: this computer may have no program for it.", pending.path));
+  }
 }
 
 /** Opens a file of the repository at a 1-based line. */

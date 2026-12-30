@@ -91,7 +91,7 @@ public sealed class AgentWorkTests : IDisposable
         Assert.StartsWith("Written", await work.RunAsync("edit_file", new { path = "old.cs", old_text = "precio = 1;", new_text = "precio = 2; // 5 € más" }));
         Assert.Equal(Latin1.GetBytes("// Informaci\u00f3n\r\nprecio = 2; // 5 \u0080 m\u00e1s\r\n"), File.ReadAllBytes(work.Copy.Full("old.cs")));
         Assert.Contains("Windows-1252, where \"✓\" does not exist", await work.RunAsync("edit_file", new { path = "old.cs", old_text = "precio = 2;", new_text = "precio = 2; // ✓" }));
-        var (changes, _) = await work.Copy.ChangesAsync();
+        var (changes, _, _) = await work.Copy.ChangesAsync();
         Assert.Equal([new WorkChange("old.cs", "// Información\nprecio = 1;\n", "// Información\nprecio = 2; // 5 € más\n")], changes);
     }
 

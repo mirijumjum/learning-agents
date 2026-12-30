@@ -29,6 +29,18 @@ public sealed class RoundSnapshots(IIde ide, string folder)
         rounds.Save(entryId, files);
     }
 
+    /// <summary>The same, for a file that is not text.</summary>
+    public void Remember(string entryId, string root, DocumentChange document)
+    {
+        var files = rounds.Load(entryId) ?? [];
+        files.Add(new FileBefore(root, document.Path, ToText(document.Before), ToText(document.After), true));
+        rounds.Save(entryId, files);
+    }
+
+    private static string? ToText(byte[]? bytes) => bytes is null ? null : Convert.ToBase64String(bytes);
+
+    private static byte[]? ToBytes(string? text) => text is null ? null : Convert.FromBase64String(text);
+
     public bool Has(string entryId) => rounds.Has(entryId);
 
     public void Clear() => rounds.Clear();
@@ -37,6 +49,12 @@ public sealed class RoundSnapshots(IIde ide, string folder)
     private async Task<Undo> PrepareAsync(FileBefore file)
     {
         var path = Workspace.ToFull(file.Root, file.Relative);
+        if (file.Whole)
+        {
+            var current = Documents.Read(path);
+            var untouched = Documents.Same(current, ToBytes(file.After)) || Documents.Same(current, ToBytes(file.Before));
+            return new Undo(path, file, null, file.Before, untouched ? "" : T(" (you changed the same lines later: that is LOST)"));
+        }
         var now = await ide.ReadAsync(path);
         if (Same(now, file.After) || Same(now, file.Before))
         {
@@ -64,8 +82,13 @@ public sealed class RoundSnapshots(IIde ide, string folder)
         {
             return null;
         }
-        foreach (var (path, _, now, wanted, _) in files)
+        foreach (var (path, file, now, wanted, _) in files.OrderByDescending(f => f.File.Whole)) // those another program may have open, first
         {
+            if (file.Whole)
+            {
+                Documents.Write(path, file.Relative, ToBytes(wanted));
+                continue;
+            }
             if (wanted is null)
             {
                 if (now is not null)
@@ -86,7 +109,8 @@ public sealed class RoundSnapshots(IIde ide, string folder)
 
     /// <param name="Before">Null: the round created the file.</param>
     /// <param name="After">As the round left it. Null: it deleted the file.</param>
-    private sealed record FileBefore(string Root, string Relative, string? Before, string? After);
+    /// <param name="Whole">Both are bytes, in base64: it is not text.</param>
+    private sealed record FileBefore(string Root, string Relative, string? Before, string? After, bool Whole = false);
 
     /// <param name="Wanted">What the file will have.</param>
     /// <param name="Later">What happens to what was changed after the round, if anything was.</param>

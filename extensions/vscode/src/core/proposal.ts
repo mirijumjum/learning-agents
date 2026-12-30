@@ -1,7 +1,8 @@
+import { DocumentChange, readBytes, sameBytes } from "./documents";
 import type { Change, Proposal, ProposeRequest, Round, Selection, SourceFile } from "./models";
 import { countChanges, diffLines, unifiedDiff } from "./lineDiff";
 import { Risk, riskOf } from "./risk";
-import { hash, isSensitive } from "./workspace";
+import { hash, isSensitive, toFull } from "./workspace";
 
 export type ChangeStatus = "pending" | "applied" | "discarded" | "failed";
 
@@ -20,7 +21,19 @@ export class PendingChange {
     readonly change: Change,
     /** The file when the change was proposed, or undefined if it did not exist. */
     readonly baseline: string | undefined,
+    /** If it is not text: the whole file, before and after. */
+    readonly document?: DocumentChange,
   ) {}
+
+  /** Its size, if it is not text. */
+  get size(): number | undefined {
+    return this.document && (this.document.after ?? this.document.before)?.length;
+  }
+
+  /** Like `conflicts`, for a file that is not text. */
+  documentConflicts(root: string): boolean {
+    return !sameBytes(readBytes(toFull(root, this.path)), this.document?.before);
+  }
 
   get path(): string {
     return this.change.path;
@@ -31,7 +44,7 @@ export class PendingChange {
   }
 
   get after(): string | undefined {
-    return this.change.action === "delete" ? undefined : this.change.content;
+    return this.change.action === "delete" || this.document ? undefined : this.change.content;
   }
 
   get sensitive(): boolean {
@@ -71,6 +84,8 @@ export class ProposalConversation {
   private readonly rounds: Round[] = [];
   private readonly baseline = new Map<string, SourceFile>();
   private readonly working = new Map<string, SourceFile>();
+  /** Those still to be decided that are not text: the model never gets them. */
+  private readonly documents = new Map<string, DocumentChange>();
   changes: PendingChange[] = [];
   lastSummary = "";
 
@@ -122,6 +137,9 @@ export class ProposalConversation {
         this.working.set(key(change.path), { path: change.path, content: change.content });
       }
     }
+    for (const document of proposal.documents ?? []) {
+      this.documents.set(key(document.path), document);
+    }
     this.lastSummary = proposal.summary;
     this.rounds.push({ instruction, summary: proposal.summary.slice(0, 1000) });
     if (this.rounds.length > 10) {
@@ -133,6 +151,10 @@ export class ProposalConversation {
   /** The change was written: the editor now has it. */
   markApplied(pending: PendingChange): void {
     pending.status = "applied";
+    if (pending.document) {
+      this.documents.delete(key(pending.path));
+      return;
+    }
     if (pending.action === "delete") {
       this.baseline.delete(key(pending.path));
     } else {
@@ -185,6 +207,10 @@ export class ProposalConversation {
   /** The developer does not want it: later rounds start from the baseline for that file. */
   discard(pending: PendingChange): void {
     pending.status = "discarded";
+    if (pending.document) {
+      this.documents.delete(key(pending.path));
+      return;
+    }
     const original = this.baseline.get(key(pending.path));
     if (original) {
       this.working.set(key(pending.path), { ...original });
@@ -207,6 +233,9 @@ export class ProposalConversation {
         ? { path, action: "delete", content: "", diff: "" }
         : { path, action: before === undefined ? "create" : "modify", content: after.content, diff: "" };
       changes.push(new PendingChange(change, before?.content));
+    }
+    for (const document of this.documents.values()) {
+      changes.push(new PendingChange({ path: document.path, action: document.action, content: "", diff: "" }, undefined, document));
     }
     return changes;
   }

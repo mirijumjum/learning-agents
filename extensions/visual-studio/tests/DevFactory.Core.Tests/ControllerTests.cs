@@ -474,6 +474,55 @@ public sealed class ControllerTests : IDisposable
     }
 
     [Fact]
+    public async Task The_agent_delivers_a_document_that_is_opened_kept_and_undone()
+    {
+        Directory.Delete(temp.Full(".git"));
+        await temp.CommitAsync();
+        settings.AgentPermissions = "ask";
+        server.Features = ["agent"];
+        server.Work = request => (request.Steps?.Count ?? 0) == 0
+            ? new AskResponse("", 1, [Call("1", "run_command", new { command = "powershell -NoProfile -Command \"[IO.File]::WriteAllBytes('report.docx', [byte[]](80, 75, 0, 13, 10, 255))\"", reason = "x" })])
+            : new AskResponse("Done", 1);
+        await Send(new { type = "mode", mode = "agent" });
+        var running = Send(new { type = "send", text = "Write a report" });
+        while (!running.IsCompleted)
+        {
+            if (State()["prompt"] is JObject { HasValues: true } prompt)
+            {
+                await Send(new { type = "answer", id = prompt.Value<string>("id"), value = "once" });
+            }
+            await Task.Delay(10);
+        }
+        await running;
+        byte[] expected = [80, 75, 0, 13, 10, 255];
+        var report = temp.Full("report.docx");
+        var change = State()["proposal"]!["changes"]!.Single();
+        Assert.Equal(("report.docx", "create", 6, "pending"), (change.Value<string>("path"), change.Value<string>("action"), change.Value<int>("size"), change.Value<string>("status")));
+        Assert.False(File.Exists(report));
+
+        var id = change.Value<string>("id");
+        await Send(new { type = "showInFile", id });
+        Assert.NotEqual(report, ide.OpenedOutside);
+        Assert.Equal(expected, File.ReadAllBytes(ide.OpenedOutside!));
+        Directory.Delete(Path.GetDirectoryName(ide.OpenedOutside!)!, true);
+
+        File.WriteAllBytes(report, [1]); // somebody made one meanwhile, and has it open
+        using (new FileStream(report, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            await Send(new { type = "apply", id });
+            Assert.Contains("open in another program", State().Value<string>("error"));
+            Assert.Equal("pending", State()["proposal"]!["changes"]![0]!.Value<string>("status"));
+        }
+        await Send(new { type = "apply", id });
+        Assert.Contains(ide.Asked, a => a.Contains("has changed since"));
+        Assert.Equal(expected, File.ReadAllBytes(report));
+        Assert.Equal("applied", State()["proposal"]!["changes"]![0]!.Value<string>("status"));
+
+        await Send(new { type = "undoRound", id = State()["history"]!.Last!.Value<string>("id") });
+        Assert.Equal([1], File.ReadAllBytes(report));
+    }
+
+    [Fact]
     public async Task The_agent_without_asking_writes_the_result_and_keeps_what_it_did_when_it_fails()
     {
         settings.CheckCommand = "exit 0";

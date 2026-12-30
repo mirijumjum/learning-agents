@@ -77,7 +77,7 @@ test("the agent works in a copy: the project stays as it was, and what changed i
   assert.equal(fs.existsSync(path.join(copy.folder, "ignored")), false);
   assert.deepEqual(copy.linked, ["node_modules"]);
   assert.equal(execFileSync("git", ["remote"], { cwd: copy.folder, encoding: "utf8" }), "");
-  assert.deepEqual(await copy.changes(), { changes: [], skipped: [] });
+  assert.deepEqual(await copy.changes(), { changes: [], documents: [], skipped: [] });
 
   copy.write("a.txt", "one\nTWO\n");
   assert.equal(copy.read("a.txt"), "one\r\nTWO\r\n"); // the line endings it had

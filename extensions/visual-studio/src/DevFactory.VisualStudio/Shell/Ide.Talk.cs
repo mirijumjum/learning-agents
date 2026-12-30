@@ -189,6 +189,18 @@ internal sealed partial class Ide
 
     public void Copy(string text) => Clipboard.SetDataObject(text, copy: true);
 
+    public void OpenWithItsProgram(string path)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo(path) { UseShellExecute = true })?.Dispose();
+        }
+        catch (System.ComponentModel.Win32Exception)
+        {
+            throw new InvalidOperationException(T("{0} could not be opened: this computer may have no program for it.", Path.GetFileName(path)));
+        }
+    }
+
     public void OpenBrowser(string url)
     {
         if (Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme is "https" or "http")

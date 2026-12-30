@@ -49,9 +49,9 @@ public sealed record AgentReport(IReadOnlyList<ReportCheck> Checks, IReadOnlyLis
 
     /// <param name="clashes">Files the developer changed meanwhile in the same lines.</param>
     /// <returns>Null if it changed nothing: there is nothing to check.</returns>
-    public static AgentReport? Of(Tried tried, IReadOnlyList<WorkChange> changes, IReadOnlyList<string> clashes, IReadOnlyList<string> skipped)
+    public static AgentReport? Of(Tried tried, IReadOnlyList<WorkChange> changes, IReadOnlyList<string> clashes, IReadOnlyList<string> skipped, IReadOnlyList<DocumentChange>? documents = null)
     {
-        if (changes.Count == 0)
+        if (changes.Count == 0 && documents is not { Count: > 0 })
         {
             return null;
         }
@@ -70,7 +70,7 @@ public sealed record AgentReport(IReadOnlyList<ReportCheck> Checks, IReadOnlyLis
         }
         if (skipped.Count > 0)
         {
-            yield return T("Not included, because they are not text or may hold secrets: {0}.", string.Join(", ", skipped.Take(10)));
+            yield return T("Not included, because of their format or size, or because they may hold secrets: {0}.", string.Join(", ", skipped.Take(10)));
         }
     }
 }
