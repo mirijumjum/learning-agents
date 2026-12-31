@@ -15,7 +15,8 @@ public sealed record LiveOutput(string Command, string Output);
 /// <summary>What the developer said to the agent while it worked, and whether it has read it.</summary>
 public sealed record SaidMeanwhile(string Text, bool Read);
 
-public sealed record FileChange(string Path, string Action, int Added, int Removed);
+/// <param name="Size">In bytes, if it is not text.</param>
+public sealed record FileChange(string Path, string Action, int Added, int Removed, int? Size = null);
 
 /// <summary>One message of the chat, as the panel draws it and as it is saved. Each kind uses some of the fields.</summary>
 public sealed class Entry
@@ -429,7 +430,7 @@ public sealed class ChatHistory
                     }
                     break;
                 case "proposal":
-                    lines.AddRange([entry.Summary ?? "", "", .. entry.FileChanges.Select(f => $"- `{f.Path}` ({f.Action}, +{f.Added} −{f.Removed})"), ""]);
+                    lines.AddRange([entry.Summary ?? "", "", .. entry.FileChanges.Select(f => $"- `{f.Path}` ({f.Action}{(f.Size is null ? $", +{f.Added} −{f.Removed}" : "")})"), ""]);
                     break;
                 case "review":
                     lines.AddRange([entry.Summary ?? "", "", .. (entry.Findings ?? []).Select(f => $"- **{f.Severity}** `{f.Path}:{f.Line}`: {f.Message}"), ""]);

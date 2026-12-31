@@ -1,5 +1,6 @@
 // How closely a change deserves to be looked at, so the delicate ones go first. By simple rules that can be read here: a
 // help to choose the order, not a judgement of the code.
+import { isDocument } from "./documents";
 import { DiffOp, diffLines } from "./lineDiff";
 import type { ChangeAction } from "./models";
 import { isTestFile } from "./relatedTests";
@@ -48,6 +49,9 @@ export function riskOf(path: string, action: ChangeAction, before: string | unde
   }
   if (action === "delete") {
     return { level: "high", reason: "deleted" };
+  }
+  if (isDocument(path)) {
+    return { level: "normal" };
   }
   const changed = diffLines(before, after).filter((op: DiffOp) => op.kind !== " " && op.text.trim());
   if (action === "modify" && changed.every((op) => COMMENT.test(op.text))) {

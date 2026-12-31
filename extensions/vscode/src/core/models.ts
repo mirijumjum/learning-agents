@@ -1,5 +1,6 @@
 // The JSON contract of the Patolink server (snake_case on the wire), as in extensions/visual-studio Models.cs.
 
+import type { DocumentChange } from "./documents";
 import type { ExternalTool } from "./mcp";
 
 /** How to sign in with the company account (OpenID Connect). */
@@ -197,6 +198,8 @@ export interface ProposeRequest extends ToolUse, About {
 export interface Proposal {
   summary: string;
   changes: Change[];
+  /** What the agent leaves that is not text. The server never sends any. */
+  documents?: DocumentChange[];
   tokens: number;
   /** Instead of a proposal: what the model wants to look at first. */
   calls?: ToolCall[];

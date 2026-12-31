@@ -42,8 +42,12 @@ public sealed class TempFolder : IDisposable
                 Directory.Delete(Path, true);
                 return;
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && attempt < 50)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
+                if (attempt == 50)
+                {
+                    return; // it stays in the temporary folder: why the test failed matters more
+                }
                 Thread.Sleep(50); // Git, or something being saved, may still be closing
             }
         }

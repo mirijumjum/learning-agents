@@ -5,7 +5,11 @@ using System.Text.RegularExpressions;
 namespace Patogramer.Core;
 
 /// <summary>A file as the agent leaves it; null content: deleted.</summary>
-public sealed record WantedFile(string Path, string? Content);
+public sealed record WantedFile(string Path, string? Content)
+{
+    /// <summary>What it has, if it is not text.</summary>
+    public byte[]? Bytes { get; init; }
+}
 
 /// <summary>What changed in the copy.</summary>
 /// <param name="Before">The file when the copy was made; <paramref name="After"/>, now. With '\n', without a byte order mark. Null: there is none.</param>
@@ -94,7 +98,11 @@ public sealed class WorkCopy : IDisposable
             copy.commit = (await copy.GitAsync(ct, "rev-parse", "HEAD")).Trim();
             foreach (var file in proposed)
             {
-                if (file.Content is null)
+                if (file.Bytes is not null)
+                {
+                    copy.WriteBytes(file.Path, file.Bytes);
+                }
+                else if (file.Content is null)
                 {
                     copy.Remove(file.Path);
                 }
@@ -326,6 +334,16 @@ public sealed class WorkCopy : IDisposable
         File.WriteAllBytes(full, bytes);
     }
 
+    /// <summary>A file as it is, whatever it has inside.</summary>
+    public byte[]? ReadBytes(string relative) => Documents.Read(Full(relative));
+
+    public void WriteBytes(string relative, byte[] bytes)
+    {
+        var full = Full(relative);
+        Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+        File.WriteAllBytes(full, bytes);
+    }
+
     /// <summary>Whether two contents are the same but for the line endings and the byte order mark.</summary>
     public static bool IsSame(string one, string other) => Plain(one) == Plain(other);
 
@@ -356,11 +374,15 @@ public sealed class WorkCopy : IDisposable
         }
     }
 
-    /// <summary>What is different from the project as it was. Skipped are files that cannot be shown: binary, very large or with secrets.</summary>
-    public async Task<(List<WorkChange> Changes, List<string> Skipped)> ChangesAsync()
+    /// <summary>
+    /// What is different from the project as it was. Documents are the files that are delivered whole, and Skipped those that are
+    /// not delivered: of other formats that are not text, very large or with secrets.
+    /// </summary>
+    public async Task<(List<WorkChange> Changes, List<DocumentChange> Documents, List<string> Skipped)> ChangesAsync()
     {
         var fields = (await StagedAsync("diff", "--cached", "--name-status", "--no-renames", "-z", commit)).Split(['\0'], StringSplitOptions.RemoveEmptyEntries);
         var changes = new List<WorkChange>();
+        var documents = new List<DocumentChange>();
         var skipped = new List<string>();
         for (var i = 0; i + 1 < fields.Length; i += 2)
         {
@@ -374,7 +396,21 @@ public sealed class WorkCopy : IDisposable
             var full = Path.Combine(Folder, name.Replace('/', '\\'));
             var deleted = fields[i] == "D";
             var now = !deleted && Workspace.IsText(full) ? OldEncoding.ReadFile(full) : null;
-            if (EnvironmentFile.IsMatch(name) || (raw is not null && before is null) || (!deleted && now is null))
+            var unreadable = (raw is not null && before is null) || (!deleted && now is null);
+            if (Documents.CanDeliver(name) && (unreadable || Documents.Is(name)) && !Workspace.MayHoldSecrets(name))
+            {
+                var bytes = deleted || new FileInfo(full) is { Exists: true, Length: > Documents.MaxBytes } ? null : Documents.Read(full);
+                if (!deleted && bytes is null)
+                {
+                    skipped.Add(name);
+                }
+                else if (!Documents.Same(raw, bytes))
+                {
+                    documents.Add(new DocumentChange(name, raw, bytes));
+                }
+                continue;
+            }
+            if (EnvironmentFile.IsMatch(name) || unreadable)
             {
                 skipped.Add(name);
                 continue;
@@ -386,7 +422,7 @@ public sealed class WorkCopy : IDisposable
                 changes.Add(new WorkChange(name, before, after));
             }
         }
-        return (changes, skipped);
+        return (changes, documents, skipped);
     }
 
     /// <summary>

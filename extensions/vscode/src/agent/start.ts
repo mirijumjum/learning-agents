@@ -6,7 +6,7 @@ import type { SourceFile, ToolStep } from "../core/models";
 import type { SavedRun } from "../core/savedRuns";
 import { toFull } from "../core/workspace";
 import { readProject } from "../editorOps";
-import { goesOn } from "./prompts";
+import { goesOn, madeAgain } from "./prompts";
 import { mergeWith } from "./result";
 
 /** What the agent starts from: a new message, or a run that stopped. */
@@ -34,6 +34,8 @@ export interface Start {
 export interface Wanted {
   path: string;
   content: string | undefined;
+  /** If it is not text. */
+  bytes?: Buffer;
 }
 
 /**
@@ -48,8 +50,10 @@ export async function startAgain(saved: SavedRun, undecided: Wanted[] | undefine
   const proposed = undecided ?? await Promise.all(changes.map(async (change) => (
     { path: change.path, content: (await mergeWith(await current(change.path), change)).content }
   )));
+  const lost = undecided ? [] : saved.documents ?? [];
+  const question = goesOn(saved.question, other) + (lost.length ? `\n\n${madeAgain(lost)}` : "");
   return {
-    root, task, question: goesOn(saved.question, other), files: read.filter((f): f is SourceFile => f.content !== undefined),
+    root, task, question, files: read.filter((f): f is SourceFile => f.content !== undefined),
     selection, guide, active, proposed, steps, changes, plan, approved, back, memory, unread,
   };
 }

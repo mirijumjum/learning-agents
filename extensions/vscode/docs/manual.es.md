@@ -343,6 +343,10 @@ archivos, antes te propone deshacerlo. Se puede durante 14 días.
 - **Mirar la página que ha hecho**: la abre en Edge o Chrome, sin ventana, y lee su texto y los errores de la consola. Si el modelo de tu
   servidor entiende imágenes, también ve una captura. Solo páginas de lo que ha arrancado él.
 - **Lanzar unos tests**, los de un archivo o uno por su nombre, y leer solo lo que ha fallado.
+- **Hacer documentos**: Word, Excel, PowerPoint, PDF, imágenes, audio… Los crea con un programa, así que necesita tener instalado con qué
+  (por ejemplo, Python y `python-docx` u `openpyxl`), y lanzarlo pide permiso como cualquier otro comando. Salen en la propuesta con su tamaño: **Abrir**
+  te enseña una copia, y te lo quedas o lo descartas entero, porque no se puede comparar línea a línea. **Deshacer esta ronda** también vale para ellos.
+  Hasta 25 MB cada uno, sin macros. Si la tarea se corta y sigues después de cerrar el editor, los que no te habías quedado los tiene que volver a hacer.
 - **Repartir un cambio grande**: hasta cuatro ayudantes escriben a la vez, cada uno en su copia, y luego se junta todo. Lo que dos hayan
   cambiado en las mismas líneas se lo queda el agente para hacerlo él. Gasta más tokens, así que solo lo hace *A fondo*.
 - **Preguntar a ayudantes**: hasta cuatro búsquedas a la vez, que solo leen.

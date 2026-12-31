@@ -51,6 +51,10 @@ public sealed record Risk(string Level, string? Reason = null)
         {
             return new Risk("low", "tests");
         }
+        if (Documents.Is(path))
+        {
+            return new Risk("normal");
+        }
         var changed = LineDiff.Compute(before, after).Where(op => op.Kind != ' ' && op.Text.Trim().Length > 0).Select(op => op.Text).ToList();
         if (action == "modify" && changed.All(Comment.IsMatch))
         {

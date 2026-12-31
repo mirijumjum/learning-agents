@@ -4,12 +4,13 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { DocumentChange, MAX_DOCUMENT_BYTES, canDeliver, isDocument, readBytes, sameBytes } from "./documents";
 import { t } from "./i18n";
 import type { ChangeAction, SourceFile } from "./models";
 import { hasGit, repositoryFiles } from "./repository";
 import { CancelledError } from "./serverClient";
 import { Decoded, MissingCharacter, decode, encode } from "./encoding";
-import { GUIDE_FOLDER, git, gitBytes, isTextFile, matchLineEndings, normalize, toFull } from "./workspace";
+import { GUIDE_FOLDER, git, gitBytes, isTextFile, matchLineEndings, mayHoldSecrets, normalize, toFull } from "./workspace";
 
 const PREFIX = "patogramer-";
 /** Installed dependencies: Git ignores them, but the tests need them. They are linked, not copied. */
@@ -53,7 +54,7 @@ export class WorkCopy {
    * to be decided, that the agent starts from (undefined content: deleted). The installed dependencies are linked,
    * unless what runs there could not use them.
    */
-  static async create(root: string, unsaved: SourceFile[], proposed: Array<{ path: string; content: string | undefined }>, signal?: AbortSignal, parent = os.tmpdir(), withDependencies = true): Promise<WorkCopy> {
+  static async create(root: string, unsaved: SourceFile[], proposed: Array<{ path: string; content: string | undefined; bytes?: Buffer }>, signal?: AbortSignal, parent = os.tmpdir(), withDependencies = true): Promise<WorkCopy> {
     removeLeftovers(parent);
     const files = (await repositoryFiles(root, signal)).filter((f) => !ENV_FILE.test(f.path));
     if (files.length > MAX_COPY_FILES || files.reduce((sum, f) => sum + f.size, 0) > MAX_COPY_BYTES) {
@@ -86,8 +87,10 @@ export class WorkCopy {
       await git(copy.folder, ["add", "-A"], signal);
       await git(copy.folder, ["commit", "-q", "--allow-empty", "--no-verify", "-m", "The project as it was"], signal);
       copy.base = (await git(copy.folder, ["rev-parse", "HEAD"], signal)).trim();
-      for (const { path: name, content } of proposed) {
-        if (content === undefined) {
+      for (const { path: name, content, bytes } of proposed) {
+        if (bytes) {
+          copy.writeBytes(name, bytes);
+        } else if (content === undefined) {
           copy.remove(name);
         } else {
           copy.write(name, content);
@@ -253,6 +256,17 @@ export class WorkCopy {
     fs.writeFileSync(full, bytes);
   }
 
+  /** A file as it is, whatever it has inside. */
+  readBytes(relative: string): Buffer | undefined {
+    return readBytes(this.full(relative));
+  }
+
+  writeBytes(relative: string, bytes: Buffer): void {
+    const full = this.full(relative);
+    fs.mkdirSync(path.dirname(full), { recursive: true });
+    fs.writeFileSync(full, bytes);
+  }
+
   /** Whether two contents are the same but for the line endings and the byte order mark. */
   isSame(one: string, other: string): boolean {
     return plain(one) === plain(other);
@@ -277,10 +291,14 @@ export class WorkCopy {
     return result;
   }
 
-  /** What is different from the project as it was. `skipped` are files that cannot be shown: binary, very large or with secrets. */
-  async changes(): Promise<{ changes: WorkChange[]; skipped: string[] }> {
+  /**
+   * What is different from the project as it was. `documents` are the files that are delivered whole (see documents.ts), and
+   * `skipped` those that are not delivered: of other formats that are not text, very large or with secrets.
+   */
+  async changes(): Promise<{ changes: WorkChange[]; documents: DocumentChange[]; skipped: string[] }> {
     const fields = (await this.staged(() => git(this.folder, ["diff", "--cached", "--name-status", "--no-renames", "-z", this.base]))).split("\0").filter(Boolean);
     const changes: WorkChange[] = [];
+    const documents: DocumentChange[] = [];
     const skipped: string[] = [];
     for (let i = 0; i + 1 < fields.length; i += 2) {
       const name = fields[i + 1];
@@ -292,7 +310,18 @@ export class WorkCopy {
       const before = raw && decode(raw)?.text;
       const full = path.join(this.folder, name);
       const now = deleted || !isTextFile(full) ? undefined : decode(fs.readFileSync(full))?.text;
-      if (ENV_FILE.test(name) || (raw && before === undefined) || (!deleted && now === undefined)) {
+      const unreadable = (raw && before === undefined) || (!deleted && now === undefined);
+      if (canDeliver(name) && (unreadable || isDocument(name)) && !mayHoldSecrets(name)) {
+        const size = deleted ? 0 : fs.lstatSync(full).size;
+        const bytes = deleted || size > MAX_DOCUMENT_BYTES ? undefined : readBytes(full);
+        if (!deleted && !bytes) {
+          skipped.push(name);
+        } else if (!sameBytes(raw, bytes)) {
+          documents.push({ path: name, action: deleted ? "delete" : raw ? "modify" : "create", before: raw, after: bytes });
+        }
+        continue;
+      }
+      if (ENV_FILE.test(name) || unreadable) {
         skipped.push(name);
         continue;
       }
@@ -301,7 +330,7 @@ export class WorkCopy {
         changes.push({ path: name, action: deleted ? "delete" : before === undefined ? "create" : "modify", before: before === undefined ? undefined : plain(before), after });
       }
     }
-    return { changes, skipped };
+    return { changes, documents, skipped };
   }
 
   /** Deletes the copy. The links first, so what they point at is never at risk. */

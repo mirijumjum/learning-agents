@@ -3,12 +3,13 @@
 import * as vscode from "vscode";
 import type { ChatHistory, Entry } from "./core/history";
 import { conflictsIn, hasMarks } from "./core/conflicts";
+import { readBytes } from "./core/documents";
 import { t } from "./core/i18n";
 import type { Proposal } from "./core/models";
 import { byRisk } from "./core/risk";
 import { PendingChange, ProposalConversation } from "./core/proposal";
 import { samePath, toFull } from "./core/workspace";
-import { ProposalContentProvider, applyChange, confirmSensitive, readCurrent, showDiff } from "./editorOps";
+import { ProposalContentProvider, applyChange, applyDocument, confirmSensitive, openDocumentFile, readCurrent, showDiff } from "./editorOps";
 import { ProposalMode, Task, describe, settings } from "./host";
 import { InlinePreviews, Settled } from "./inlinePreview";
 import { RoundSnapshots } from "./rounds";
@@ -185,6 +186,9 @@ export class Proposals implements vscode.Disposable {
 
   /** Shows a change in its file without asking anything; if it cannot, the panel says why and the rest go on. */
   private async showQuietly(live: Live, change: PendingChange, reveal: boolean): Promise<boolean> {
+    if (change.document) {
+      return false; // it is decided in the panel
+    }
     try {
       return await this.inline.show(live.root, change, { ask: false, focus: false, reveal });
     } catch (error) {
@@ -225,7 +229,7 @@ export class Proposals implements vscode.Disposable {
     };
     live.entry = task.reply({
       role: "assistant", kind: "proposal", summary: proposal.summary, conversation: live.number, round: live.round,
-      files: conversation.changes.map((c) => ({ path: c.path, action: c.action, ...c.counts() })),
+      files: conversation.changes.map((c) => ({ path: c.path, action: c.action, ...c.counts(), ...(c.document && { size: c.size }) })),
       ...(looked.length && { looked }), ...(tokens && { tokens }),
     }).id;
     this.live.set(task.thread, live);
@@ -280,11 +284,15 @@ export class Proposals implements vscode.Disposable {
           visible++;
         }
       }
-      const first = changes.find(isPending);
+      const first = changes.find((c) => isPending(c) && !c.document);
       if (!visible && first) {
         // Nothing can go in the files (deleted files, or sensitive ones with auto save): still show something.
         await this.host.guard(() => showDiff(live.root, first, this.content, true));
       }
+    }
+    if (changes.every((c) => c.document)) {
+      task.say(t("{0} file(s) to decide: open them from here, and keep or discard each one.", changes.length));
+      return;
     }
     task.say(visible
       ? t("The changes are in the file: green is added, red is removed, yellow is changed. Keep or discard each one there (Alt+Y / Alt+N), or everything here.")
@@ -327,7 +335,9 @@ export class Proposals implements vscode.Disposable {
 
   async showDiff(id: string): Promise<void> {
     const found = this.find(id);
-    if (found) {
+    if (found?.change.document) {
+      await this.host.guard(() => openDocumentFile(found.live.root, found.change));
+    } else if (found) {
       await this.host.guard(() => showDiff(found.live.root, found.change, this.content));
     }
   }
@@ -335,7 +345,9 @@ export class Proposals implements vscode.Disposable {
   /** Shows a change inside its file (or goes to it if it is already shown). */
   async showInFile(id: string): Promise<void> {
     const found = this.find(id);
-    if (found && isPending(found.change)) {
+    if (found?.change.document) {
+      await this.showDiff(id);
+    } else if (found && isPending(found.change)) {
       await this.host.guard(() => this.inline.show(found.live.root, found.change, { ask: true, focus: true, reveal: true }));
     }
   }
@@ -347,6 +359,10 @@ export class Proposals implements vscode.Disposable {
     }
     if (this.inline.blocksLeft(change) !== undefined) {
       await this.host.guard(() => this.inline.decideChange(change, true));
+      return;
+    }
+    if (change.document) {
+      await this.applyWhole(live, change);
       return;
     }
     try {
@@ -367,6 +383,24 @@ export class Proposals implements vscode.Disposable {
     this.host.notify();
   }
 
+  /** Keeps a file that is not text. If it cannot be written (it is open in another program), it can be tried again. */
+  private async applyWhole(live: Live, change: PendingChange): Promise<void> {
+    change.error = undefined;
+    try {
+      const before = readBytes(toFull(live.root, change.path)); // what is there now, even if it changed after the proposal
+      if (await applyDocument(live.root, change)) {
+        this.snapshots.rememberDocument(live.entry, live.root, { ...change.document!, before });
+        live.conversation.markApplied(change);
+        this.host.say(t("Applied and saved: {0}.", change.path), live.thread);
+      }
+    } catch (error) {
+      change.error = describe(error);
+      this.host.fail(change.error, live.thread);
+    }
+    this.roundDecided(live);
+    this.host.notify();
+  }
+
   async applyAll(): Promise<void> {
     for (const change of this.changes.filter(isPending)) {
       // Shown in its file or not, a sensitive one is never kept in bulk without a yes (applyChange asks for the rest).
@@ -374,7 +408,7 @@ export class Proposals implements vscode.Disposable {
         break;
       }
       await this.apply(change.id);
-      if (isPending(change)) {
+      if (isPending(change) && !change.error) {
         break; // the developer said no: stop asking
       }
     }
@@ -438,7 +472,7 @@ export class Proposals implements vscode.Disposable {
   view() {
     return this.current && {
       changes: this.changes.map((c) => ({
-        id: c.id, path: c.path, action: c.action, status: c.status, sensitive: c.sensitive, risk: settings().riskFirst ? c.risk : undefined, error: c.error ?? "", note: c.note ?? "",
+        id: c.id, path: c.path, action: c.action, status: c.status, sensitive: c.sensitive, risk: settings().riskFirst ? c.risk : undefined, size: c.size, error: c.error ?? "", note: c.note ?? "",
         blocks: this.inline.blocksLeft(c) ?? null, ...c.counts(),
       })),
     };

@@ -134,7 +134,9 @@ export class AgentSteps {
     progress.state.memory = memory;
     if (tools.touched || (start.proposed.length && !progress.state.changes.length)) {
       tools.touched = false;
-      progress.stepDone(steps.length, start.plan, (await this.copy.changes()).changes);
+      const { changes, documents } = await this.copy.changes();
+      progress.state.documents = documents.map((d) => d.path);
+      progress.stepDone(steps.length, start.plan, changes);
     }
     progress.save();
   }

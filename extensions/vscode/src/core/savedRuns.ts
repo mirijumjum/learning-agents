@@ -29,6 +29,8 @@ export interface SavedRun {
   unread?: string[];
   /** What it had changed in its copy. */
   changes: WorkChange[];
+  /** The names of what it made that is not text: its content is not kept. */
+  documents?: string[];
   plan: PlanStep[];
   /** The developer has said yes to the plan. */
   approved: boolean;

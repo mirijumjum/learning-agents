@@ -9,6 +9,9 @@ const GOES_ON = "(This task stopped half way and the developer now wants you to 
 /** Tells the model that what it did after the steps it sees is gone. */
 const goesBack = (text: string) => `(The developer has gone back to this moment of your work: what you did after the steps below no longer exists. From here they want something else: ${text})`;
 
+/** What is not text is not kept between one time and the next. */
+export const madeAgain = (names: string[]) => `(These files that you had made or changed are not text and are now as they were before your work: ${names.join(", ")}. If they are still needed, make them again.)`;
+
 /** The question of a task that goes on, with what the model has to know of that. `other` is what is wanted instead. */
 export const goesOn = (question: string, other: string | undefined) => `${question.replace(GOES_ON, "").trimEnd()}\n\n${other === undefined ? GOES_ON : goesBack(other)}`;
 

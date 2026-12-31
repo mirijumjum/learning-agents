@@ -55,7 +55,20 @@ public abstract class PanelTests : IDisposable
 
     protected Task<object?> Send(object message) => Panel.HandleAsync(JObject.FromObject(message));
 
-    protected JObject State() => JObject.Parse(JsonConvert.SerializeObject(Panel.Panel.View(), Json.Panel));
+    protected JObject State()
+    {
+        for (var attempt = 0; ; attempt++)
+        {
+            try
+            {
+                return JObject.Parse(JsonConvert.SerializeObject(Panel.Panel.View(), Json.Panel));
+            }
+            catch (InvalidOperationException) when (attempt < 20)
+            {
+                Thread.Sleep(5); // a list changed meanwhile: here, unlike in Visual Studio, the agent works in other threads
+            }
+        }
+    }
 
     protected async Task ProposeAsync(string text = "Fix Add")
     {

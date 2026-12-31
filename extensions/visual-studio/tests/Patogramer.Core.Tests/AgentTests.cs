@@ -1,3 +1,4 @@
+using System.Text;
 using Newtonsoft.Json.Linq;
 
 namespace Patogramer.Core.Tests;
@@ -102,7 +103,8 @@ public sealed class WorkCopyTests : IDisposable
         copy.Remove("old.txt");
         copy.Write("ñ/new file.txt", "n\n");
         Assert.Equal("one\r\ntwo\r\nunsaved\r\nmore\r\n", copy.Read("a.txt"));
-        var (changes, skipped) = await copy.ChangesAsync();
+        var (changes, documents, skipped) = await copy.ChangesAsync();
+        Assert.Empty(documents);
         Assert.Empty(skipped);
         Assert.Equal(
             [new("a.txt", "one\ntwo\nunsaved\n", "one\ntwo\nunsaved\nmore\n"), new("old.txt", "x\n", null), new("p.txt", null, "proposed\n"), new WorkChange("ñ/new file.txt", null, "n\n")],
@@ -113,6 +115,25 @@ public sealed class WorkCopyTests : IDisposable
         await WorkCopy.DeleteAsync(copy.Folder);
         Assert.False(Directory.Exists(copy.Folder));
         Assert.True(File.Exists(temp.Full("node_modules/lib/index.js"))); // only the link is gone
+    }
+
+    [Fact]
+    public async Task Delivers_whole_what_is_not_text()
+    {
+        byte[] word = [80, 75, 0, 13, 10], pdf = Encoding.ASCII.GetBytes("%PDF-1.4\nonly letters\n");
+        await temp.CommitAsync(("a.txt", "one\n"));
+        using var copy = await WorkCopy.CreateAsync(temp.Path, [], [new WantedFile("docs/old.xlsx", null) { Bytes = word }], default, parent.Path);
+        copy.WriteBytes("letters.pdf", pdf);
+        copy.WriteBytes("tool.exe", word);
+        copy.WriteBytes("client-secret.docx", word);
+        copy.WriteBytes("data.csv", Encoding.ASCII.GetBytes(new string('a', 500_000)));
+        copy.WriteBytes("small.csv", Encoding.ASCII.GetBytes("a;b\n"));
+        var (changes, documents, skipped) = await copy.ChangesAsync();
+        Assert.Equal(["small.csv"], changes.Select(c => c.Path));
+        Assert.Equal(["data.csv", "docs/old.xlsx", "letters.pdf"], documents.Select(d => d.Path));
+        Assert.Equal(pdf, documents[2].After);
+        Assert.Equal(word, documents[1].After);
+        Assert.Equal(["client-secret.docx", "tool.exe"], skipped);
     }
 
     [Fact]

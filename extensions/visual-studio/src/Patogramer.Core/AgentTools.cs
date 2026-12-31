@@ -200,6 +200,10 @@ public sealed class AgentTools : IDisposable
     {
         var content = Raw(arguments, "content") ?? throw new ToolException("\"content\" is missing.");
         var relative = Target(arguments);
+        if (Documents.Is(relative))
+        {
+            throw new ToolException($"{relative} is not a text file: make it with a program, with run_command.");
+        }
         relative = (await box.PathsAsync()).TryGetValue(relative, out var known) ? known : relative;
         var before = copy.Read(relative);
         return before is not null && Workspace.Normalize(before) == Workspace.Normalize(content) ? "Nothing changes." : await ChangeAsync(relative, before, content);

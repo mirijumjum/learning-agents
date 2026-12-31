@@ -127,7 +127,7 @@ internal sealed class AgentRun(Controller host, AgentRunHost agent, IPatolinkApi
             try
             {
                 var left = await AgentChanges.CollectAsync(host.Previews, Root, copy, T("Not finished: this is what was done so far."), false, progress.Tokens, failure);
-                if (left.Changes.Count > 0)
+                if (left.Changes.Count > 0 || left.Documents.Count > 0)
                 {
                     return left;
                 }

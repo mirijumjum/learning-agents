@@ -21,6 +21,10 @@ internal static class AgentPrompts
     public static string GoesOnWith(string question, string? instead) =>
         $"{question.Replace(GoesOn, "").TrimEnd()}\n\n{(instead is null ? GoesOn : string.Format(GoesBack, instead))}";
 
+    /// <summary>What is not text is not kept between one time and the next.</summary>
+    public static string MadeAgain(IReadOnlyList<string> names) =>
+        $"(These files that you had made or changed are not text and are now as they were before your work: {string.Join(", ", names)}. If they are still needed, make them again.)";
+
     /// <summary>Shows the plan before anything is changed: the developer can correct it, or ask for another.</summary>
     public static async Task<PlanReply> ApprovePlanAsync(ChatTask task, IReadOnlyList<string> steps, string? notes)
     {

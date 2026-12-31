@@ -5,6 +5,7 @@ import { lookAtPage } from "./browser";
 import { CheckResult, StartProgram, runCheck, startProgram } from "./check";
 import { type Container, startInContainer } from "./container";
 import { unifiedDiff } from "./lineDiff";
+import { isDocument } from "./documents";
 import { t } from "./i18n";
 import { PermissionRequest, Permissions, safeEnvironment } from "./permissions";
 import { failuresIn } from "./relatedTests";
@@ -199,6 +200,9 @@ export class AgentTools {
       throw new ToolError('"content" is missing.');
     }
     let relative = this.target(args);
+    if (isDocument(relative)) {
+      throw new ToolError(`${relative} is not a text file: make it with a program, with run_command.`);
+    }
     relative = (await this.box.paths()).get(relative.toLowerCase()) ?? relative;
     const before = this.copy.read(relative);
     return before !== undefined && normalize(before) === normalize(args.content) ? "Nothing changes." : this.change(relative, before, args.content);

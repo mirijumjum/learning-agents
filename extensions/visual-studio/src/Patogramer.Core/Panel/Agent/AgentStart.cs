@@ -35,6 +35,11 @@ internal sealed record AgentStart(SavedRun Run, IReadOnlyList<SourceFile> Files,
         {
             proposed.Add(new WantedFile(change.Path, (await AgentChanges.MergeAsync(await CurrentAsync(change.Path), change)).Content));
         }
-        return new AgentStart(saved with { Question = AgentPrompts.GoesOnWith(saved.Question, instead) }, files, proposed);
+        var question = AgentPrompts.GoesOnWith(saved.Question, instead);
+        if (undecided is null && saved.Documents is { Count: > 0 } lost)
+        {
+            question += $"\n\n{AgentPrompts.MadeAgain(lost)}";
+        }
+        return new AgentStart(saved with { Question = question }, files, proposed);
     }
 }

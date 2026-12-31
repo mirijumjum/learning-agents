@@ -4,7 +4,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import * as vscode from "vscode";
 import { act, agentRunner, type Reply } from "./agentRunner";
-import { step, type Suite } from "./suite";
+import { step, type Suite, waitFor } from "./suite";
 
 export async function agentTasks(suite: Suite): Promise<void> {
   const { controller, state, folder, config } = suite;
@@ -198,6 +198,31 @@ export async function agentTasks(suite: Suite): Promise<void> {
     assert.ok(!fs.existsSync(two), "what came after is undone");
     assert.deepEqual(state().proposal.changes.map((c: { path: string }) => c.path), ["src/one.txt"]);
     await controller.handle({ type: "discardAll" });
+  });
+
+  await step("the agent delivers documents and pictures, that are opened, kept and undone whole", async () => {
+    await controller.conversations.newConversation();
+    await controller.preferences.setAgentPermissions("ask");
+    const program = "const fs = require('fs'); fs.writeFileSync('report.docx', Buffer.from([80, 75, 0, 13, 10, 255])); fs.writeFileSync('dot.png', Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64'));";
+    const { last } = await runAgentTask("Write a report", [
+      { calls: [act("write_file", { path: "bad.docx", content: "text" }), act("write_file", { path: "make.js", content: program }), act("run_command", { command: "node make.js", reason: "To make it" })] },
+      { calls: [act("delete_file", { path: "make.js" })] },
+      { answer: "Made." },
+    ], [{ value: "always" }, { value: "once" }]);
+    assert.match(last(0)[0], /not a text file/);
+    const changes = () => state().proposal.changes as Array<{ id: string; path: string; size: number; status: string; blocks: unknown }>;
+    assert.deepEqual(changes().map((c) => [c.path, c.size > 0, c.status, c.blocks]), [["dot.png", true, "pending", null], ["report.docx", true, "pending", null]]);
+    const report = path.join(folder, "report.docx");
+    assert.equal(fs.existsSync(report), false);
+    await controller.handle({ type: "showInFile", id: changes()[0].id });
+    await waitFor(() => vscode.window.tabGroups.all.some((g) => g.tabs.some((tab) => tab.label === "dot.png")), "the picture is open");
+    await controller.handle({ type: "applyAll" });
+    assert.deepEqual(changes().map((c) => c.status), ["applied", "applied"]);
+    assert.deepEqual([...fs.readFileSync(report)], [80, 75, 0, 13, 10, 255]);
+    await controller.proposals.undoRound(state().history.at(-1).id, false);
+    assert.equal(fs.existsSync(report), false);
+    assert.equal(fs.existsSync(path.join(folder, "dot.png")), false);
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
   });
 
   await step("the agent hears the developer while it works, shares the work and proves its fix", async () => {

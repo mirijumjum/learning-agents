@@ -3,7 +3,8 @@ namespace Patogramer.Core;
 public enum ChangeStatus { Pending, Applied, Discarded, Failed }
 
 /// <summary>One proposed change, measured against the file as it was when proposed (the baseline).</summary>
-public sealed class PendingChange(Change change, string? baseline)
+/// <param name="document">If it is not text: the whole file, before and after.</param>
+public sealed class PendingChange(Change change, string? baseline, DocumentChange? document = null)
 {
     private static int nextId = 1;
     private (int Added, int Removed)? counts;
@@ -18,6 +19,11 @@ public sealed class PendingChange(Change change, string? baseline)
 
     public ChangeStatus Status { get; set; } = ChangeStatus.Pending;
 
+    public DocumentChange? Document { get; } = document;
+
+    /// <summary>Its size, if it is not text.</summary>
+    public int? Size => (Document?.After ?? Document?.Before)?.Length;
+
     public string? Error { get; set; }
 
     /// <summary>Why it is not shown in its file, when it should be.</summary>
@@ -27,7 +33,7 @@ public sealed class PendingChange(Change change, string? baseline)
 
     public string Action => Change.Action;
 
-    public string? After => Change.Action == "delete" ? null : Change.Content;
+    public string? After => Change.Action == "delete" || Document is not null ? null : Change.Content;
 
     public bool Sensitive => Workspace.IsSensitive(Change.Path);
 
@@ -54,6 +60,9 @@ public sealed class ProposalConversation
     private readonly List<Round> rounds = [];
     private readonly OrderedFiles baseline = new();
     private readonly OrderedFiles working = new();
+
+    /// <summary>Those still to be decided that are not text: the model never gets them.</summary>
+    private readonly List<DocumentChange> documents = [];
     private Selection? selection;
     private string? focus;
 
@@ -119,6 +128,11 @@ public sealed class ProposalConversation
                 working.Set(new SourceFile(change.Path, change.Content));
             }
         }
+        foreach (var document in proposal.Documents)
+        {
+            documents.RemoveAll(d => Same(d.Path, document.Path));
+            documents.Add(document);
+        }
         rounds.Add(new Round(instruction, Short(proposal.Summary)));
         if (rounds.Count > MaxRounds)
         {
@@ -172,6 +186,11 @@ public sealed class ProposalConversation
     public void MarkApplied(PendingChange pending)
     {
         pending.Status = ChangeStatus.Applied;
+        if (pending.Document is not null)
+        {
+            documents.Remove(pending.Document);
+            return;
+        }
         if (pending.Action == "delete")
         {
             baseline.Remove(pending.Path);
@@ -227,6 +246,11 @@ public sealed class ProposalConversation
     public void Discard(PendingChange pending)
     {
         pending.Status = ChangeStatus.Discarded;
+        if (pending.Document is not null)
+        {
+            documents.Remove(pending.Document);
+            return;
+        }
         if (baseline.Get(pending.Path) is { } original)
         {
             working.Set(original);
@@ -253,7 +277,7 @@ public sealed class ProposalConversation
                 ? new Change(before!.Path, "delete", "", "")
                 : new Change(after.Path, before is null ? "create" : "modify", after.Content, "");
             return new PendingChange(change, before?.Content);
-        }).ToList();
+        }).Concat(documents.Select(d => new PendingChange(new Change(d.Path, d.Action, "", ""), null, d))).ToList();
 
     /// <summary>Files by path (case ignored), in the order they were added.</summary>
     private sealed class OrderedFiles

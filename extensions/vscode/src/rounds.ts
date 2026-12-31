@@ -2,11 +2,12 @@
 // VS Code: they are kept on this computer, with the extension's data.
 import * as path from "node:path";
 import * as vscode from "vscode";
+import { DocumentChange, readBytes, sameBytes } from "./core/documents";
 import { t } from "./core/i18n";
 import { FileStore } from "./core/savedRuns";
 import { mergeChanges } from "./core/workCopy";
 import { matchLineEndings, normalize } from "./core/workspace";
-import { defaultEol, openDocument, readCurrent } from "./editorOps";
+import { defaultEol, openDocument, readCurrent, writeDocument } from "./editorOps";
 
 const KEEP = 60;
 const KEEP_MS = 30 * 24 * 3600_000;
@@ -18,6 +19,8 @@ interface Before {
   before: string | undefined;
   /** As the round left it. Undefined: it deleted the file. */
   after: string | undefined;
+  /** `before` and `after` are bytes, in base64: it is not text. */
+  whole?: boolean;
 }
 
 interface Undo {
@@ -49,6 +52,13 @@ export class RoundSnapshots {
     this.rounds.save(entryId, files);
   }
 
+  /** The same, for a file that is not text. */
+  rememberDocument(entryId: string, root: string, { path: relative, before, after }: DocumentChange): void {
+    const files = (this.rounds.has(entryId) && this.rounds.load(entryId)) || [];
+    files.push({ root, path: relative, before: before?.toString("base64"), after: after?.toString("base64"), whole: true });
+    this.rounds.save(entryId, files);
+  }
+
   has(entryId: string): boolean {
     return this.rounds.has(entryId);
   }
@@ -60,6 +70,12 @@ export class RoundSnapshots {
   /** What undoing a file would do now. */
   private async prepare(file: Before): Promise<Undo> {
     const uri = vscode.Uri.file(path.join(file.root, file.path));
+    if (file.whole) {
+      const bytes = (text: string | undefined) => (text === undefined ? undefined : Buffer.from(text, "base64"));
+      const current = readBytes(uri.fsPath);
+      const untouched = sameBytes(current, bytes(file.after)) || sameBytes(current, bytes(file.before));
+      return { uri, file, now: undefined, wanted: file.before, later: untouched ? "none" : "lost" };
+    }
     const now = await readCurrent(uri);
     const same = (now === undefined) === (file.after === undefined) && normalize(now ?? "") === normalize(file.after ?? "");
     if (same || now === file.before) {
@@ -91,8 +107,10 @@ export class RoundSnapshots {
       }
     }
     const edit = new vscode.WorkspaceEdit();
-    for (const { uri, now, wanted } of files) {
-      if (wanted === undefined) {
+    for (const { uri, file, now, wanted } of files) {
+      if (file.whole) {
+        writeDocument(uri.fsPath, file.path, wanted === undefined ? undefined : Buffer.from(wanted, "base64"));
+      } else if (wanted === undefined) {
         edit.deleteFile(uri, { ignoreIfNotExists: true });
       } else if (now === undefined) {
         edit.createFile(uri, { ignoreIfExists: true });

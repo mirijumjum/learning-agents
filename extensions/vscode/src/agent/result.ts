@@ -1,5 +1,6 @@
 // What the agent leaves when it ends, over the files as the developer has them now.
 import * as vscode from "vscode";
+import { DocumentChange, readBytes, sameBytes } from "../core/documents";
 import type { SourceFile } from "../core/models";
 import { AgentReport, checksOf, notesOf, reportOf, Work } from "../core/report";
 import { mergeChanges, WorkChange, WorkCopy } from "../core/workCopy";
@@ -12,6 +13,8 @@ export interface AgentResult {
   /** The files as the developer has them now, and as the agent leaves them. */
   files: SourceFile[];
   changes: Array<{ path: string; content: string | undefined }>;
+  /** What it leaves that is not text, over what the developer has now. */
+  documents: DocumentChange[];
   /** The check passes. Without one, nothing says that it works: the developer decides. */
   sound: boolean;
   tokens: number;
@@ -21,8 +24,8 @@ export interface AgentResult {
 }
 
 /** The changes, over the files as the developer has them now (they may have gone on working meanwhile). */
-export async function collect(root: string, copy: WorkCopy, base: Omit<AgentResult, "files" | "changes" | "report">, tried?: Pick<Work, "check" | "proof" | "review">): Promise<AgentResult> {
-  const { changes, skipped } = await copy.changes();
+export async function collect(root: string, copy: WorkCopy, base: Omit<AgentResult, "files" | "changes" | "documents" | "report">, tried?: Pick<Work, "check" | "proof" | "review">): Promise<AgentResult> {
+  const { changes, documents, skipped } = await copy.changes();
   const files: SourceFile[] = [];
   const wanted: AgentResult["changes"] = [];
   const clashes: string[] = [];
@@ -37,10 +40,20 @@ export async function collect(root: string, copy: WorkCopy, base: Omit<AgentResu
       clashes.push(change.path);
     }
   }
+  const whole = documents.flatMap((document) => {
+    const current = readBytes(toFull(root, document.path));
+    if (sameBytes(current, document.after)) {
+      return []; // the developer already has it
+    }
+    if (!sameBytes(current, document.before)) {
+      clashes.push(document.path);
+    }
+    return [{ ...document, before: current, action: document.after === undefined ? "delete" as const : current ? "modify" as const : "create" as const }];
+  });
   const notes = [base.summary, tried ? checksOf(tried).map((c) => c.text).join(" ") : "", ...notesOf({ clashes, skipped })];
   return {
-    ...base, files, changes: wanted, summary: notes.filter(Boolean).join("\n\n"), sound: base.sound && !clashes.length,
-    report: tried && reportOf({ ...tried, changes, clashes, skipped }),
+    ...base, files, changes: wanted, documents: whole, summary: notes.filter(Boolean).join("\n\n"), sound: base.sound && !clashes.length,
+    report: tried && reportOf({ ...tried, changes, documents: whole.map((d) => d.path), clashes, skipped }),
   };
 }
 

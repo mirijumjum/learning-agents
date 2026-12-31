@@ -99,7 +99,8 @@ internal sealed class AgentSteps(
         if (tools.Touched || (start.Proposed.Count > 0 && progress.State.Changes.Count == 0))
         {
             tools.Touched = false;
-            progress.StepDone(steps.Count, start.Run.Plan, (await copy.ChangesAsync()).Changes);
+            var (changes, documents, _) = await copy.ChangesAsync();
+            progress.StepDone(steps.Count, start.Run.Plan, changes, documents);
         }
         progress.Save();
     }

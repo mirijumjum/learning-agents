@@ -345,6 +345,10 @@ already in your files, it offers to undo it first. You can for 14 days.
 - **Look at the page it has made**: it opens it in Edge or Chrome, without a window, and reads its text and the errors of the console. If the
   model of your server understands images, it also sees a screenshot. Only pages of what it has started itself.
 - **Run some tests**, those of a file or one by its name, and read only what failed.
+- **Make documents**: Word, Excel, PowerPoint, PDF, pictures, audio… It makes them with a program, so what it needs must be installed (for
+  example, Python with `python-docx` or `openpyxl`), and running it asks for permission like any other command. They are in the proposal with their size: **Open**
+  shows you a copy, and you keep or discard it whole, because it cannot be compared line by line. **Undo this round** works for them too.
+  Up to 25 MB each, without macros. If the task stops and you go on after closing the editor, it has to make again those you had not kept.
 - **Share a large change**: up to four helpers write at the same time, each in its own copy, and then all of it is put together. What two of
   them changed in the same lines is left for the agent. It uses more tokens, so only *Thorough* does it.
 - **Ask helpers**: up to four searches at a time, that only read.

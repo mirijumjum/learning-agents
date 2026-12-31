@@ -30,7 +30,13 @@ function proposalPill(s, e) {
   return pending ? pill("warn", "clock", t("{0} to decide", pending)) : pill("ok", "check", t("decided"));
 }
 
-const counts = ({ added, removed }) => el("span", { class: "counts" }, added || !removed ? el("span", { class: "add" }, `+${added}`) : null, added && removed ? " " : null, removed ? el("span", { class: "del" }, `−${removed}`) : null);
+/** How large a file that is not text is. */
+const sizeText = (bytes) => (bytes < 1_000_000 ? `${Math.max(1, Math.round(bytes / 1000))} KB` : `${(bytes / 1_000_000).toFixed(1)} MB`);
+
+/** Not text: it is opened and decided whole, not compared. */
+const isWhole = ({ size }) => size !== undefined && size !== null;
+
+const counts = ({ added, removed, size }) => isWhole({ size }) ? el("span", { class: "counts" }, sizeText(size)) : el("span", { class: "counts" }, added || !removed ? el("span", { class: "add" }, `+${added}`) : null, added && removed ? " " : null, removed ? el("span", { class: "del" }, `−${removed}`) : null);
 
 /** A new file, one that changes or one that goes. */
 function actionIcon(action) {
@@ -59,7 +65,8 @@ export function proposedFiles(s, e) {
   const rows = changes.map((c) => {
     const inFile = c.blocks !== null && c.blocks !== undefined;
     const open = () => post(c.action === "delete" || s.proposalMode === "diff" ? "diff" : "showInFile", { id: c.id });
-    const more = openChanges.has(c.id);
+    const whole = isWhole(c);
+    const more = openChanges.has(c.id) && !whole;
     const decide = (type, sign, label) => button(sign, () => post(type, { id: c.id }), { class: `verdict ${type}`, title: label, "aria-label": `${label}: ${c.path}` });
     const about = [action[c.action], c.path, c.error, inFile ? t("{0} change(s) to look at", c.blocks) : "", c.risk && c.risk.level === "low" ? risks()[c.risk.reason]?.[1] : ""].filter(Boolean).join("\n");
     const warn = [c.sensitive ? el("span", { class: "badge warn", title: t("CI, settings, dependencies or secrets: never accepted without you") }, t("sensitive")) : null, c.risk && c.risk.level === "high" ? riskBadge(c) : null].filter(Boolean);
@@ -68,9 +75,9 @@ export function proposedFiles(s, e) {
     return el("li", { class: `change ${c.status} is-${c.action}${decidedNow ? " settled" : ""}` },
       el("div", { class: "change-head" }, actionIcon(c.action), link(fileName(c.path), open, { title: about }), counts(c),
         c.status !== "pending" ? (c.status === "applied" ? pill("ok", "check", status.applied) : c.status === "failed" ? pill("bad", "alert", status.failed) : pill("idle", "minus", status.discarded)) : el("span", { class: "verdicts" },
-          decide("apply", icon("check"), c.action === "delete" ? t("Delete the file") : t("Keep every change in this file")),
-          decide("discard", icon("close"), t("Discard every change in this file")),
-          button(icon("more", "dots"), () => {
+          decide("apply", icon("check"), c.action === "delete" ? t("Delete the file") : whole ? t("Keep this file") : t("Keep every change in this file")),
+          decide("discard", icon("close"), whole ? t("Discard this file") : t("Discard every change in this file")),
+          whole ? button(t("Open"), open, { class: "secondary small", title: t("Open it to look at it") }) : button(icon("more", "dots"), () => {
             if (!openChanges.delete(c.id)) openChanges.add(c.id);
             render();
             const again = document.querySelector(`[data-more="${CSS.escape(c.id)}"]`);

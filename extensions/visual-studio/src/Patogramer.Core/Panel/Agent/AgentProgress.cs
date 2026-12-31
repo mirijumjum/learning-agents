@@ -113,13 +113,13 @@ internal sealed class AgentProgress
     }
 
     /// <summary>A step ended with these changes: it is a moment to go back to.</summary>
-    public void StepDone(int steps, IReadOnlyList<PlanStep> planBefore, IReadOnlyList<WorkChange> changes)
+    public void StepDone(int steps, IReadOnlyList<PlanStep> planBefore, IReadOnlyList<WorkChange> changes, IReadOnlyList<DocumentChange> documents)
     {
         if (back.Points.Count == 0 && changes.Count > 0)
         {
             back.Add(T("Before changing anything"), steps - 1, planBefore.Count > 0 ? planBefore : State.Plan, State.Changes);
         }
-        State = State with { Changes = changes };
+        State = State with { Changes = changes, Documents = documents.Select(d => d.Path).ToList() };
         back.Add(activity.LastOrDefault() ?? "", steps, State.Plan, changes);
     }
 

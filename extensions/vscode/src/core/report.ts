@@ -23,6 +23,8 @@ export interface Work {
   /** What its own review found; "failed" if it could not, undefined if it was not asked for. */
   review?: number | "failed";
   changes: Array<{ path: string; before?: string; after?: string }>;
+  /** Those delivered whole, that are not text. */
+  documents?: string[];
   /** Files the developer changed meanwhile in the same lines. */
   clashes: string[];
   skipped: string[];
@@ -70,7 +72,7 @@ function reviewOf(review: NonNullable<Work["review"]>): Check {
 
 /** Undefined if it changed nothing: there is nothing to check. */
 export function reportOf(work: Work): AgentReport | undefined {
-  if (!work.changes.length) {
+  if (!work.changes.length && !work.documents?.length) {
     return undefined;
   }
   const look = delicate(work.changes);
@@ -87,6 +89,6 @@ export function reportOf(work: Work): AgentReport | undefined {
 export function notesOf({ clashes, skipped }: Pick<Work, "clashes" | "skipped">): string[] {
   return [
     clashes.length ? t("You changed these files meanwhile, in the same lines: check that nothing of yours is lost: {0}.", clashes.join(", ")) : "",
-    skipped.length ? t("Not included, because they are not text or may hold secrets: {0}.", skipped.slice(0, 10).join(", ")) : "",
+    skipped.length ? t("Not included, because of their format or size, or because they may hold secrets: {0}.", skipped.slice(0, 10).join(", ")) : "",
   ].filter(Boolean);
 }

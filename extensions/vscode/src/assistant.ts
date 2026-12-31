@@ -173,7 +173,7 @@ export class Assistant {
     const text = "resume" in what ? what.resume.task : what.text;
     const live = this.proposals.of(task.thread);
     const earlier = live && samePath(root, live.root) ? live : undefined;
-    const undecided = earlier?.conversation.changes.filter((c) => c.status === "pending").map((c) => ({ path: c.path, content: c.after })) ?? [];
+    const undecided = earlier?.conversation.changes.filter((c) => c.status === "pending").map((c) => ({ path: c.path, content: c.after, bytes: c.document?.after })) ?? [];
     await this.proposals.withdraw(); // the files as they are, without what is only proposed
     let result: AgentResult;
     try {
@@ -191,13 +191,13 @@ export class Assistant {
     if (result.failure) {
       task.failed(result.failure);
     }
-    if (!result.changes.length && !undecided.length && !saved) {
+    if (!result.changes.length && !result.documents.length && !undecided.length && !saved) {
       await this.proposals.showAgain(task.thread);
       return;
     }
     const existing = new Set(result.files.map((f) => f.path));
     const proposal: Proposal = {
-      summary: result.summary, tokens: result.tokens,
+      summary: result.summary, tokens: result.tokens, documents: result.documents,
       changes: result.changes.map(({ path: name, content }) => ({ path: name, action: content === undefined ? "delete" : existing.has(name) ? "modify" : "create", content: content ?? "", diff: "" })),
     };
     const { agentPermissions, proposalMode: asked } = settings();

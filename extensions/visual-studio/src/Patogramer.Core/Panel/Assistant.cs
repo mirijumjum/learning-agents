@@ -184,7 +184,7 @@ public sealed class Assistant
             throw new InvalidOperationException(T("This server does not offer the agent mode: it is an old version, or it is switched off there."));
         }
         var earlier = Proposals.Of(task.Thread) is { } live && Workspace.SamePath(root, live.Root) ? live : null;
-        var undecided = earlier?.Undecided.Select(c => new WantedFile(c.Path, c.After)).ToList();
+        var undecided = earlier?.Undecided.Select(c => new WantedFile(c.Path, c.After) { Bytes = c.Document?.After }).ToList();
         await Proposals.WithdrawAsync(); // the files as they are, without what is only proposed
         AgentResult result;
         try
@@ -201,7 +201,7 @@ public sealed class Assistant
         {
             task.Failed(failure);
         }
-        if (result.Changes.Count == 0 && undecided is not { Count: > 0 } && !resumes)
+        if (result.Changes.Count == 0 && result.Documents.Count == 0 && undecided is not { Count: > 0 } && !resumes)
         {
             await Proposals.ShowAgainAsync(task.Thread);
             return;
@@ -210,7 +210,7 @@ public sealed class Assistant
         var proposal = new Proposal(
             result.Summary,
             result.Changes.Select(c => new Change(c.Path, c.Content is null ? "delete" : existing.Contains(c.Path) ? "modify" : "create", c.Content ?? "", "")).ToList(),
-            result.Tokens);
+            result.Tokens) { Documents = result.Documents };
         var how = host.Settings.AgentPermissions == "auto" && result.Sound ? "auto" : host.Settings.ProposalMode == "diff" ? "diff" : "review";
         await Proposals.PresentAsync(task, new NewProposal(new ProposalConversation("edit", result.Files, null, active), text, proposal, root, active, [], how));
     }

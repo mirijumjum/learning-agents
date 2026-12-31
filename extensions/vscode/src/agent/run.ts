@@ -150,7 +150,7 @@ export class AgentRun {
     const failure = this.task.signal.aborted ? new CancelledError() : error;
     const base = { summary: t("Not finished: this is what was done so far."), sound: false, tokens: progress.tokens, failure };
     const left = copy && (await collect(start.root, copy, base).catch(() => undefined));
-    if (!left?.files.length && !left?.changes.length) {
+    if (!left?.files.length && !left?.changes.length && !left?.documents.length) {
       throw failure;
     }
     return left;
