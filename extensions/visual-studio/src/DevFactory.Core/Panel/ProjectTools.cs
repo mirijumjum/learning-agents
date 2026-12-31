@@ -11,12 +11,13 @@ public static class ProjectTools
     private const int MaxPlaces = 100;
     private static readonly TimeSpan LanguageTime = TimeSpan.FromSeconds(15);
 
+    /// <param name="schemaCommand">Writes the tables of the database. Empty: there is no such tool.</param>
     /// <param name="known">Files the message already carries, as it carries them (a proposal still to decide may change them).</param>
-    public static ToolSet Create(IIde ide, InlinePreviews previews, string root, int limit, IReadOnlyList<SourceFile> known, Action<ToolCall> onCall)
+    public static ToolSet Create(IIde ide, InlinePreviews previews, string root, int limit, IReadOnlyList<SourceFile> known, Action<ToolCall> onCall, string schemaCommand = "")
     {
         var box = new Toolbox(root, new ProjectEditor(
             async relative => known.FirstOrDefault(f => f.Path == relative)?.Content ?? await previews.ReadProjectAsync(Workspace.ToFull(root, relative)),
-            () => Unsaved(previews, root)));
+            () => Unsaved(previews, root), (relative, content, ct) => OutlineAsync(ide, Workspace.ToFull(root, relative), content, ct)));
         box.Tools["find_definition"] = async (args, _, ct) =>
         {
             var name = Short(args.Required("name"));
@@ -24,6 +25,25 @@ public static class ProjectTools
             return places.Count > 0 ? string.Join("\n", places) : $"The IDE does not know where {name} is defined: use search_code.";
         };
         box.Tools["find_references"] = async (args, _, ct) => await ReferencesAsync(ide, box, args, ct);
+        box.Tools["find_implementations"] = async (args, _, ct) =>
+        {
+            var (full, line, name) = await PlaceAsync(ide, box, args);
+            var places = await PlacesAsync(ide, box, await InTimeAsync(t => ide.FindImplementationsAsync(full, line, name, t), ct));
+            return places.Count > 0 ? string.Join("\n", places) : $"The IDE knows no implementations of {name}: use search_code.";
+        };
+        box.Tools["find_calls"] = async (args, _, ct) =>
+        {
+            var (full, line, name) = await PlaceAsync(ide, box, args);
+            var callees = args.Text("direction") == "callees";
+            var places = await PlacesAsync(ide, box, await InTimeAsync(t => ide.FindCallsAsync(full, line, name, callees, t), ct));
+            return places.Count > 0 ? string.Join("\n", places)
+                : $"The IDE knows no {(callees ? "functions of the project that it calls" : "calls")} for {name}: use {(callees ? "read_file" : "find_references or search_code")}.";
+        };
+        if (schemaCommand.Length > 0)
+        {
+            string? schema = null;
+            box.Tools["database_schema"] = async (args, _, ct) => DatabaseSchema.Parts(schema ??= await DatabaseSchema.ReadAsync(schemaCommand, root, ct), args.Text("contains"));
+        }
         box.Tools["list_problems"] = async (args, _, _) => await ProblemsAsync(ide, box, args.Text("path"));
         return new ToolSet(box.Tools.Keys.ToList(), limit, box.RunAsync, onCall);
     }
@@ -43,7 +63,11 @@ public static class ProjectTools
             .Where(l => l >= 1 && l <= lines.Length && lines[l - 1].Contains(name)).Select(l => (int?)l).FirstOrDefault();
     }
 
-    private static async Task<IReadOnlyList<CodePlace>> InTimeAsync(Func<CancellationToken, Task<IReadOnlyList<CodePlace>>> find, CancellationToken ct)
+    /// <summary>The names in a file, if Visual Studio knows its language.</summary>
+    public static Task<IReadOnlyList<OutlineItem>> OutlineAsync(IIde ide, string full, string content, CancellationToken ct) =>
+        InTimeAsync(t => ide.OutlineAsync(new WantedFile(full, content), t), ct);
+
+    private static async Task<IReadOnlyList<TFound>> InTimeAsync<TFound>(Func<CancellationToken, Task<IReadOnlyList<TFound>>> find, CancellationToken ct)
     {
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
         limit.CancelAfter(LanguageTime);
@@ -70,22 +94,29 @@ public static class ProjectTools
                 continue;
             }
             var lines = Workspace.Normalize(await ide.ReadAsync(file.First().Path) ?? "").Split('\n');
-            foreach (var line in file.Select(p => p.Line).Distinct().OrderBy(l => l))
+            foreach (var (_, line, name) in file.GroupBy(p => (p.Line, p.Inside)).Select(g => g.First()).OrderBy(p => p.Line))
             {
                 var text = line <= lines.Length ? lines[line - 1].Trim() : "";
-                described.Add($"{relative}:{line}: {(text.Length > 200 ? text.Substring(0, 200) : text)}");
+                described.Add($"{relative}:{line}: {(name is null ? "" : $"(in {name}) ")}{(text.Length > 200 ? text.Substring(0, 200) : text)}");
             }
         }
         return described.Take(MaxPlaces).ToList();
     }
 
-    private static async Task<string> ReferencesAsync(IIde ide, Toolbox box, JObject arguments, CancellationToken ct)
+    /// <summary>Where a name is, by the file and line the model says.</summary>
+    private static async Task<(string Full, int Line, string Name)> PlaceAsync(IIde ide, Toolbox box, JObject arguments)
     {
         var file = await box.ResolveAsync(arguments.Required("path"));
         var name = Short(arguments.Required("name"));
         var line = arguments.Number("line") ?? throw new ToolException("\"line\" is missing.");
         var full = Workspace.ToFull(box.Root, file);
         var near = NearestLine(await ide.ReadAsync(full) ?? "", name, line) ?? throw new ToolException($"{name} is not in {file}:{line}.");
+        return (full, near, name);
+    }
+
+    private static async Task<string> ReferencesAsync(IIde ide, Toolbox box, JObject arguments, CancellationToken ct)
+    {
+        var (full, near, name) = await PlaceAsync(ide, box, arguments);
         var places = await PlacesAsync(ide, box, await InTimeAsync(t => ide.FindReferencesAsync(full, near, name, t), ct));
         return places.Count > 0 ? $"{places.Count} uses:\n{string.Join("\n", places)}" : $"The IDE does not know the uses of {name}: use search_code.";
     }
@@ -119,6 +150,14 @@ public static class ProjectTools
                 return T("Looked for where {0} is defined", Named("name"));
             case "find_references":
                 return T("Looked for where {0} is used", Named("name"));
+            case "file_outline":
+                return T("Looked at what {0} has", file);
+            case "find_implementations":
+                return T("Looked for what implements {0}", Named("name"));
+            case "find_calls":
+                return Named("direction") == "callees" ? T("Looked for what {0} calls", Named("name")) : T("Looked for who calls {0}", Named("name"));
+            case "database_schema":
+                return T("Looked at the tables of the database");
             case "list_problems":
                 return T("Looked at the errors and warnings");
             case "git_history":
@@ -133,6 +172,8 @@ public static class ProjectTools
                 return T("Renaming {0} to {1}", Named("name"), Named("new_name"));
             case "run_check":
                 return T("Running the project's check");
+            case "run_tests":
+                return T("Running some tests: {0}", string.Join(", ", args.Texts("files").Append(Named("name")).Where(n => n.Length > 0)));
             case "run_command":
                 return T("Running {0}", Named("command"));
             case "prove_fix":
@@ -141,6 +182,8 @@ public static class ProjectTools
                 return T("Starting {0}", Named("command"));
             case "call_app":
                 return T("Called {0}", $"{args.Text("method") ?? "GET"} {Named("url")}");
+            case "look_at_page":
+                return T("Opened {0} in a browser", Named("url"));
             case "app_output":
                 return T("Looked at what the application writes");
             case "stop_app":

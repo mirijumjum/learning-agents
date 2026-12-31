@@ -205,6 +205,104 @@ internal sealed partial class Ide
             return Places(found.SelectMany(r => r.Definition.Locations.Concat(r.Locations.Select(l => l.Location))));
         }, ct));
 
+    public Task<IReadOnlyList<CodePlace>> FindImplementationsAsync(string path, int line, string name, CancellationToken ct) =>
+        RoslynAsync<CodePlace>(workspace => System.Threading.Tasks.Task.Run<IReadOnlyList<CodePlace>>(async () =>
+        {
+            var solution = workspace.CurrentSolution;
+            var found = new List<ISymbol>();
+            switch (await SymbolAtAsync(solution, path, line, name, ct))
+            {
+                case INamedTypeSymbol { TypeKind: TypeKind.Interface } type:
+                    found.AddRange(await SymbolFinder.FindDerivedInterfacesAsync(type, solution, cancellationToken: ct));
+                    found.AddRange(await SymbolFinder.FindImplementationsAsync(type, solution, cancellationToken: ct));
+                    break;
+                case INamedTypeSymbol type:
+                    found.AddRange(await SymbolFinder.FindDerivedClassesAsync(type, solution, cancellationToken: ct));
+                    break;
+                case { } member:
+                    found.AddRange(await SymbolFinder.FindImplementationsAsync(member, solution, cancellationToken: ct));
+                    found.AddRange(await SymbolFinder.FindOverridesAsync(member, solution, cancellationToken: ct));
+                    break;
+            }
+            return Places(found.SelectMany(s => s.Locations));
+        }, ct));
+
+    public Task<IReadOnlyList<CodePlace>> FindCallsAsync(string path, int line, string name, bool callees, CancellationToken ct) =>
+        RoslynAsync<CodePlace>(workspace => System.Threading.Tasks.Task.Run<IReadOnlyList<CodePlace>>(async () =>
+        {
+            var solution = workspace.CurrentSolution;
+            if (await SymbolAtAsync(solution, path, line, name, ct) is not { } symbol)
+            {
+                return [];
+            }
+            if (!callees)
+            {
+                var callers = await SymbolFinder.FindCallersAsync(symbol, solution, ct);
+                return callers.SelectMany(c => Places(c.Locations).Select(p => p with { Inside = c.CallingSymbol.Name })).Distinct().ToList();
+            }
+            var called = new List<Location>();
+            foreach (var declared in symbol.DeclaringSyntaxReferences)
+            {
+                var node = await declared.GetSyntaxAsync(ct);
+                // In Visual Basic it is only the first line: the whole of it is around.
+                node = node.Language == LanguageNames.VisualBasic && node.Parent is { } around ? around : node;
+                if (solution.GetDocument(node.SyntaxTree) is { } document && await document.GetSemanticModelAsync(ct) is { } model)
+                {
+                    called.AddRange(node.DescendantNodes().Select(n => model.GetSymbolInfo(n, ct).Symbol).OfType<IMethodSymbol>()
+                        .Where(m => m.MethodKind is not (MethodKind.PropertyGet or MethodKind.PropertySet) && !SymbolEqualityComparer.Default.Equals(m, symbol)).SelectMany(m => m.OriginalDefinition.Locations));
+                }
+            }
+            return Places(called);
+        }, ct));
+
+    public Task<IReadOnlyList<OutlineItem>> OutlineAsync(WantedFile file, CancellationToken ct) => RoslynAsync<OutlineItem>(workspace => System.Threading.Tasks.Task.Run<IReadOnlyList<OutlineItem>>(async () =>
+    {
+        var (solution, ids) = With(workspace.CurrentSolution, [file]);
+        if (ids.Select(solution.GetDocument).FirstOrDefault(d => d is { SupportsSemanticModel: true }) is not { } document
+            || await document.GetSemanticModelAsync(ct) is not { } model || await document.GetSyntaxRootAsync(ct) is not { } root)
+        {
+            return [];
+        }
+        var lines = (await document.GetTextAsync(ct)).Lines;
+        int LineOf(int position) => lines.GetLineFromPosition(position).LineNumber + 1;
+        var items = new SortedDictionary<int, OutlineItem>(); // by where their name is: Visual Basic has two nodes for each, the whole of it first
+        var inside = new HashSet<SyntaxNode>(); // functions: what they have inside is not looked at
+        foreach (var node in root.DescendantNodes(n => !inside.Contains(n)))
+        {
+            ct.ThrowIfCancellationRequested();
+            var symbol = model.GetDeclaredSymbol(node, ct);
+            var kind = symbol switch
+            {
+                INamedTypeSymbol type => type.TypeKind.ToString().ToLowerInvariant(),
+                IMethodSymbol { MethodKind: MethodKind.Constructor or MethodKind.StaticConstructor } => "constructor",
+                IMethodSymbol { MethodKind: MethodKind.Ordinary or MethodKind.Destructor or MethodKind.UserDefinedOperator or MethodKind.Conversion } => "method",
+                IPropertySymbol => "property",
+                IEventSymbol => "event",
+                IFieldSymbol { ContainingType.TypeKind: TypeKind.Enum } => null,
+                IFieldSymbol => "field",
+                _ => null,
+            };
+            if (kind is null || symbol!.Locations.FirstOrDefault(l => l.SourceTree == root.SyntaxTree && node.Span.Contains(l.SourceSpan)) is not { } place)
+            {
+                continue;
+            }
+            if (symbol is IMethodSymbol or IPropertySymbol)
+            {
+                inside.Add(node);
+            }
+            var depth = 0;
+            for (var around = symbol.ContainingType; around is not null; around = around.ContainingType)
+            {
+                depth++;
+            }
+            if (!items.ContainsKey(place.SourceSpan.Start))
+            {
+                items[place.SourceSpan.Start] = new OutlineItem(kind, symbol.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat), LineOf(node.SpanStart), LineOf(node.Span.End), depth);
+            }
+        }
+        return items.Values.ToList();
+    }, ct));
+
     /// <summary>The solution as it would be with these files (only in memory), and the ones it has something to say about.</summary>
     private static (Solution Solution, List<DocumentId> Changed) With(Solution solution, IReadOnlyList<WantedFile> files)
     {

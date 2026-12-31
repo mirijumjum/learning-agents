@@ -5,7 +5,7 @@ import type { ChangeAction } from "./models";
 import { isTestFile } from "./relatedTests";
 import { isSensitive } from "./workspace";
 
-export type RiskLevel = "high" | "normal" | "low";
+type RiskLevel = "high" | "normal" | "low";
 export type RiskReason = "security" | "money" | "data" | "commands" | "deleted" | "settings" | "docs" | "tests" | "comments";
 
 export interface Risk {

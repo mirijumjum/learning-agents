@@ -1,0 +1,8 @@
+[
+  {"name": "whole", "schema": "PRAGMA foreign_keys=OFF;\nCREATE TABLE a (\n  id int\n);\n\n-- a comment\nCREATE INDEX i ON a(id);\n", "contains": null, "shown": "CREATE TABLE a (\n  id int\n);\n\nCREATE INDEX i ON a(id);"},
+  {"name": "one table", "schema": "CREATE TABLE Orders (id int);\nCREATE TABLE b (id int);\n", "contains": "orders", "shown": "CREATE TABLE Orders (id int);"},
+  {"name": "without data", "schema": "CREATE TABLE a (id int);\nINSERT INTO a VALUES (1);\n", "contains": null, "shown": "CREATE TABLE a (id int);\n\n(what looked like data is not shown)"},
+  {"name": "the data of Postgres", "schema": "CREATE TABLE a (n text);\n\nCOPY public.a (n) FROM stdin;\nsecret one;\n\nsecret two\n\\.\n\nCREATE TABLE b (n text);\n", "contains": null, "shown": "CREATE TABLE a (n text);\n\nCREATE TABLE b (n text);\n\n(what looked like data is not shown)"},
+  {"name": "nothing", "schema": "CREATE TABLE a (id int);", "contains": "zz", "shown": "Nothing in the schema contains \"zz\"."},
+  {"name": "empty", "schema": "\r\n", "contains": null, "shown": "The schema is empty."}
+]

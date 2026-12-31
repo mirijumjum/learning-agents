@@ -15,7 +15,7 @@ interface PointFile {
   after?: string;
 }
 
-export interface Point {
+interface Point {
   /** What it had just done, for the developer. */
   label: string;
   /** How many of the steps it had taken. */

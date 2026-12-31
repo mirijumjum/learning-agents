@@ -1,0 +1,28 @@
+.finding {
+  --s: var(--idle);
+  border-left: 3px solid var(--s);
+}
+
+.finding.error {
+  --s: var(--bad);
+}
+
+.finding.warning {
+  --s: var(--warn);
+}
+
+.finding.info {
+  --s: var(--run);
+}
+
+.findings .change-foot {
+  justify-content: flex-end;
+}
+
+.findings .message {
+  margin-top: 4px;
+}
+
+.findings a {
+  margin-left: 6px;
+}

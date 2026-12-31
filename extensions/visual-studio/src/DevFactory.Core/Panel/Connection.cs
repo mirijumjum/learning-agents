@@ -189,7 +189,7 @@ public sealed class Connection(Controller host)
     {
         if (await host.Ide.NoticeAsync($"Patogramer: {Error}", T("Try demo mode"), warning: true))
         {
-            host.SetDemo(true);
+            host.Preferences.SetDemo(true);
         }
     }
 

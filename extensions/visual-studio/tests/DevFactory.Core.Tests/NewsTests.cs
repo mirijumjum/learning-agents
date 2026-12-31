@@ -34,7 +34,7 @@ public sealed class WebPageTests : IDisposable
     [Fact]
     public void Keeps_the_text_the_code_and_the_links()
     {
-        var text = WebPage.HtmlToText($$"""
+        var text = HtmlText.Of($$"""
             <!doctype html><html><head><title>Guide &amp; more</title><style>p > a { x: 1 }</style></head><body>
             <nav><a href="/">Home</a></nav><!-- <p>hidden</p> --><main><h1>Start &#8212; here</h1><p>Use   <code>npm ci</code> and
             <a href="next.html#top">go on</a>, <a href="#here">stay</a>, <a href="javascript:alert(1)">no</a>.</p><p>{{Long}}</p>
@@ -53,11 +53,11 @@ public sealed class WebPageTests : IDisposable
     [Fact]
     public void Does_not_lose_a_page_inside_a_form_nor_hang_with_a_broken_one()
     {
-        Assert.Contains("Enough words", WebPage.HtmlToText($"<body><form><p>{Long}</p></form></body>", Base));
+        Assert.Contains("Enough words", HtmlText.Of($"<body><form><p>{Long}</p></form></body>", Base));
         var started = DateTime.UtcNow;
         foreach (var piece in new[] { "<", "<!--", "<a href=\"", "<script>", "<nav>", "&#", "<pre>", "<main>", "<p>", "<a>x" })
         {
-            WebPage.HtmlToText(string.Concat(Enumerable.Repeat(piece, 100_000)), Base);
+            HtmlText.Of(string.Concat(Enumerable.Repeat(piece, 100_000)), Base);
         }
         Assert.InRange((DateTime.UtcNow - started).TotalSeconds, 0, 10);
     }

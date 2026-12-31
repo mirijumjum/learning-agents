@@ -5,8 +5,6 @@
  */
 export type Language = "en" | "es";
 
-export const LANGUAGES: readonly Language[] = ["en", "es"];
-
 let bundle: Record<string, string> = {};
 let language: Language = "en";
 

@@ -200,7 +200,7 @@ public sealed class ContextFiles(Controller host)
         failure = latest = failed;
         IncludeFailure = true;
         host.Notify();
-        _ = host.BuildFailedAsync();
+        _ = host.Shortcuts.BuildFailedAsync();
     }
 
     public void BuildPassed(FailedCommand? passed = null)

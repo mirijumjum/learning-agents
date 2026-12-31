@@ -4,7 +4,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { GUIDE_FOLDER } from "./workspace";
 
-export const NOTES_FILE = `${GUIDE_FOLDER}/notes.md`;
+const NOTES_FILE = `${GUIDE_FOLDER}/notes.md`;
 const TITLE = "# What Patogramer should remember about this project";
 const MAX_NOTES = 8000;
 

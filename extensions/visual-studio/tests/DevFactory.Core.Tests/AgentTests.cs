@@ -188,7 +188,7 @@ public class ProjectGuideTests
             }
             return Task.FromResult(new GuidePart($"Notes of {request.Name} about invoices", 5));
         }
-        var outcome = await ProjectGuide.ReadAsync(plan, ReadSpeed.Of("local"), Write, _ => { }, default);
+        var outcome = await GuideReading.RunAsync(plan, ReadSpeed.Of("local"), Write, _ => { }, default);
         Assert.Equal((4, 20), (read.Count, outcome.Tokens));
         Assert.True((await ProjectGuide.PlanAsync(temp.Path, 1000, false, default)).UpToDate);
         var index = ProjectGuide.LoadIndex(temp.Path)!;

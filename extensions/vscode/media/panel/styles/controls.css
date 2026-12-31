@@ -1,0 +1,176 @@
+.i {
+  flex: none;
+  display: inline-block;
+  vertical-align: -2px;
+}
+
+.i.dots {
+  stroke-width: 2.4;
+}
+
+.i.up {
+  transform: rotate(180deg);
+}
+
+.i.bad {
+  transform: rotate(180deg);
+}
+
+button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  font-family: inherit;
+  font-size: inherit;
+  line-height: 1.4;
+  color: var(--vscode-button-foreground);
+  background: var(--vscode-button-background);
+  border: 1px solid var(--vscode-button-border, transparent);
+  border-radius: 6px;
+  padding: 4px 11px;
+  cursor: pointer;
+  transition: background-color 0.12s, border-color 0.12s;
+}
+
+button:hover {
+  background: var(--vscode-button-hoverBackground);
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+button.secondary {
+  color: var(--vscode-foreground);
+  background: var(--soft);
+  border-color: var(--line);
+}
+
+button.secondary:hover {
+  background: var(--hover);
+}
+
+button.danger {
+  color: var(--bad);
+}
+
+button.danger:hover {
+  border-color: var(--bad);
+}
+
+button.small {
+  padding: 2px 9px;
+  font-size: 0.92em;
+}
+
+button:focus-visible,
+select:focus,
+textarea:focus,
+a:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid var(--vscode-focusBorder);
+  outline-offset: 1px;
+}
+
+select {
+  font-family: inherit;
+  font-size: 0.92em;
+  color: var(--vscode-dropdown-foreground);
+  background: var(--vscode-dropdown-background);
+  border: 1px solid var(--vscode-dropdown-border);
+  border-radius: 4px;
+  padding: 2px 4px;
+  max-width: 60%;
+}
+
+a {
+  color: var(--vscode-textLink-foreground);
+  text-decoration: none;
+  cursor: pointer;
+}
+
+a.file-link code {
+  color: inherit;
+}
+
+a:hover {
+  text-decoration: underline;
+}
+
+.typing {
+  display: inline-flex;
+  gap: 3px;
+  margin-right: 8px;
+  vertical-align: middle;
+}
+
+.typing i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--run);
+  animation: blink 1.2s infinite ease-in-out;
+}
+
+.typing i:nth-child(2) {
+  animation-delay: 0.2s;
+}
+
+.typing i:nth-child(3) {
+  animation-delay: 0.4s;
+}
+
+@keyframes blink {
+  0%, 80%, 100% { opacity: 0.25; }
+  40% { opacity: 1; }
+}
+
+.badge {
+  --s: var(--idle);
+  display: inline-block;
+  font-size: 0.82em;
+  font-weight: 600;
+  padding: 0 7px;
+  line-height: 1.6;
+  border-radius: 999px;
+  color: var(--s);
+  background: color-mix(in srgb, var(--s) 13%, transparent);
+  border: 1px solid color-mix(in srgb, var(--s) 35%, transparent);
+  white-space: nowrap;
+}
+
+.badge.create {
+  --s: var(--ok);
+}
+
+.badge.modify {
+  --s: var(--run);
+}
+
+.badge.warn,
+.badge.warning,
+.badge.delete {
+  --s: var(--warn);
+}
+
+.badge.error {
+  --s: var(--bad);
+}
+
+.badge.delete {
+  --s: var(--bad);
+}
+
+.badge.info {
+  --s: var(--run);
+}
+
+.badge.risk.high {
+  --s: var(--warn);
+}
+
+.badge.risk.low {
+  --s: var(--idle);
+}

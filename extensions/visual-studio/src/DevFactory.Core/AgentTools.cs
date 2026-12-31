@@ -13,12 +13,14 @@ public sealed record PlanReply(bool Approved, IReadOnlyList<string> Steps, strin
 /// <param name="Web">How to read web pages, in the tests.</param>
 /// <param name="Proves">A bug is fixed with a test that shows it.</param>
 /// <param name="Container">Where its commands run. Null: in this computer, as the developer.</param>
+/// <param name="Only">The command that runs only some tests: those of these files, those with this name, or both. Null: it is not known how.</param>
+/// <param name="Screenshots">The model sees images: a page it looks at goes with its screenshot.</param>
 /// <param name="CheckOf">The check of the projects that these files belong to, if there are several. Null: <paramref name="Check"/>.</param>
 /// <param name="Narrow">The same, only with the tests of these files. Null: it has to be the whole one.</param>
 public sealed record AgentToolsOptions(
     string? Check, bool Changed, Action<IReadOnlyList<PlanStep>> OnPlan, Action<string, string?> OnOutput, Func<IReadOnlyList<string>, string?, Task<PlanReply>>? ApprovePlan = null,
     HttpMessageHandler? Web = null, bool Proves = false, Func<IReadOnlyList<string>, Task<string?>>? Narrow = null, Container? Container = null,
-    Func<IReadOnlyList<string>, string?>? CheckOf = null);
+    Func<IReadOnlyList<string>, string?>? CheckOf = null, Func<IReadOnlyList<string>, string, string?>? Only = null, bool Screenshots = false);
 
 /// <summary>A test that shows a bug: it fails with the project as it was, and passes with the changes.</summary>
 /// <param name="State">The copy it was tried on.</param>
@@ -26,7 +28,7 @@ public sealed record Proof(IReadOnlyList<string> Tests, string Command, string S
 
 /// <summary>
 /// The tools that act, for the agent mode: they change files of its copy of the project and run commands there. The
-/// server only passes on what the model asks for (ACTING in server/src/devfactory/tools.py describes them to it).
+/// server only passes on what the model asks for (ACTING in server/src/devfactory/tools/catalog.py describes them to it).
 /// </summary>
 public sealed class AgentTools : IDisposable
 {
@@ -61,6 +63,7 @@ public sealed class AgentTools : IDisposable
         box.Tools["read_page"] = async (args, limit, ct) => await PageAsync(args, limit, ct);
         box.Tools["start_app"] = async (args, _, ct) => await StartAppAsync(args, ct);
         box.Tools["call_app"] = async (args, limit, ct) => await CallAppAsync(args, limit, ct);
+        box.Tools["look_at_page"] = LookAsync;
         box.Tools["app_output"] = async (args, _, _) => await apps.OutputAsync(args.Text("id"));
         box.Tools["stop_app"] = async (args, _, _) => await apps.StopAsync(args.Text("id"));
         box.Tools["update_plan"] = (args, _, _) => Task.FromResult<ToolResult>(Plan(args));
@@ -75,6 +78,10 @@ public sealed class AgentTools : IDisposable
         if (options.Check is not null)
         {
             box.Tools["run_check"] = async (_, limit, ct) => await CheckAsync(limit, ct);
+            if (options.Only is not null)
+            {
+                box.Tools["run_tests"] = async (args, limit, ct) => await TestsAsync(args, limit, ct);
+            }
         }
     }
 
@@ -240,6 +247,32 @@ public sealed class AgentTools : IDisposable
         return Describe(result, limit);
     }
 
+    /// <summary>Only some tests, chosen by the model. They say nothing about the whole: that is for the check.</summary>
+    private async Task<string> TestsAsync(JObject arguments, int limit, CancellationToken ct)
+    {
+        var files = new List<string>();
+        foreach (var file in arguments.Texts("files"))
+        {
+            files.Add(await box.ResolveAsync(file));
+        }
+        var name = arguments.Text("name") ?? "";
+        if (files.Count == 0 && name.Length == 0)
+        {
+            throw new ToolException("\"files\" or \"name\" is needed. To run them all, use run_check.");
+        }
+        var command = options.Only!(files, name) ?? throw new ToolException($"it is not known how to run only those tests with \"{options.Check}\": use run_check, or run_command.");
+        // It is the developer's own check, with less to run: the same permission.
+        await AllowAsync(new PermissionRequest("command", T("Run some of the project's tests"), command, options.Check!, Chosen: true));
+        return $"{command}\n{Describe(await ExecuteAsync(command, MaxMinutes, ct), limit - command.Length - 1)}";
+    }
+
+    private Task<ToolResult> LookAsync(JObject arguments, int limit, CancellationToken ct)
+    {
+        var (url, _) = apps.Reach(arguments.Required("url"));
+        var phone = arguments["phone"] is { Type: JTokenType.Boolean } value && (bool)value;
+        return Browser.LookAsync(new Look(url.AbsoluteUri, phone, options.Screenshots, apps.IsMine), limit, ct);
+    }
+
     private async Task<string> StartAppAsync(JObject arguments, CancellationToken ct)
     {
         var command = arguments.Required("command");
@@ -361,7 +394,9 @@ public sealed class AgentTools : IDisposable
     /// <summary>The end of the output: that is where the errors usually are.</summary>
     private static string Describe(CheckResult result, int limit)
     {
-        var head = result.ExitCode == 0 ? "It worked (exit code 0)." : $"It failed (exit code {result.ExitCode}).";
+        var failures = result.ExitCode == 0 ? [] : RelatedTests.Failures(result.Output);
+        var list = failures.Count > 0 ? $"\nTests that fail:\n{string.Join("\n", failures.Select(name => $"- {name}"))}\nOutput:" : "";
+        var head = result.ExitCode == 0 ? "It worked (exit code 0)." : $"It failed (exit code {result.ExitCode}).{list.Substring(0, Math.Min(list.Length, Math.Max(0, limit / 2)))}";
         var room = Math.Max(0, limit - head.Length - 40);
         var output = result.Output.Length > room ? "…" + result.Output.Substring(result.Output.Length - room) : result.Output;
         return $"{head}\n{(output.Length > 0 ? output : "(no output)")}";

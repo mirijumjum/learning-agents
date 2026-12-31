@@ -8,7 +8,7 @@ using Color = System.Drawing.Color;
 
 namespace DevFactory.VisualStudio;
 
-/// <summary>The colors and fonts of Visual Studio under the names panel.css uses (those of VS Code).</summary>
+/// <summary>The colors and fonts of Visual Studio under the names the panel's styles use (those of VS Code).</summary>
 internal static class Theme
 {
     private static Color Of(ThemeResourceKey key) => VSColorTheme.GetThemedColor(key);

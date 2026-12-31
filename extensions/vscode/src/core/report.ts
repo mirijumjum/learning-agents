@@ -4,7 +4,7 @@ import { t } from "./i18n";
 import type { ChangeAction } from "./models";
 import { RiskReason, riskOf } from "./risk";
 
-export interface Check {
+interface Check {
   state: "pass" | "fail" | "none";
   text: string;
 }
@@ -33,7 +33,7 @@ const MAX_LOOK = 8;
 const actionOf = ({ before, after }: { before?: string; after?: string }): ChangeAction => (after === undefined ? "delete" : before === undefined ? "create" : "modify");
 
 /** The delicate files, and why. */
-export function delicate(changes: Work["changes"]): AgentReport["look"] {
+function delicate(changes: Work["changes"]): AgentReport["look"] {
   return changes.flatMap((c) => {
     const { level, reason } = riskOf(c.path, actionOf(c), c.before, c.after);
     return level === "high" && reason ? [{ path: c.path, reason }] : [];

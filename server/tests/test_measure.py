@@ -6,7 +6,7 @@ import functools
 import json
 
 import pytest
-from agent_framework import BaseChatClient, ChatResponse, ChatResponseUpdate, Content, Message, ResponseStream
+from agent_framework import BaseChatClient, ChatResponse, ChatResponseUpdate, Content, ResponseStream
 
 from devfactory.config import ConfigError, LocalSettings, ModelNames, Settings
 from devfactory.measure import Project, compare, measure, measure_task, task_names

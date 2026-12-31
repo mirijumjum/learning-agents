@@ -329,6 +329,9 @@ archivos, antes te propone deshacerlo. Se puede durante 14 días.
   Pega un enlace en la tarea y te pedirá leerlo.
 - **Arrancar tu aplicación y probarla**: la lanza en la copia, la llama, lee lo que escribe y la para. Para arrancarla pide permiso,
   como con cualquier comando. Solo puede llamar a lo que ha arrancado él, en tu PC, y todo se para al acabar la tarea.
+- **Mirar la página que ha hecho**: la abre en Edge o Chrome, sin ventana, y lee su texto y los errores de la consola. Si el modelo de tu
+  servidor entiende imágenes, también ve una captura. Solo páginas de lo que ha arrancado él.
+- **Lanzar unos tests**, los de un archivo o uno por su nombre, y leer solo lo que ha fallado.
 - **Repartir un cambio grande**: hasta cuatro ayudantes escriben a la vez, cada uno en su copia, y luego se junta todo. Lo que dos hayan
   cambiado en las mismas líneas se lo queda el agente para hacerlo él. Gasta más tokens, así que solo lo hace *A fondo*.
 - **Preguntar a ayudantes**: hasta cuatro búsquedas a la vez, que solo leen.
@@ -477,6 +480,8 @@ Lo hace en tu PC a través de la extensión: el servidor nunca entra en tu equip
 - listar los archivos, buscar un texto y leer un archivo entero o unas líneas;
 - preguntar a VS Code dónde se define algo, dónde se usa y qué errores hay ahora (necesita la extensión de ese
   lenguaje);
+- buscar con un patrón y solo en algunos archivos, ver el esquema de un archivo, quién implementa algo y quién lo llama;
+- ver las tablas de tu base de datos, si escribes en `devfactory.databaseSchemaCommand` el comando que las lista. La primera vez en cada proyecto te enseña el comando y te pregunta: puede venir de los ajustes del repositorio.
 - ver los últimos commits, lo que cambió uno y lo que aún no tiene commit.
 
 Así puedes pedir *«busca dónde se calcula el IVA y corrígelo»* sin abrir ni añadir nada. Mientras trabaja ves qué
@@ -825,6 +830,7 @@ estos últimos están los del agente que ya elige su nivel (Rápido, Equilibrado
 | `devfactory.agentMaxTokens` | `2000000` | Tokens como máximo en una tarea del agente |
 | `devfactory.mcpServers` | `{}` | Servidores MCP que puede usar el agente |
 | `devfactory.includeProjectGuide` | `true` | Enviar la guía del proyecto, si la hay |
+| `devfactory.databaseSchemaCommand` | *(vacío)* | El comando que escribe las tablas de la base de datos, como `sqlite3 app.db .schema`; sin contraseñas |
 | `devfactory.checkCommand` | *(vacío)* | Comando de comprobación; vacío = se deduce |
 | `devfactory.checkAfterApply` | `false` | Comprobar solo al terminar una ronda |
 

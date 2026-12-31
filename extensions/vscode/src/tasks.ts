@@ -23,7 +23,7 @@ const labelOf = (task: Running) => (task.waiting > 0 ? t("The server is busy: wa
 
 const askedBy = ({ asking }: Running) => asking && { id: asking.id, ...asking.prompt };
 
-export interface TasksHost {
+interface TasksHost {
   history(): ChatHistory;
   notify(): void;
   isPanelVisible(): boolean;

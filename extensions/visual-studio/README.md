@@ -48,14 +48,15 @@ with F5, install the **Visual Studio extension development** workload and open `
 | Path | Contents |
 |---|---|
 | `src/DevFactory.Core` | What does not depend on Visual Studio: server client, sign-in, demo, diff, history |
-| `src/DevFactory.Core/Panel` | The panel and its actions; it talks to Visual Studio only through `IIde` |
+| `src/DevFactory.Core/Panel` | The panel and its actions; it talks to Visual Studio only through `IIde`. `Controller.cs` puts the pieces together |
+| `src/DevFactory.Core/Panel/Agent` | Each task of the agent, in parts: how it starts, its steps, its checks, its helpers, its result |
 | `src/DevFactory.Core/l10n` | Its own Spanish texts; the others are those of `extensions/vscode/l10n`. A test checks none is missing |
 | `src/DevFactory.VisualStudio/Shell` | Window, menus, options, dialogs and the implementation of `IIde` |
 | `src/DevFactory.VisualStudio/Editor` | The changes inside the file, the lightbulb, Alt+I and the code suggested while typing |
 | `../shared-tests` | Cases that both extensions must pass: what is a secret, which paths and commands are dangerous |
 | `tests/DevFactory.Core.Tests` | Tests of the core and the panel, with a simulated Visual Studio |
 
-The panel's page (`panel.js` and `panel.css`) is the one in `extensions/vscode/media`: a change there reaches both
+The panel's page is the one in `extensions/vscode/media/panel`: a change there reaches both
 extensions.
 
 Two tests run against a real server in demo mode. Start it with `.\dev.ps1 serve` and, in another window:

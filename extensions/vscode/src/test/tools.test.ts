@@ -66,6 +66,22 @@ for (const withGit of [true, false]) {
       assert.match(await text("search_code"), /"query" is missing/);
     });
 
+    it("searches a regular expression, in some files and with the lines around", async () => {
+      assert.equal(await text("search_code", { query: "(void|orders\\.)\\s*pay\\(", regex: true }), "2 matches:\nsrc/Orders.cs:3:     void Pay() {}\nsrc/ui/Window.cs:1: // calls orders.pay(1)");
+      assert.equal(await text("search_code", { query: "pay\\((?:\\d)\\)", regex: true }), "1 matches:\nsrc/ui/Window.cs:1: // calls orders.pay(1)");
+      unsaved = [{ path: "src/ui/Window.cs", content: "// a\n// b22\n// c\n" }];
+      assert.equal(await text("search_code", { query: "b[\\d]+$", regex: true, context: 1 }), "1 matches:\nsrc/ui/Window.cs:\n1- // a\n2: // b22\n3- // c");
+      assert.match(await text("search_code", { query: "pay\\(\\d", regex: true }), /^Nothing contains/, "what is saved is old");
+      assert.equal(await text("search_code", { query: "pay(", files: "src/*.cs" }), "1 matches:\nsrc/Orders.cs:3:     void Pay() {}");
+      assert.match(await text("search_code", { query: "(", regex: true }), /^Error: git grep/);
+      assert.match(await text("search_code", { query: "a", files: "{" }), /^Error: "files" cannot be understood/);
+    });
+
+    it("says what a file has", async () => {
+      assert.equal(await text("file_outline", { path: "src/orders.cs" }), "src/Orders.cs, 5 lines:\n1: class Orders");
+      assert.match(await text("file_outline", { path: ".env" }), /may hold secrets/);
+    });
+
     it("reads a file whole, so it can be changed, or some lines", async () => {
       const whole = await run("read_file", { path: "SRC/orders.cs" });
       assert.equal(whole.text, "=== FILE: src/Orders.cs ===\nclass Orders\n{\n    void Pay() {}\n}\n=== END FILE ===");

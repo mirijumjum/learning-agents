@@ -23,7 +23,7 @@ export interface PermissionRequest {
 export type Answer = "once" | "always" | "no";
 
 /** Asks the developer. `always` is not offered for what could do harm. */
-export type AskPermission = (request: PermissionRequest, options: { always: boolean; risk: string | undefined }) => Promise<{ answer: Answer; comment?: string }>;
+type AskPermission = (request: PermissionRequest, options: { always: boolean; risk: string | undefined }) => Promise<{ answer: Answer; comment?: string }>;
 
 const RISKS: Array<[RegExp, string]> = [
   [/\bgit\b[^&|;]*\b(push|remote)\b/i, "it publishes or connects to a repository"],

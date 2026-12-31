@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import base64
 import dataclasses
 import io
 import json
@@ -15,6 +16,8 @@ import urllib.error
 import urllib.request
 import uuid
 import zipfile
+from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -26,14 +29,14 @@ class ApiError(RuntimeError):
     pass
 
 
-def _request(url: str, path: str, body: dict | None = None) -> bytes:
+def _request(url: str, path: str, body: dict | None = None, timeout: float = 60) -> bytes:
     headers = {"Content-Type": "application/json"}
     if token := os.environ.get("DEVFACTORY_API_TOKEN"):
         headers["Authorization"] = f"Bearer {token}"
     data = None if body is None else json.dumps(body).encode()
     request = urllib.request.Request(url.rstrip("/") + path, data=data, headers=headers)
     try:
-        with urllib.request.urlopen(request, timeout=60) as response:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
             return response.read()
     except urllib.error.HTTPError as exc:
         raise ApiError(f"HTTP {exc.code}: {exc.read().decode(errors='replace')}") from exc
@@ -99,6 +102,56 @@ def _download(url: str, job_id: str, out: Path) -> None:
     print(f"Files in {out.resolve()}")
 
 
+def _document(args: argparse.Namespace) -> int:
+    body: dict = {"request": _prompt(args), "data": [
+        {"name": Path(name).name, "content_base64": base64.b64encode(Path(name).read_bytes()).decode("ascii")} for name in args.data
+    ]}
+    if args.format:
+        body["format"] = args.format
+    made = json.loads(_request(args.url, "/v1/documents", body, args.timeout))
+    if made["question"]:
+        print(f"Before making it, the model asks: {made['question']}", file=sys.stderr)
+        return 1
+    # The server chose the name: only the last part of it, and never over another file.
+    out = Path(args.out) if args.out else _free(Path(Path(made["name"]).name))
+    out.write_bytes(base64.b64decode(made["content_base64"]))
+    print(f"{out.resolve()} ({made['tokens']:,} tokens)")
+    if made["check"]:
+        print(f"Check these figures: the model wrote them and they are not in the data: {', '.join(made['check'])}")
+    return 0
+
+
+def _free(path: Path) -> Path:
+    candidate, copy = path, 2
+    while candidate.exists():
+        candidate, copy = path.with_stem(f"{path.stem}-{copy}"), copy + 1
+    return candidate
+
+
+def _teams(args: argparse.Namespace) -> int:
+    import datetime as dt
+
+    from devfactory.teams import package
+
+    if args.what == "certificate":
+        secret, public = package.make_certificate(Path(args.out or "."))
+        print(f"{secret.resolve()}: for the server (DEVFACTORY_TEAMS_CERTIFICATE). It is a secret.\n{public.resolve()}: to upload to the application in Entra.")
+        print(f"It is valid for {package.CERTIFICATE_DAYS} days: make another one before that.")
+        return 0
+    settings = Settings.from_env().teams
+    settings.check_ids()
+    if args.search:
+        settings = replace(settings, search=True)
+    if not (args.company and args.website and args.privacy and args.terms):
+        raise ConfigError("Teams asks for --company, --website, --privacy and --terms.")
+    today = dt.date.today()
+    app = package.manifest(settings, name=args.name, company=args.company, website=args.website, privacy=args.privacy, terms=args.terms, version=args.app_version, today=today)
+    print(f"{package.write_package(app, Path(args.out or 'devfactory-teams.zip')).resolve()}: to upload to Teams.")
+    if today < package.FILES_PERMISSION_FROM:
+        print(f"Make it again from {package.FILES_PERMISSION_FROM}, with a higher --app-version: from 1 March 2027 it needs a permission to read files that Teams does not take yet.")
+    return 0
+
+
 def _usage(args: argparse.Namespace) -> int:
     from devfactory.usage import UsageLog, as_csv, parse_range
 
@@ -129,11 +182,34 @@ def _measure(args: argparse.Namespace) -> int:
     return 0 if all(outcome.solved for outcome in outcomes) else 1
 
 
-def main(argv: list[str] | None = None) -> int:
+def _serve(args: argparse.Namespace) -> int:
+    from devfactory.server import serve
+
+    serve(Settings.from_env())
+    return 0
+
+
+def _check(args: argparse.Namespace) -> int:
+    from devfactory.check import check
+
+    return 0 if asyncio.run(check(Settings.from_env())) else 1
+
+
+def _status(args: argparse.Namespace) -> int:
+    print(_request(args.url, f"/v1/jobs/{args.job_id}").decode())
+    return 0
+
+
+def _fetch(args: argparse.Namespace) -> int:
+    _download(args.url, args.job_id, Path(args.out or f"devfactory-{args.job_id[:8]}"))
+    return 0
+
+
+# --- The arguments ----------------------------------------------------------------
+def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="devfactory", description="Prompt -> task, code, tests and docs.")
     parser.add_argument("--env-file", help="load settings from this file")
     commands = parser.add_subparsers(dest="command", required=True)
-
     work = argparse.ArgumentParser(add_help=False)
     work.add_argument("prompt", nargs="?")
     work.add_argument("--file", help="read the prompt from a text file")
@@ -142,30 +218,66 @@ def main(argv: list[str] | None = None) -> int:
     remote = argparse.ArgumentParser(add_help=False)
     remote.add_argument("--url", help="server address (or DEVFACTORY_URL)")
 
-    commands.add_parser("run", parents=[work], help="run the agents on this machine")
-    commands.add_parser("serve", help="start the HTTP server")
-    commands.add_parser("check", help="try the settings: the sign-in service and the models")
-    measure = commands.add_parser("measure", help="how many sample tasks the agent solves with this model, in how long and with how many tokens")
+    def add(name: str, action: Callable[[argparse.Namespace], int], what: str, *parents: argparse.ArgumentParser) -> argparse.ArgumentParser:
+        command = commands.add_parser(name, parents=parents, help=what)
+        command.set_defaults(action=action)
+        return command
+
+    add("run", _run_here, "run the agents on this machine", work)
+    add("serve", _serve, "start the HTTP server")
+    add("check", _check, "try the settings: the sign-in service and the models")
+    _measure_arguments(add("measure", _measure, "how many sample tasks the agent solves with this model, in how long and with how many tokens"))
+    _usage_arguments(add("usage", _usage, "what each person has used, from this server's data"))
+    submit = add("submit", _submit, "send a task to the server", work, remote)
+    submit.add_argument("--wait", action="store_true", help="wait and download the result")
+    submit.add_argument("--timeout", type=int, default=7200)
+    submit.add_argument("--poll", type=float, default=5)
+    _document_arguments(add("document", _document, "ask the server for an Excel, Word, PDF or PowerPoint file", remote))
+    _teams_arguments(add("teams", _teams, "prepare the bot of Microsoft Teams: its certificate or its app"))
+    add("status", _status, "show a job", remote).add_argument("job_id")
+    fetch = add("fetch", _fetch, "download the files of a job", remote)
+    fetch.add_argument("job_id")
+    fetch.add_argument("--out")
+    return parser
+
+
+def _measure_arguments(measure: argparse.ArgumentParser) -> None:
     measure.add_argument("tasks", nargs="*", help="only these tasks (all of them)")
     measure.add_argument("--repeat", type=int, default=1, help="times each task is done")
     measure.add_argument("--model", choices=("strong", "fast"), help="which of the two models of the server (strong)")
     measure.add_argument("--compare", action="store_true", help="the last result of each model, side by side")
     measure.add_argument("--list", action="store_true", help="the names of the tasks")
-    usage = commands.add_parser("usage", help="what each person has used, from this server's data")
+
+
+def _usage_arguments(usage: argparse.ArgumentParser) -> None:
     usage.add_argument("--from", dest="first", default="", help="first day, like 2026-01-31 (30 days ago)")
     usage.add_argument("--to", dest="last", default="", help="last day (today)")
     usage.add_argument("--csv", action="store_true", help="one line per person and kind of work, for a spreadsheet")
-    submit = commands.add_parser("submit", parents=[work, remote], help="send a task to the server")
-    submit.add_argument("--wait", action="store_true", help="wait and download the result")
-    submit.add_argument("--timeout", type=int, default=7200)
-    submit.add_argument("--poll", type=float, default=5)
-    status = commands.add_parser("status", parents=[remote], help="show a job")
-    status.add_argument("job_id")
-    fetch = commands.add_parser("fetch", parents=[remote], help="download the files of a job")
-    fetch.add_argument("job_id")
-    fetch.add_argument("--out")
 
-    args = parser.parse_args(argv)
+
+def _document_arguments(document: argparse.ArgumentParser) -> None:
+    document.add_argument("prompt", nargs="?", help="what it has to say")
+    document.add_argument("--file", help="read the request from a text file")
+    document.add_argument("--data", action="append", default=[], help="a file with the data (.csv, .xlsx) or a text (.pdf, .docx, .txt, .md); it can be repeated")
+    document.add_argument("--format", choices=("xlsx", "docx", "pdf", "pptx"), help="the kind of file (what the request says)")
+    document.add_argument("--out", help="where to save it")
+    document.add_argument("--timeout", type=int, default=900)
+
+
+def _teams_arguments(teams: argparse.ArgumentParser) -> None:
+    teams.add_argument("what", choices=("certificate", "package"))
+    teams.add_argument("--out", help="the folder of the certificate, or the file of the app")
+    teams.add_argument("--name", default="DevFactory", help="the name people see in Teams")
+    teams.add_argument("--app-version", default="1.0.0", help="higher each time the app changes")
+    teams.add_argument("--company", help="who publishes the app")
+    teams.add_argument("--website", help="https://...")
+    teams.add_argument("--privacy", help="the address of the privacy statement")
+    teams.add_argument("--terms", help="the address of the terms of use")
+    teams.add_argument("--search", action="store_true", help="the bot searches SharePoint (DEVFACTORY_TEAMS_SEARCH)")
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = _parser().parse_args(argv)
     if args.env_file:
         if not Path(args.env_file).is_file():
             print(f"error: no such file: {args.env_file}", file=sys.stderr)
@@ -177,28 +289,7 @@ def main(argv: list[str] | None = None) -> int:
     logging.getLogger("devfactory").setLevel(logging.INFO if args.command == "serve" else logging.WARNING)
 
     try:
-        if args.command == "run":
-            return _run_here(args)
-        if args.command == "serve":
-            from devfactory.server import serve
-
-            serve(Settings.from_env())
-            return 0
-        if args.command == "check":
-            from devfactory.check import check
-
-            return 0 if asyncio.run(check(Settings.from_env())) else 1
-        if args.command == "measure":
-            return _measure(args)
-        if args.command == "usage":
-            return _usage(args)
-        if args.command == "submit":
-            return _submit(args)
-        if args.command == "status":
-            print(_request(args.url, f"/v1/jobs/{args.job_id}").decode())
-            return 0
-        _download(args.url, args.job_id, Path(args.out or f"devfactory-{args.job_id[:8]}"))
-        return 0
+        return args.action(args)
     except (ConfigError, ApiError, OSError, RuntimeError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2

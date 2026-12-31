@@ -16,6 +16,15 @@ dependencies = [
     # Checks the signature of the company sign-in.
     "pyjwt[crypto]>=2.8",
     "python-dotenv>=1.0",
+    # The documents (devfactory.documents). python-pptx brings xlsxwriter, but it is used here too.
+    "openpyxl>=3.1",
+    "python-docx>=1.1",
+    "python-pptx>=1.0",
+    # Reads the PDF files, and draws the charts of the Word ones. Pillow looks at the logo.
+    "pypdfium2>=4.30",
+    "pillow>=10",
+    "reportlab>=4.2",
+    "xlsxwriter>=3.2",
     # A runtime dependency: full tasks run the tests they generate.
     "pytest>=8.0",
 ]
@@ -29,7 +38,7 @@ dev = ["pyyaml>=6.0"]
 devfactory = "devfactory.cli:main"
 
 [tool.setuptools.package-data]
-devfactory = ["instructions/*.md", "releases.json", "measure_tasks/**/*"]
+devfactory = ["instructions/*.md", "releases.json", "measure_tasks/**/*", "teams/icons/*.png"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

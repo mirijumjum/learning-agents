@@ -16,7 +16,7 @@ step "Tasks"
 tar -czf "$work/data.tgz" -C "$(data_dir)" .
 
 step "Settings"
-tar -czf "$work/config.tgz" .env config/devfactory.env config/runner.env
+tar -czf "$work/config.tgz" .env config/devfactory.env config/runner.env $([[ ! -f config/teams.pem ]] || echo config/teams.pem)
 
 step "Caddy certificates"
 if docker compose ps --status running --services | grep -qx caddy; then

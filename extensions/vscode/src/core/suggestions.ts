@@ -1,13 +1,13 @@
 // The suggestions while typing: whether they are paused, and how many are accepted. Only numbers, on this computer.
 
-export type SuggestionCount = "shown" | "accepted" | "nextShown" | "nextAccepted" | "tokens";
-export type SuggestionCounts = Record<SuggestionCount, number>;
+type SuggestionCount = "shown" | "accepted" | "nextShown" | "nextAccepted" | "tokens";
+type SuggestionCounts = Record<SuggestionCount, number>;
 /** The numbers of each day ("2026-12-28"). */
 export type SuggestionDays = Record<string, Partial<SuggestionCounts>>;
 
 const KEPT_DAYS = 30;
 const DAYS = 7;
-export const PAUSE_MS = 3600_000;
+const PAUSE_MS = 3600_000;
 
 const dayOf = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 const daysBefore = (now: Date, days: number) => dayOf(new Date(now.getFullYear(), now.getMonth(), now.getDate() - days));

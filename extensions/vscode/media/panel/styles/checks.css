@@ -1,0 +1,80 @@
+.checks,
+.look {
+  list-style: none;
+  margin: 4px 0 8px;
+  padding: 0;
+}
+
+.checks li {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 4px 0;
+}
+
+.checks li > div {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.checks .mark {
+  --s: var(--idle);
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  color: var(--s);
+  background: color-mix(in srgb, var(--s) 15%, transparent);
+  border-radius: 50%;
+}
+
+.checks .mark .i {
+  width: 12px;
+  height: 12px;
+}
+
+.checks .mark .typing {
+  gap: 2px;
+  margin: 0;
+}
+
+.checks .mark .typing i {
+  width: 3px;
+  height: 3px;
+}
+
+.checks .pass > .mark,
+.checks .ok > .mark {
+  --s: var(--ok);
+}
+
+.checks .fail > .mark {
+  --s: var(--bad);
+}
+
+.checks .warn > .mark {
+  --s: var(--warn);
+}
+
+.checks .running > .mark {
+  --s: var(--run);
+}
+
+.checks .skip {
+  opacity: 0.7;
+}
+
+.diagnosis li {
+  padding: 6px 0;
+}
+
+.look li {
+  padding: 6px 10px;
+  margin-bottom: 5px;
+  background: color-mix(in srgb, var(--warn) 9%, transparent);
+  border-left: 3px solid var(--warn);
+  border-radius: 0 6px 6px 0;
+  overflow-wrap: anywhere;
+}

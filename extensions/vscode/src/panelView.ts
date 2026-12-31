@@ -72,14 +72,14 @@ export class PanelView implements vscode.WebviewViewProvider, vscode.Disposable 
 
   private postState(): void {
     if (this.view?.visible) {
-      void this.view.webview.postMessage({ type: "state", ...this.sender.changes(this.controller.state()) });
+      void this.view.webview.postMessage({ type: "state", ...this.sender.changes(this.controller.panelState.view()) });
     }
   }
 
   private html(webview: vscode.Webview, media: vscode.Uri): string {
     const nonce = randomBytes(16).toString("base64");
-    const script = webview.asWebviewUri(vscode.Uri.joinPath(media, "panel.js"));
-    const style = webview.asWebviewUri(vscode.Uri.joinPath(media, "panel.css"));
+    const script = webview.asWebviewUri(vscode.Uri.joinPath(media, "panel", "main.js"));
+    const style = webview.asWebviewUri(vscode.Uri.joinPath(media, "panel", "styles", "main.css"));
     const csp = [
       "default-src 'none'",
       `style-src ${webview.cspSource}`,
@@ -97,7 +97,7 @@ export class PanelView implements vscode.WebviewViewProvider, vscode.Disposable 
 </head>
 <body>
 <div id="app"></div>
-<script nonce="${nonce}" src="${script}"></script>
+<script type="module" nonce="${nonce}" src="${script}"></script>
 </body>
 </html>`;
   }

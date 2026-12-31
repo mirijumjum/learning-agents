@@ -109,7 +109,7 @@ public sealed class GuideReader(Controller host)
             }
             ReadOutcome? outcome = null;
             await host.Ide.WithProgressAsync(T("Reading the repository"), async (report, ct) =>
-                outcome = await ProjectGuide.ReadAsync(plan, speed, (request, stop) => WriteAsync(client, request, stop), p => report(Describe(p), (double)p.Done / p.Total), ct));
+                outcome = await GuideReading.RunAsync(plan, speed, (request, stop) => WriteAsync(client, request, stop), p => report(Describe(p), (double)p.Done / p.Total), ct));
             if (!demo)
             {
                 measured[key] = outcome!.Measured;

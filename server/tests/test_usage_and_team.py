@@ -10,6 +10,8 @@ import pytest
 from test_signin import API_TOKEN, run
 
 from devfactory import assist
+from devfactory.assist.prompts import propose_prompt, review_prompt, task_prompt
+from devfactory.assist.requests import rules_of
 from devfactory.config import ConfigError, Settings, SignInSettings
 from devfactory.files import AssistError
 from devfactory.team import TeamLibrary
@@ -195,10 +197,10 @@ def test_the_rules_of_the_project_reach_the_model(tmp_path):
     assert library.rules_for("other") == "- all: For all"
     body = {"question": "Do it", assist.RULES: library.rules_for("shop")}
     prompts = [
-        assist._parse_task(Settings(), body),
-        assist.review_prompt("diff", [], "", assist.rules_of(body)),
-        assist.propose_prompt("x", "edit", [], None, [], "", assist.rules_of(body)),
-        assist.ask_prompt("x", [], None, "", assist.rules_of(body)),
+        task_prompt(Settings(), body),
+        review_prompt("diff", [], "", rules_of(body)),
+        propose_prompt("x", "edit", [], None, [], "", rules_of(body)),
+        assist.ask_prompt("x", [], None, "", rules_of(body)),
     ]
     assert all("RULES OF THE TEAM" in prompt and "For the shop" in prompt for prompt in prompts)
     assert "RULES OF THE TEAM" not in assist.ask_prompt("x", [], None)
@@ -206,7 +208,7 @@ def test_the_rules_of_the_project_reach_the_model(tmp_path):
 
 def test_a_request_cannot_bring_rules_of_its_own(tmp_path, monkeypatch):
     seen = []
-    monkeypatch.setattr(assist, "ask_prompt", lambda *args: seen.append(args[-1]) or "QUESTION:\nx")
+    monkeypatch.setattr("devfactory.assist.prompts.ask_prompt", lambda *args: seen.append(args[-1]) or "QUESTION:\nx")
 
     async def scenario(client, identity):
         ana, = people(client, identity, "ana")

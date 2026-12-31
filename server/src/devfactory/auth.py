@@ -18,7 +18,8 @@ from devfactory.signin import CompanySignIn, SignInRejected, SignInUnavailable
 
 log = logging.getLogger("devfactory")
 
-OPEN_PATHS = ("/healthz", "/v1/info")
+OPEN_PATHS = ("/healthz", "/v1/info", "/api/messages")  # the last one checks Microsoft's own token (devfactory.teams)
+OPEN_FOLDER = "/teams/files/"  # each address has a key nobody can guess
 
 
 @dataclass(frozen=True)
@@ -61,7 +62,7 @@ def authentication(settings: Settings, sign_in: CompanySignIn | None):
 
     @web.middleware
     async def authenticate(request: web.Request, handler):
-        if request.path in OPEN_PATHS:
+        if request.path in OPEN_PATHS or request.path.startswith(OPEN_FOLDER):
             return await handler(request)
         token = _bearer(request)
         if settings.api_token and hmac.compare_digest(token.encode(), settings.api_token.encode()):

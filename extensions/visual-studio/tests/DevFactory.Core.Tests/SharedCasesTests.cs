@@ -53,6 +53,55 @@ public class SharedCasesTests
     }
 
     [Fact]
+    public void Globs()
+    {
+        foreach (var item in Cases("globs.json"))
+        {
+            var matcher = Glob.Matcher((string)item["pattern"]!);
+            Assert.Equal(item["like"]!.Type == JTokenType.Null, matcher is null);
+            Assert.All(item["like"]!.ToObject<string[]>() ?? [], name => Assert.True(matcher!(name), $"{item["pattern"]} is like {name}"));
+            Assert.All(item["unlike"]!.ToObject<string[]>() ?? [], name => Assert.False(matcher!(name), $"{item["pattern"]} is not like {name}"));
+        }
+    }
+
+    [Fact]
+    public void Outlines()
+    {
+        foreach (var item in Cases("outlines.json"))
+        {
+            string path = (string)item["path"]!, text = (string)item["text"]!;
+            Assert.Equal((string)item["outline"]!, Outline.Describe(path, text.Split('\n').Length, Outline.Of(text, path.EndsWith(".md", StringComparison.Ordinal))));
+        }
+    }
+
+    [Fact]
+    public void Some_tests()
+    {
+        foreach (var item in Cases("testRuns.json"))
+        {
+            Assert.Equal((string?)item["run"], RelatedTests.Command((string)item["command"]!, item["files"]!.ToObject<string[]>()!, (string)item["name"]!, (string)item["script"]!));
+        }
+    }
+
+    [Fact]
+    public void The_tests_that_fail()
+    {
+        foreach (var item in Cases("failures.json"))
+        {
+            Assert.Equal(item["failures"]!.ToObject<string[]>()!, RelatedTests.Failures((string)item["output"]!));
+        }
+    }
+
+    [Fact]
+    public void Schemas()
+    {
+        foreach (var item in Cases("schemas.json"))
+        {
+            Assert.Equal((string)item["shown"]!, DatabaseSchema.Parts((string)item["schema"]!, (string?)item["contains"]));
+        }
+    }
+
+    [Fact]
     public void Paths()
     {
         var root = Path.Combine(Path.GetTempPath(), "a-project");

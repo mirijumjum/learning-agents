@@ -183,7 +183,7 @@ public static class Check
         return "…\n" + (newline is >= 0 and < 200 ? cut.Substring(newline + 1) : cut);
     }
 
-    private static string InShell(string command) => $"/d /s /c \"{command}\"";
+    internal static string InShell(string command) => $"/d /s /c \"{command}\"";
 
     /// <summary>So that what it writes can be read, with <paramref name="extra"/>.</summary>
     private static Dictionary<string, string> Environment(IReadOnlyDictionary<string, string>? extra)

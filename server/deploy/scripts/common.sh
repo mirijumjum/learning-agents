@@ -31,6 +31,15 @@ set_var() {
     rm -f "$tmp"
 }
 
+# add_compose_file FILE: uses it as well, whatever others there are.
+add_compose_file() {
+    local files
+    files=$(get_var .env COMPOSE_FILE)
+    files=${files:-compose.yaml}
+    [[ :$files: == *:$1:* ]] || files="$files:$1"
+    set_var .env COMPOSE_FILE "$files"
+}
+
 data_dir() {
     local dir
     dir=$(get_var .env DEVFACTORY_DATA)

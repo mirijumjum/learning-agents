@@ -74,6 +74,19 @@ public static class AgentLoop
         }
     }
 
+    /// <summary>Only the latest screenshot is of use, and each one is large.</summary>
+    private static void WithoutImages(List<ToolStep> steps, List<CallResult> results)
+    {
+        for (var i = 0; i < steps.Count; i++)
+        {
+            steps[i] = steps[i].Results.Any(r => r.Image is not null) ? steps[i] with { Results = steps[i].Results.Select(r => r with { Image = null }).ToList() } : steps[i];
+        }
+        for (var i = 0; i < results.Count; i++)
+        {
+            results[i] = results[i] with { Image = null };
+        }
+    }
+
     private static JObject Shorten(JObject arguments) => new(arguments.Properties().Select(p =>
         p.Value is { Type: JTokenType.String } value && ((string)value!).Length > LongArgument ? new JProperty(p.Name, LeftOut) : p));
 
@@ -117,93 +130,128 @@ public static class AgentLoop
         return first > (memory?.Covers ?? 0) ? first : 0;
     }
 
-    public static async Task<AgentFinished> RunAsync(AgentWork work, CancellationToken ct)
+    public static Task<AgentFinished> RunAsync(AgentWork work, CancellationToken ct) => new Run(work, ct).DoAsync();
+
+    private sealed class Run(AgentWork work, CancellationToken ct)
     {
-        var steps = (work.Steps ?? []).ToList();
-        var (memory, summarize) = (work.Memory, work.Summarize);
-        Task Stepped() => work.OnStep?.Invoke(steps.ToList(), memory) ?? Task.CompletedTask;
-        var repeated = new Dictionary<string, int>();
-        var tokens = 0;
-        var messages = 0;
-        void Spend(int more)
+        private readonly List<ToolStep> steps = (work.Steps ?? []).ToList();
+
+        /// <summary>How many times each call has had the same result.</summary>
+        private readonly Dictionary<string, int> repeated = [];
+
+        private WorkSummary? memory = work.Memory;
+        private bool canSummarize = work.Summarize is not null;
+        private int tokens;
+        private int messages;
+
+        public async Task<AgentFinished> DoAsync()
+        {
+            for (var round = 1; ; round++)
+            {
+                var stopped = (work.Used?.Invoke() ?? tokens) >= work.MaxTokens ? "tokens" : round > work.MaxRounds ? "rounds" : null;
+                await ListenAsync();
+                var reply = await work.Send(new ToolUse { Tools = work.Names, Steps = await FitAsync(), Last = stopped is not null });
+                ct.ThrowIfCancellationRequested();
+                Spend(reply.Tokens);
+                if (stopped is not null)
+                {
+                    return new AgentFinished(reply.Answer, tokens, stopped);
+                }
+                if (reply.Calls is { Count: > 0 } calls)
+                {
+                    await AddAsync(new ToolStep(reply.Answer, calls, await CallAsync(calls)));
+                }
+                else if (await IsFinishedAsync(reply.Answer))
+                {
+                    return new AgentFinished(reply.Answer, tokens);
+                }
+            }
+        }
+
+        private void Spend(int more)
         {
             tokens += more;
             work.OnTokens(more);
         }
-        // Adds what the developer has said, if they have. "answer" is what the model was saying.
-        async Task<bool> ListenAsync(string answer = "")
+
+        private Task AddAsync(ToolStep step)
+        {
+            steps.Add(step);
+            return work.OnStep?.Invoke(steps.ToList(), memory) ?? Task.CompletedTask;
+        }
+
+        /// <summary>Adds what the developer has said, if they have.</summary>
+        /// <param name="answer">What the model was saying.</param>
+        private async Task<bool> ListenAsync(string answer = "")
         {
             if (work.News?.Invoke() is not { } said)
             {
                 return false;
             }
-            steps.Add(Told($"developer-{steps.Count}-{++messages}", "developer_says", said, answer));
-            await Stepped();
+            await AddAsync(Told($"developer-{steps.Count}-{++messages}", "developer_says", said, answer));
             return true;
         }
-        async Task<List<ToolStep>> FitAsync()
+
+        /// <summary>The steps for the next request: the first ones are summed up if there is no room for all.</summary>
+        private async Task<List<ToolStep>> FitAsync()
         {
-            var covers = summarize is null ? 0 : TooMany(steps, memory, work.Limit);
+            var covers = canSummarize ? TooMany(steps, memory, work.Limit) : 0;
             if (covers > 0)
             {
                 try
                 {
-                    var (text, used) = await summarize!(Fitted(steps.Take(covers).ToList(), memory, work.Limit));
+                    var (text, used) = await work.Summarize!(Fitted(steps.Take(covers).ToList(), memory, work.Limit));
                     Spend(used);
                     memory = new WorkSummary(text, covers);
                 }
                 catch (Exception) when (!ct.IsCancellationRequested)
                 {
-                    summarize = null; // it can go on without
+                    canSummarize = false; // it can go on without
                 }
             }
             return Fitted(steps, memory, work.Limit);
         }
-        for (var round = 1; ; round++)
+
+        /// <summary>The model says it has finished: it has, unless the developer said something else or what it did does not work.</summary>
+        private async Task<bool> IsFinishedAsync(string answer)
         {
-            var stopped = (work.Used?.Invoke() ?? tokens) >= work.MaxTokens ? "tokens" : round > work.MaxRounds ? "rounds" : null;
-            await ListenAsync();
-            var reply = await work.Send(new ToolUse { Tools = work.Names, Steps = await FitAsync(), Last = stopped is not null });
+            if (await ListenAsync(answer))
+            {
+                return false;
+            }
+            var wrong = await work.Verify() ?? (work.Review is null ? null : await work.Review());
             ct.ThrowIfCancellationRequested();
-            Spend(reply.Tokens);
-            if (stopped is not null)
+            if (wrong is not var (check, found))
             {
-                return new AgentFinished(reply.Answer, tokens, stopped);
+                return !await ListenAsync(answer);
             }
-            if (reply.Calls is not { Count: > 0 } calls)
-            {
-                if (await ListenAsync(reply.Answer))
-                {
-                    continue; // it was finishing, and there is something else
-                }
-                var wrong = await work.Verify() ?? (work.Review is null ? null : await work.Review());
-                ct.ThrowIfCancellationRequested();
-                if (wrong is not var (check, found))
-                {
-                    if (await ListenAsync(reply.Answer))
-                    {
-                        continue;
-                    }
-                    return new AgentFinished(reply.Answer, tokens);
-                }
-                steps.Add(new ToolStep(reply.Answer, [check], [new CallResult(check.Id, found)]));
-                await Stepped();
-                continue;
-            }
+            await AddAsync(new ToolStep(answer, [check], [new CallResult(check.Id, found)]));
+            return false;
+        }
+
+        /// <summary>One at a time: a change comes before the check that follows it.</summary>
+        private async Task<List<CallResult>> CallAsync(IReadOnlyList<ToolCall> calls)
+        {
             var room = Math.Max(MinRoom, (int)(work.Limit * 0.4 / calls.Count));
             var results = new List<CallResult>();
-            foreach (var call in calls) // one at a time: a change comes before the check that follows it
+            foreach (var call in calls)
             {
-                var (text, _) = await work.Run(call, room);
+                var (text, _, image) = await work.Run(call, room);
                 ct.ThrowIfCancellationRequested();
-                var key = $"{call.Name}\n{call.Arguments.ToString(Formatting.None)}\n{text}";
-                var times = repeated[key] = repeated.TryGetValue(key, out var before) ? before + 1 : 1;
-                results.Add(new CallResult(call.Id, times < SameAgain
-                    ? text
-                    : $"{text}\n(You have done exactly this {times} times with the same result: try something else, or finish and explain.)"));
+                if (image is not null)
+                {
+                    WithoutImages(steps, results);
+                }
+                results.Add(new CallResult(call.Id, WithWarning(call, text), image));
             }
-            steps.Add(new ToolStep(reply.Answer, calls, results));
-            await Stepped();
+            return results;
+        }
+
+        private string WithWarning(ToolCall call, string text)
+        {
+            var key = $"{call.Name}\n{call.Arguments.ToString(Formatting.None)}\n{text}";
+            var times = repeated[key] = repeated.TryGetValue(key, out var before) ? before + 1 : 1;
+            return times < SameAgain ? text : $"{text}\n(You have done exactly this {times} times with the same result: try something else, or finish and explain.)";
         }
     }
 }

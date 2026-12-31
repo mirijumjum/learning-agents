@@ -1,7 +1,9 @@
 """The tools that look at the project: the server asks for them, the IDE runs them and sends what it found."""
 
 import asyncio
+import base64
 import json
+from dataclasses import replace
 
 import pytest
 from aiohttp import web
@@ -359,3 +361,42 @@ def test_the_agent_knows_the_tools_it_is_told_about():
         assert name in ACTING and f"`{name}`" in text
     for name in ("developer_says", "summary_of_your_work"):  # the IDE writes them in the steps: they are not offered
         assert name not in ACTING and f"`{name}`" in text
+
+
+# --- Screenshots
+def with_images(*images) -> dict:
+    steps = [{"text": "", "calls": [{**CALL, "id": f"c{i}"}], "results": [{"id": f"c{i}", "text": "a page", "image": image}]} for i, image in enumerate(images)]
+    return {"question": "hi", "tools": ["search_code"], "steps": steps}
+
+
+def jpeg(text: bytes) -> str:
+    return base64.b64encode(b"\xff\xd8" + text).decode()
+
+
+@pytest.mark.parametrize("vision", [True, False])
+def test_the_model_sees_only_the_latest_screenshot_and_only_if_it_can(tmp_path, vision):
+    fake = FakeModel()
+
+    async def scenario(settings):
+        settings = replace(settings, vision=vision)
+        status, _ = await post(settings, "/v1/assist/ask/stream", with_images(jpeg(b"one"), jpeg(b"two")))
+        assert status == 200
+        async with TestClient(TestServer(create_app(settings))) as client:
+            return (await (await client.get("/v1/info")).json())["features"]
+
+    features = with_model(scenario, fake, tmp_path)
+    sent = json.dumps(fake.requests[0]["messages"])
+    assert jpeg(b"one") not in sent and (jpeg(b"two") in sent) == vision == ("screenshots" in features)
+
+
+@pytest.mark.parametrize("image", ["%%%", 5, base64.b64encode(b"GIF89a").decode()])
+def test_an_image_has_to_be_a_jpeg(tmp_path, image):
+    async def scenario(settings):
+        return (await post(replace(settings, vision=True), "/v1/assist/propose", {"instruction": "x", **with_images(image)}))[0]
+
+    assert with_model(scenario, FakeModel(), tmp_path) == 400
+
+
+def test_the_agent_is_told_about_its_tools():
+    text = load_instructions("assist_agent") + load_instructions("assist_tools")
+    assert all(name in text for name in ("look_at_page", "run_tests", "file_outline"))

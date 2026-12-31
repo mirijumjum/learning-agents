@@ -22,7 +22,7 @@ from aiohttp import web
 from devfactory.agents import ClientFactory
 from devfactory.auth import auth_kind, json_error
 from devfactory.backends import create_client_factory
-from devfactory.config import LOOPBACK_HOSTS, ConfigError, ModelNames, Settings, with_path
+from devfactory.config import LOOPBACK_HOSTS, ConfigError, Settings, with_path
 from devfactory.metrics import Metrics
 
 log = logging.getLogger("devfactory")

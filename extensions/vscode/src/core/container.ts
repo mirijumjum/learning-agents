@@ -27,7 +27,7 @@ export interface Inside {
 }
 
 /** Where the copy is inside. Out of Windows it is where it is outside, so its links go on working. */
-export const placeOf = (folder: string, windows: boolean) => (windows ? "/work" : folder);
+const placeOf = (folder: string, windows: boolean) => (windows ? "/work" : folder);
 
 /** What to say to Docker. */
 export function containerArguments({ image, network }: Container, { name, folder, command, windows, port, env = {}, linked = [], user }: Inside): string[] {

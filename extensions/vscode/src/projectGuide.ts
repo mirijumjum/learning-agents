@@ -7,8 +7,9 @@ import type { Connection } from "./connection";
 import type { ContextFiles } from "./contextFiles";
 import { duration } from "./core/duration";
 import { getLanguage, t } from "./core/i18n";
+import { readRepository, type Outcome, type Progress, type WritePart } from "./core/guideReading";
 import {
-  Estimate, GuideIndex, Measured, OVERVIEW, Outcome, Plan, Progress, WritePart, estimate, guideText, loadIndex, planReading, readRepository, speedOf,
+  Estimate, GuideIndex, Measured, OVERVIEW, Plan, estimate, guideText, loadIndex, planReading, speedOf,
 } from "./core/projectGuide";
 import { ApiError, CancelledError, DevFactoryApi } from "./core/serverClient";
 import { GUIDE_FOLDER, MAX_CONTEXT_CHARS } from "./core/workspace";
@@ -57,11 +58,6 @@ export class ProjectGuide {
     }
     const index = this.cached.index;
     return index?.areas.length && (!index.demo || this.demo) ? index : undefined;
-  }
-
-  /** A question can be answered with the guide alone, without any file. */
-  get ready(): boolean {
-    return this.include && Boolean(this.index());
   }
 
   /** What the message carries about the project ("" if it has not been read, or it is switched off). */
@@ -216,7 +212,7 @@ function about(value: number): string {
 }
 
 /** What will be read and what it takes, before starting. */
-export function planText(plan: Plan, foreseen: Estimate, server: string): string {
+function planText(plan: Plan, foreseen: Estimate, server: string): string {
   const tokens = about(foreseen.tokens);
   const from = duration(foreseen.secondsFrom);
   const to = duration(foreseen.secondsTo);

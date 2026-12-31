@@ -70,7 +70,7 @@ public sealed class Secrets(string? salt = null)
     private static readonly Dictionary<string, string[]> GivenBack = new() { ["edit_file"] = ["old_text", "new_text"], ["write_file"] = ["content"], ["call_app"] = ["headers", "body"] };
 
     /// <summary>What the server needs as it is.</summary>
-    private static readonly string[] AsItIs = ["id", "name", "path", "kind", "model", "project"];
+    private static readonly string[] AsItIs = ["id", "name", "path", "kind", "model", "project", "image"];
 
     private readonly string salt = salt ?? NewSalt();
     private readonly object padlock = new();

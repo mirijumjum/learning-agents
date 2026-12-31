@@ -108,7 +108,7 @@ public sealed class DevFactoryPackage : AsyncPackage, IVsUpdateSolutionEvents
         await JoinableTaskFactory.SwitchToMainThreadAsync();
         if (mode is not null)
         {
-            await Controller.SetModeAsync(mode);
+            await Controller.Tabs.SetModeAsync(mode);
         }
         var window = (PanelWindow)await ShowToolWindowAsync(typeof(PanelWindow), 0, true, DisposalToken);
         if (text is not null)

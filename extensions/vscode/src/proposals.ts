@@ -14,7 +14,7 @@ import { InlinePreviews, Settled } from "./inlinePreview";
 import { RoundSnapshots } from "./rounds";
 
 /** The live proposal of a chat: the one that can still be decided and refined. */
-export interface Live {
+interface Live {
   conversation: ProposalConversation;
   root: string;
   thread: string;
@@ -29,7 +29,7 @@ export interface Live {
   unseen: boolean;
 }
 
-export interface NewProposal {
+interface NewProposal {
   conversation: ProposalConversation;
   instruction: string;
   proposal: Proposal;
@@ -42,7 +42,7 @@ export interface NewProposal {
   tokens?: number;
 }
 
-export interface ProposalsHost {
+interface ProposalsHost {
   readonly history: ChatHistory;
   say(status: string, thread?: string): void;
   fail(error: string, thread?: string): void;

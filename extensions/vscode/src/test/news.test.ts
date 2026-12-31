@@ -15,7 +15,8 @@ import { ratedKind } from "../core/ratings";
 import { isNewer, newVersion } from "../core/releases";
 import { ServerClient } from "../core/serverClient";
 import { Toolbox } from "../core/toolbox";
-import { htmlToText, isInside, pageAddress, readPage } from "../core/webPage";
+import { htmlToText } from "../core/htmlText";
+import { isInside, pageAddress, readPage } from "../core/webPage";
 import type { WorkCopy } from "../core/workCopy";
 
 const BASE = new URL("https://docs.example.com/guide/start.html");

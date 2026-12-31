@@ -1,0 +1,182 @@
+.context {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 4px;
+}
+
+.context:empty {
+  display: none;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  font-size: 0.87em;
+  padding: 1px 8px;
+  border-radius: 6px;
+  color: var(--vscode-foreground);
+  background: var(--soft);
+  border: 1px solid var(--line);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+button.chip {
+  cursor: pointer;
+}
+
+button.chip:hover {
+  background: var(--vscode-button-secondaryHoverBackground);
+}
+
+.chip.active.off {
+  color: var(--vscode-descriptionForeground);
+  background: none;
+}
+
+/* What goes with the message is on: in the color of what is chosen, with a tick. */
+.chip.on {
+  --s: var(--run);
+  background: color-mix(in srgb, var(--s) 14%, transparent);
+  border-color: color-mix(in srgb, var(--s) 45%, transparent);
+}
+
+.chip .i {
+  width: 12px;
+  height: 12px;
+}
+
+.chip.on > .i {
+  color: var(--s);
+}
+
+.chip.other {
+  opacity: 0.55;
+  text-decoration: line-through;
+}
+
+.chip.secret {
+  border-color: var(--warn);
+}
+
+.chip.add {
+  min-width: 26px;
+  min-height: 24px;
+  padding: 0 5px;
+}
+
+.chip .x {
+  padding: 0 2px;
+  background: none;
+  color: inherit;
+  border: none;
+  opacity: 0.7;
+}
+
+.chip .x:hover {
+  opacity: 1;
+  background: none;
+}
+
+.attached {
+  list-style: none;
+  max-width: 85%;
+  margin: 2px 0 0;
+  padding: 4px 8px;
+  font-size: 0.9em;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--vscode-widget-border, var(--vscode-panel-border));
+  border-radius: 6px;
+}
+
+.chip.extra {
+  cursor: pointer;
+}
+
+.chip.extra.off {
+  color: var(--vscode-descriptionForeground);
+  background: none;
+}
+
+.chip.failure.on {
+  --s: var(--bad);
+}
+
+.meter {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 2px 4px;
+  font-size: 0.85em;
+  color: var(--vscode-descriptionForeground);
+}
+
+.meter .track {
+  flex: 0 0 56px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--vscode-input-border, var(--vscode-widget-border, #8884));
+  overflow: hidden;
+}
+
+.meter .fill {
+  display: block;
+  height: 100%;
+  background: var(--vscode-progressBar-background, #0e70c0);
+}
+
+.meter.high .fill {
+  background: var(--vscode-editorWarning-foreground, #cca700);
+}
+
+.meter.over .fill {
+  background: var(--vscode-errorForeground, #f85149);
+}
+
+.meter.over .label {
+  color: var(--vscode-errorForeground, #f85149);
+}
+
+.context-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+
+.context-toggle {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  flex: 0 1 auto;
+  min-width: 0;
+  min-height: 24px;
+  padding: 1px 6px 1px 2px;
+  font-size: 0.92em;
+  color: var(--vscode-descriptionForeground);
+  background: none;
+  border: none;
+}
+
+.context-toggle:hover {
+  color: var(--vscode-foreground);
+  background: var(--vscode-toolbar-hoverBackground);
+}
+
+.context-toggle .label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.context-line .add {
+  margin-left: auto;
+}
+
+.choices {
+  margin-bottom: 6px;
+}

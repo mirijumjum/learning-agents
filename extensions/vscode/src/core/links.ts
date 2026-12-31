@@ -1,6 +1,6 @@
 // Files named in the chat ("src/Calc.cs:12"), to open them with a click.
 
-export interface FileLink {
+interface FileLink {
   path: string;
   /** 1-based. */
   line: number;

@@ -24,7 +24,7 @@ function list(root: string): string[] {
  * The command that checks the project: its tests if it has them, else its build. Undefined when
  * nothing is recognized (then the setting devfactory.checkCommand says what to run).
  */
-export function detectCheckCommand(root: string, windows = process.platform === "win32"): string | undefined {
+function detectCheckCommand(root: string, windows = process.platform === "win32"): string | undefined {
   if (has(root, "package.json")) {
     try {
       const scripts = (JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8")) as { scripts?: Record<string, string> }).scripts ?? {};

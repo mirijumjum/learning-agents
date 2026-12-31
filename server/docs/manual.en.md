@@ -22,6 +22,7 @@ machines**. This manual is for whoever installs and looks after it.
 11. [Security](#11-security)
 12. [Troubleshooting](#12-troubleshooting)
 13. [What has been tested](#13-what-has-been-tested)
+14. [The bot of Microsoft Teams](#14-the-bot-of-microsoft-teams)
 
 ---
 
@@ -414,6 +415,7 @@ On a server they go in `config/devfactory.env`; on your PC, in `server/.env`. Af
 | `DEVFACTORY_MAX_CONTEXT_CHARS` | `400000` | Characters of all the files in a request |
 | `DEVFACTORY_TOOLS` | `true` | Let the model ask to look at the developer's project (their editor does it, never the server) |
 | `DEVFACTORY_AGENT` | `true` | Offer the Agent mode, which changes files and runs commands in a copy of the project, on the developer's PC. Needs `DEVFACTORY_TOOLS` |
+| `DEVFACTORY_VISION` | `false` | The model understands images: the Agent sends it a screenshot of the page it has made. Without it, it only gets the errors and the text of the page |
 | `DEVFACTORY_WEB_PAGES` | `true` | Let the Agent read web pages, such as documentation. The developer's PC reads them, never the server, and asks them for each site |
 | `DEVFACTORY_EXTENSIONS_URL` | | Where developers download the extensions (`https://…`): the link of the notice of a new version. Empty: the notice has no link |
 | `DEVFACTORY_COMPLETIONS` | `true` | Let the extensions suggest code while typing, with the `fast` model. Each developer turns it on in theirs. They are many small requests: set it to `false` if the model cannot keep up |
@@ -422,6 +424,14 @@ On a server they go in `config/devfactory.env`; on your PC, in `server/.env`. Af
 | `DEVFACTORY_COMPLETION_API_KEY` | | Its key. The one of `DEVFACTORY_LOCAL_API_KEY` is only used if the address is also that one |
 | `DEVFACTORY_COMPLETION_FORMAT` | `auto` | How it marks the gap: `qwen`, `deepseek`, `starcoder`, or `auto` (by its name) |
 | `DEVFACTORY_MCP_ALLOWED` | `*` | The MCP servers the Agent may use. By default any: it warns the developer and asks. To limit them, write them separated by commas: the beginning of the command (`npx -y @company/issues`) or of the address (`https://mcp.company.com`), or `none` for none |
+| `DEVFACTORY_DOCUMENTS` | `true` | Make Excel, Word, PDF and PowerPoint files when somebody asks for them |
+| `DEVFACTORY_DOCUMENTS_LOGO` | | The company's logo, a PNG or JPEG file of up to 2 MB: in the first page of the Word and PDF files, and in the cover of the presentations. Excel files do not have it |
+| `DEVFACTORY_DOCUMENTS_COLORS` | | The company's colors: first the one of the headings, and then up to six for the charts. For example, `#1F3A5F,#257DE0,#F47230`. The missing ones are DevFactory's |
+| `DEVFACTORY_DOCX_TEMPLATE` | | A `.docx` of the company, for the look of the Word files: its styles, header, footer and page. Its text is not copied, and the logo has to be in it. In Docker, leave it in the data folder, like the logo |
+| `DEVFACTORY_PPTX_TEMPLATE` | | A `.pptx` of the company, for the look of the presentations. Its slides are not copied, and the logo has to be in it. In Docker, leave it in the data folder |
+| `DEVFACTORY_TEAMS_SEARCH` | `false` | Let the bot of Teams search SharePoint and OneDrive, with the permissions of who asks ([section 14](#14-the-bot-of-microsoft-teams)) |
+| `DEVFACTORY_TEAMS_APP_ID`, `DEVFACTORY_TEAMS_TENANT_ID` | | The application of the bot of Teams and the company's tenant ([section 14](#14-the-bot-of-microsoft-teams)). Empty: there is no bot |
+| `DEVFACTORY_TEAMS_CERTIFICATE`, `DEVFACTORY_TEAMS_LINK_URL` | Docker sets them | The `teams.pem` of the bot and the address of this server on the PCs, for the links |
 | `DEVFACTORY_GUIDE_CHARS` | `60000`, or less if the context of the local model is small | Characters of code read at a time when reading a whole repository, and what each message may bring when looking at the project (four times more with Palantir). It has to fit in the model's context: `16000` for one of 8k tokens, `60000` for one of 32k |
 | `DEVFACTORY_MAX_OUTPUT_TOKENS` | `16000`, or a quarter of the context of the local model | Longest model answer |
 | `DEVFACTORY_MAX_TOKENS_PER_JOB` | `600000` | Token ceiling per request or task |
@@ -477,11 +487,24 @@ Installing the server also gives you the `devfactory` command:
 | `devfactory measure` | Gives the agent sample tasks and says how many it solves. See below |
 | `devfactory run "<task>"` | Runs a full task on this PC, with no server |
 | `devfactory submit "<task>" --wait` | Sends it to a server, waits and downloads the result |
+| `devfactory document "<request>"` | Asks a server for an Excel, Word, PDF or PowerPoint file. See below |
+| `devfactory teams certificate`, `devfactory teams package` | Prepare the bot of Teams ([section 14](#14-the-bot-of-microsoft-teams)) |
 | `devfactory status <id>` | Shows a task |
 | `devfactory fetch <id>` | Downloads a finished task |
 
-Before any of them, `--env-file <file>` loads the settings from a file. `submit`, `status` and `fetch` use
+Before any of them, `--env-file <file>` loads the settings from a file. `submit`, `document`, `status` and `fetch` use
 `DEVFACTORY_URL` and `DEVFACTORY_API_TOKEN`.
+
+**Documents.** Write what you want and add what it needs: data (`.csv`, `.xlsx`) or texts (`.pdf`, `.docx`, `.txt`, `.md`):
+
+```
+devfactory document "An Excel with the sales by region, with a total and a chart" --data sales.csv
+devfactory document "A five-slide presentation for the management" --data sales.xlsx --format pptx
+```
+
+The model decides which sections, tables and charts it has, but **the program does the sums**, with every row. Of a table of more than
+40 rows, the model only sees the columns, a summary of each and the first five rows. If something is missing, it asks instead of making it up. The text is
+written by the model: if it has a figure that is neither in the data nor in the request, the command tells you to check it.
 
 **How good is the agent with your model?** `devfactory measure` gives it eight small tasks (find a bug, write tests, change a
 function and all its uses…) and says how many it solves, in how long and with how many tokens. A script checks each one, not the model.
@@ -503,7 +526,7 @@ and `server/clients/devfactory.http` has example calls for the Visual Studio HTT
 
 ## 9. HTTP API
 
-All routes except `/healthz` and `/v1/info` need `Authorization: Bearer <token>`.
+All routes need `Authorization: Bearer <token>`, except `/healthz`, `/v1/info` and the two of the bot of Teams (`/api/messages`, which checks Microsoft's signature, and the links of `/teams/files/`).
 
 | Route | Send | Returns |
 |---|---|---|
@@ -523,6 +546,7 @@ All routes except `/healthz` and `/v1/info` need `Authorization: Bearer <token>`
 | `POST /v1/assist/review` | `diff`, `request`, `files` | `summary`, `findings`, `tokens` |
 | `POST /v1/assist/guide` | `part` (`area` or `overview`), `name`, `files` | `text`, `tokens`: one part of the project guide |
 | `POST /v1/assist/complete` | `path`, `before`, `after` | `text`, `tokens`: what goes at the cursor |
+| `POST /v1/documents` | `request`, `format` (`xlsx`, `pdf` or `pptx`; without it, what the request says), `data` | `name`, `media_type`, `content_base64`, `check`, `written`, `tokens`; or only `question`, if something is missing to make it |
 | `POST /v1/feedback` | `kind`, `good` (`true`, `false` or `null`), `before` | Counts a rating, or takes back the one of `before` |
 | `GET /v1/usage?from=…&to=…` | Days like `2026-01-31` | Your tokens, by day and kind of task |
 | `GET /v1/usage/team?from=…&to=…` | The same; `format=csv` for a spreadsheet | Each person's. Managers only |
@@ -541,13 +565,18 @@ All routes except `/healthz` and `/v1/info` need `Authorization: Bearer <token>`
 to use them, `calls` comes instead of the answer: `[{"id", "name", "arguments"}]`. The editor runs them on the PC and
 repeats the request, adding to `steps` one `{"text", "calls", "results": [{"id", "text"}]}` per round. With
 `last: true` the model cannot ask for more, and `opened` carries the files it read whole, so it may change them. The
-server keeps nothing between requests. The tools are in `devfactory/tools.py`.
+server keeps nothing between requests. The tools are in `devfactory/tools/catalog.py`.
 
 **Waiting.** When others go before, the two routes that answer in lines send `{"waiting": true}`, and `{"waiting": false}` when
 the turn comes. The other assistant routes do it too if the request accepts `application/x-ndjson`: then the answer is
 `{"result": {…}}` or `{"error": "…", "status": n}`, in the last line. Without that, the answer is one JSON object, as always. With
 `"stream": true`, `propose` also sends what the model writes as it does, `{"delta": "…"}`, and `{"again": true}` if it has to start
 again.
+
+**Documents.** `data` has up to 5 files: `{"name": "sales.csv", "content": "…"}` or, for Excel, PDF and Word,
+`{"name": "sales.xlsx", "content_base64": "…"}`. Together, up to 50,000 rows, and each text up to 500 pages. Of a long text the model gets the beginning and the parts with the
+words of the request. A scanned PDF has no text and cannot be read. `check` has the figures the model wrote that are neither in the
+data nor in the request. To change a document, send in `previous` the `written` that came with it. The server keeps neither the data nor the document. In the usage it is counted as `office`.
 
 **Agent.** `agent/stream` works the same way, with tools that also act (`edit_file`, `run_command`, `run_check`…), up to 120
 rounds. `external` describes those of the developer's MCP servers: `[{"name", "description", "parameters"}]`. The server
@@ -631,6 +660,7 @@ answer that was already being written is not repeated: that request fails.
 |---|---|
 | Someone steals Palantir's credentials | They are in one file of the server with 600 permissions. They never reach the PCs, GitHub, the logs or the answers |
 | Someone on the network uses the API | HTTPS and the company sign-in, or the API token |
+| Somebody on the Internet reaches the server through the bot of Teams | It comes in by another port, which only takes `/api/messages`. Each message has a signature of Microsoft, checked before reading it |
 | Tokens travelling in the clear | Only Caddy opens ports, and only for HTTPS |
 | A developer sees another's work | Each one lists only their own tasks and usage |
 | A model proposes writing where it should not | Paths are checked on the server and again in the extension: nothing outside the repository or in `.git` |
@@ -673,6 +703,8 @@ goes no further than your model server.
 
 | Piece | Status |
 |---|---|
+| Documents | Automated tests, and sample files opened in Excel, Word and PowerPoint. **Not tried yet with a real model** |
+| The bot of Teams | Automated tests against a stand-in for Microsoft, and the app validated with the official schema. **Not tried yet in a real Teams** |
 | API, sign-in, limits, tasks and the three modes | Automated tests with stand-ins for Palantir, the model server and the identity service |
 | Review and pull request from GitHub Actions | Automated tests against the real API and a simulated GitHub |
 | Docker files, workflows and scripts | Checked for consistency and syntax. **Not yet run on a machine with Docker** |
@@ -680,3 +712,54 @@ goes no further than your model server.
 
 Do the first installation on a test machine and follow [section 3.4](#34-check-it) before opening it to the
 team. To run the tests: `.\dev.ps1 test server`.
+
+## 14. The bot of Microsoft Teams
+
+In the personal chat with the bot, anybody of the company can ask questions or ask for an Excel, a Word, a PDF or a PowerPoint, and send it data
+(`.csv`, `.xlsx`) or texts (`.pdf`, `.docx`, `.txt`, `.md`). Nothing has to be installed on the PC. It uses the same models and limits as the extensions, and the usage is counted to the same person.
+
+The messages, the files and the answers go through Teams, which belongs to Microsoft, even with a local model. Check it with whoever looks after data protection.
+
+**What you need:** an administrator of Microsoft 365, an Azure subscription (the messages of Teams are free), a public name, such as
+`bot.company.com`, and IT to open a port.
+
+1. **Certificate.** `devfactory teams certificate` makes `teams.pem` (secret, for the server) and `teams.cer` (public). It lasts a year.
+2. **Application.** In [Entra](https://entra.microsoft.com), register a single-tenant application and upload `teams.cer` in **Certificates & secrets**.
+   Write down the id of the application and the one of the tenant.
+3. **Bot.** In the Azure portal, create an **Azure Bot** of type *Single Tenant* with that application. In **Configuration**, the messaging endpoint is
+   `https://bot.company.com/api/messages`. In **Channels**, add Microsoft Teams.
+4. **Server.** Copy `teams.pem` to `server/deploy/config`. Fill in `DEVFACTORY_TEAMS_APP_ID` and `DEVFACTORY_TEAMS_TENANT_ID` in `config/devfactory.env`, and
+   `DEVFACTORY_TEAMS_DOMAIN` in `.env`. Then, `sudo ./scripts/install.sh --with-teams`, which also tries the certificate.
+5. **Network.** IT points the public name to the company and takes its port 443 **to port 8443 of this server, never to 443**. Port 8443 only takes the
+   messages of the bot; 443 is the one of the PCs and has everything else. The server has to reach `login.microsoftonline.com`,
+   `login.botframework.com`, `smba.trafficmanager.net`, `*.sharepoint.com` and Let's Encrypt.
+6. **App.** With both ids in environment variables, or in a file with `--env-file`:
+   `devfactory teams package --company "Company" --website https://… --privacy https://… --terms https://…`. Upload the `.zip` in the Teams admin centre, or
+   in Teams, in **Apps → Manage your apps**, if custom ones are allowed.
+
+**The documents** are given with a link to this server, which lasts an hour and **only opens from the company network or its VPN**. Whoever has the link can
+download it. If the server restarts, it stops working.
+
+**Searching SharePoint and OneDrive** (optional). When the answer is probably in a document of the company, the bot searches for it, reads up to four and gives their links.
+It searches **as the person who asks**: nobody finds what they could not already open. It reads `.docx`, `.pdf`, `.xlsx`, `.csv`, `.txt` and `.md`. What it reads goes to the model, like
+the files they send. To switch it on, in the Entra application:
+
+1. **API permissions:** add *Microsoft Graph → Delegated → `Files.Read.All`* and give **admin consent**. Never the one of *Application* type.
+2. **Expose an API:** the Application ID URI is `api://botid-<application id>`. Add the scope `access_as_user`, and authorize for it the clients of Teams:
+   `1fec8e78-bce4-4aaf-ab1b-5451cc387264` (PC and mobile) and `5e3ce6c0-2b1f-4285-8d4b-75ee78787346` (web).
+3. **Manifest:** `requestedAccessTokenVersion` is `2`.
+4. **Server:** `DEVFACTORY_TEAMS_SEARCH=true`, and it has to reach `graph.microsoft.com`. Make the package again (step 6) with `--search` and a higher version.
+
+> The search has only been tried with a stand-in of Microsoft. Its guides describe the sign-in with an *OAuth connection* of Azure Bot, and here the bot does without
+> it: try it first with a test group. If Teams gives no permission, the bot says so and does not search.
+
+**What it remembers:** the conversation and its files, for two hours since the last message and only in memory. *new* makes it forget them.
+
+**Who it answers:** the people of the tenant with an e-mail of `DEVFACTORY_SIGNIN_EMAIL_DOMAINS`. It does not answer guests, and in groups and channels
+it only says to write to it in private.
+
+> **Before 1 March 2027** the app has to be published again. From that day, Microsoft asks for a permission to read files (`File.ReadSelected.User`)
+> that Teams does not take until 15 January. Repeat step 6 from that date with a higher version, `--app-version 1.1.0`: the permission is added by itself.
+
+**If it does not answer:** look at `docker compose logs devfactory`. If nothing appears when you write to it, the messages do not arrive: check the network and
+the messaging endpoint. `rejected a request` means that the id of the application is not the same. `docker compose logs teams-gateway` says if the public certificate failed.

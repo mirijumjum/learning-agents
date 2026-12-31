@@ -85,7 +85,7 @@ internal sealed class LightbulbProvider : ISuggestedActionsSourceProvider
                 package.Run(async () =>
                 {
                     await package.ShowPanelAsync();
-                    await package.Controller.FixProblemAsync(problem, explain);
+                    await package.Controller.Shortcuts.FixProblemAsync(problem, explain);
                 });
             }
         }

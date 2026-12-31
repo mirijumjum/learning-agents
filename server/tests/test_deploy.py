@@ -255,6 +255,16 @@ def test_sandbox_override_matches_the_sandbox_image():
     assert (DEPLOY / override["sandbox-image"]["build"]["context"] / override["sandbox-image"]["build"]["dockerfile"]).is_file()
 
 
+def test_teams_has_a_door_of_its_own_that_only_lets_its_messages_through():
+    services = load("compose.teams.yaml")["services"]
+    assert services["teams-gateway"]["ports"] == ["8443:443"], "never the port of the PCs"
+    assert "ports" not in services["devfactory"]
+    caddy = (DEPLOY / "config" / "Caddyfile.teams").read_text(encoding="utf-8")
+    assert caddy.count("reverse_proxy") == 1 and "path /api/messages" in caddy and "respond 404" in caddy
+    ignored = (DEPLOY / ".gitignore").read_text(encoding="utf-8")
+    assert "config/teams.pem" in ignored
+
+
 def template(name: str) -> dict[str, str]:
     lines = (DEPLOY / name).read_text(encoding="utf-8").splitlines()
     return dict(line.split("=", 1) for line in lines if "=" in line and not line.startswith("#"))

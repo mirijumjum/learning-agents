@@ -1,0 +1,52 @@
+.avatar {
+  flex: none;
+  display: inline-block;
+  width: 17px;
+  height: 18px;
+  color: var(--duck);
+}
+
+/* Something is wrong: with its drawing, not only its color. */
+.avatar.trouble {
+  color: var(--bad);
+}
+
+.avatar .eye {
+  stroke-width: 2.4;
+}
+
+.avatar.trouble .eye {
+  stroke-width: 1.4;
+}
+
+.avatar.work .swim {
+  animation: swim 1.6s infinite ease-in-out;
+}
+
+.avatar.work .water {
+  animation: water 1.6s infinite ease-in-out;
+}
+
+@keyframes swim {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(1.2px); }
+}
+
+@keyframes water {
+  0%, 100% { transform: translateX(-1px); }
+  50% { transform: translateX(1px); }
+}
+
+.avatar.big {
+  box-sizing: border-box;
+  width: 76px;
+  height: 76px;
+  padding: 14px;
+  background: color-mix(in srgb, currentColor 13%, transparent);
+  border-radius: 50%;
+}
+
+.avatar svg {
+  width: 100%;
+  height: 100%;
+}

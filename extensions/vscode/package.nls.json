@@ -59,6 +59,7 @@
   "config.sendProblems": "Send the errors and warnings VS Code reports in the files of the context with every message.",
   "config.includeRelatedFiles": "Also send the files the code around the cursor uses (found with Go to Definition and the imports), up to 4.",
   "config.checkCommand": "Command that checks the project after a change (for example `dotnet test` or `npm test`). Empty: found from the repository.",
+  "config.databaseSchemaCommand": "Command that writes the tables of the project's database, so the model can look at them (for example `sqlite3 app.db .schema` or `pg_dump --schema-only mydb`). It runs in the project's folder, with your user. Empty: the model cannot see them. Do not write passwords here.",
   "config.checkAfterApply": "Run the check by itself once every change of a round is decided and something was accepted.",
   "command.acceptFile": "Keep all the changes in this file",
   "command.rejectFile": "Discard all the changes in this file",

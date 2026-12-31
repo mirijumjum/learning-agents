@@ -2,7 +2,7 @@
 // words are different.
 
 /** A piece of a new line: characters [start, end). */
-export interface Piece {
+interface Piece {
   start: number;
   end: number;
 }

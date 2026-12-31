@@ -13,12 +13,12 @@ import { Host, settings } from "./host";
 import { relatedFiles } from "./related";
 import { TerminalWatcher } from "./terminalWatcher";
 
-export const SKIP_FOLDERS = "**/{node_modules,.git,bin,obj,out,dist,build,target,.vs,.vscode-test,.venv,venv,__pycache__,.idea}/**";
+const SKIP_FOLDERS = "**/{node_modules,.git,bin,obj,out,dist,build,target,.vs,.vscode-test,.venv,venv,__pycache__,.idea}/**";
 /** The cursor moves often: what it says is looked at once it stops. */
 const MOVED_MS = 150;
 const SENT_SECRETS_OK = new Set<string>();
 
-export interface ContextFile {
+interface ContextFile {
   full: string;
   relative: string;
   root: string;
@@ -34,7 +34,7 @@ export interface ReadContext {
 }
 
 /** One suggestion for an @mention: a file, a folder, a symbol (its file is what is added) or one of `Special`. */
-export interface Mention {
+interface Mention {
   kind: "file" | "folder" | "symbol" | "special";
   label: string;
   detail: string;
@@ -61,7 +61,7 @@ function namedIn(text: string): Special[] {
 }
 
 /** How much the next message would send, before related files. */
-export interface ContextSize {
+interface ContextSize {
   chars: number;
   files: number;
   limit: number;

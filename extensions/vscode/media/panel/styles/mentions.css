@@ -1,0 +1,48 @@
+.box {
+  position: relative;
+}
+
+.mentions {
+  list-style: none;
+  margin: 0 0 4px;
+  padding: 2px;
+  max-height: 220px;
+  overflow: auto;
+  background: var(--vscode-editorSuggestWidget-background, var(--vscode-dropdown-background));
+  border: 1px solid var(--vscode-editorSuggestWidget-border, var(--vscode-widget-border, transparent));
+  border-radius: 4px;
+}
+
+.mentions li {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 3px 6px;
+  border-radius: 3px;
+  cursor: pointer;
+  color: var(--vscode-editorSuggestWidget-foreground, var(--vscode-foreground));
+}
+
+.mentions li.on {
+  background: var(--vscode-editorSuggestWidget-selectedBackground, var(--vscode-list-activeSelectionBackground));
+  color: var(--vscode-editorSuggestWidget-selectedForeground, var(--vscode-list-activeSelectionForeground, inherit));
+  outline: 1px solid var(--vscode-contrastActiveBorder, transparent);
+}
+
+.mentions .name {
+  font-weight: 600;
+}
+
+.mentions .where {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  opacity: 0.75;
+  font-size: 0.9em;
+}
+
+.mentions .kind.symbol {
+  font-style: italic;
+  font-weight: 700;
+}

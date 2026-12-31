@@ -2,7 +2,8 @@
 // chat and leaves there an answer, a proposal or a list of findings.
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { Agent, AgentResult } from "./agent";
+import type { Agent } from "./agent";
+import type { AgentResult } from "./agent/result";
 import type { Connection } from "./connection";
 import type { ContextFiles, ReadContext } from "./contextFiles";
 import type { Entry } from "./core/history";
@@ -18,7 +19,7 @@ import { Host, Task, settings } from "./host";
 import { describeCall, projectTools } from "./projectTools";
 import type { Proposals } from "./proposals";
 
-export interface Request {
+interface Request {
   /** What the developer wrote, and what the model gets with it. */
   text: string;
   full: string;
@@ -27,7 +28,7 @@ export interface Request {
 }
 
 /** A task of the agent that goes on. */
-export interface GoOn {
+interface GoOn {
   resume: SavedRun;
   /** The message where it stopped. */
   from?: string;

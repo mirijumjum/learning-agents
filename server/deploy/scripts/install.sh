@@ -4,17 +4,20 @@
 #   sudo ./scripts/install.sh                     the API and HTTPS
 #   sudo ./scripts/install.sh --with-runner       also the GitHub Actions runner
 #   sudo ./scripts/install.sh --with-sandbox      also run the tests of full tasks
+#   sudo ./scripts/install.sh --with-teams        also the bot of Microsoft Teams
 #
 # Run it again after changing the settings: it only creates what is missing and loses nothing.
 source "$(dirname "$0")/common.sh"
 
 with_runner=false
 with_sandbox=false
+with_teams=false
 for arg in "$@"; do
     case $arg in
         --with-runner) with_runner=true ;;
         --with-sandbox) with_sandbox=true ;;
-        -h | --help) sed -n '2,8p' "$0"; exit 0 ;;
+        --with-teams) with_teams=true ;;
+        -h | --help) sed -n '2,9p' "$0"; exit 0 ;;
         *) die "Unknown option: $arg" ;;
     esac
 done
@@ -63,9 +66,20 @@ if $with_sandbox; then
     step "Docker sandbox"
     echo "WARNING: the API will have access to the Docker socket (the same as root). See compose.sandbox.yaml."
     set_var .env DOCKER_GID "$(getent group docker | cut -d: -f3)"
-    set_var .env COMPOSE_FILE compose.yaml:compose.sandbox.yaml
+    add_compose_file compose.sandbox.yaml
     docker compose --profile build build sandbox-image
 fi
+
+if $with_teams; then
+    step "Microsoft Teams"
+    [[ -n $(get_var .env DEVFACTORY_TEAMS_DOMAIN) ]] || die "Set DEVFACTORY_TEAMS_DOMAIN in .env (the public name of the bot)."
+    [[ -n $(get_var config/devfactory.env DEVFACTORY_TEAMS_APP_ID) ]] || die "Set DEVFACTORY_TEAMS_APP_ID and DEVFACTORY_TEAMS_TENANT_ID in config/devfactory.env."
+    # A file that is missing would be mounted as a folder.
+    [[ -f config/teams.pem ]] || die "config/teams.pem is missing: \"devfactory teams certificate\" makes it."
+    add_compose_file compose.teams.yaml
+fi
+# Only for the user of the API.
+[[ ! -f config/teams.pem ]] || { chown 10001:10001 config/teams.pem; chmod 400 config/teams.pem; }
 
 step "Build"
 docker compose build

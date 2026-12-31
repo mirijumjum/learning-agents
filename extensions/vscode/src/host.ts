@@ -72,9 +72,9 @@ export function autonomy(value: string | undefined): Autonomy {
 }
 
 /** What to offer when a command fails in the terminal: buttons in the panel, a notice too, or nothing. */
-export type FailureHelp = "panel" | "notice" | "off";
+type FailureHelp = "panel" | "notice" | "off";
 
-export function failureHelp(value: string | undefined): FailureHelp {
+function failureHelp(value: string | undefined): FailureHelp {
   return value === "notice" || value === "off" ? value : "panel";
 }
 
@@ -98,6 +98,7 @@ export function settings() {
     sendProblems: config.get<boolean>("sendProblems", true),
     hideSecrets: config.get<boolean>("hideSecrets", true),
     checkCommand: config.get<string>("checkCommand", "").trim(),
+    databaseSchemaCommand: config.get<string>("databaseSchemaCommand", "").trim(),
     agentPermissions: autonomy(config.get<string>("agentPermissions")),
     agentPlan: config.get<boolean>("agentPlan", true),
     agentReview: config.get<boolean>("agentReview", true),

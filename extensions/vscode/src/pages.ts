@@ -12,7 +12,7 @@ import { dayRange, thisMonth, usageCsv, weekEnd } from "./core/usage";
 import { projectName } from "./core/workspace";
 import { Host, describe, settings } from "./host";
 
-export type PageId = "team" | "usage" | "summary" | "status" | "suggestions" | "connection" | "diagnosis";
+type PageId = "team" | "usage" | "summary" | "status" | "suggestions" | "connection" | "diagnosis";
 const PAGES: readonly string[] = ["team", "usage", "summary", "status", "suggestions", "connection"] satisfies PageId[]; // "diagnosis" opens with diagnose()
 const FOR_MANAGERS: readonly PageId[] = ["summary", "status"];
 

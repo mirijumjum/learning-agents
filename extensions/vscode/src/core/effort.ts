@@ -11,7 +11,7 @@ export interface AgentEffort {
   agentMaxTokens: number;
 }
 
-export type Level = "quick" | "balanced" | "thorough";
+type Level = "quick" | "balanced" | "thorough";
 
 /** The defaults of the settings are those of "balanced". */
 export const LEVELS: Record<Level, AgentEffort> = {

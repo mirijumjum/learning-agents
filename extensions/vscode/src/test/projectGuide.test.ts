@@ -6,8 +6,9 @@ import * as path from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import { duration } from "../core/duration";
 import type { GuideRequest } from "../core/models";
+import { readRepository, type WritePart } from "../core/guideReading";
 import {
-  MAX_GUIDE_TEXT, OVERVIEW, WritePart, areaFile, estimate, guideText, listRepository, loadIndex, packReads, planReading, readRepository, speedOf, splitAreas,
+  MAX_GUIDE_TEXT, OVERVIEW, areaFile, estimate, guideText, listRepository, loadIndex, packReads, planReading, speedOf, splitAreas,
 } from "../core/projectGuide";
 import { gitDiff } from "../core/workspace";
 

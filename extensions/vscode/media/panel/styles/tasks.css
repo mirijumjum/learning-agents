@@ -1,0 +1,155 @@
+.tasks h2 {
+  margin: 0 0 8px;
+}
+
+.task-list {
+  list-style: none;
+  margin: 0 0 14px;
+  padding: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+}
+
+.group-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 6px;
+  font-size: 0.9em;
+  color: var(--vscode-descriptionForeground);
+}
+
+.group-title.yours {
+  color: var(--warn);
+}
+
+.group-title .count {
+  padding: 0 6px;
+  font-weight: normal;
+  background: var(--soft);
+  border-radius: 999px;
+}
+
+.task {
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--s);
+  border-radius: 8px;
+  flex-wrap: wrap;
+}
+
+.task .clip {
+  margin: 0 4px 0 0;
+}
+
+.task-open {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 5px;
+  padding: 8px 10px;
+  text-align: left;
+  color: var(--vscode-foreground);
+  background: none;
+  border: none;
+  border-radius: 0;
+}
+
+.task-open:hover {
+  background: var(--vscode-list-hoverBackground, var(--vscode-toolbar-hoverBackground));
+}
+
+.task-title,
+.task-under .doing {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.task-title {
+  font-weight: 600;
+}
+
+.task-under {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 0.9em;
+}
+
+.task-under .typing {
+  margin: 0;
+}
+
+.task-under .doing {
+  min-width: 0;
+}
+
+.task > .progress-line {
+  flex: 1 0 100%;
+  box-sizing: border-box;
+  padding: 0 8px 7px;
+}
+
+.task-prompt {
+  flex: 1 0 100%;
+  box-sizing: border-box;
+  min-width: 0;
+  padding: 9px 10px;
+  background: color-mix(in srgb, var(--warn) 8%, transparent);
+  border-top: 1px solid color-mix(in srgb, var(--warn) 35%, transparent);
+}
+
+.task-prompt .title {
+  font-weight: 600;
+}
+
+.task-prompt .detail {
+  max-height: 150px;
+  margin: 6px 0;
+}
+
+.task-prompt .row {
+  margin-top: 6px;
+}
+
+/* The tasks that are over: one line each, so those that need you stand out. */
+.over {
+  margin-top: 4px;
+}
+
+.over > summary {
+  cursor: pointer;
+  list-style: none;
+}
+
+.over > summary .caret {
+  transition: transform 0.15s;
+}
+
+.over[open] > summary .caret {
+  transform: rotate(90deg);
+}
+
+.over .task-open {
+  flex-direction: row;
+  align-items: center;
+  padding: 5px 10px;
+}
+
+.over .task-title {
+  flex: 1;
+  min-width: 0;
+  font-weight: normal;
+}
+
+.over .task-under .doing {
+  display: none;
+}

@@ -60,35 +60,64 @@ public static class RelatedTests
 
     /// <summary>The command of the project's check, only for some tests. Null if it is not known how.</summary>
     /// <param name="script">The "test" of package.json.</param>
-    public static string? Narrow(string command, IReadOnlyList<string> tests, string script = "")
+    public static string? Narrow(string command, IReadOnlyList<string> tests, string script = "") => tests.Count == 0 ? null : Command(command, tests, "", script);
+
+    /// <summary>The same, for the tests of some files, those with <paramref name="name"/> in theirs, or both.</summary>
+    public static string? Command(string command, IReadOnlyList<string> tests, string name, string script = "")
     {
         var plain = command.Trim();
-        if (tests.Count == 0 || !tests.All(Plain.IsMatch) || Regex.IsMatch(plain, "[&|;<>]"))
+        if ((tests.Count == 0 && name.Length == 0) || !tests.All(Plain.IsMatch) || (name.Length > 0 && !Regex.IsMatch(name, @"^\w[\w.]*\z")) || Regex.IsMatch(plain, "[&|;<>]"))
         {
             return null;
         }
         bool Only(string extension) => tests.All(test => Regex.IsMatch(test, extension, AnyCase));
         var names = tests.Select(NameOf).Distinct().ToList();
+        string Named(string option) => name.Length > 0 ? $"{option} {name}" : "";
+        string Join(params string[] parts) => string.Join(" ", parts.Where(p => p.Length > 0));
         if (Regex.IsMatch(plain, @"^dotnet test\b") && !Regex.IsMatch(plain, @"--filter|\s--\s") && Only(@"\.(cs|vb|fs)$"))
         {
-            return $"{plain} --filter \"{string.Join("|", names.Select(name => $"FullyQualifiedName~{name}"))}\"";
+            var files = string.Join("|", names.Select(file => $"FullyQualifiedName~{file}"));
+            var both = name.Length > 0 && names.Count > 1 ? $"({files})" : files;
+            return $"{plain} --filter \"{both}{(both.Length > 0 && name.Length > 0 ? "&" : "")}{(name.Length > 0 ? $"FullyQualifiedName~{name}" : "")}\"";
         }
         if (Regex.IsMatch(plain, @"^((python3?|py) -m )?pytest( -{1,2}[\w=-]+)*$") && Only(@"\.py$"))
         {
-            return $"{plain} {string.Join(" ", tests)}";
+            return name.Contains(".") ? null : Join(plain, string.Join(" ", tests), Named("-k"));
         }
         if (plain == "go test ./..." && Only(@"\.go$"))
         {
-            return $"go test {string.Join(" ", tests.Select(test => $"./{test.Substring(0, Math.Max(0, test.LastIndexOf('/')))}").Distinct())}";
+            var folders = tests.Select(test => $"./{test.Substring(0, Math.Max(0, test.LastIndexOf('/')))}").Distinct();
+            return Join("go test", tests.Count > 0 ? string.Join(" ", folders) : "./...", Named("-run"));
         }
         if (Regex.IsMatch(plain, "^(npm (run )?test|yarn test|pnpm test)$") && Regex.IsMatch(script.Trim(), @"^(jest|vitest( run)?|react-scripts test)( -{1,2}[\w=-]+)*$") && Only(@"\.[cm]?[jt]sx?$"))
         {
-            return $"{plain}{(plain.StartsWith("yarn", StringComparison.Ordinal) ? "" : " --")} {string.Join(" ", tests)}";
+            return Join(plain, plain.StartsWith("yarn", StringComparison.Ordinal) ? "" : "--", string.Join(" ", tests), Named("-t"));
         }
-        return Regex.IsMatch(plain, @"^mvn( -\w+)* test$") && Only(@"\.(java|kt)$")
-            ? $"{plain} -Dtest={string.Join(",", names)} -DfailIfNoTests=false -Dsurefire.failIfNoSpecifiedTests=false"
-            : null;
+        if (Regex.IsMatch(plain, @"^mvn( -\w+)* test$") && Only(@"\.(java|kt)$"))
+        {
+            var wanted = name.Length > 0 ? $"\"-Dtest={string.Join(",", names.DefaultIfEmpty("*").Select(file => $"{file}#*{name}*"))}\"" : $"-Dtest={string.Join(",", names)}";
+            return $"{plain} {wanted} -DfailIfNoTests=false -Dsurefire.failIfNoSpecifiedTests=false";
+        }
+        return null;
     }
+
+    private const int MaxFailures = 50;
+
+    /// <summary>How each program says which tests fail: dotnet, pytest, Jest, Vitest, Go and Maven.</summary>
+    private static readonly Regex[] FailureLines =
+    [
+        new(@"^\s*(?:Failed|Con error) (\S.*?) \[[^\]]*\d[^\]]*\]$"),
+        new(@"^(?:FAILED|ERROR) (\S+\.py\S*(?: - .*)?)$"),
+        new(@"^\s*● (\S.* › .+)$"),
+        new(@"^\s*FAIL\s+(\S+ > .+)$"),
+        new(@"^\s*--- FAIL: (\S+)"),
+        new(@"^\[ERROR\]\s+([\w.$]+\.\w+:\d+ .*)$"),
+    ];
+
+    /// <summary>The tests that fail, by the output of the program that ran them. Empty if it is not known how to read it.</summary>
+    public static IReadOnlyList<string> Failures(string output) => Workspace.Normalize(output).Split('\n')
+        .Select(line => FailureLines.Select(pattern => pattern.Match(line)).FirstOrDefault(m => m.Success)?.Groups[1].Value.Trim())
+        .OfType<string>().Select(name => name.Length > 300 ? name.Substring(0, 300) : name).Distinct().Take(MaxFailures).ToList();
 
     private static string NameOf(string path) => Regex.Replace(path.Substring(path.LastIndexOf('/') + 1), @"\.[^.]+$", "");
 

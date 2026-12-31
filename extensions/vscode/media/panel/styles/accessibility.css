@@ -1,0 +1,92 @@
+/* Less movement for people who ask for it in the system. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* High contrast themes: borders instead of subtle backgrounds, as VS Code does. */
+body.vscode-high-contrast .chip,
+body.vscode-high-contrast-light .chip,
+body.vscode-high-contrast .msg .bubble,
+body.vscode-high-contrast-light .msg .bubble,
+body.vscode-high-contrast .mentions li.on,
+body.vscode-high-contrast-light .mentions li.on {
+  border: 1px solid var(--vscode-contrastBorder);
+}
+
+body.vscode-high-contrast .msg.user .bubble,
+body.vscode-high-contrast-light .msg.user .bubble {
+  background: transparent;
+  border: 2px solid var(--vscode-contrastActiveBorder);
+}
+
+body.vscode-high-contrast .chip.on,
+body.vscode-high-contrast-light .chip.on,
+body.vscode-high-contrast .mentions li.on,
+body.vscode-high-contrast-light .mentions li.on {
+  outline: 1px dashed var(--vscode-contrastActiveBorder);
+  outline-offset: 1px;
+}
+
+body.vscode-high-contrast .meter .track,
+body.vscode-high-contrast-light .meter .track {
+  border: 1px solid var(--vscode-contrastBorder);
+}
+
+/* Windows high contrast mode (forced colors): keep the shapes visible. */
+@media (forced-colors: active) {
+  .chip,
+  .meter .track,
+  .mentions li.on {
+    border: 1px solid CanvasText;
+  }
+  .meter .fill {
+    background: Highlight;
+  }
+}
+
+body.vscode-high-contrast .track,
+body.vscode-high-contrast-light .track {
+  background: none;
+  outline: 1px solid var(--vscode-contrastBorder);
+}
+
+@media (forced-colors: active) {
+  .hour i,
+  .steps-bar .fill {
+    background: Highlight;
+  }
+
+  .hour .bad {
+    background: CanvasText;
+  }
+}
+
+/* High contrast: the states are told by their border and their words, not by a tint. */
+body.vscode-high-contrast,
+body.vscode-high-contrast-light {
+  --line: var(--vscode-contrastBorder);
+  --card: transparent;
+  --soft: transparent;
+}
+
+body.vscode-high-contrast .pill,
+body.vscode-high-contrast-light .pill,
+body.vscode-high-contrast .badge,
+body.vscode-high-contrast-light .badge {
+  background: none;
+  border-color: var(--s);
+}
+
+body.vscode-high-contrast [aria-pressed="true"],
+body.vscode-high-contrast-light [aria-pressed="true"],
+body.vscode-high-contrast .tab[aria-selected="true"],
+body.vscode-high-contrast-light .tab[aria-selected="true"] {
+  outline: 1px solid var(--vscode-contrastActiveBorder);
+}

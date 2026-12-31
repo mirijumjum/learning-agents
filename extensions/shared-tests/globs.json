@@ -1,0 +1,11 @@
+[
+  {"pattern": "*.cs", "like": ["a.cs", "src/ui/B.CS"], "unlike": ["a.css", "cs/a.txt"]},
+  {"pattern": "src/*.ts", "like": ["src/a.ts"], "unlike": ["src/ui/a.ts", "a.ts", "x/src/a.ts"]},
+  {"pattern": "./src/**/*.ts", "like": ["src/a.ts", "src/ui/deep/a.ts"], "unlike": ["a.ts", "src/a.tsx"]},
+  {"pattern": "**/tests/**", "like": ["tests/a.py", "x/tests/y/b.py"], "unlike": ["x/a.py"]},
+  {"pattern": "*.{ts,tsx}", "like": ["a.ts", "ui/b.tsx"], "unlike": ["a.js"]},
+  {"pattern": "src\\*.vb", "like": ["src/a.vb"], "unlike": ["a.vb"]},
+  {"pattern": "a?+.txt", "like": ["ab+.txt"], "unlike": ["a+.txt", "abb.txt"]},
+  {"pattern": "*.{ts", "like": null, "unlike": null},
+  {"pattern": "*a*a*a*a*a*a*a*a*", "like": null, "unlike": null}
+]

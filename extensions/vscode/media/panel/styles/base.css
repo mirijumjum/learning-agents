@@ -1,0 +1,197 @@
+html,
+body {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  padding: 0;
+  font-family: var(--vscode-font-family);
+  font-size: var(--vscode-font-size);
+  color: var(--vscode-foreground);
+  overflow: hidden;
+  --ok: color-mix(in srgb, var(--vscode-testing-iconPassed, #3fb950) 65%, var(--vscode-foreground));
+  --warn: color-mix(in srgb, var(--vscode-editorWarning-foreground, #cca700) 78%, var(--vscode-foreground));
+  --bad: color-mix(in srgb, var(--vscode-testing-iconFailed, #f14c4c) 68%, var(--vscode-foreground));
+  --run: color-mix(in srgb, var(--vscode-charts-blue, #3794ff) 75%, var(--vscode-foreground));
+  --idle: var(--vscode-descriptionForeground);
+  --duck: #ffa733; /* Patogramer's own: only for the duck, apart from the yellow of what needs you */
+  --code-keyword: #569cd6;
+  --code-type: #4ec9b0;
+  --code-name: #dcdcaa;
+  --code-string: #ce9178;
+  --code-number: #b5cea8;
+  --code-comment: #7ca668;
+  --line: var(--vscode-widget-border, var(--vscode-panel-border, color-mix(in srgb, var(--vscode-foreground) 20%, transparent)));
+  --card: color-mix(in srgb, var(--vscode-foreground) 4%, transparent);
+  --soft: color-mix(in srgb, var(--vscode-foreground) 9%, transparent);
+  --hover: var(--vscode-toolbar-hoverBackground, color-mix(in srgb, var(--vscode-foreground) 12%, transparent));
+}
+
+/* On white, more of the text's color: theirs alone is too pale to be read. */
+body.vscode-light,
+body.vscode-high-contrast-light {
+  --duck: #c96a00;
+  --code-keyword: #0000d0;
+  --code-type: #1f6f86;
+  --code-name: #795e26;
+  --code-string: #a31515;
+  --code-number: #08704a;
+  --code-comment: #00720a;
+  --ok: color-mix(in srgb, var(--vscode-testing-iconPassed, #388a34) 34%, var(--vscode-foreground));
+  --warn: color-mix(in srgb, var(--vscode-editorWarning-foreground, #bf8803) 50%, var(--vscode-foreground));
+  --bad: color-mix(in srgb, var(--vscode-testing-iconFailed, #e51400) 58%, var(--vscode-foreground));
+  --run: color-mix(in srgb, var(--vscode-charts-blue, #1a85ff) 58%, var(--vscode-foreground));
+}
+
+/* How something is: the same five colors everywhere, mixed with the text's so they are read on light themes too. */
+.s-ok {
+  --s: var(--ok);
+}
+
+.s-warn {
+  --s: var(--warn);
+}
+
+.s-bad {
+  --s: var(--bad);
+}
+
+.s-run {
+  --s: var(--run);
+}
+
+.s-idle {
+  --s: var(--idle);
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  padding: 1px 8px 1px 6px;
+  font-size: 0.85em;
+  font-weight: 600;
+  line-height: 1.5;
+  white-space: nowrap;
+  color: var(--s);
+  background: color-mix(in srgb, var(--s) 13%, transparent);
+  border: 1px solid color-mix(in srgb, var(--s) 35%, transparent);
+  border-radius: 999px;
+}
+
+.pill .i {
+  width: 12px;
+  height: 12px;
+}
+
+.pill .typing {
+  margin: 0 2px;
+}
+
+.pill .typing i {
+  width: 4px;
+  height: 4px;
+  background: var(--s);
+}
+
+.with-icon {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+}
+
+.with-icon .i {
+  margin-top: 2px;
+  color: var(--s);
+}
+
+#app {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+}
+
+h2 {
+  font-size: 1.15em;
+  margin: 8px 0 4px;
+}
+
+h4 {
+  margin: 14px 0 6px;
+  font-size: 1em;
+}
+
+p {
+  margin: 4px 0;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.row.end {
+  justify-content: flex-end;
+}
+
+.muted,
+.status,
+.time,
+.hint {
+  color: var(--vscode-descriptionForeground);
+}
+
+.error {
+  color: var(--vscode-errorForeground);
+}
+
+.warning {
+  color: var(--vscode-editorWarning-foreground);
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+details summary {
+  cursor: pointer;
+  color: var(--vscode-descriptionForeground);
+}
+
+.elapsed {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.arrives {
+  animation: arrives 0.22s ease-out;
+}
+
+.pop {
+  animation: pop 0.13s ease-out;
+}
+
+.settled {
+  animation: settled 0.7s ease-out;
+}
+
+@keyframes arrives {
+  from { opacity: 0; transform: translateY(8px); }
+}
+
+@keyframes pop {
+  from { opacity: 0; transform: translateY(-5px) scale(0.98); }
+}
+
+@keyframes settled {
+  from { background: color-mix(in srgb, var(--s) 38%, transparent); }
+}

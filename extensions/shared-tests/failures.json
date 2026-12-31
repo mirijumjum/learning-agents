@@ -1,0 +1,9 @@
+[
+  {"name": "dotnet", "output": "  Passed A.B.C [1 ms]\n  Failed A.CartTests.Adds(a: 1) [12 ms]\n  Error Message:\n   x\n  Con error A.CartTests.Pays [< 1 ms]\nFailed!  - Failed:     2, Passed:     1", "failures": ["A.CartTests.Adds(a: 1)", "A.CartTests.Pays"]},
+  {"name": "pytest", "output": "F.\n=== short test summary info ===\nFAILED tests/test_a.py::test_adds[1-2] - assert 1 == 2\nERROR tests/test_b.py - ImportError: x\n1 failed", "failures": ["tests/test_a.py::test_adds[1-2] - assert 1 == 2", "tests/test_b.py - ImportError: x"]},
+  {"name": "jest", "output": "  ● Cart › adds\n\n    expect(1).toBe(2)\n\n  ● Cart › adds\n", "failures": ["Cart › adds"]},
+  {"name": "vitest", "output": " FAIL  a.test.ts > Cart > adds\nAssertionError: x\n", "failures": ["a.test.ts > Cart > adds"]},
+  {"name": "go", "output": "=== RUN   TestAdd\n--- FAIL: TestAdd (0.00s)\n    --- FAIL: TestAdd/one (0.00s)\nFAIL\n", "failures": ["TestAdd", "TestAdd/one"]},
+  {"name": "maven", "output": "[ERROR] Failures: \n[ERROR]   CartTest.adds:12 expected: <1> but was: <2>\n", "failures": ["CartTest.adds:12 expected: <1> but was: <2>"]},
+  {"name": "nothing known", "output": "error CS1002: ; expected", "failures": []}
+]

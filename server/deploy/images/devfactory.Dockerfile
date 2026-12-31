@@ -14,6 +14,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 # Only the Docker client, to start the sandbox's containers (compose.sandbox.yaml).
 COPY --from=docker-cli /usr/local/bin/docker /usr/local/bin/docker
 
+# The letters of the PDF documents, for any European language.
+RUN apt-get update && apt-get install -y --no-install-recommends fonts-dejavu-core && rm -rf /var/lib/apt/lists/*
+
 WORKDIR /opt/devfactory
 COPY pyproject.toml README.md ./
 COPY src ./src

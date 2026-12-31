@@ -47,7 +47,8 @@
   </ItemGroup>
   <ItemGroup>
     <!-- The panel is the one of the VS Code extension, the same files. -->
-    <Content Include="$(Media)\panel.js;$(Media)\panel.css;$(Media)\icon.png" Link="media\%(Filename)%(Extension)" IncludeInVSIX="true" VSIXSubPath="media" />
+    <Content Include="$(Media)\panel\**" Link="media\panel\%(RecursiveDir)%(Filename)%(Extension)" IncludeInVSIX="true" VSIXSubPath="media\panel\%(RecursiveDir)" />
+    <Content Include="$(Media)\icon.png" Link="media\icon.png" IncludeInVSIX="true" VSIXSubPath="media" />
     <Content Include="media\**" IncludeInVSIX="true" VSIXSubPath="media" />
     <Content Include="..\..\..\vscode\ThirdPartyNotices.md" Link="ThirdPartyNotices.md" IncludeInVSIX="true" />
   </ItemGroup>

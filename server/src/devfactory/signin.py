@@ -90,7 +90,7 @@ class CompanySignIn:
         """The provider's published addresses, read once."""
         async with self._lock:
             if self._provider is None:
-                provider = await _get_json(f"{self._settings.issuer}/.well-known/openid-configuration")
+                provider = await get_json(f"{self._settings.issuer}/.well-known/openid-configuration")
                 if str(provider.get("issuer", "")).rstrip("/") != self._settings.issuer:
                     raise SignInUnavailable("The sign-in service names another issuer: check DEVFACTORY_SIGNIN_ISSUER.")
                 for name in ("authorization_endpoint", "token_endpoint", "jwks_uri"):
@@ -104,7 +104,7 @@ class CompanySignIn:
         provider = await self._discover()
         async with self._lock:
             if key_id not in self._keys and time.monotonic() - self._keys_read_at > KEYS_RETRY_SECONDS:
-                document = await _get_json(provider["jwks_uri"])
+                document = await get_json(provider["jwks_uri"])
                 try:
                     key_set = jwt.PyJWKSet.from_dict(document)
                 except jwt.PyJWTError as exc:
@@ -116,7 +116,7 @@ class CompanySignIn:
             return self._keys[key_id]
 
 
-async def _get_json(url: str) -> dict:
+async def get_json(url: str) -> dict:
     try:
         async with httpx.AsyncClient(timeout=30) as client:
             response = await client.get(url)

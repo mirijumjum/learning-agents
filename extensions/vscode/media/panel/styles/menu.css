@@ -1,0 +1,123 @@
+/* What each message and conversation used. */
+/* --- Menu and other chats ------------------------------------------------------------------------ */
+/* It takes no room: the menu floats over what comes next. */
+.menu-place {
+  position: relative;
+  z-index: 10;
+  height: 0;
+}
+
+.menu {
+  position: absolute;
+  top: 2px;
+  right: 6px;
+  box-sizing: border-box;
+  width: max-content;
+  min-width: 220px;
+  max-width: calc(100% - 12px);
+  max-height: 70vh;
+  overflow-y: auto;
+  padding: 5px;
+  border: 1px solid var(--vscode-menu-border, var(--line));
+  border-radius: 9px;
+  box-shadow: 0 4px 16px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.36));
+  background: var(--vscode-menu-background, var(--vscode-dropdown-background));
+}
+
+.menu button {
+  justify-content: flex-start;
+  gap: 9px;
+  width: 100%;
+  padding: 4px 8px;
+  text-align: left;
+  color: var(--vscode-menu-foreground, var(--vscode-foreground));
+  background: none;
+  border-color: transparent;
+  border-radius: 5px;
+}
+
+.menu button > .i:first-child {
+  color: var(--vscode-descriptionForeground);
+}
+
+.menu button:hover {
+  background: var(--vscode-toolbar-hoverBackground);
+}
+
+.menu-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px;
+  padding: 0 6px;
+  color: var(--vscode-foreground);
+  background: none;
+  border: none;
+}
+
+.menu-button .dot {
+  flex: none;
+}
+
+.menu-button .dot::before {
+  margin-right: 0;
+}
+
+.menu-button:hover {
+  background: var(--vscode-toolbar-hoverBackground);
+}
+
+.menu ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.menu .more {
+  display: flex;
+}
+
+.menu section {
+  margin-top: 5px;
+  padding-top: 3px;
+  border-top: 1px solid var(--line);
+}
+
+.menu h3 {
+  margin: 6px 9px 1px;
+  font-size: 0.85em;
+  font-weight: 600;
+  color: var(--vscode-descriptionForeground);
+}
+
+.connection-state {
+  display: flex;
+  align-items: baseline;
+  margin: 0 0 12px;
+  padding: 8px 11px;
+  font-weight: 600;
+  background: color-mix(in srgb, var(--s) 11%, transparent);
+  border: 1px solid color-mix(in srgb, var(--s) 40%, transparent);
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+
+.connection-state .dot {
+  flex: none;
+}
+
+.menu .account {
+  display: block;
+  max-width: 280px;
+  padding: 5px 8px 7px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--line);
+  border-radius: 5px 5px 0 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.menu .account .muted {
+  font-size: 0.9em;
+}

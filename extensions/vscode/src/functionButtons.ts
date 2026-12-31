@@ -66,7 +66,7 @@ export class FunctionButtonsProvider implements vscode.CodeLensProvider, vscode.
 
   /** While there are changes to decide in the files, those buttons are the ones that matter. */
   private get hidden(): boolean {
-    return this.controller.blocksLeft() > 0;
+    return this.controller.proposals.blocksLeft() > 0;
   }
 
   private async moved(editor: vscode.TextEditor): Promise<void> {
@@ -111,17 +111,17 @@ export class FunctionButtonsProvider implements vscode.CodeLensProvider, vscode.
     const editor = await vscode.window.showTextDocument(document);
     const range = new vscode.Range(block.start, 0, block.end, 0);
     if (action === "agent") {
-      this.controller.select(editor, range);
-      await this.controller.setMode("agent");
+      this.controller.shortcuts.select(editor, range);
+      await this.controller.tabs.setMode("agent");
       await this.reveal(`${t("In {0}:", block.name)} `); // the task is for the developer to write
       return;
     }
     await this.reveal();
     if (action === "why") {
-      await this.controller.whyIsThis(editor, new vscode.Range(block.start, 0, block.end, 1));
+      await this.controller.shortcuts.whyIsThis(editor, new vscode.Range(block.start, 0, block.end, 1));
       return;
     }
-    await this.controller.runOn(editor, range, action, textOf(document, range, block.name, action));
+    await this.controller.shortcuts.runOn(editor, range, action, textOf(document, range, block.name, action));
   }
 
   private async more(uri: vscode.Uri, block: CodeBlock): Promise<void> {

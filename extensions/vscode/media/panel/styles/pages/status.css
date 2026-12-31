@@ -1,0 +1,55 @@
+.hours {
+  display: flex;
+  gap: 2px;
+  height: 90px;
+  margin-top: 8px;
+  border-bottom: 1px solid var(--vscode-panel-border);
+}
+
+.hour {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+
+.hour:hover {
+  background: var(--vscode-toolbar-hoverBackground, #8883);
+}
+
+.hour i {
+  display: block;
+}
+
+.hour .good,
+.legend .good::before {
+  background: var(--run);
+}
+
+.hour .bad,
+.legend .bad::before {
+  background: var(--bad);
+}
+
+.hour i:first-child {
+  border-radius: 2px 2px 0 0;
+}
+
+.axis,
+.legend {
+  font-size: 0.85em;
+  color: var(--vscode-descriptionForeground);
+}
+
+.legend span::before {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 5px;
+  border-radius: 2px;
+}
+
+.legend .good::before,
+.legend .bad::before {
+  content: "";
+}

@@ -22,6 +22,7 @@ vuestras propias máquinas**. Este manual es para quien lo instala y lo mantiene
 11. [Seguridad](#11-seguridad)
 12. [Problemas frecuentes](#12-problemas-frecuentes)
 13. [Qué está probado](#13-qué-está-probado)
+14. [El bot de Microsoft Teams](#14-el-bot-de-microsoft-teams)
 
 ---
 
@@ -418,6 +419,7 @@ En un servidor van en `config/devfactory.env`; en tu PC, en `server/.env`. Despu
 | `DEVFACTORY_MAX_CONTEXT_CHARS` | `400000` | Caracteres de todos los archivos de una petición |
 | `DEVFACTORY_TOOLS` | `true` | Dejar que el modelo pida mirar en el proyecto del desarrollador (lo ejecuta su editor, nunca el servidor) |
 | `DEVFACTORY_AGENT` | `true` | Ofrecer el modo Agente, que cambia archivos y lanza comandos en una copia del proyecto, en el PC del desarrollador. Necesita `DEVFACTORY_TOOLS` |
+| `DEVFACTORY_VISION` | `false` | El modelo entiende imágenes: el Agente le envía una captura de la página que ha hecho. Sin esto, solo recibe los errores y el texto de la página |
 | `DEVFACTORY_WEB_PAGES` | `true` | Dejar que el Agente lea páginas web, como documentación. Las lee el PC del desarrollador, nunca el servidor, y le pregunta por cada sitio |
 | `DEVFACTORY_EXTENSIONS_URL` | | Dónde se descargan las extensiones (`https://…`): el enlace del aviso de versión nueva. Vacío: el aviso no lleva enlace |
 | `DEVFACTORY_COMPLETIONS` | `true` | Dejar que las extensiones sugieran código mientras se escribe, con el modelo `fast`. Cada desarrollador lo enciende en la suya. Son muchas peticiones pequeñas: ponlo a `false` si el modelo no da abasto |
@@ -426,6 +428,14 @@ En un servidor van en `config/devfactory.env`; en tu PC, en `server/.env`. Despu
 | `DEVFACTORY_COMPLETION_API_KEY` | | Su clave. La de `DEVFACTORY_LOCAL_API_KEY` solo se usa si la dirección también es esa |
 | `DEVFACTORY_COMPLETION_FORMAT` | `auto` | Cómo marca el hueco: `qwen`, `deepseek`, `starcoder` o `auto` (por su nombre) |
 | `DEVFACTORY_MCP_ALLOWED` | `*` | Los servidores MCP que puede usar el Agente. Por defecto, cualquiera: avisa al desarrollador y le pregunta. Para limitarlos, sepáralos por comas: el principio del comando (`npx -y @empresa/incidencias`) o de la dirección (`https://mcp.empresa.com`), o `none` para ninguno |
+| `DEVFACTORY_DOCUMENTS` | `true` | Crear archivos de Excel, Word, PDF y PowerPoint cuando alguien los pide |
+| `DEVFACTORY_DOCUMENTS_LOGO` | | El logo de la empresa, un PNG o JPEG de hasta 2 MB: va en la primera página de los Word y PDF, y en la portada de las presentaciones. Los Excel no lo llevan |
+| `DEVFACTORY_DOCUMENTS_COLORS` | | Los colores de la empresa: primero el de los títulos y luego hasta seis para los gráficos. Por ejemplo, `#1F3A5F,#257DE0,#F47230`. Los que falten son los de DevFactory |
+| `DEVFACTORY_DOCX_TEMPLATE` | | Un `.docx` de la empresa, para el aspecto de los Word: sus estilos, encabezado, pie y página. Su texto no se copia, y el logo tiene que estar en él. En Docker, déjalo en la carpeta de datos, igual que el logo |
+| `DEVFACTORY_PPTX_TEMPLATE` | | Un `.pptx` de la empresa, para el aspecto de las presentaciones. Sus diapositivas no se copian, y el logo tiene que estar en él. En Docker, déjalo en la carpeta de datos |
+| `DEVFACTORY_TEAMS_SEARCH` | `false` | Dejar que el bot de Teams busque en SharePoint y OneDrive, con los permisos de quien pregunta ([sección 14](#14-el-bot-de-microsoft-teams)) |
+| `DEVFACTORY_TEAMS_APP_ID`, `DEVFACTORY_TEAMS_TENANT_ID` | | La aplicación del bot de Teams y el inquilino de la empresa ([sección 14](#14-el-bot-de-microsoft-teams)). Vacío: no hay bot |
+| `DEVFACTORY_TEAMS_CERTIFICATE`, `DEVFACTORY_TEAMS_LINK_URL` | los pone Docker | El `teams.pem` del bot y la dirección de este servidor en los PC, para los enlaces |
 | `DEVFACTORY_GUIDE_CHARS` | `60000`, o menos si el contexto del modelo local es pequeño | Caracteres de código que se leen de una vez al leer un repositorio entero, y lo que puede traer cada mensaje al mirar en el proyecto (con Palantir, cuatro veces más). Tiene que caber en el contexto del modelo: `16000` para uno de 8k tokens, `60000` para uno de 32k |
 | `DEVFACTORY_MAX_OUTPUT_TOKENS` | `16000`, o un cuarto del contexto del modelo local | Longitud máxima de una respuesta del modelo |
 | `DEVFACTORY_MAX_TOKENS_PER_JOB` | `600000` | Tope de tokens por petición o tarea |
@@ -481,11 +491,24 @@ Al instalar el servidor también tienes el comando `devfactory`:
 | `devfactory measure` | Da al agente tareas de ejemplo y dice cuántas resuelve. Se explica abajo |
 | `devfactory run "<tarea>"` | Ejecuta una tarea completa en este PC, sin servidor |
 | `devfactory submit "<tarea>" --wait` | La manda a un servidor, espera y descarga el resultado |
+| `devfactory document "<petición>"` | Pide a un servidor un Excel, un Word, un PDF o un PowerPoint. Se explica abajo |
+| `devfactory teams certificate`, `devfactory teams package` | Preparan el bot de Teams ([sección 14](#14-el-bot-de-microsoft-teams)) |
 | `devfactory status <id>` | Muestra una tarea |
 | `devfactory fetch <id>` | Descarga una tarea terminada |
 
-Delante de cualquiera, `--env-file <fichero>` carga la configuración de un fichero. `submit`, `status` y
+Delante de cualquiera, `--env-file <fichero>` carga la configuración de un fichero. `submit`, `document`, `status` y
 `fetch` usan `DEVFACTORY_URL` y `DEVFACTORY_API_TOKEN`.
+
+**Documentos.** Escribe qué quieres y añade lo que haga falta: datos (`.csv`, `.xlsx`) o textos (`.pdf`, `.docx`, `.txt`, `.md`):
+
+```
+devfactory document "Un Excel con las ventas por región, con total y gráfico" --data ventas.csv
+devfactory document "Una presentación de cinco diapositivas para dirección" --data ventas.xlsx --format pptx
+```
+
+El modelo decide qué apartados, tablas y gráficos lleva, pero **las sumas las hace el programa**, con todas las filas. De una tabla
+de más de 40 filas, el modelo solo ve las columnas, un resumen de cada una y las cinco primeras filas. Si le falta algo, pregunta en vez de inventarlo. El texto sí
+lo escribe el modelo: si pone una cifra que no está en los datos ni en la petición, el comando avisa para que la revises.
 
 **¿Cómo de bueno es el agente con vuestro modelo?** `devfactory measure` le da ocho tareas pequeñas (buscar un fallo, escribir tests,
 cambiar una función y todos sus usos…) y dice cuántas resuelve, en cuánto tiempo y con cuántos tokens. Lo comprueba un script, no el modelo.
@@ -507,7 +530,7 @@ Sin Python instalado: `server/clients/devfactory.ps1` hace lo mismo que `submit 
 
 ## 9. API HTTP
 
-Todas las rutas, salvo `/healthz` y `/v1/info`, necesitan `Authorization: Bearer <token>`.
+Todas las rutas, salvo `/healthz`, `/v1/info` y las dos del bot de Teams (`/api/messages`, que comprueba la firma de Microsoft, y los enlaces de `/teams/files/`), necesitan `Authorization: Bearer <token>`.
 
 | Ruta | Envías | Devuelve |
 |---|---|---|
@@ -527,6 +550,7 @@ Todas las rutas, salvo `/healthz` y `/v1/info`, necesitan `Authorization: Bearer
 | `POST /v1/assist/review` | `diff`, `request`, `files` | `summary`, `findings`, `tokens` |
 | `POST /v1/assist/guide` | `part` (`area` u `overview`), `name`, `files` | `text`, `tokens`: una parte de la guía del proyecto |
 | `POST /v1/assist/complete` | `path`, `before`, `after` | `text`, `tokens`: lo que va en el cursor |
+| `POST /v1/documents` | `request`, `format` (`xlsx`, `pdf` o `pptx`; si falta, lo que diga la petición), `data` | `name`, `media_type`, `content_base64`, `check`, `written`, `tokens`; o solo `question`, si falta algo para hacerlo |
 | `POST /v1/feedback` | `kind`, `good` (`true`, `false` o `null`), `before` | Cuenta una valoración, o quita la de `before` |
 | `GET /v1/usage?from=…&to=…` | Días como `2026-01-31` | Tus tokens, por día y tipo de tarea |
 | `GET /v1/usage/team?from=…&to=…` | Lo mismo; `format=csv` para una hoja de cálculo | Los de cada persona. Solo gestores |
@@ -545,13 +569,18 @@ Todas las rutas, salvo `/healthz` y `/v1/info`, necesitan `Authorization: Bearer
 el modelo quiere usarlas, en vez de la respuesta llega `calls`: `[{"id", "name", "arguments"}]`. El editor las
 ejecuta en el PC y repite la petición añadiendo a `steps` un `{"text", "calls", "results": [{"id", "text"}]}` por cada
 ronda. Con `last: true` el modelo ya no puede pedir más, y `opened` lleva los archivos que leyó enteros, para que
-pueda cambiarlos. El servidor no guarda nada entre peticiones. Las herramientas están en `devfactory/tools.py`.
+pueda cambiarlos. El servidor no guarda nada entre peticiones. Las herramientas están en `devfactory/tools/catalog.py`.
 
 **Esperar.** Cuando hay otros delante, las dos rutas que responden por líneas envían `{"waiting": true}`, y `{"waiting": false}`
 cuando llega el turno. Las demás rutas del asistente también lo hacen si la petición acepta `application/x-ndjson`: entonces la
 respuesta es `{"result": {…}}` o `{"error": "…", "status": n}`, en la última línea. Sin eso, la respuesta es un solo objeto
 JSON, como siempre. Con `"stream": true`, `propose` envía además lo que el modelo va escribiendo, `{"delta": "…"}`, y
 `{"again": true}` si tiene que empezar de nuevo.
+
+**Documentos.** `data` lleva hasta 5 archivos: `{"name": "ventas.csv", "content": "…"}` o, para Excel, PDF y Word,
+`{"name": "ventas.xlsx", "content_base64": "…"}`. Entre todos, hasta 50.000 filas, y cada texto hasta 500 páginas. De un texto largo, el modelo recibe el principio y las partes con las
+palabras de la petición. Un PDF escaneado no tiene texto y no se puede leer. `check` son las cifras que ha escrito el modelo y no están en los
+datos ni en la petición. Para cambiar un documento, envía en `previous` el `written` que llegó con él. El servidor no guarda ni los datos ni el documento. En el gasto se cuenta como `office`.
 
 **Agente.** `agent/stream` funciona igual, con herramientas que además actúan (`edit_file`, `run_command`, `run_check`…), hasta
 120 rondas. `external` describe las de los servidores MCP del desarrollador: `[{"name", "description", "parameters"}]`.
@@ -638,6 +667,7 @@ respuesta que ya se estaba escribiendo no se repite: esa petición falla.
 |---|---|
 | Alguien roba las credenciales de Palantir | Están en un único fichero del servidor con permisos 600. Nunca llegan a los PC, a GitHub, a los registros ni a las respuestas |
 | Alguien de la red usa la API | HTTPS e inicio de sesión de empresa, o el token de la API |
+| Alguien de internet llega al servidor por el bot de Teams | Entra por otro puerto, que solo admite `/api/messages`. Cada mensaje lleva una firma de Microsoft, y se comprueba antes de leerlo |
 | Tokens viajando sin cifrar | Solo Caddy abre puertos, y solo para HTTPS |
 | Un desarrollador ve el trabajo de otro | Cada uno lista solo sus tareas y su gasto |
 | Un modelo propone escribir donde no debe | Las rutas se comprueban en el servidor y otra vez en la extensión: nada fuera del repositorio ni en `.git` |
@@ -680,9 +710,62 @@ condiciones de vuestro contrato: consigue el visto bueno de seguridad antes de u
 | Pieza | Estado |
 |---|---|
 | API, inicio de sesión, límites, tareas y los tres modos | Tests automáticos con un Palantir, un servidor de modelos y un servicio de identidad simulados |
+| Documentos | Tests automáticos, y archivos de ejemplo abiertos en Excel, Word y PowerPoint. **Aún sin probar con un modelo real** |
+| El bot de Teams | Tests automáticos contra un Microsoft simulado, y la app validada con el esquema oficial. **Aún sin probar en un Teams real** |
 | Revisión y pull request desde GitHub Actions | Tests automáticos contra la API real y un GitHub simulado |
 | Ficheros de Docker, workflows y scripts | Comprobadas la coherencia y la sintaxis. **Aún sin ejecutar en una máquina con Docker** |
 | Un Palantir, un modelo local y un inicio de sesión de empresa reales | **Aún sin probar**: `devfactory check` es la primera prueba con los vuestros |
 
 Haz la primera instalación en una máquina de pruebas y sigue la [sección 3.4](#34-comprobarlo) antes de
 abrirlo al equipo. Para ejecutar los tests: `.\dev.ps1 test server`.
+
+## 14. El bot de Microsoft Teams
+
+En el chat personal con el bot, cualquiera de la empresa puede preguntar o pedir un Excel, un Word, un PDF o un PowerPoint, y enviarle datos
+(`.csv`, `.xlsx`) o textos (`.pdf`, `.docx`, `.txt`, `.md`). No hace falta instalar nada en el PC. Usa los mismos modelos y límites que las extensiones, y el gasto se apunta a la misma persona.
+
+Los mensajes, los archivos y las respuestas pasan por Teams, que es de Microsoft, aunque el modelo sea local. Compruébalo con quien lleve la protección de datos.
+
+**Qué hace falta:** un administrador de Microsoft 365, una suscripción de Azure (los mensajes de Teams son gratis), un nombre público, como
+`bot.empresa.com`, y que IT abra un puerto.
+
+1. **Certificado.** `devfactory teams certificate` crea `teams.pem` (secreto, para el servidor) y `teams.cer` (público). Dura un año.
+2. **Aplicación.** En [Entra](https://entra.microsoft.com), registra una aplicación de un solo inquilino y sube `teams.cer` en **Certificados y secretos**.
+   Apunta el id de la aplicación y el del inquilino.
+3. **Bot.** En el portal de Azure, crea un **Azure Bot** de tipo *Single Tenant* con esa aplicación. En **Configuración**, el extremo de mensajería es
+   `https://bot.empresa.com/api/messages`. En **Canales**, añade Microsoft Teams.
+4. **Servidor.** Copia `teams.pem` en `server/deploy/config`. Rellena `DEVFACTORY_TEAMS_APP_ID` y `DEVFACTORY_TEAMS_TENANT_ID` en `config/devfactory.env`, y
+   `DEVFACTORY_TEAMS_DOMAIN` en `.env`. Después, `sudo ./scripts/install.sh --with-teams`, que también prueba el certificado.
+5. **Red.** IT apunta el nombre público a la empresa y lleva su puerto 443 **al 8443 de este servidor, nunca al 443**. En el 8443 solo se admiten los
+   mensajes del bot; el 443 es el de los PC y tiene todo lo demás. El servidor necesita salir a `login.microsoftonline.com`,
+   `login.botframework.com`, `smba.trafficmanager.net`, `*.sharepoint.com` y Let's Encrypt.
+6. **App.** Con los dos ids en las variables de entorno, o en un fichero con `--env-file`:
+   `devfactory teams package --company "Empresa" --website https://… --privacy https://… --terms https://…`. Sube el `.zip` en el centro de administración de
+   Teams, o en Teams, en **Aplicaciones → Administrar aplicaciones**, si se permiten las personalizadas.
+
+**Los documentos** se entregan con un enlace a este servidor, que dura una hora y **solo se abre desde la red de la empresa o su VPN**. Quien tenga el enlace puede
+descargarlo. Si se reinicia el servidor, deja de funcionar.
+
+**Buscar en SharePoint y OneDrive** (opcional). Cuando la respuesta estará en un documento de la empresa, el bot lo busca, lee hasta cuatro y da sus enlaces.
+Busca **como la persona que pregunta**: nadie encuentra lo que no podía abrir ya. Lee `.docx`, `.pdf`, `.xlsx`, `.csv`, `.txt` y `.md`. Lo que lee va al modelo, igual que los
+archivos que le envían. Para activarlo, en la aplicación de Entra:
+
+1. **Permisos de API:** añade *Microsoft Graph → Delegados → `Files.Read.All`* y da el **consentimiento de administrador**. Nunca el de tipo *Aplicación*.
+2. **Exponer una API:** el URI de id. de aplicación es `api://botid-<id de la aplicación>`. Añade el ámbito `access_as_user` y autoriza para él a los clientes de Teams:
+   `1fec8e78-bce4-4aaf-ab1b-5451cc387264` (PC y móvil) y `5e3ce6c0-2b1f-4285-8d4b-75ee78787346` (web).
+3. **Manifiesto:** `requestedAccessTokenVersion` vale `2`.
+4. **Servidor:** `DEVFACTORY_TEAMS_SEARCH=true`, y tiene que llegar a `graph.microsoft.com`. Haz otra vez el paquete (paso 6) con `--search` y una versión mayor.
+
+> La búsqueda solo se ha probado con un simulador de Microsoft. Sus guías describen el inicio de sesión con una *conexión OAuth* de Azure Bot, y aquí el bot prescinde
+> de ella: pruébala antes con un grupo pequeño. Si Teams no da el permiso, el bot lo dice y no busca.
+
+**Qué recuerda:** la conversación y sus archivos, dos horas desde el último mensaje y solo en memoria. Con *nuevo* los olvida.
+
+**A quién responde:** a las personas del inquilino con un correo de `DEVFACTORY_SIGNIN_EMAIL_DOMAINS`. No responde a invitados, y en grupos y canales
+solo dice que se le escriba en privado.
+
+> **Antes del 1 de marzo de 2027** hay que publicar otra vez la app. Desde ese día, Microsoft exige un permiso para leer archivos (`File.ReadSelected.User`)
+> que Teams no admite hasta el 15 de enero. Repite el paso 6 a partir de esa fecha con una versión mayor, `--app-version 1.1.0`: el permiso se añade solo.
+
+**Si no responde:** mira `docker compose logs devfactory`. Si no hay nada al escribirle, los mensajes no llegan: revisa la red y el extremo de mensajería. Un
+`rejected a request` indica que el id de la aplicación no coincide. `docker compose logs teams-gateway` dice si falló el certificado público.

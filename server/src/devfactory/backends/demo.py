@@ -6,6 +6,7 @@ The first version of the code has a deliberate bug so the fix loop can be seen.
 
 from __future__ import annotations
 
+import json
 import re
 
 from agent_framework import BaseChatClient, ChatResponse, ChatResponseUpdate, Content, Message, ResponseStream
@@ -142,7 +143,7 @@ class DemoClient(BaseChatClient):
         return None
 
     def _answer(self, prompt: str) -> str:
-        if self.role.startswith("assist_"):
+        if self.role.startswith(("assist_", "teams_")):
             return self._assist(prompt)
         if self.role == "analyst":
             return _TASK
@@ -176,6 +177,16 @@ class DemoClient(BaseChatClient):
                     return f"=== OLD ===\n{line}\n=== NEW ===\n{word.sub(new, line)}\n=== END ==="
         return "NONE"
 
+    @staticmethod
+    def _document(prompt: str) -> str:
+        """The first table of the data as it is, or a table of its own if there is none."""
+        source = re.search(r'^TABLE "(.+)": \d+ rows$', prompt, re.MULTILINE)
+        wanted = re.search(r"^FORMAT: (xlsx|pdf|pptx|docx)$", prompt, re.MULTILINE)
+        table = {"source": source.group(1)} if source else {"columns": ["Item", "Amount"], "rows": [["One", 1], ["Two", 2]]}
+        chart = {} if source else {"chart": {"type": "bar", "labels": "Item", "values": ["Amount"]}}
+        section = {"heading": "Demo", "text": ["No model was used."], "table": table, **chart}
+        return json.dumps({"format": wanted.group(1) if wanted else "xlsx", "language": "en", "title": "Demo document", "sections": [section]})
+
     def _assist(self, prompt: str) -> str:
         if self.role == "assist_ask":
             return f"Demo answer{' of the fast model' if self.tier == 'fast' else ''} to: " + question_of(prompt)
@@ -183,6 +194,11 @@ class DemoClient(BaseChatClient):
             return "demo completion"
         if self.role == "assist_next_edit":
             return self._next_edit(prompt)
+        if self.role == "teams_chat":
+            message = prompt.rsplit("THEIR MESSAGE:\n", 1)[-1]
+            return "DOCUMENT" if re.search(r"excel|word|pdf|powerpoint", message, re.IGNORECASE) else f"Demo answer to: {message}"
+        if self.role == "assist_document":
+            return self._document(prompt)
         if self.role == "assist_agent":
             return "Demo task: I wrote `demo-agent.md`. No model was used."
         if self.role == "assist_summary":

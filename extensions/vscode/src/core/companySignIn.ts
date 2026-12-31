@@ -19,7 +19,7 @@ export class SignInError extends Error {
   }
 }
 
-export function createPkce(): { verifier: string; challenge: string } {
+function createPkce(): { verifier: string; challenge: string } {
   const verifier = randomBytes(32).toString("base64url");
   return { verifier, challenge: pkceChallenge(verifier) };
 }

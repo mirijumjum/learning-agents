@@ -1,0 +1,62 @@
+/* A task open: each thing in its place. */
+.part {
+  padding: 10px 12px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.part h3 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: -10px -12px 9px;
+  padding: 7px 12px;
+  font-size: 1em;
+  background: var(--card);
+  border-bottom: 1px solid var(--line);
+}
+
+.part h3 > .i {
+  color: var(--vscode-descriptionForeground);
+}
+
+.part .plan {
+  margin: 0;
+}
+
+.points ol {
+  margin: 6px 0 0;
+  padding-left: 22px;
+}
+
+.points li {
+  padding: 3px 0;
+}
+
+.points .change-head .grow {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.points .comment,
+.editing .comment {
+  width: 100%;
+  box-sizing: border-box;
+  margin: 4px 0;
+  padding: 4px 6px;
+  border: 1px solid var(--vscode-widget-border, var(--vscode-panel-border));
+  border-radius: 4px;
+  background: var(--vscode-input-background);
+  resize: vertical;
+}
+
+.msg.user.editing .bubble {
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.earlier > .msg {
+  margin-top: 12px;
+}

@@ -331,6 +331,9 @@ already in your files, it offers to undo it first. You can for 14 days.
   Paste a link in the task and it will ask to read it.
 - **Start your application and try it**: it runs it in the copy, calls it, reads what it writes and stops it. Starting it asks for
   permission like any other command. It can only call what it has started itself, on your PC, and all of it is stopped when the task ends.
+- **Look at the page it has made**: it opens it in Edge or Chrome, without a window, and reads its text and the errors of the console. If the
+  model of your server understands images, it also sees a screenshot. Only pages of what it has started itself.
+- **Run some tests**, those of a file or one by its name, and read only what failed.
 - **Share a large change**: up to four helpers write at the same time, each in its own copy, and then all of it is put together. What two of
   them changed in the same lines is left for the agent. It uses more tokens, so only *Thorough* does it.
 - **Ask helpers**: up to four searches at a time, that only read.
@@ -478,6 +481,8 @@ It does so on your PC, through the extension: the server never gets into your co
 - list the files, search for a text, and read a file whole or some of its lines;
 - ask VS Code where something is defined, where it is used and which errors there are now (this needs the
   extension of that language);
+- search with a pattern and only in some files, see the outline of a file, who implements something and who calls it;
+- see the tables of your database, if you write in `devfactory.databaseSchemaCommand` the command that lists them. The first time in each project it shows you the command and asks: it may come from the settings of the repository.
 - see the latest commits, what one of them changed and what is not committed yet.
 
 So you can ask *"find where VAT is calculated and fix it"* without opening or adding anything. While it works you
@@ -819,6 +824,7 @@ last one has those of the agent that its level already chooses (Quick, Balanced 
 | `devfactory.agentMaxTokens` | `2000000` | The most tokens in one of the agent's tasks |
 | `devfactory.mcpServers` | `{}` | MCP servers the agent may use |
 | `devfactory.includeProjectGuide` | `true` | Send the project guide, if there is one |
+| `devfactory.databaseSchemaCommand` | *(empty)* | The command that writes the tables of the database, such as `sqlite3 app.db .schema`; without passwords |
 | `devfactory.checkCommand` | *(empty)* | The check command; empty = found from the repository |
 | `devfactory.checkAfterApply` | `false` | Run the check by itself at the end of a round |
 

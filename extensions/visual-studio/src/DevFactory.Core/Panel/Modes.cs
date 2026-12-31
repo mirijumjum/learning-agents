@@ -16,6 +16,8 @@ public sealed record Mode(string Id, string? Kind = null, bool Optional = false)
         new("review", Optional: true),
     ];
 
+    public static Mode Of(string id) => All.First(m => m.Id == id);
+
     /// <summary>Of the Agent tab.</summary>
     public bool Agent => Id is "agent";
 

@@ -614,6 +614,12 @@
             "description": "%config.checkCommand%",
             "order": 3
           },
+          "devfactory.databaseSchemaCommand": {
+            "type": "string",
+            "default": "",
+            "description": "%config.databaseSchemaCommand%",
+            "order": 3
+          },
           "devfactory.checkAfterApply": {
             "type": "boolean",
             "default": false,

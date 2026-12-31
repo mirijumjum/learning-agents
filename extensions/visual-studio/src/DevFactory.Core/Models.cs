@@ -87,7 +87,8 @@ public sealed record Round(string Instruction, string Summary);
 public sealed record ToolCall(string Id, string Name, JObject Arguments);
 
 /// <summary>What a call found.</summary>
-public sealed record CallResult(string Id, string Text);
+/// <param name="Image">A screenshot, a JPEG in base64 (servers with "screenshots").</param>
+public sealed record CallResult(string Id, string Text, string? Image = null);
 
 /// <summary>What the model asked for once, and what was found.</summary>
 public sealed record ToolStep(string Text, IReadOnlyList<ToolCall> Calls, IReadOnlyList<CallResult> Results);

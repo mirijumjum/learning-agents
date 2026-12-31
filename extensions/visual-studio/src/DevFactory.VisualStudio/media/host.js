@@ -1,4 +1,4 @@
-// Gives panel.js (the panel of the VS Code extension) what it expects from VS Code, over WebView2.
+// Gives the panel (that of the VS Code extension) what it expects from VS Code, over WebView2.
 (function () {
   const web = window.chrome.webview;
   const KEY = "devfactory";

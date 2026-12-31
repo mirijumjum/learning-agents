@@ -23,7 +23,7 @@ public class ServerEndToEndTests
         var ide = new FakeIde(temp.Path);
         using var panel = new Controller(ide, settings, data.Path);
 
-        await panel.RunAsync("Where is Calc?");
+        await panel.Messenger.RunAsync("Where is Calc?");
         var answer = panel.History.All.Last();
         Assert.StartsWith("Demo answer", answer.Text);
         Assert.NotEmpty(answer.Looked!);
@@ -31,15 +31,15 @@ public class ServerEndToEndTests
         await panel.LearnProjectAsync();
         Assert.Contains("Demo notes", File.ReadAllText(temp.Full(".patogramer/overview.md")));
 
-        await panel.SetModeAsync("agent");
-        await panel.RunAsync("Write the demo file");
+        await panel.Tabs.SetModeAsync("agent");
+        await panel.Messenger.RunAsync("Write the demo file");
         Assert.Equal("Demo task: I wrote `demo-agent.md`. No model was used.", panel.History.All.Single(e => e.Kind == "agent").Text);
         Assert.Contains("Written by the agent mode", ide.Open[temp.Full("demo-agent.md")]);
         Assert.True(panel.History.Current.Tokens > 0);
 
         // Asking first: the plan is shown before anything is changed.
         settings.AgentPermissions = "ask";
-        var running = panel.RunAsync("Write it again");
+        var running = panel.Messenger.RunAsync("Write it again");
         List<string> kinds = [];
         while (!running.IsCompleted)
         {

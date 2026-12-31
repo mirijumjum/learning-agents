@@ -2,3 +2,5 @@
 .env
 config/devfactory.env
 config/runner.env
+config/teams.pem
+config/teams.cer

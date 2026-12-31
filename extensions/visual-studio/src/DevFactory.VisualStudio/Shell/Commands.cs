@@ -50,18 +50,18 @@ internal static class Commands
         Add(0x118, () => T("Why is this like this? (Git)"), async () =>
         {
             await package.ShowPanelAsync();
-            await controller.WhyAsync();
+            await controller.Shortcuts.WhyAsync();
         });
         Add(0x119, () => T("Resolve the Git conflicts"), async () =>
         {
             await package.ShowPanelAsync();
-            await controller.ResolveConflictsAsync([]);
+            await controller.Shortcuts.ResolveConflictsAsync([]);
         });
         Add(0x10E, () => T("Give the agent a task"), Open("agent"));
         Add(0x10F, () => T("Give the agent what the chat has talked about"), async () =>
         {
             await package.ShowPanelAsync();
-            await controller.ToAgentAsync("");
+            await controller.Messenger.ToAgentAsync("");
         });
         Add(0x104, () => T("Propose a change"), Open("edit"));
         Add(0x105, () => T("Generate tests"), Open("tests", true));
@@ -87,21 +87,21 @@ internal static class Commands
         Add(0x114, () => T("Keep all the changes in this file"), () => Whole(true), Blocks);
         Add(0x115, () => T("Discard all the changes in this file"), () => Whole(false), Blocks);
         Add(0x117, () => T("Go to the next file with changes to decide"), () => previews.NextFileAsync(), Blocks);
-        Add(0x116, () => T("Switch between deciding on the changes yourself and applying them at once"), Do(controller.ToggleAutoAccept));
+        Add(0x116, () => T("Switch between deciding on the changes yourself and applying them at once"), Do(controller.Preferences.ToggleAutoAccept));
         Add(0x120, () => T("Run the project check (tests or build)"), async () =>
         {
             await package.ShowPanelAsync();
-            await controller.RunCheckAsync();
+            await controller.Check.RunAsync();
         });
         Add(0x121, () => T("Write the commit message"), async () =>
         {
             await package.ShowPanelAsync();
-            await controller.CommitMessageAsync();
+            await controller.Git.CommitMessageAsync();
         });
         Add(0x122, () => T("Write the pull request description"), async () =>
         {
             await package.ShowPanelAsync();
-            await controller.PullRequestAsync();
+            await controller.Git.PullRequestAsync();
         });
         Add(0x123, () => T("Read the whole repository (project guide)…"), controller.LearnProjectAsync);
         Add(0x124, () => T("Open the project notes"), controller.OpenNotesAsync);
@@ -109,14 +109,14 @@ internal static class Commands
         Add(0x126, () => T("Rules and commands of the team"), () => Then(() => controller.Pages.ShowAsync("team")));
         Add(0x127, () => T("Token usage"), () => Then(() => controller.Pages.ShowAsync("usage")));
         Add(0x129, () => T("Suggestions while typing…"), () => Then(() => controller.Pages.ShowAsync("suggestions")));
-        Add(0x130, () => T("New conversation"), () => Then(controller.NewConversationAsync));
-        Add(0x131, () => T("Conversations…"), controller.PickConversationAsync);
-        Add(0x132, () => T("Search the conversations…"), controller.SearchHistoryAsync);
-        Add(0x133, () => T("Export the conversation to Markdown"), controller.ExportConversationAsync);
-        Add(0x134, () => T("Delete this chat"), () => controller.DeleteConversationAsync());
+        Add(0x130, () => T("New conversation"), () => Then(controller.Conversations.NewAsync));
+        Add(0x131, () => T("Conversations…"), controller.Conversations.PickAsync);
+        Add(0x132, () => T("Search the conversations…"), controller.Conversations.SearchAsync);
+        Add(0x133, () => T("Export the conversation to Markdown"), controller.Conversations.ExportAsync);
+        Add(0x134, () => T("Delete this chat"), () => controller.Conversations.RemoveAsync());
         Add(0x135, () => T("Delete every conversation"), controller.ClearHistoryAsync);
         Add(0x140, () => T("Connect to the server"), () => Then(() => controller.Connection.ConnectAsync()));
-        Add(0x141, () => T("Turn demo mode on or off"), Do(controller.ToggleDemo));
+        Add(0x141, () => T("Turn demo mode on or off"), Do(controller.Preferences.ToggleDemo));
         Add(0x142, () => T("Sign in with your company account"), () => controller.GuardAsync(controller.Connection.SignInAsync));
         Add(0x143, () => T("Sign out"), Do(controller.Connection.SignOut));
         Add(0x146, () => T("Check the connection"), async () =>

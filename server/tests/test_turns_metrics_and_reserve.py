@@ -10,7 +10,10 @@ from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 
 from devfactory import assist
-from devfactory.assist import SourceFile, parse_proposal
+from devfactory.assist import SourceFile
+from devfactory.assist.answers import parse_proposal
+from devfactory.assist.models import Change
+from devfactory.assist.prompts import propose_prompt
 from devfactory.auth import Caller
 from devfactory.backends import create_client_factory
 from devfactory.config import ConfigError, LocalSettings, ModelNames, Settings, SignInSettings
@@ -73,14 +76,14 @@ def test_several_blocks_of_a_file_are_one_change():
 def test_what_is_inside_a_file_is_code():
     body = "=== DELETE: src/calc.py ===\n=== OLD ===\n"
     change, = parse_proposal(f"=== FILE: notes.md ===\n{body}=== END FILE ===", [FILE]).changes
-    assert change == assist.Change("notes.md", "create", body, change.diff)
+    assert change == Change("notes.md", "create", body, change.diff)
 
 
 def test_what_is_asked_goes_last_so_the_start_is_the_same():
     files = [SourceFile("a.cs", "x\n")]
     first, second = (assist.ask_prompt(q, files, None, "guide", "rules") for q in ("Why?", "How?"))
     assert first[:-4] == second[:-4] and first.endswith("Why?")
-    assert assist.propose_prompt("Do it", "edit", files, None, [], "guide", "rules").startswith(first[: first.index("PROJECT GUIDE") - 50][:20])
+    assert propose_prompt("Do it", "edit", files, None, [], "guide", "rules").startswith(first[: first.index("PROJECT GUIDE") - 50][:20])
 
 
 # --- Turns -------------------------------------------------------------------------

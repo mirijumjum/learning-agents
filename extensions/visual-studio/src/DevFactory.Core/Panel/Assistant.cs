@@ -28,7 +28,7 @@ public sealed class Assistant
     private LiveProposals Proposals => host.Proposals;
 
     private ToolSet? Tools(string root, IReadOnlyList<SourceFile> known, Action<ToolCall> onCall) =>
-        root.Length > 0 && host.Explores ? ProjectTools.Create(host.Ide, host.Previews, root, host.Connection.Info?.ToolChars ?? DefaultToolChars, known, onCall) : null;
+        root.Length > 0 && host.Explores ? ProjectTools.Create(host.Ide, host.Previews, root, host.Connection.Info?.ToolChars ?? DefaultToolChars, known, onCall, host.Settings.DatabaseSchemaCommand) : null;
 
     private void Used(ChatTask task, int tokens)
     {

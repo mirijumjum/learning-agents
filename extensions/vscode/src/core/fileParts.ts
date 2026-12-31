@@ -11,7 +11,7 @@ const AROUND = 2;
 /** Stands for the lines that are left out. */
 export const GAP = "[...]";
 
-export interface FileParts {
+interface FileParts {
   text: string;
   /** Which line of the file each line of `text` is. Undefined: a gap. */
   lines: Array<number | undefined>;

@@ -14,6 +14,10 @@ public sealed class GitWriter(Controller host)
     /// </summary>
     public async Task CommitMessageAsync()
     {
+        if (!host.Tasks.CanStart())
+        {
+            return;
+        }
         host.History.Add(Entry.User("commit", T("Write the commit message")));
         await host.Tasks.RunAsync(T("Writing the commit message…"), async task =>
         {
@@ -35,6 +39,10 @@ public sealed class GitWriter(Controller host)
     /// <summary>Writes the pull request description of the current branch against its base, as a new document.</summary>
     public async Task PullRequestAsync()
     {
+        if (!host.Tasks.CanStart())
+        {
+            return;
+        }
         host.History.Add(Entry.User("pr", T("Write the pull request description")));
         await host.Tasks.RunAsync(T("Writing the pull request description…"), async task =>
         {

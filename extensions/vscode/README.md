@@ -62,18 +62,22 @@ To debug, open `extensions/vscode` in VS Code and press F5. Two more test suites
 | Path | Contents |
 |---|---|
 | `src/core/` | Everything that does not depend on VS Code: server client, sign-in, demo, diff, proposals, history |
-| `src/controller.ts`, `panelMessages.ts` | What the panel shows and its actions, and which action each of its messages is |
+| `src/controller.ts`, `panelMessages.ts`, `panelState.ts` | Puts the pieces together, which action each message of the panel is, and what it shows |
+| `src/tabs.ts`, `messenger.ts`, `shortcuts.ts`, `preferences.ts`, `commands.ts` | The Assistant and Agent tabs, sending a message, the buttons that send one, what is chosen in the panel, and the commands of VS Code |
 | `src/taskQueue.ts`, `completions.ts` | The agent's tasks that wait their turn, and the code suggested while typing |
 | `src/typingHelp.ts`, `nextEdits.ts`, `src/core/snippets.ts`, `recentEdits.ts`, `suggestions.ts` | What the suggestions while typing share, the next edit, and what they tell the model and count |
 | `src/correctionWatch.ts`, `src/core/corrections.ts`, `risk.ts`, `estimate.ts`, `relatedTests.ts` | What the developer always corrects, the order of the changes, what a task usually takes, and which tests to run first |
 | `src/tasks.ts`, `assistant.ts`, `proposals.ts`, `pages.ts` | What is running in each chat, what is asked of the models, the proposed changes, and the team and usage pages |
 | `src/inlinePreview.ts`, `src/inlineChat.ts` | Changes inside the file, and Ctrl+I |
 | `src/connection.ts`, `contextFiles.ts`, `conversations.ts`, `rounds.ts`, `projectCheck.ts`, `projectGuide.ts`, `projectTools.ts`, `gitWriter.ts`, `jobs.ts` | One responsibility each |
-| `src/agent.ts`, `src/core/agentLoop.ts`, `agentTools.ts`, `workCopy.ts`, `permissions.ts`, `mcp.ts` | Agent mode: the loop, its tools, the separate copy, the permissions and the MCP servers |
+| `src/agent.ts`, `src/agent/` | Agent mode: what the panel asks of it, and each task in parts (how it starts, its steps, its checks, its helpers, its result) |
+| `src/core/agentLoop.ts`, `agentTools.ts`, `workCopy.ts`, `permissions.ts`, `mcp.ts` | What the agent is made of: the loop, its tools, the separate copy, the permissions and the MCP servers |
 | `src/core/apps.ts`, `sharedWork.ts`, `modelParts.ts`, `encoding.ts` | What the agent starts, its helpers that write, which model does what, and the old encoding of Windows |
 | `src/core/secrets.ts`, `container.ts` | The passwords hidden from the model, and the agent's commands inside a container |
 | `../shared-tests` | Cases that both extensions must pass: what is a secret, which paths and commands are dangerous |
 | `src/core/effort.ts`, `conflicts.ts`, `lineHistory.ts` | The levels of the agent, and what Git knows of a conflict and of some lines |
-| `media/` | The panel's page, styles and icons |
+| `src/core/projectGuide.ts`, `guideReading.ts` | The notes about the whole repository, and the reading that writes them |
+| `media/panel/` | The panel's page: one module for each part of it, `pages/` and `styles/`. Visual Studio uses it too |
+| `media/` | Icons |
 | `l10n/`, `package.nls*.json` | Spanish texts. A test checks that none is missing |
-| `src/test/`, `src/itest/` | Tests of the core, and inside VS Code |
+| `src/test/`, `src/itest/` | Tests of the core, and inside VS Code (its parts run in order, in one window) |

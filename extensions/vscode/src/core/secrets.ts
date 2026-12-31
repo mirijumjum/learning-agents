@@ -54,7 +54,7 @@ const escaped = (value: string) => value.replace(/[.*+?^${}()|[\]\\/-]/g, "\\$&"
 /** What the model did not say in a file nor to an application of its own is not given back: it stays as a placeholder. */
 const GIVEN_BACK: Record<string, string[]> = { edit_file: ["old_text", "new_text"], write_file: ["content"], call_app: ["headers", "body"] };
 /** What the server needs as it is. */
-const AS_IT_IS = new Set(["id", "name", "path", "kind", "model", "project"]);
+const AS_IT_IS = new Set(["id", "name", "path", "kind", "model", "project", "image"]);
 
 export class Secrets {
   private readonly placeholders = new Map<string, string>();

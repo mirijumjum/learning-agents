@@ -10,7 +10,10 @@ import { type Inside, containerArguments } from "../core/container";
 import { type Correction, correctionsIn } from "../core/corrections";
 import { GAP, lineIn, partsFor } from "../core/fileParts";
 import { riskOf } from "../core/permissions";
-import { isTestFile, narrowCheck } from "../core/relatedTests";
+import { schemaParts } from "../core/databaseSchema";
+import { globMatcher } from "../core/glob";
+import { outlineOf, outlineText } from "../core/outline";
+import { failuresIn, isTestFile, narrowCheck, testCommand } from "../core/relatedTests";
 import { isSecret } from "../core/repository";
 import { proposalSoFar } from "../core/proposalText";
 import { restAfter } from "../core/rest";
@@ -32,6 +35,39 @@ describe("shared cases", () => {
       assert.equal(secrets.hide(sent), sent);
     });
   }
+
+  it("globs", () => {
+    for (const { pattern, like, unlike } of cases<{ pattern: string; like: string[] | null; unlike: string[] | null }>("globs.json")) {
+      const matcher = globMatcher(pattern);
+      assert.equal(matcher === undefined, like === null, pattern);
+      like?.forEach((name) => assert.ok(matcher!(name), `${pattern} is like ${name}`));
+      unlike?.forEach((name) => assert.ok(!matcher!(name), `${pattern} is not like ${name}`));
+    }
+  });
+
+  it("outlines", () => {
+    for (const { path: name, text, outline } of cases<{ path: string; text: string; outline: string }>("outlines.json")) {
+      assert.equal(outlineText(name, text.split("\n").length, outlineOf(text, name.endsWith(".md"))), outline);
+    }
+  });
+
+  it("some tests", () => {
+    for (const { command, files, name, script, run } of cases<{ command: string; files: string[]; name: string; script: string; run: string | null }>("testRuns.json")) {
+      assert.equal(testCommand(command, files, name, script) ?? null, run, `${command} ${files.join(" ")} ${name}`);
+    }
+  });
+
+  it("the tests that fail", () => {
+    for (const { name, output, failures } of cases<{ name: string; output: string; failures: string[] }>("failures.json")) {
+      assert.deepEqual(failuresIn(output), failures, name);
+    }
+  });
+
+  it("schemas", () => {
+    for (const { name, schema, contains, shown } of cases<{ name: string; schema: string; contains: string | null; shown: string }>("schemas.json")) {
+      assert.equal(schemaParts(schema, contains ?? undefined), shown, name);
+    }
+  });
 
   it("paths", () => {
     const root = path.join(os.tmpdir(), "a-project");

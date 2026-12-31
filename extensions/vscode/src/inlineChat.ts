@@ -90,7 +90,7 @@ export class InlineChat implements vscode.Disposable {
     if (!text) {
       return;
     }
-    await this.controller.setMode(mode); // in the chat, if the Agent tab was open
+    await this.controller.tabs.setMode(mode); // in the chat, if the Agent tab was open
     if (this.controller.isBusy) {
       void vscode.window.showInformationMessage(t("Patogramer is already working in this chat: wait, press Cancel or open a new one."));
       return;
@@ -111,7 +111,7 @@ export class InlineChat implements vscode.Disposable {
       }
     });
     try {
-      await this.controller.runOn(editor, thread.range ?? new vscode.Range(0, 0, 0, 0), mode, text);
+      await this.controller.shortcuts.runOn(editor, thread.range ?? new vscode.Range(0, 0, 0, 0), mode, text);
     } finally {
       follow.dispose();
     }
@@ -122,7 +122,7 @@ export class InlineChat implements vscode.Disposable {
     } else if (result.kind === "answer") {
       waiting.body = new vscode.MarkdownString(result.text);
     } else if (result.kind === "proposal") {
-      const blocks = this.controller.blocksLeft();
+      const blocks = this.controller.proposals.blocksLeft();
       const files = result.files.length;
       waiting.body = new vscode.MarkdownString(blocks
         ? t("The change is in the file, in colors: keep it with Alt+Y or discard it with Alt+N ({0} change(s) in {1} file(s)). Write here to refine it.", blocks, files)

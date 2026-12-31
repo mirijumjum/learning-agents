@@ -260,10 +260,10 @@ internal sealed class FunctionBars : ITagger<InterLineAdornmentTag>
             await package.ShowPanelAsync();
             if (action == "why")
             {
-                await package.Controller.WhyAsync(path, block.Start, block.End);
+                await package.Controller.Shortcuts.WhyAsync(path, block.Start, block.End);
                 return;
             }
-            await package.Controller.RunOnFunctionAsync(path, block, action);
+            await package.Controller.Shortcuts.RunOnFunctionAsync(path, block, action);
         });
     }
 }

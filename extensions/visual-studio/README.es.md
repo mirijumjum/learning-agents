@@ -49,14 +49,15 @@ carga de trabajo. Para depurar con F5, instala la carga **Desarrollo de extensio
 | Ruta | Contenido |
 |---|---|
 | `src/DevFactory.Core` | Lo que no depende de Visual Studio: cliente del servidor, inicio de sesión, demo, diff, historial |
-| `src/DevFactory.Core/Panel` | El panel y sus acciones; habla con Visual Studio solo a través de `IIde` |
+| `src/DevFactory.Core/Panel` | El panel y sus acciones; habla con Visual Studio solo a través de `IIde`. `Controller.cs` junta las piezas |
+| `src/DevFactory.Core/Panel/Agent` | Cada tarea del agente, por partes: cómo empieza, sus pasos, sus comprobaciones, sus ayudantes, su resultado |
 | `src/DevFactory.Core/l10n` | Los textos propios en español; el resto son los de `extensions/vscode/l10n`. Un test comprueba que no falte ninguno |
 | `src/DevFactory.VisualStudio/Shell` | Ventana, menús, opciones, diálogos y la implementación de `IIde` |
 | `src/DevFactory.VisualStudio/Editor` | Los cambios dentro del archivo, la bombilla, Alt+I y el código sugerido al escribir |
 | `../shared-tests` | Casos que tienen que pasar las dos extensiones: qué es un secreto, qué rutas y comandos son peligrosos |
 | `tests/DevFactory.Core.Tests` | Tests del núcleo y del panel, con un Visual Studio simulado |
 
-La página del panel (`panel.js` y `panel.css`) es la de `extensions/vscode/media`: un cambio allí llega a las dos
+La página del panel es la de `extensions/vscode/media/panel`: un cambio allí llega a las dos
 extensiones.
 
 Dos tests se ejecutan contra un servidor real en modo demo. Arráncalo con `.\dev.ps1 serve` y, en otra ventana:

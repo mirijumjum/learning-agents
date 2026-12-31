@@ -1,7 +1,12 @@
 // The tools the model can use to look at the project, run here, on the developer's computer. The server only
-// passes on what the model asks for (server/src/devfactory/tools.py describes them to it). They only read, only
+// passes on what the model asks for (server/src/devfactory/tools/catalog.py describes them to it). They only read, only
 // inside the repository, and never what Git ignores or may hold secrets: what they return goes to the model.
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
 import { toText } from "./encoding";
+import { globMatcher } from "./glob";
+import { OutlineItem, outlineOf, outlineText } from "./outline";
 import type { SourceFile, ToolCall } from "./models";
 import { hasGit, hasPrivateKey, isGenerated, isSecret, repositoryFiles } from "./repository";
 import { CancelledError } from "./serverClient";
@@ -12,11 +17,17 @@ const MAX_MATCHES = 100;
 const MAX_LINE = 240;
 const MAX_COMMITS = 30;
 const MAX_DIFF = 5_000_000;
+const MAX_CONTEXT = 5;
+/** With lines around them, fewer places fit. */
+const MAX_WITH_CONTEXT = 40;
+const PATTERN_MS = 20_000;
 
 export interface ToolResult {
   text: string;
   /** A file read whole: the model may change it. */
   opened?: SourceFile;
+  /** A screenshot: a JPEG in base64. */
+  image?: string;
 }
 
 export type Tool = (args: Record<string, unknown>, limit: number, signal: AbortSignal) => Promise<string | ToolResult>;
@@ -30,6 +41,8 @@ export interface Editor {
   read(relative: string): Promise<string | undefined>;
   /** The open files with unsaved changes. */
   unsaved(): SourceFile[];
+  /** What the language extensions know that a file has inside. Undefined or empty: nothing. */
+  outline?(relative: string): Promise<OutlineItem[] | undefined>;
 }
 
 export function textArg(args: Record<string, unknown>, name: string): string | undefined {
@@ -67,6 +80,22 @@ function linesOf(raw: Buffer): string[] {
   return lines;
 }
 
+/** Models write \\d and (?:...), that an extended regular expression does not have. */
+function extendedPattern(pattern: string): string {
+  let inside = false;
+  return pattern.replace(/\\.|\(\?:|\[\^?\]?|\]/g, (part) => {
+    if (part === "\\d") {
+      return inside ? "0-9" : "[0-9]";
+    }
+    if (part.startsWith("[")) {
+      inside = true;
+    } else if (part === "]") {
+      inside = false;
+    }
+    return part === "(?:" && !inside ? "(" : part;
+  });
+}
+
 /** The files of one repository, as the tools may see them. It lasts for one message. */
 export class Toolbox {
   private listed: Promise<Map<string, string>> | undefined;
@@ -77,6 +106,7 @@ export class Toolbox {
       list_files: (args) => this.listFiles(args),
       search_code: (args, _limit, signal) => this.search(args, signal),
       read_file: (args, limit) => this.readFile(args, limit),
+      file_outline: (args) => this.outline(args),
     };
     if (withGit) {
       this.tools.git_history = (args, _limit, signal) => this.history(args, signal);
@@ -89,8 +119,8 @@ export class Toolbox {
     const tool = Object.hasOwn(this.tools, call.name) ? this.tools[call.name] : undefined;
     try {
       const result = tool ? await tool(call.arguments, limit, signal) : `Error: there is no tool "${call.name}".`;
-      const { text, opened } = typeof result === "string" ? { text: result, opened: undefined } : result;
-      return text.length > limit ? { text: `${text.slice(0, Math.max(0, limit - 60))}\n(cut: ask for something more specific)` } : { text, opened };
+      const { text, opened, image }: ToolResult = typeof result === "string" ? { text: result } : result;
+      return text.length > limit ? { text: `${text.slice(0, Math.max(0, limit - 60))}\n(cut: ask for something more specific)`, image } : { text, opened, image };
     } catch (error) {
       if (signal.aborted) {
         throw new CancelledError();
@@ -154,30 +184,44 @@ export class Toolbox {
     if (query.includes("\n")) {
       throw new ToolError("search for one line at a time.");
     }
-    const files = new Set((await this.inFolder(args)).filter((p) => !isGenerated(p)));
+    const like = textArg(args, "files");
+    const matcher = like ? globMatcher(like) : () => true;
+    if (!matcher) {
+      throw new ToolError(`"files" cannot be understood: ${like}. Write it like *.cs or src/**/*.ts.`);
+    }
+    const files = new Set((await this.inFolder(args)).filter((p) => !isGenerated(p) && matcher(p)));
+    const context = Math.min(numberArg(args, "context") ?? 0, MAX_CONTEXT);
+    const most = context ? MAX_WITH_CONTEXT : MAX_MATCHES;
+    const regex = args.regex === true;
     const unsaved = new Map(this.editor.unsaved().filter((f) => files.has(f.path)).map((f) => [f.path, f.content]));
-    const matches: string[] = [];
+    const matches: Array<{ file: string; line: number; text: string }> = [];
     let count = 0;
     const add = (file: string, line: number, text: string) => {
       count++;
-      if (matches.length < MAX_MATCHES) {
-        matches.push(`${file}:${line}: ${clipLine(text)}`);
+      if (matches.length < most) {
+        matches.push({ file, line, text: clipLine(text) });
+      }
+    };
+    const addFound = (found: Buffer, wanted: (file: string) => boolean) => {
+      for (const line of linesOf(found)) {
+        const match = /^([^\0]+)\0(\d+)[\0:](.*)$/s.exec(line);
+        if (match && files.has(match[1]) && wanted(match[1])) {
+          add(match[1], Number(match[2]), match[3]);
+        }
       }
     };
     const scan = (file: string, content: string) =>
       normalize(content).split("\n").forEach((text, i) => text.toLowerCase().includes(query.toLowerCase()) && add(file, i + 1, text));
-    for (const [file, content] of unsaved) {
-      scan(file, content);
-    }
-    if (this.withGit) {
-      // Its exit code is 1 when it finds nothing. The query is always plain text: a pattern could take forever.
-      const found = await gitBytes(this.root, ["grep", "-z", "-n", "-I", "-i", "-F", "--untracked", "--full-name", "--no-color", "-e", query], signal, [1]);
-      for (const line of linesOf(found)) {
-        const match = /^([^\0]+)\0(\d+)[\0:](.*)$/s.exec(line);
-        if (match && files.has(match[1]) && !unsaved.has(match[1])) {
-          add(match[1], Number(match[2]), match[3]);
-        }
+    if (!regex) {
+      for (const [file, content] of unsaved) {
+        scan(file, content);
       }
+    }
+    if (regex) {
+      await this.searchPattern(query, unsaved, addFound, signal);
+    } else if (this.withGit) {
+      // Its exit code is 1 when it finds nothing.
+      addFound(await gitBytes(this.root, ["grep", "-z", "-n", "-I", "-i", "-F", "--untracked", "--full-name", "--no-color", "-e", query], signal, [1]), (file) => !unsaved.has(file));
     } else {
       for (const file of files) {
         signal.throwIfAborted();
@@ -189,11 +233,65 @@ export class Toolbox {
     if (!count) {
       return `Nothing contains "${query}".`;
     }
-    return `${count} matches${count > matches.length ? ` (the first ${matches.length})` : ""}:\n${matches.join("\n")}`;
+    const head = `${count} matches${count > matches.length ? ` (the first ${matches.length})` : ""}:`;
+    return `${head}\n${context ? await this.withContext(matches, context) : matches.map((m) => `${m.file}:${m.line}: ${m.text}`).join("\n")}`;
   }
 
-  private async readFile(args: Record<string, unknown>, limit: number): Promise<ToolResult> {
+  /** A pattern could take forever, so Git looks for it, in a program that can be stopped; also in what is not saved. */
+  private async searchPattern(query: string, unsaved: Map<string, string>, add: (found: Buffer, wanted: (file: string) => boolean) => void, signal: AbortSignal): Promise<void> {
+    const late = AbortSignal.timeout(PATTERN_MS);
+    const grep = async (root: string, ...how: string[]) => {
+      try {
+        return await gitBytes(root, ["grep", "-z", "-n", "-I", "-i", "-E", "--no-color", ...how, "-e", extendedPattern(query)], AbortSignal.any([signal, late]), [1]);
+      } catch (error) {
+        signal.throwIfAborted();
+        throw late.aborted ? new ToolError("the regular expression takes too long: write a simpler one.") : error;
+      }
+    };
+    if (unsaved.size) {
+      const folder = fs.mkdtempSync(path.join(os.tmpdir(), "devfactory-search-"));
+      try {
+        for (const [file, content] of unsaved) {
+          fs.mkdirSync(path.dirname(toFull(folder, file)), { recursive: true });
+          fs.writeFileSync(toFull(folder, file), normalize(content));
+        }
+        add(await grep(folder, "--no-index"), () => true);
+      } finally {
+        fs.rmSync(folder, { recursive: true, force: true, maxRetries: 3 });
+      }
+    }
+    add(await grep(this.root, ...(this.withGit ? ["--untracked", "--full-name"] : ["--no-index", "--exclude-standard"])), (file) => !unsaved.has(file));
+  }
+
+  /** The matches with the lines around them: "12: " the match, "13- " what surrounds it. */
+  private async withContext(matches: Array<{ file: string; line: number; text: string }>, around: number): Promise<string> {
+    const shown: string[] = [];
+    for (const file of new Set(matches.map((m) => m.file))) {
+      const found = new Map(matches.filter((m) => m.file === file).map((m) => [m.line, m.text]));
+      const content = (await this.editor.read(file)) ?? "";
+      const lines = hasPrivateKey(content) ? [] : normalize(content).split("\n");
+      const wanted = new Set([...found.keys()].flatMap((line) => Array.from({ length: 2 * around + 1 }, (_, i) => line - around + i)).filter((line) => found.has(line) || (line >= 1 && line <= lines.length)));
+      shown.push(`${file}:`);
+      let before = 0;
+      for (const line of [...wanted].sort((a, b) => a - b)) {
+        if (before && line > before + 1) {
+          shown.push("...");
+        }
+        shown.push(found.has(line) ? `${line}: ${found.get(line)}` : `${line}- ${clipLine(lines[line - 1])}`);
+        before = line;
+      }
+    }
+    return shown.join("\n");
+  }
+
+  private async outline(args: Record<string, unknown>): Promise<string> {
     const file = await this.resolve(required(args, "path"));
+    const content = await this.textOf(file);
+    const known = await this.editor.outline?.(file);
+    return outlineText(file, content.split(/\r?\n/).length, known?.length ? known : outlineOf(content, /\.(md|markdown)$/i.test(file)));
+  }
+
+  private async textOf(file: string): Promise<string> {
     const content = isTextFile(toFull(this.root, file)) ? await this.editor.read(file) : undefined;
     if (content === undefined) {
       throw new ToolError(`${file} is not a text file, or it is too large.`);
@@ -201,6 +299,12 @@ export class Toolbox {
     if (hasPrivateKey(content)) {
       throw new ToolError(`${file} cannot be read: it holds a private key.`);
     }
+    return content;
+  }
+
+  private async readFile(args: Record<string, unknown>, limit: number): Promise<ToolResult> {
+    const file = await this.resolve(required(args, "path"));
+    const content = await this.textOf(file);
     const lines = normalize(content).split("\n");
     const start = numberArg(args, "start_line");
     const end = numberArg(args, "end_line");

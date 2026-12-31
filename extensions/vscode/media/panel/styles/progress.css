@@ -1,0 +1,31 @@
+.progress-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.9em;
+  color: var(--vscode-descriptionForeground);
+}
+
+.steps-bar {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  gap: 8px;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.steps-bar .track {
+  flex: 1;
+  height: 6px;
+  border-radius: 3px;
+  overflow: hidden;
+  background: var(--vscode-input-border, var(--vscode-widget-border, #8884));
+}
+
+.steps-bar .fill {
+  display: block;
+  height: 100%;
+  background: var(--run);
+  transition: width 0.3s;
+}

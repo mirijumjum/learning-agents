@@ -55,27 +55,52 @@ export async function relatedTests(changed: string[], files: string[], read: (pa
 }
 
 /** The command of the project's check, only for some tests. Undefined if it is not known how. `script` is the "test" of package.json. */
-export function narrowCheck(command: string, tests: string[], script = ""): string | undefined {
+export const narrowCheck = (command: string, tests: string[], script = "") => (tests.length ? testCommand(command, tests, "", script) : undefined);
+
+/** The same, for the tests of some files, those with `name` in theirs, or both. */
+export function testCommand(command: string, tests: string[], name: string, script = ""): string | undefined {
   const plain = command.trim();
-  if (!tests.length || !tests.every((test) => PLAIN.test(test) && !test.startsWith("-")) || /[&|;<>]/.test(plain)) {
+  if ((!tests.length && !name) || !tests.every((test) => PLAIN.test(test) && !test.startsWith("-")) || (name && !/^\w[\w.]*$/.test(name)) || /[&|;<>]/.test(plain)) {
     return undefined;
   }
   const only = (extension: RegExp) => tests.every((test) => extension.test(test));
   const names = [...new Set(tests.map(nameOf))];
+  const join = (...parts: string[]) => parts.filter(Boolean).join(" ");
   if (/^dotnet test\b/.test(plain) && !/--filter|\s--\s/.test(plain) && only(/\.(cs|vb|fs)$/i)) {
-    return `${plain} --filter "${names.map((name) => `FullyQualifiedName~${name}`).join("|")}"`;
+    const files = names.map((file) => `FullyQualifiedName~${file}`).join("|");
+    const both = name && names.length > 1 ? `(${files})` : files;
+    return `${plain} --filter "${[both, name && `FullyQualifiedName~${name}`].filter(Boolean).join("&")}"`;
   }
   if (/^((python3?|py) -m )?pytest( -{1,2}[\w=-]+)*$/.test(plain) && only(/\.py$/i)) {
-    return `${plain} ${tests.join(" ")}`;
+    return name.includes(".") ? undefined : join(plain, ...tests, name && `-k ${name}`);
   }
   if (/^go test \.\/\.\.\.$/.test(plain) && only(/\.go$/i)) {
-    return `go test ${[...new Set(tests.map((test) => `./${test.slice(0, Math.max(0, test.lastIndexOf("/")))}`))].join(" ")}`;
+    const folders = tests.length ? [...new Set(tests.map((test) => `./${test.slice(0, Math.max(0, test.lastIndexOf("/")))}`))] : ["./..."];
+    return join("go test", ...folders, name && `-run ${name}`);
   }
   if (/^(npm (run )?test|yarn test|pnpm test)$/.test(plain) && /^(jest|vitest( run)?|react-scripts test)( -{1,2}[\w=-]+)*$/.test(script.trim()) && only(/\.[cm]?[jt]sx?$/i)) {
-    return `${plain}${plain.startsWith("yarn") ? "" : " --"} ${tests.join(" ")}`;
+    return join(plain, plain.startsWith("yarn") ? "" : "--", ...tests, name && `-t ${name}`);
   }
   if (/^mvn( -\w+)* test$/.test(plain) && only(/\.(java|kt)$/i)) {
-    return `${plain} -Dtest=${names.join(",")} -DfailIfNoTests=false -Dsurefire.failIfNoSpecifiedTests=false`;
+    const wanted = name ? `"-Dtest=${(names.length ? names : ["*"]).map((file) => `${file}#*${name}*`).join(",")}"` : `-Dtest=${names.join(",")}`;
+    return `${plain} ${wanted} -DfailIfNoTests=false -Dsurefire.failIfNoSpecifiedTests=false`;
   }
   return undefined;
+}
+
+const MAX_FAILURES = 50;
+/** How each program says which tests fail: dotnet, pytest, Jest, Vitest, Go and Maven. */
+const FAILURES = [
+  /^\s*(?:Failed|Con error) (\S.*?) \[[^\]]*\d[^\]]*\]$/,
+  /^(?:FAILED|ERROR) (\S+\.py\S*(?: - .*)?)$/,
+  /^\s*● (\S.* › .+)$/,
+  /^\s*FAIL\s+(\S+ > .+)$/,
+  /^\s*--- FAIL: (\S+)/,
+  /^\[ERROR\]\s+([\w.$]+\.\w+:\d+ .*)$/,
+];
+
+/** The tests that fail, by the output of the program that ran them. Empty if it is not known how to read it. */
+export function failuresIn(output: string): string[] {
+  const found = output.split(/\r?\n/).flatMap((line) => FAILURES.map((pattern) => pattern.exec(line)?.[1].trim().slice(0, 300)).filter((name) => name !== undefined).slice(0, 1));
+  return [...new Set(found)].slice(0, MAX_FAILURES);
 }

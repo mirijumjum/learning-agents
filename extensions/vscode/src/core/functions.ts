@@ -10,7 +10,7 @@ export interface CodeBlock {
 }
 
 /** Where the buttons appear: only at the function with the cursor, at every one, or nowhere. */
-export type FunctionButtons = "cursor" | "all" | "off";
+type FunctionButtons = "cursor" | "all" | "off";
 
 export function functionButtons(value: string | undefined): FunctionButtons {
   return value === "all" || value === "off" ? value : "cursor";

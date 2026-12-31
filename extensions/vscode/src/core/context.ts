@@ -19,7 +19,7 @@ export interface FailedCommand {
   output: string;
 }
 
-export const MAX_PROBLEMS = 40;
+const MAX_PROBLEMS = 40;
 const MAX_CHANGES = 11_000;
 const SEPARATOR = "\n\n---\n";
 

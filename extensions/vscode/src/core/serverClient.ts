@@ -72,7 +72,7 @@ export interface DevFactoryApi {
  * Gives the bearer token for the server: the developer's company sign-in, the API token
  * or nothing. `forceRefresh` is true after the server rejected the last one.
  */
-export type TokenProvider = (forceRefresh: boolean) => Promise<string | undefined>;
+type TokenProvider = (forceRefresh: boolean) => Promise<string | undefined>;
 
 const LOOPBACK = new Set(["127.0.0.1", "localhost", "[::1]", "::1"]);
 

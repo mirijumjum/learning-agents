@@ -198,7 +198,7 @@ internal sealed class InlineChat : IOleCommandTarget
         try
         {
             var snapshot = view.TextSnapshot;
-            await controller.RunOnAsync(EditorViews.PathOf(view)!, snapshot.GetLineNumberFromPosition(Range.Start), snapshot.GetLineNumberFromPosition(Range.End), mode, text);
+            await controller.Shortcuts.RunOnAsync(EditorViews.PathOf(view)!, snapshot.GetLineNumberFromPosition(Range.Start), snapshot.GetLineNumberFromPosition(Range.End), mode, text);
         }
         finally
         {

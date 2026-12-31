@@ -1,0 +1,184 @@
+.welcome {
+  margin: auto 0;
+  text-align: center;
+  padding: 12px 6px;
+}
+
+.welcome .hint {
+  font-size: 0.92em;
+}
+
+/* What to start with: one button each, in the color of its mode. */
+.starters {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  max-width: 340px;
+  margin: 14px auto;
+}
+
+.starter {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
+  padding: 8px 10px;
+  text-align: left;
+  color: var(--vscode-foreground);
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.starter:hover:not(:disabled) {
+  background: var(--hover);
+  border-color: var(--mode);
+}
+
+.starter span {
+  max-width: 100%;
+}
+
+.tile {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  color: color-mix(in srgb, var(--mode) 75%, var(--vscode-foreground));
+  background: color-mix(in srgb, var(--mode) 16%, transparent);
+  border-radius: 7px;
+}
+
+.words {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+
+.words span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--vscode-descriptionForeground);
+  font-size: 0.9em;
+}
+
+.welcome h3 {
+  margin: 12px 0 6px;
+  font-size: 1em;
+}
+
+.ideas {
+  margin-top: 14px;
+}
+
+.ideas summary {
+  cursor: pointer;
+  margin-bottom: 6px;
+}
+
+/* The first steps, and what to do with something that failed. */
+.first-steps {
+  max-width: 340px;
+  margin: 14px auto;
+  padding: 11px 13px;
+  text-align: left;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.first-steps h3 {
+  margin: 0;
+}
+
+.first-steps ol {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.first-steps li {
+  position: relative;
+  padding: 3px 0 5px 28px;
+  color: var(--vscode-descriptionForeground);
+}
+
+.first-steps li.next {
+  color: var(--vscode-foreground);
+}
+
+.first-steps .number {
+  position: absolute;
+  left: 0;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  font-size: 0.85em;
+  border-radius: 50%;
+  background: var(--soft);
+}
+
+.first-steps li.next .number {
+  color: var(--vscode-button-foreground);
+  background: var(--vscode-button-background);
+}
+
+.first-steps li.done .number {
+  color: var(--ok);
+  background: color-mix(in srgb, var(--ok) 16%, transparent);
+}
+
+.first-steps .row {
+  flex-wrap: wrap;
+}
+
+.first-steps .hint {
+  margin: 2px 0 6px;
+}
+
+.failure-help {
+  --s: var(--bad);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 8px;
+  padding: 7px 12px;
+  background: color-mix(in srgb, var(--s) 10%, transparent);
+  border-top: 1px solid color-mix(in srgb, var(--s) 40%, transparent);
+}
+
+.failure-help > .i {
+  color: var(--s);
+}
+
+.failure-help .label {
+  flex: 1 1 130px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.failure-help .icon {
+  padding: 2px 6px;
+  color: var(--vscode-foreground);
+  background: none;
+  border: none;
+}
+
+.failure-help .icon:hover {
+  background: var(--vscode-toolbar-hoverBackground);
+}
+
+.failure-help.lesson {
+  --s: var(--run);
+}
+
+.failure-help.lesson .label {
+  white-space: normal;
+}

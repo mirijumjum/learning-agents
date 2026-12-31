@@ -1,7 +1,7 @@
 // What the panel draws is sent to it once; then, only the parts that change. An answer that is being written does not
 // carry the whole conversation with each word.
 
-export interface StateChanges {
+interface StateChanges {
   /** The parts that are new or not as they were. */
   state: Record<string, unknown>;
   /** Parts that are no longer there. */

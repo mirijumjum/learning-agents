@@ -1,13 +1,15 @@
 // The tools that act, for the agent mode: they change files of its copy of the project and run commands there. The
-// server only passes on what the model asks for (ACTING in server/src/devfactory/tools.py describes them to it).
+// server only passes on what the model asks for (ACTING in server/src/devfactory/tools/catalog.py describes them to it).
 import { Apps } from "./apps";
+import { lookAtPage } from "./browser";
 import { CheckResult, StartProgram, runCheck, startProgram } from "./check";
 import { type Container, startInContainer } from "./container";
 import { unifiedDiff } from "./lineDiff";
 import { t } from "./i18n";
 import { PermissionRequest, Permissions, safeEnvironment } from "./permissions";
+import { failuresIn } from "./relatedTests";
 import { isSecret } from "./repository";
-import { Tool, ToolError, Toolbox, cleanPath, numberArg, required, textArg } from "./toolbox";
+import { Tool, ToolError, ToolResult, Toolbox, cleanPath, numberArg, required, textArg } from "./toolbox";
 import { isInside, pageAddress, readPage } from "./webPage";
 import type { WorkCopy } from "./workCopy";
 import { matchLineEndings, normalize } from "./workspace";
@@ -38,6 +40,10 @@ export interface AgentToolsOptions {
   checkOf?(changed: string[]): string | undefined;
   /** The same, only with the tests of these files. Undefined: it has to be the whole one. */
   narrow?(changed: string[]): Promise<string | undefined>;
+  /** The command that runs only some tests: those of these files, those with this name, or both. Undefined: it is not known how. */
+  only?(files: string[], name: string): string | undefined;
+  /** The model sees images: a page it looks at goes with its screenshot. */
+  screenshots?: boolean;
   /** Where its commands run. Undefined: in this computer, as the developer. */
   container?: Container;
   /** A bug is fixed with a test that shows it. */
@@ -47,13 +53,13 @@ export interface AgentToolsOptions {
 }
 
 /** The last time the project's check ran, and on which state of the copy. */
-export interface Checked {
+interface Checked {
   state: string;
   result: CheckResult;
 }
 
 /** A test that shows a bug: it fails with the project as it was, and passes with the changes. */
-export interface Proof {
+interface Proof {
   tests: string[];
   command: string;
   /** The copy it was tried on. */
@@ -97,12 +103,14 @@ export class AgentTools {
       read_page: (args, limit, signal) => this.page(args, limit, signal),
       start_app: (args, _limit, signal) => this.startApp(args, signal),
       call_app: (args, limit, signal) => this.callApp(args, limit, signal),
+      look_at_page: (args, limit, signal) => this.look(args, limit, signal),
       app_output: async (args) => this.apps.output(textArg(args, "id")),
       stop_app: async (args) => this.apps.stop(textArg(args, "id")),
       update_plan: async (args) => this.plan(args),
       ...(options.approvePlan && { propose_plan: (args) => this.propose(args) } satisfies Record<string, Tool>),
       ...(options.proves && { prove_fix: (args, limit, signal) => this.prove(args, limit, signal) } satisfies Record<string, Tool>),
       ...(options.check && { run_check: (_args, limit, signal) => this.check(limit, signal) } satisfies Record<string, Tool>),
+      ...(options.check && options.only && { run_tests: (args, limit, signal) => this.tests(args, limit, signal) } satisfies Record<string, Tool>),
     } satisfies Record<string, Tool>);
   }
 
@@ -296,6 +304,31 @@ export class AgentTools {
     return resultText(result, limit);
   }
 
+  /** Only some tests, chosen by the model. They say nothing about the whole: that is for the check. */
+  private async tests(args: Record<string, unknown>, limit: number, signal: AbortSignal): Promise<string> {
+    const files: string[] = [];
+    for (const name of (Array.isArray(args.files) ? args.files : []).map(String).filter((f) => f.trim())) {
+      files.push(await this.box.resolve(name));
+    }
+    const name = textArg(args, "name") ?? "";
+    if (!files.length && !name) {
+      throw new ToolError('"files" or "name" is needed. To run them all, use run_check.');
+    }
+    const command = this.options.only!(files, name);
+    if (!command) {
+      throw new ToolError(`it is not known how to run only those tests with "${this.options.check}": use run_check, or run_command.`);
+    }
+    // It is the developer's own check, with less to run: the same permission.
+    await this.allow({ kind: "command", key: this.options.check!, title: t("Run some of the project's tests"), detail: command, chosen: true });
+    const head = `${command}\n`;
+    return head + resultText(await this.execute(command, MAX_MINUTES, signal), limit - head.length);
+  }
+
+  private look(args: Record<string, unknown>, limit: number, signal: AbortSignal): Promise<ToolResult> {
+    const { address } = this.apps.reach(required(args, "url"));
+    return lookAtPage({ url: address.href, phone: args.phone === true, screenshot: Boolean(this.options.screenshots), mine: (url) => this.apps.isMine(url) }, limit, signal);
+  }
+
   private async execute(command: string, minutes: number, signal: AbortSignal, copy = this.copy): Promise<CheckResult> {
     const env = { ...safeEnvironment(process.env), ...copy.environment };
     try {
@@ -339,12 +372,14 @@ export class AgentTools {
 
 /** The end of the output: that is where the errors usually are. */
 function resultText({ exitCode, output }: CheckResult, limit: number): string {
-  const head = exitCode === 0 ? "It worked (exit code 0)." : `It failed (exit code ${exitCode}).`;
+  const failures = exitCode === 0 ? [] : failuresIn(output);
+  const list = failures.length ? `\nTests that fail:\n${failures.map((name) => `- ${name}`).join("\n")}\nOutput:` : "";
+  const head = exitCode === 0 ? "It worked (exit code 0)." : `It failed (exit code ${exitCode}).${list.slice(0, Math.max(0, limit / 2))}`;
   const room = Math.max(0, limit - head.length - 40);
   return `${head}\n${output.length > room ? `…${output.slice(-room)}` : output || "(no output)"}`;
 }
 
-export interface TextEdit {
+interface TextEdit {
   start: { line: number; character: number };
   end: { line: number; character: number };
   text: string;

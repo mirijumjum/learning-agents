@@ -79,7 +79,7 @@ export async function commitDiff(root: string, signal?: AbortSignal): Promise<{ 
 }
 
 /** The branch a pull request would go into: origin's default branch, else main or master. */
-export async function baseBranch(root: string, signal?: AbortSignal): Promise<string | undefined> {
+async function baseBranch(root: string, signal?: AbortSignal): Promise<string | undefined> {
   const remoteHead = (await git(root, ["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"], signal).catch(() => "")).trim();
   if (remoteHead) {
     return remoteHead;

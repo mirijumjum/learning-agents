@@ -19,7 +19,7 @@ export interface Tools {
   onCall(call: ToolCall): void;
 }
 
-export interface Outcome<R> {
+interface Outcome<R> {
   reply: R;
   tokens: number;
   /** The files the model read whole. */

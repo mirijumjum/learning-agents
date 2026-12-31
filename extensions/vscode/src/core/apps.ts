@@ -29,7 +29,7 @@ interface App {
   exitCode?: number;
 }
 
-export interface AppCall {
+interface AppCall {
   url: string;
   method?: string;
   headers?: Record<string, string>;
@@ -94,6 +94,22 @@ export class Apps {
 
   /** Sends a request to one of the applications, and to nothing else: neither another port nor another computer. */
   async call({ url, method = "GET", headers = {}, body }: AppCall, limit: number, signal: AbortSignal): Promise<string> {
+    const { address, host } = this.reach(url);
+    if (!METHODS.includes(method)) {
+      throw new ToolError(`"method" must be one of: ${METHODS.join(", ")}.`);
+    }
+    const typed: Record<string, string> = body !== undefined && !Object.keys(headers).some((name) => name.toLowerCase() === "content-type") ? { "Content-Type": "application/json" } : {};
+    const { status, received, content } = await request(address, host, method, { ...typed, ...headers }, body, signal);
+    const type = String(received["content-type"] ?? "");
+    const readable = !content.includes(0);
+    const text = readable ? content.toString("utf8") : `(${content.length} bytes that are not text)`;
+    const head = [`${status} ${http.STATUS_CODES[status] ?? ""}`.trim(), ...Object.entries(received).filter(([name]) => name !== "date" && name !== "connection").map(([name, value]) => `${name}: ${[value].flat().join("; ")}`)].join("\n");
+    const room = Math.max(0, limit - head.length - 60);
+    return `${head}\n\n${text.length > room ? `${text.slice(0, room)}\n(cut: ${text.length} characters${type ? ` of ${type}` : ""})` : text || "(empty)"}`;
+  }
+
+  /** The address of one of the applications, and where it listens. */
+  reach(url: string): { address: URL; host: string } {
     let address: URL;
     try {
       address = new URL(url);
@@ -106,17 +122,16 @@ export class Apps {
       const mine = this.all.filter((a) => a.host && a.exitCode === undefined).map((a) => `http://localhost:${a.port}/`);
       throw new ToolError(`only the applications you have started can be called${mine.length ? `: ${mine.join(", ")}` : ". Start one with start_app, with its port"}.`);
     }
-    if (!METHODS.includes(method)) {
-      throw new ToolError(`"method" must be one of: ${METHODS.join(", ")}.`);
+    return { address, host: app.host };
+  }
+
+  /** Whether an address is of one of the applications. */
+  isMine(url: string): boolean {
+    try {
+      return Boolean(this.reach(url));
+    } catch {
+      return false;
     }
-    const typed: Record<string, string> = body !== undefined && !Object.keys(headers).some((name) => name.toLowerCase() === "content-type") ? { "Content-Type": "application/json" } : {};
-    const { status, received, content } = await request(address, app.host, method, { ...typed, ...headers }, body, signal);
-    const type = String(received["content-type"] ?? "");
-    const readable = !content.includes(0);
-    const text = readable ? content.toString("utf8") : `(${content.length} bytes that are not text)`;
-    const head = [`${status} ${http.STATUS_CODES[status] ?? ""}`.trim(), ...Object.entries(received).filter(([name]) => name !== "date" && name !== "connection").map(([name, value]) => `${name}: ${[value].flat().join("; ")}`)].join("\n");
-    const room = Math.max(0, limit - head.length - 60);
-    return `${head}\n\n${text.length > room ? `${text.slice(0, room)}\n(cut: ${text.length} characters${type ? ` of ${type}` : ""})` : text || "(empty)"}`;
   }
 
   /** Stops them all: the task has ended. */

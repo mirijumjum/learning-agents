@@ -1,0 +1,20 @@
+[
+  {"command": "dotnet test", "files": ["t/CartTests.cs"], "name": "", "script": "", "run": "dotnet test --filter \"FullyQualifiedName~CartTests\""},
+  {"command": "dotnet test", "files": ["t/ATests.cs", "t/BTests.cs"], "name": "Adds", "script": "", "run": "dotnet test --filter \"(FullyQualifiedName~ATests|FullyQualifiedName~BTests)&FullyQualifiedName~Adds\""},
+  {"command": "dotnet test", "files": [], "name": "Cart.Adds", "script": "", "run": "dotnet test --filter \"FullyQualifiedName~Cart.Adds\""},
+  {"command": "python -m pytest -q", "files": ["tests/test_a.py"], "name": "adds", "script": "", "run": "python -m pytest -q tests/test_a.py -k adds"},
+  {"command": "python -m pytest -q", "files": [], "name": "adds", "script": "", "run": "python -m pytest -q -k adds"},
+  {"command": "python -m pytest -q", "files": [], "name": "a.b", "script": "", "run": null},
+  {"command": "go test ./...", "files": ["a/x_test.go"], "name": "TestAdd", "script": "", "run": "go test ./a -run TestAdd"},
+  {"command": "go test ./...", "files": [], "name": "TestAdd", "script": "", "run": "go test ./... -run TestAdd"},
+  {"command": "npm test", "files": ["a.test.ts"], "name": "adds", "script": "jest --ci", "run": "npm test -- a.test.ts -t adds"},
+  {"command": "npm test", "files": [], "name": "adds", "script": "vitest run", "run": "npm test -- -t adds"},
+  {"command": "yarn test", "files": [], "name": "adds", "script": "jest", "run": "yarn test -t adds"},
+  {"command": "mvn -q test", "files": ["src/CartTest.java"], "name": "adds", "script": "", "run": "mvn -q test \"-Dtest=CartTest#*adds*\" -DfailIfNoTests=false -Dsurefire.failIfNoSpecifiedTests=false"},
+  {"command": "mvn -q test", "files": [], "name": "adds", "script": "", "run": "mvn -q test \"-Dtest=*#*adds*\" -DfailIfNoTests=false -Dsurefire.failIfNoSpecifiedTests=false"},
+  {"command": "npm test", "files": [], "name": "adds", "script": "node --test", "run": null},
+  {"command": "dotnet test", "files": [], "name": "a\" & del x", "script": "", "run": null},
+  {"command": "dotnet test", "files": [], "name": "", "script": "", "run": null},
+  {"command": "dotnet build", "files": [], "name": "Adds", "script": "", "run": null},
+  {"command": "dotnet test && x", "files": [], "name": "Adds", "script": "", "run": null}
+]

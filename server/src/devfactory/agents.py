@@ -37,6 +37,8 @@ ASSIST_ROLES = {
     "assist_guide_overview": "strong",
     "assist_complete": "fast",  # while the developer types: it has to be quick
     "assist_next_edit": "fast",
+    "teams_chat": "strong",  # the bot of Teams (devfactory.teams)
+    "assist_document": "strong",  # it has to choose the right columns and sums (devfactory.documents)
 }
 TIERS = {**ROLES, **ASSIST_ROLES}
 

@@ -49,6 +49,16 @@ public sealed class FakeIde(string folder) : IIde
 
     public Task<IReadOnlyList<CodePlace>> FindReferencesAsync(string path, int line, string name, CancellationToken ct) => Task.FromResult<IReadOnlyList<CodePlace>>(Places);
 
+    public Task<IReadOnlyList<CodePlace>> FindImplementationsAsync(string path, int line, string name, CancellationToken ct) => Task.FromResult<IReadOnlyList<CodePlace>>(Places);
+
+    public Task<IReadOnlyList<CodePlace>> FindCallsAsync(string path, int line, string name, bool callees, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<CodePlace>>(Places.Select(p => p with { Inside = callees ? null : "Caller" }).ToList());
+
+    /// <summary>What it says that a file has inside.</summary>
+    public Func<WantedFile, IReadOnlyList<OutlineItem>> Has { get; set; } = _ => [];
+
+    public Task<IReadOnlyList<OutlineItem>> OutlineAsync(WantedFile file, CancellationToken ct) => Task.FromResult(Has(file));
+
     public Task<IReadOnlyList<Problem>?> ProblemsWithAsync(IReadOnlyList<WantedFile> changed, CancellationToken ct) => Task.FromResult(Analyse(changed));
 
     public Task<IReadOnlyList<SourceFile>?> RenameAsync(IReadOnlyList<WantedFile> changed, string path, int line, string name, string newName, CancellationToken ct) =>

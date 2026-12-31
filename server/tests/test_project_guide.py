@@ -7,6 +7,7 @@ from aiohttp.test_utils import TestClient, TestServer
 
 from devfactory import assist, project_guide
 from devfactory.assist import SourceFile
+from devfactory.assist.prompts import propose_prompt
 from devfactory.config import ConfigError, Settings
 from devfactory.server import create_app
 
@@ -64,7 +65,7 @@ def test_an_empty_answer_is_an_error(tmp_path, monkeypatch):
 def test_questions_and_changes_carry_the_guide():
     files = [SourceFile("a.cs", "x\n")]
     asked = assist.ask_prompt("Why?", files, None, "It sells ducks.")
-    changed = assist.propose_prompt("Do it", "edit", files, None, [], "It sells ducks.")
+    changed = propose_prompt("Do it", "edit", files, None, [], "It sells ducks.")
     for prompt in (asked, changed):
         assert prompt.index("=== FILE: a.cs") < prompt.index("PROJECT GUIDE") < prompt.index("It sells ducks.")
     assert "PROJECT GUIDE" not in assist.ask_prompt("Why?", files, None)

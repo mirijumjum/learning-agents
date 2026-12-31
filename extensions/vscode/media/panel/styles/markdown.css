@@ -1,0 +1,10 @@
+.md p {
+  margin: 4px 0;
+  line-height: 1.45;
+}
+
+.md ul,
+.md ol {
+  margin: 4px 0;
+  padding-left: 20px;
+}

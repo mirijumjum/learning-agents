@@ -20,13 +20,19 @@ export interface Memory {
   covers: number;
 }
 
+/** What came of something that the model did not ask for, for it to go on from. */
+export interface Outcome {
+  call: ToolCall;
+  text: string;
+}
+
 export interface Work {
   send(use: ToolUse): Promise<AskResponse>;
   run(call: ToolCall, limit: number, signal: AbortSignal): Promise<ToolResult>;
   /** Tries what was done, if it is needed: the check that ran and its result, for the model to go on from. */
-  verify(): Promise<{ call: ToolCall; text: string } | undefined>;
+  verify(): Promise<Outcome | undefined>;
   /** Reviews what was done, once it works: what it found, for the model to fix. Undefined: nothing, or it is not wanted. */
-  review?(): Promise<{ call: ToolCall; text: string } | undefined>;
+  review?(): Promise<Outcome | undefined>;
   /** What the developer has said since the last time, if they have. */
   news?(): string | undefined;
   /** Sums up steps that no longer fit. Undefined, or an error: they are cut down instead. */
@@ -110,76 +116,114 @@ function tooMany(steps: ToolStep[], memory: Memory | undefined, limit: number): 
 }
 
 export async function runAgent(work: Work): Promise<Finished> {
-  const steps: ToolStep[] = [...(work.steps ?? [])];
-  const repeated = new Map<string, number>();
-  let { memory, summarize } = work;
-  let tokens = 0;
-  let messages = 0;
-  const spend = (more: number) => {
-    tokens += more;
-    work.onTokens(more);
-  };
+  return new AgentLoop(work).run();
+}
+
+class AgentLoop {
+  private readonly steps: ToolStep[];
+  /** How many times each call has had the same result. */
+  private readonly repeated = new Map<string, number>();
+  private memory?: Memory;
+  private canSummarize: boolean;
+  private tokens = 0;
+  private messages = 0;
+
+  constructor(private readonly work: Work) {
+    this.steps = [...(work.steps ?? [])];
+    this.memory = work.memory;
+    this.canSummarize = Boolean(work.summarize);
+  }
+
+  async run(): Promise<Finished> {
+    const { work } = this;
+    for (let round = 1; ; round++) {
+      const stopped = (work.used?.() ?? this.tokens) >= work.maxTokens ? "tokens" : round > work.maxRounds ? "rounds" : undefined;
+      await this.listen();
+      const reply = await work.send({ tools: work.names, steps: await this.fit(), last: Boolean(stopped) });
+      work.signal.throwIfAborted();
+      this.spend(reply.tokens);
+      if (stopped) {
+        return { text: reply.answer, tokens: this.tokens, stopped };
+      }
+      if (reply.calls?.length) {
+        await this.add({ text: reply.answer, calls: reply.calls, results: await this.runCalls(reply.calls) });
+      } else if (await this.isFinished(reply.answer)) {
+        return { text: reply.answer, tokens: this.tokens };
+      }
+    }
+  }
+
+  private spend(more: number): void {
+    this.tokens += more;
+    this.work.onTokens(more);
+  }
+
+  private async add(step: ToolStep): Promise<void> {
+    this.steps.push(step);
+    await this.work.onStep(this.steps, this.memory);
+  }
+
   /** Adds what the developer has said, if they have. `answer` is what the model was saying. */
-  const listen = async (answer?: string) => {
-    const said = work.news?.();
+  private async listen(answer?: string): Promise<boolean> {
+    const said = this.work.news?.();
     if (said) {
-      steps.push(told(`developer-${steps.length}-${++messages}`, "developer_says", said, answer));
-      await work.onStep(steps, memory);
+      await this.add(told(`developer-${this.steps.length}-${++this.messages}`, "developer_says", said, answer));
     }
     return Boolean(said);
-  };
-  const fit = async (): Promise<ToolStep[]> => {
-    const covers = summarize ? tooMany(steps, memory, work.limit) : 0;
+  }
+
+  /** The steps for the next request: the first ones are summed up if there is no room for all. */
+  private async fit(): Promise<ToolStep[]> {
+    const { limit, signal } = this.work;
+    const covers = this.canSummarize ? tooMany(this.steps, this.memory, limit) : 0;
     if (covers) {
-      const old = fitted(structuredClone(steps.slice(0, covers)), memory, work.limit);
+      const old = fitted(structuredClone(this.steps.slice(0, covers)), this.memory, limit);
       try {
-        const { text, tokens: used } = await summarize!(old);
-        spend(used);
-        memory = { text, covers };
+        const { text, tokens } = await this.work.summarize!(old);
+        this.spend(tokens);
+        this.memory = { text, covers };
       } catch {
-        work.signal.throwIfAborted();
-        summarize = undefined; // it can go on without
+        signal.throwIfAborted();
+        this.canSummarize = false; // it can go on without
       }
     }
-    return fitted(steps, memory, work.limit);
-  };
-  for (let round = 1; ; round++) {
-    const stopped = (work.used?.() ?? tokens) >= work.maxTokens ? "tokens" : round > work.maxRounds ? "rounds" : undefined;
-    await listen();
-    const reply = await work.send({ tools: work.names, steps: await fit(), last: Boolean(stopped) });
-    work.signal.throwIfAborted();
-    spend(reply.tokens);
-    const calls = reply.calls ?? [];
-    if (stopped) {
-      return { text: reply.answer, tokens, stopped };
+    return fitted(this.steps, this.memory, limit);
+  }
+
+  /** The model says it has finished: it has, unless the developer said something else or what it did does not work. */
+  private async isFinished(answer: string): Promise<boolean> {
+    if (await this.listen(answer)) {
+      return false;
     }
-    if (!calls.length) {
-      if (await listen(reply.answer)) {
-        continue; // it was finishing, and there is something else
-      }
-      const wrong = (await work.verify()) ?? (await work.review?.());
-      work.signal.throwIfAborted();
-      if (!wrong) {
-        if (await listen(reply.answer)) {
-          continue;
-        }
-        return { text: reply.answer, tokens };
-      }
-      steps.push({ text: reply.answer, calls: [wrong.call], results: [{ id: wrong.call.id, text: wrong.text }] });
-      await work.onStep(steps, memory);
-      continue;
+    const wrong = (await this.work.verify()) ?? (await this.work.review?.());
+    this.work.signal.throwIfAborted();
+    if (!wrong) {
+      return !(await this.listen(answer));
     }
+    await this.add({ text: answer, calls: [wrong.call], results: [{ id: wrong.call.id, text: wrong.text }] });
+    return false;
+  }
+
+  /** One at a time: a change comes before the check that follows it. */
+  private async runCalls(calls: ToolCall[]): Promise<ToolStep["results"]> {
+    const { work } = this;
     const room = Math.max(MIN_ROOM, Math.floor((work.limit * 0.4) / calls.length));
     const results: ToolStep["results"] = [];
-    for (const call of calls) { // one at a time: a change comes before the check that follows it
-      const { text } = await work.run(call, room, work.signal);
+    for (const call of calls) {
+      const { text, image } = await work.run(call, room, work.signal);
       work.signal.throwIfAborted();
-      const key = JSON.stringify([call.name, call.arguments, text]);
-      const times = (repeated.get(key) ?? 0) + 1;
-      repeated.set(key, times);
-      results.push({ id: call.id, text: times < SAME_AGAIN ? text : `${text}\n(You have done exactly this ${times} times with the same result: try something else, or finish and explain.)` });
+      if (image) { // only the latest is of use, and each one is large
+        [...this.steps.map((step) => step.results), results].flat().forEach((result) => delete result.image);
+      }
+      results.push({ id: call.id, ...(image && { image }), text: this.withWarning(call, text) });
     }
-    steps.push({ text: reply.answer, calls, results });
-    await work.onStep(steps, memory);
+    return results;
+  }
+
+  private withWarning(call: ToolCall, text: string): string {
+    const key = JSON.stringify([call.name, call.arguments, text]);
+    const times = (this.repeated.get(key) ?? 0) + 1;
+    this.repeated.set(key, times);
+    return times < SAME_AGAIN ? text : `${text}\n(You have done exactly this ${times} times with the same result: try something else, or finish and explain.)`;
   }
 }

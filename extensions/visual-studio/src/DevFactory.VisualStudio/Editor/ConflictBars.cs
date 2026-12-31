@@ -108,7 +108,7 @@ internal sealed class ConflictBars : ITagger<InterLineAdornmentTag>
                 package.Run(async () =>
                 {
                     await package.ShowPanelAsync();
-                    await package.Controller.ResolveConflictsAsync([path]);
+                    await package.Controller.Shortcuts.ResolveConflictsAsync([path]);
                 });
             }
         };

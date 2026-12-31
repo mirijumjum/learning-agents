@@ -34,7 +34,7 @@ public sealed class PanelWindow : ToolWindowPane
     }
 }
 
-/// <summary>The panel: the page of the VS Code extension (panel.js) in a WebView2. It draws the controller's state.</summary>
+/// <summary>The panel: the page of the VS Code extension (media/panel) in a WebView2. It draws the controller's state.</summary>
 internal sealed class PanelControl : Grid, IDisposable
 {
     private const string Host = "devfactory.example"; // reserved name (RFC 2606): it never leaves this machine
@@ -213,7 +213,7 @@ internal sealed class PanelControl : Grid, IDisposable
             drawing = false;
             if (ready && package is not null)
             {
-                Post(states.Changes(package.Controller.State()));
+                Post(states.Changes(package.Controller.Panel.View()));
             }
         }).Task.Forget();
     }

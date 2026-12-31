@@ -12,7 +12,7 @@ from test_usage_and_team import AGENT, ASK, people
 from devfactory.agents import client_per_model
 from devfactory.config import ConfigError, LocalSettings, ModelNames, Settings
 from devfactory.files import AssistError
-from devfactory.server import features, latest_extensions
+from devfactory.api.general import features, latest_extensions
 from devfactory.usage import UsageLog, parse_rating
 
 EXTENSIONS = Path(__file__).resolve().parents[2] / "extensions"

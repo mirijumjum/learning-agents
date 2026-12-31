@@ -12,6 +12,7 @@ from devfactory.errors import describe_failure
 from devfactory.model_link import ModelLink
 from devfactory.fill import create_fill_model
 from devfactory.signin import CompanySignIn, SignInUnavailable
+from devfactory.teams.connector import Connector, TeamsUnavailable
 from devfactory.tools import READING, Call, Step, ToolAgent, ToolUse
 
 SLOW_SECONDS = 1.5  # for code suggested while typing
@@ -30,7 +31,7 @@ async def check(settings: Settings, say: Callable[[str], None] = print) -> bool:
     link = ModelLink(settings)
     settings, client_factory = link.settings, link.client_factory
     say(f"ok    settings: {settings.mode} mode, listening on {settings.host}:{settings.port}")
-    results = [await _check_sign_in(settings, say), await _check_filling(settings, say)]
+    results = [await _check_sign_in(settings, say), await _check_teams(settings, say), await _check_filling(settings, say)]
     models = settings.models
     answers = await _check_model(settings, client_factory, "strong", models.strong, say)
     results.append(answers)
@@ -55,6 +56,19 @@ async def _check_sign_in(settings: Settings, say: Callable[[str], None]) -> bool
         say(f"FAIL  sign-in: {exc}")
         return False
     say(f"ok    sign-in: {info['issuer']}, for {', '.join(settings.sign_in.email_domains)}")
+    return True
+
+
+async def _check_teams(settings: Settings, say: Callable[[str], None]) -> bool:
+    if not settings.teams.enabled:
+        say("--    Teams: off (DEVFACTORY_TEAMS_APP_ID)")
+        return True
+    try:
+        await Connector(settings.teams).token()
+    except TeamsUnavailable as exc:
+        say(f"FAIL  Teams: {exc}")
+        return False
+    say("ok    Teams: Microsoft accepts the application and its certificate")
     return True
 
 

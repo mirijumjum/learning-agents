@@ -120,6 +120,9 @@ public sealed class OptionsPage : DialogPage
     [TSection("Check"), TName("Check command"), TText("Command that checks the project after a change (for example dotnet test or npm test). Empty: found from the repository.")]
     public string CheckCommand { get; set; } = "";
 
+    [TSection("Check"), TName("Database schema command"), TText("Command that writes the tables of the project's database, so the model can look at them (for example sqlite3 app.db .schema or pg_dump --schema-only mydb). It runs in the folder of the open project, with your user. Empty: the model cannot see them. Do not write passwords here.")]
+    public string DatabaseSchemaCommand { get; set; } = "";
+
     [TSection("Check"), TName("Check after applying"), TText("Run the check by itself once every change of a round is decided and something was accepted.")]
     public bool CheckAfterApply { get; set; }
 
@@ -142,7 +145,7 @@ public sealed class OptionsPage : DialogPage
         var from = Settings;
         (ServerUrl, DemoMode, RememberSignIn) = (from.ServerUrl, from.DemoMode, from.RememberSignIn);
         (ProposalMode, SaveAfterApply, SendProblems, IncludeRelatedFiles) = (from.ProposalMode, from.SaveAfterApply, from.SendProblems, from.IncludeRelatedFiles);
-        (CheckCommand, CheckAfterApply, Language) = (from.CheckCommand, from.CheckAfterApply, from.Language);
+        (CheckCommand, DatabaseSchemaCommand, CheckAfterApply, Language) = (from.CheckCommand, from.DatabaseSchemaCommand, from.CheckAfterApply, from.Language);
         (IncludeProjectGuide, ExploreProject, McpServers) = (from.IncludeProjectGuide, from.ExploreProject, from.McpServers);
         (AgentPermissions, AgentPlan, AgentMaxRounds, AgentMaxTokens) = (from.AgentPermissions, from.AgentPlan, from.AgentMaxRounds, from.AgentMaxTokens);
         (FirstSteps, FunctionButtons, FailureHelp, SystemNotices) = (from.FirstSteps, from.FunctionButtons, from.FailureHelp, from.SystemNotices);
@@ -158,7 +161,7 @@ public sealed class OptionsPage : DialogPage
         var to = Settings;
         (to.ServerUrl, to.DemoMode, to.RememberSignIn) = (ServerUrl, DemoMode, RememberSignIn);
         (to.ProposalMode, to.SaveAfterApply, to.SendProblems, to.IncludeRelatedFiles) = (ProposalMode, SaveAfterApply, SendProblems, IncludeRelatedFiles);
-        (to.CheckCommand, to.CheckAfterApply, to.Language) = (CheckCommand, CheckAfterApply, Language);
+        (to.CheckCommand, to.DatabaseSchemaCommand, to.CheckAfterApply, to.Language) = (CheckCommand, DatabaseSchemaCommand, CheckAfterApply, Language);
         (to.IncludeProjectGuide, to.ExploreProject, to.McpServers) = (IncludeProjectGuide, ExploreProject, McpServers);
         (to.AgentPermissions, to.AgentPlan, to.AgentMaxRounds, to.AgentMaxTokens) = (AgentPermissions, AgentPlan, AgentMaxRounds, AgentMaxTokens);
         (to.FirstSteps, to.FunctionButtons, to.FailureHelp, to.SystemNotices) = (FirstSteps, FunctionButtons, FailureHelp, SystemNotices);

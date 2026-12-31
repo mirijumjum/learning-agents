@@ -7,7 +7,7 @@ import { diffLines } from "./lineDiff";
  *  - modified lines (yellow): the new lines, in place; the old ones are kept here to put them back.
  * Accepting or rejecting a block gives the edit to make in the document.
  */
-export type HunkKind = "add" | "delete" | "modify";
+type HunkKind = "add" | "delete" | "modify";
 
 export interface Hunk {
   id: string;
@@ -63,10 +63,6 @@ export class PreviewModel {
 
   get done(): boolean {
     return this.hunks.length === 0;
-  }
-
-  find(id: string): Hunk | undefined {
-    return this.hunks.find((h) => h.id === id);
   }
 
   /** Keeps the block. Only a deletion changes the document (the red lines go). */

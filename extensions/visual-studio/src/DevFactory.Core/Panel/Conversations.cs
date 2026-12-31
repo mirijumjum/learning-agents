@@ -145,5 +145,5 @@ public sealed class Conversations(Controller host)
         }
     }
 
-    public Task ExportAsync() => host.Ide.OpenMarkdownAsync("conversation", ChatHistory.ToMarkdown(History.Current));
+    public Task ExportAsync() => host.GuardAsync(() => host.Ide.OpenMarkdownAsync("conversation", ChatHistory.ToMarkdown(History.Current)));
 }

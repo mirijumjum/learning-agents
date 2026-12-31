@@ -53,7 +53,7 @@ export interface ModelSettings {
 }
 
 /** The tokens somebody may use in a month, and those already used. */
-export interface Allowance {
+interface Allowance {
   tokens: number;
   used: number;
 }
@@ -108,7 +108,8 @@ export interface ToolCall {
 export interface ToolStep {
   text: string;
   calls: ToolCall[];
-  results: Array<{ id: string; text: string }>;
+  /** `image`: a screenshot, a JPEG in base64 (servers with "screenshots"). */
+  results: Array<{ id: string; text: string; image?: string }>;
 }
 
 /** The tools a request offers, and what was done with them so far (servers with "tools"). */
@@ -247,7 +248,7 @@ export interface TeamItem {
   editable: boolean;
 }
 
-export interface Usage {
+interface Usage {
   messages: number;
   tokens: number;
   /** What it was used for, the most used first. */
@@ -347,4 +348,3 @@ export interface Completion {
 }
 
 export const KINDS = ["edit", "tests", "fix", "refactor", "document"] as const;
-export type Kind = (typeof KINDS)[number];

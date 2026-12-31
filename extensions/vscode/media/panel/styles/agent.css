@@ -1,0 +1,167 @@
+/* What the developer said to the agent while it worked. */
+.said {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 6px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.said li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 5px 9px;
+  background: var(--soft);
+  border-radius: 6px;
+  overflow-wrap: anywhere;
+}
+
+.said li .i {
+  color: var(--s);
+}
+
+.said li > span:first-child {
+  flex: 1;
+  min-width: 0;
+  white-space: pre-wrap;
+}
+
+.plan {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+}
+
+.plan .mark {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  flex: none;
+  box-sizing: border-box;
+  width: 18px;
+  height: 18px;
+  color: var(--s);
+  border: 1.5px solid var(--s);
+  border-radius: 50%;
+}
+
+.plan .mark .i {
+  width: 11px;
+  height: 11px;
+}
+
+.plan li {
+  --s: color-mix(in srgb, var(--idle) 55%, transparent);
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 0 0 11px;
+}
+
+/* The line from a step to the next: in color once it is done. */
+.plan li:not(:last-child)::after {
+  position: absolute;
+  top: 18px;
+  bottom: 0;
+  left: 8px;
+  width: 2px;
+  background: var(--s);
+  content: "";
+}
+
+.plan li:last-child {
+  padding-bottom: 0;
+}
+
+.plan .typing {
+  gap: 2px;
+  margin: 0;
+}
+
+.plan .typing i {
+  width: 3px;
+  height: 3px;
+}
+
+.plan .done {
+  --s: var(--ok);
+  color: var(--vscode-descriptionForeground);
+}
+
+.plan li.done {
+  --s: var(--ok);
+}
+
+.plan li.doing {
+  --s: var(--run);
+}
+
+.plan .doing {
+  font-weight: 600;
+  color: var(--run);
+}
+
+.msg.assistant.prompt .bubble {
+  border-color: color-mix(in srgb, var(--warn) 60%, transparent);
+}
+
+.msg.assistant.prompt .title.head {
+  background: color-mix(in srgb, var(--warn) 13%, transparent);
+  border-color: color-mix(in srgb, var(--warn) 40%, transparent);
+}
+
+.prompt .head > .i {
+  color: var(--warn);
+}
+
+.prompt .row {
+  flex-wrap: wrap;
+}
+
+.prompt .detail {
+  max-height: 260px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.prompt .detail .add {
+  background: var(--vscode-diffEditor-insertedLineBackground, rgba(80, 200, 80, 0.2));
+}
+
+.prompt .detail .del {
+  background: var(--vscode-diffEditor-removedLineBackground, rgba(255, 80, 80, 0.2));
+}
+
+.prompt .warning {
+  border-left: 3px solid var(--vscode-editorWarning-foreground);
+  padding-left: 8px;
+}
+
+.prompt .comment {
+  width: 100%;
+  box-sizing: border-box;
+  margin: 6px 0;
+  padding: 4px 6px;
+  border: 1px solid var(--vscode-widget-border, var(--vscode-panel-border));
+  border-radius: 4px;
+  resize: vertical;
+}
+
+.prompt .steps {
+  background: var(--vscode-input-background);
+}
+
+.live {
+  margin: 0 0 8px;
+}
+
+.live .output,
+.check .bubble > .output {
+  max-height: 190px;
+  margin-top: 4px;
+}

@@ -3,7 +3,7 @@ import { countChanges, diffLines, unifiedDiff } from "./lineDiff";
 import { Risk, riskOf } from "./risk";
 import { hash, isSensitive } from "./workspace";
 
-export type ChangeStatus = "pending" | "applied" | "discarded" | "failed";
+type ChangeStatus = "pending" | "applied" | "discarded" | "failed";
 
 let nextId = 1;
 

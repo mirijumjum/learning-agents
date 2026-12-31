@@ -8,10 +8,14 @@ import pytest
 from aiohttp.test_utils import TestClient, TestServer
 
 from devfactory import assist
-from devfactory.assist import AssistError, SourceFile, check_repo_path, parse_proposal, parse_review
+from devfactory.assist import SourceFile, check_repo_path
+from devfactory.assist import proposing as proposing_module
+from devfactory.assist.answers import parse_proposal, parse_review, unified_diff
+from devfactory.assist.prompts import JUST_ANSWER, NOTHING_NEW, SAME_CODE
+from devfactory.assist.streaming import ThinkFilter
 from devfactory.backends import create_client_factory
 from devfactory.config import Settings
-from devfactory.files import FileProtocolError
+from devfactory.files import AssistError, FileProtocolError
 from devfactory.server import create_app
 
 CS = "namespace Demo;\n\npublic static class Calc\n{\n    public static int Add(int a, int b) => a - b;\n}\n"
@@ -74,7 +78,7 @@ def proposing(monkeypatch, tmp_path, answers, instruction="Fix it", content="def
         asked.append(prompt)
         return left.pop(0)
 
-    monkeypatch.setattr(assist, "_written", written)
+    monkeypatch.setattr(proposing_module, "written", written)
     body = {"instruction": instruction, "files": [{"path": "calc.py", "content": content}],
             "history": [{"instruction": "Find bugs", "summary": "It adds the wrong way round."}]}
     app_settings = settings(tmp_path)
@@ -93,14 +97,14 @@ SAME, RIGHT = edit("    return a - b", "    return a - b"), edit("    return a -
 def test_a_fix_that_is_the_same_code_is_asked_again_without_what_it_said_before(monkeypatch, tmp_path):
     proposal, asked = proposing(monkeypatch, tmp_path, [SAME, RIGHT])
     assert "a + b" in proposal.changes[0].content
-    assert "wrong way round" in asked[0] and "wrong way round" not in asked[1] and assist.SAME_CODE in asked[1]
+    assert "wrong way round" in asked[0] and "wrong way round" not in asked[1] and SAME_CODE in asked[1]
 
 
 def test_a_fix_that_does_not_exist_is_not_told_as_one(monkeypatch, tmp_path):
     proposal, _ = proposing(monkeypatch, tmp_path, [SAME, SAME])
-    assert (proposal.summary, proposal.changes) == (assist.NOTHING_NEW, [])
+    assert (proposal.summary, proposal.changes) == (NOTHING_NEW, [])
     proposal, asked = proposing(monkeypatch, tmp_path, [SAME, "SUMMARY:\nIt is right as it is."], "What would you change?")
-    assert proposal.summary == "It is right as it is." and assist.JUST_ANSWER in asked[1]
+    assert proposal.summary == "It is right as it is." and JUST_ANSWER in asked[1]
 
 
 def test_an_answer_without_code_is_taken_as_it_is(monkeypatch, tmp_path):
@@ -143,7 +147,7 @@ def test_assistant_endpoints(tmp_path):
     request = {"instruction": "Fix Add", "kind": "fix", "files": files,
                "selection": {"path": "src/Calc.cs", "text": "a - b", "start_line": 5, "end_line": 5},
                "history": [{"instruction": "Explain", "summary": "Done"}]}
-    diff = assist.unified_diff("src/Calc.cs", CS, CS.replace("a - b", "a * b"))
+    diff = unified_diff("src/Calc.cs", CS, CS.replace("a - b", "a * b"))
 
     async def scenario():
         async with TestClient(TestServer(create_app(settings(tmp_path)))) as client:
@@ -222,7 +226,7 @@ def test_ask_streams_the_answer_as_it_is_written(tmp_path):
     ],
 )
 def test_think_blocks_are_hidden_even_when_split(pieces, visible):
-    hidden = assist.ThinkFilter()
+    hidden = ThinkFilter()
     assert "".join(hidden.feed(p) for p in pieces) + hidden.flush() == visible
 
 

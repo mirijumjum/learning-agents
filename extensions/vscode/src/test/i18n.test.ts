@@ -10,12 +10,15 @@ const ROOT = path.resolve(__dirname, "..", "..");
 const read = (file: string) => fs.readFileSync(path.join(ROOT, file), "utf8");
 const json = (file: string) => JSON.parse(read(file)) as Record<string, string>;
 
+/** The files of a folder and of those inside it, from the root of the extension. */
+const sources = (folder: string, ending: string) => (fs.readdirSync(path.join(ROOT, folder), { recursive: true }) as string[])
+  .filter((f) => f.endsWith(ending)).map((f) => `${folder}/${f.replace(/\\/g, "/")}`);
+
 /** Every message passed to t("...") in the extension and the panel. */
 function messagesInCode(): Set<string> {
   const files = [
-    ...fs.readdirSync(path.join(ROOT, "src")).filter((f) => f.endsWith(".ts")).map((f) => `src/${f}`),
-    ...fs.readdirSync(path.join(ROOT, "src", "core")).filter((f) => f.endsWith(".ts")).map((f) => `src/core/${f}`),
-    "media/panel.js",
+    ...sources("src", ".ts").filter((f) => !/^src\/i?test\//.test(f)),
+    ...sources("media/panel", ".js"),
   ];
   const keys = new Set<string>();
   for (const file of files) {

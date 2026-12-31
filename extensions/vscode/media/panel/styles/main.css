@@ -1,0 +1,32 @@
+/* Patogramer panel: a chat that fills the side bar. Colors come from the VS Code theme.
+   The order matters: between two rules that weigh the same, the last one wins. */
+@import "base.css";
+@import "controls.css";
+@import "duck.css";
+@import "topBar.css";
+@import "menu.css";
+@import "chat.css";
+@import "markdown.css";
+@import "code.css";
+@import "proposals.css";
+@import "findings.css";
+@import "checks.css";
+@import "welcome.css";
+@import "composer.css";
+@import "mentions.css";
+@import "context.css";
+@import "rating.css";
+@import "agentSettings.css";
+@import "quickActions.css";
+@import "progress.css";
+@import "agent.css";
+@import "tasks.css";
+@import "taskDetail.css";
+@import "pages.css";
+@import "pages/status.css";
+@import "accessibility.css";
+
+/* What is hidden stays so, whatever its other rules say. */
+[hidden] {
+  display: none !important;
+}

@@ -7,19 +7,19 @@
 //   .patogramer/index.json         which files each area has, and their fingerprint
 import * as fs from "node:fs";
 import * as path from "node:path";
-import type { GuidePart, GuideRequest, SourceFile } from "./models";
+import type { SourceFile } from "./models";
 import { hasPrivateKey, isGenerated, isSecret, repositoryFiles } from "./repository";
 import { GUIDE_FOLDER, MAX_FILES, MAX_FILE_BYTES, hash, isTextFile, normalize, readText, toFull } from "./workspace";
 
 export const OVERVIEW = `${GUIDE_FOLDER}/overview.md`;
 const INDEX = `${GUIDE_FOLDER}/index.json`;
-const FORMAT = 1;
+export const FORMAT = 1;
 
 // --- What is read ---------------------------------------------------------------------------------
 /** Documents that can pass for text: they start with some. */
 const DOCUMENT = /\.(pdf|ps|eps|ai|rtf|ipynb|drawio|excalidraw)$/;
 
-export interface Skipped {
+interface Skipped {
   /** Left out because they may hold secrets: nobody is asked file by file in a reading this large. */
   secrets: string[];
   generated: number;
@@ -27,7 +27,7 @@ export interface Skipped {
   other: number;
 }
 
-export interface Listing {
+interface Listing {
   files: Array<{ path: string; size: number }>;
   skipped: Skipped;
 }
@@ -152,7 +152,7 @@ export function readArea(root: string, area: Area): { files: SourceFile[]; finge
 }
 
 // --- The guide on disk ----------------------------------------------------------------------------
-export interface IndexedArea {
+interface IndexedArea {
   folder: string;
   fingerprint: string;
   files: string[];
@@ -194,18 +194,18 @@ export function readNotes(root: string, relative: string): string | undefined {
   }
 }
 
-function write(root: string, relative: string, text: string): void {
+export function write(root: string, relative: string, text: string): void {
   const full = toFull(root, relative); // refuses links and anything outside the repository
   fs.mkdirSync(path.dirname(full), { recursive: true });
   fs.writeFileSync(full, text);
 }
 
-function saveIndex(root: string, index: GuideIndex): void {
+export function saveIndex(root: string, index: GuideIndex): void {
   const areas = [...index.areas].sort((a, b) => (a.folder < b.folder ? -1 : 1));
   write(root, INDEX, `${JSON.stringify({ ...index, areas }, null, 2)}\n`);
 }
 
-const HEADER = "<!-- Written by Patogramer when it read the repository. It is written again when the code changes: edits here are lost. -->";
+export const HEADER = "<!-- Written by Patogramer when it read the repository. It is written again when the code changes: edits here are lost. -->";
 
 // --- The plan and its estimate ----------------------------------------------------------------------
 /** One request to the model: about how many tokens go in and come out. */
@@ -238,7 +238,7 @@ const CHARS_PER_TOKEN = 3.5; // code, on average
 const INSTRUCTIONS = 500;
 const OVERVIEW_OUTPUT = 1500;
 
-function areaCost(files: SourceFile[]): Cost {
+export function areaCost(files: SourceFile[]): Cost {
   const chars = files.reduce((sum, f) => sum + f.content.length + f.path.length + 40, 0);
   return { input: INSTRUCTIONS + Math.ceil(chars / CHARS_PER_TOKEN), output: Math.min(300 + 70 * files.length, 2000) };
 }
@@ -276,7 +276,7 @@ export async function planReading(root: string, options: { readLimit: number; de
 }
 
 /** Tokens per second a kind of server reads and writes, until this one has been measured. */
-interface Speed {
+export interface Speed {
   read: number;
   write: number;
   /** Seconds before it starts. */
@@ -319,128 +319,6 @@ export function estimate(plan: Plan, speed: Speed, measured?: Measured): Estimat
   return measured
     ? { tokens, secondsFrom: seconds, secondsTo: seconds, measured: true }
     : { tokens, secondsFrom: seconds / 2, secondsTo: seconds * 2.5, measured: false };
-}
-
-// --- Reading ----------------------------------------------------------------------------------------
-export type WritePart = (request: GuideRequest, signal: AbortSignal) => Promise<GuidePart>;
-
-export interface Progress {
-  done: number;
-  total: number;
-  tokens: number;
-  /** Seconds left at the pace so far (undefined until the first request ends). */
-  left?: number;
-}
-
-export interface Outcome {
-  tokens: number;
-  seconds: number;
-  measured: Measured;
-}
-
-/** The files the overview is written from: the notes of every area, the README and build files, and the list of files. */
-function overviewFiles(root: string, areas: Area[], readLimit: number): SourceFile[] {
-  const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max)}\n(cut)` : text);
-  const paths = areas.flatMap((a) => a.paths);
-  const about = paths.filter((p) => /^(readme[^/]*|package\.json|pyproject\.toml|makefile|dockerfile|docker-compose\.ya?ml|compose\.ya?ml|pom\.xml|build\.gradle(\.kts)?|cargo\.toml|go\.mod|[^/]*\.sln)$/i.test(p)).slice(0, 6);
-  const share = Math.floor((readLimit * 0.6) / Math.max(1, areas.length)) - 100;
-  const notes = areas.map((a) => `# ${a.folder || "(root)"}\n\n${clip(readNotes(root, areaFile(a.folder)) ?? "", Math.max(share, 100))}`).join("\n\n");
-  const files = [{ path: "NOTES-OF-EACH-AREA.md", content: clip(notes, readLimit * 0.65) }];
-  for (const relative of about) {
-    files.push({ path: relative, content: clip(normalize(readText(path.join(root, relative)) ?? ""), (readLimit * 0.2) / about.length) });
-  }
-  return [...files, { path: "LIST-OF-FILES.txt", content: clip(paths.join("\n"), readLimit * 0.12) }];
-}
-
-/**
- * Does what the plan says. Each area is saved as soon as it is written, so a reading that is cancelled or
- * fails goes on from there the next time.
- */
-export async function readRepository(
-  plan: Plan,
-  speed: Speed,
-  writePart: WritePart,
-  onProgress: (progress: Progress) => void,
-  signal: AbortSignal,
-  now: () => number = Date.now,
-): Promise<Outcome> {
-  const { root, readLimit } = plan;
-  const earlier = loadIndex(root);
-  const pendingFolders = new Set(plan.pending.map((a) => a.folder));
-  const index: GuideIndex = {
-    format: FORMAT,
-    demo: plan.demo,
-    updated: new Date().toISOString(),
-    complete: false,
-    areas: (earlier?.demo === plan.demo ? earlier.areas : []).filter((a) => !pendingFolders.has(a.folder) && !plan.gone.includes(a.folder)),
-  };
-  if (earlier && earlier.demo !== plan.demo) {
-    fs.rmSync(toFull(root, OVERVIEW), { force: true }); // never an example overview with real notes
-  }
-  for (const folder of plan.gone) {
-    fs.rmSync(toFull(root, areaFile(folder)), { force: true });
-  }
-
-  const started = now();
-  const allCosts = [...plan.pending.flatMap((a) => a.reads), plan.overview];
-  const expected = allCosts.reduce((sum, c) => sum + secondsFor(c, speed), 0);
-  const progress: Progress = { done: 0, total: allCosts.length, tokens: 0 };
-  let expectedDone = 0;
-  let expectedTokens = 0;
-  const finished = (cost: Cost, tokens: number) => {
-    progress.done++;
-    progress.tokens += tokens;
-    expectedDone += secondsFor(cost, speed);
-    expectedTokens += cost.input + cost.output;
-    progress.left = (((now() - started) / 1000) * Math.max(0, expected - expectedDone)) / expectedDone;
-    onProgress({ ...progress });
-  };
-  onProgress({ ...progress });
-
-  const queue = [...plan.pending];
-  let failure: unknown;
-  const worker = async () => {
-    for (let area = queue.shift(); area && failure === undefined; area = queue.shift()) {
-      try {
-        const { files, fingerprint } = readArea(root, area); // as they are now, not when the plan was made
-        const notes: string[] = [];
-        for (const read of packReads(files, readLimit)) {
-          signal.throwIfAborted();
-          const { text, tokens } = await writePart({ part: "area", name: area.folder || "(root of the repository)", files: read }, signal);
-          notes.push(text);
-          finished(areaCost(read), tokens);
-        }
-        write(root, areaFile(area.folder), `${HEADER}\n\n# ${area.folder || "Root of the repository"}\n\n${notes.join("\n\n---\n\n")}\n`);
-        index.areas.push({ folder: area.folder, fingerprint, files: files.map((f) => f.path) });
-        saveIndex(root, index);
-      } catch (error) {
-        failure ??= error;
-      }
-    }
-  };
-  await Promise.all(Array.from({ length: speed.parallel }, worker));
-  if (failure !== undefined) {
-    throw failure;
-  }
-
-  signal.throwIfAborted();
-  const { text, tokens } = await writePart({ part: "overview", name: path.basename(root), files: overviewFiles(root, plan.areas, readLimit) }, signal);
-  write(root, OVERVIEW, `${HEADER}\n\n# ${path.basename(root)}\n\n${text}\n`);
-  finished(plan.overview, tokens);
-  saveIndex(root, { ...index, complete: true });
-
-  const seconds = (now() - started) / 1000;
-  const foreseen = estimate(plan, speed, { tokens: 1, seconds: 1 });
-  return {
-    tokens: progress.tokens,
-    seconds,
-    measured: { tokens: ratio(progress.tokens, expectedTokens), seconds: ratio(seconds, foreseen.secondsFrom) },
-  };
-}
-
-/** Kept within reason: one odd reading must not make every later estimate absurd. */
-function ratio(actual: number, foreseen: number): number {
-  return foreseen > 0 && actual > 0 ? Math.min(20, Math.max(0.05, actual / foreseen)) : 1;
 }
 
 // --- Using it ---------------------------------------------------------------------------------------

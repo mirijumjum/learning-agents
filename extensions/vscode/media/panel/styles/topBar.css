@@ -1,0 +1,246 @@
+.top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 8px 12px;
+  font-size: 0.92em;
+  background: color-mix(in srgb, var(--s) 11%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--s) 40%, transparent);
+}
+
+.dot {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.top.off .dot,
+.top.sign-in .dot {
+  flex-basis: 100%; /* its own line: the button is long */
+}
+
+.dot::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  margin-right: 6px;
+  vertical-align: middle;
+  background: var(--vscode-descriptionForeground);
+}
+
+.dot.on::before {
+  background: var(--ok);
+}
+
+.dot.warn::before,
+.dot.demo::before {
+  background: var(--warn);
+}
+
+.dot.off::before {
+  background: var(--bad);
+}
+
+.thread {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 8px;
+  background: var(--card);
+  border-bottom: 1px solid var(--line);
+}
+
+.thread .thread-name {
+  justify-content: flex-start;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: none;
+  color: var(--vscode-foreground);
+  border: none;
+  padding: 3px 4px;
+  text-align: left;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.thread .thread-name:hover,
+.thread .icon:hover {
+  background: var(--vscode-toolbar-hoverBackground);
+}
+
+.thread .label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.thread .count {
+  font-weight: normal;
+  font-size: 0.85em;
+  padding: 0 5px;
+  border-radius: 8px;
+  background: var(--vscode-badge-background);
+  color: var(--vscode-badge-foreground);
+}
+
+.thread .caret {
+  opacity: 0.7;
+}
+
+.thread .icon {
+  background: none;
+  color: var(--vscode-foreground);
+  border: none;
+  width: 24px;
+  height: 22px;
+  padding: 0;
+  cursor: pointer;
+  opacity: 0.8;
+}
+
+.thread .icon svg {
+  vertical-align: middle;
+}
+
+.thread .icon.delete:hover:not(:disabled) {
+  color: var(--vscode-errorForeground);
+  opacity: 1;
+}
+
+.elsewhere {
+  list-style: none;
+  margin: 0;
+  padding: 4px 12px;
+  border-bottom: 1px solid var(--vscode-panel-border);
+  font-size: 0.92em;
+}
+
+.elsewhere li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 0;
+}
+
+.elsewhere li > .i {
+  color: var(--s);
+}
+
+.elsewhere .typing {
+  margin: 0;
+}
+
+.elsewhere .label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.elsewhere .asking {
+  font-weight: 600;
+}
+
+.tabs {
+  display: flex;
+  align-items: center;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--line);
+}
+
+.tablist {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  background: var(--soft);
+  border-radius: 8px;
+}
+
+.tabs .grow {
+  flex: 1;
+}
+
+.tab {
+  padding: 3px 12px;
+  color: var(--vscode-descriptionForeground);
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 6px;
+}
+
+.tab:hover {
+  color: var(--vscode-foreground);
+  background: var(--vscode-toolbar-hoverBackground);
+}
+
+.tab[aria-selected="true"] {
+  color: var(--vscode-foreground);
+  font-weight: 600;
+  background: var(--vscode-editorWidget-background, var(--vscode-editor-background));
+  border-color: var(--line);
+  box-shadow: 0 1px 2px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.2));
+}
+
+.tab .typing {
+  margin: 0;
+}
+
+.tab .needed {
+  min-width: 1.5em;
+  padding: 0 4px;
+  box-sizing: border-box;
+  border-radius: 999px;
+  font-size: 0.85em;
+  text-align: center;
+  color: var(--vscode-editor-background, #1f1f1f);
+  background: var(--warn);
+}
+
+.tabs .icon {
+  width: 24px;
+  height: 22px;
+  padding: 0;
+  color: var(--vscode-foreground);
+  background: none;
+  border: none;
+  opacity: 0.8;
+}
+
+.tabs .icon:hover {
+  background: var(--vscode-toolbar-hoverBackground);
+}
+
+.thread .thread-name.static,
+.thread .thread-name.static:hover {
+  background: none;
+  cursor: default;
+}
+
+.update {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px 10px;
+  padding: 6px 12px;
+  background: color-mix(in srgb, var(--vscode-textLink-foreground) 12%, transparent);
+  border-bottom: 1px solid var(--vscode-panel-border, transparent);
+}
+
+.update summary {
+  cursor: pointer;
+}
+
+.update ul {
+  margin: 4px 0;
+  padding-left: 20px;
+}

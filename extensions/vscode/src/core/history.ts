@@ -70,17 +70,17 @@ export interface Saved {
   threads: Thread[];
 }
 
-export interface Match {
+interface Match {
   thread: Thread;
   entry: Entry;
   snippet: string;
 }
 
-export const MAX_ENTRIES = 200;
-export const MAX_THREADS = 50;
+const MAX_ENTRIES = 200;
+const MAX_THREADS = 50;
 
 /** The text of a message, for titles, search and export. */
-export function entryText(entry: Entry): string {
+function entryText(entry: Entry): string {
   if (entry.role === "user") {
     return entry.text;
   }

@@ -2,7 +2,7 @@
 import type { Releases } from "./models";
 import { isLoopback } from "./serverClient";
 
-export interface NewVersion {
+interface NewVersion {
   version: string;
   notes: string[];
   /** Where to download it, if the company says so. */

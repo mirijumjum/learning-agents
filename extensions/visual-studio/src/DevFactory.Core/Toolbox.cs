@@ -5,7 +5,8 @@ using Newtonsoft.Json.Linq;
 namespace DevFactory.Core;
 
 /// <param name="Opened">A file read whole: the model may change it.</param>
-public sealed record ToolResult(string Text, SourceFile? Opened = null)
+/// <param name="Image">A screenshot: a JPEG in base64.</param>
+public sealed record ToolResult(string Text, SourceFile? Opened = null, string? Image = null)
 {
     public static implicit operator ToolResult(string text) => new(text);
 }
@@ -18,7 +19,8 @@ public sealed class ToolException(string message) : Exception(message);
 /// <summary>What the editor knows better than the disk.</summary>
 /// <param name="Read">A file as it is now, unsaved changes included.</param>
 /// <param name="Unsaved">The open files with unsaved changes.</param>
-public sealed record ProjectEditor(Func<string, Task<string?>> Read, Func<IReadOnlyList<SourceFile>> Unsaved);
+/// <param name="Outline">What the IDE knows that a file has inside, by its path and content. Null or empty: nothing.</param>
+public sealed record ProjectEditor(Func<string, Task<string?>> Read, Func<IReadOnlyList<SourceFile>> Unsaved, Func<string, string, CancellationToken, Task<IReadOnlyList<OutlineItem>>>? Outline = null);
 
 /// <summary>The arguments of a call, as models write them.</summary>
 public static class Arguments
@@ -47,7 +49,7 @@ public static class Arguments
 
 /// <summary>
 /// The tools the model can use to look at the project, run here, on the developer's computer. The server only
-/// passes on what the model asks for (server/src/devfactory/tools.py describes them to it). They only read, only
+/// passes on what the model asks for (server/src/devfactory/tools/catalog.py describes them to it). They only read, only
 /// inside the repository, and never what Git ignores or may hold secrets: what they return goes to the model.
 /// It lasts for one message.
 /// </summary>
@@ -58,6 +60,11 @@ public sealed class Toolbox
     private const int MaxLine = 240;
     private const int MaxCommits = 30;
     private const int MaxDiff = 5_000_000;
+    private const int MaxContext = 5;
+
+    /// <summary>With lines around them, fewer places fit.</summary>
+    private const int MaxWithContext = 40;
+    private static readonly TimeSpan PatternTime = TimeSpan.FromSeconds(20);
     private static readonly Regex Match = new("^([^\0]+)\0(\\d+)[\0:](.*)$", RegexOptions.Singleline);
     private static readonly Regex DiffStart = new(@"^(?=diff --(?:git|cc|combined) )", RegexOptions.Multiline);
     private static readonly Regex DiffNames = new("^diff --(?:git \"?a/(.*?)\"? \"?b/(.*?)\"?|(?:cc|combined) (.*?))\r?$", RegexOptions.Multiline);
@@ -73,6 +80,7 @@ public sealed class Toolbox
         Tools["list_files"] = ListFilesAsync;
         Tools["search_code"] = SearchAsync;
         Tools["read_file"] = ReadFileAsync;
+        Tools["file_outline"] = OutlineAsync;
         if (this.withGit)
         {
             Tools["git_history"] = HistoryAsync;
@@ -93,7 +101,7 @@ public sealed class Toolbox
                 ? await tool(call.Arguments ?? [], limit, ct)
                 : $"Error: there is no tool \"{call.Name}\".";
             return result.Text.Length > limit
-                ? $"{result.Text.Substring(0, Math.Max(0, limit - 60))}\n(cut: ask for something more specific)"
+                ? new ToolResult($"{result.Text.Substring(0, Math.Max(0, limit - 60))}\n(cut: ask for something more specific)", Image: result.Image)
                 : result;
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
@@ -188,15 +196,27 @@ public sealed class Toolbox
         {
             throw new ToolException("search for one line at a time.");
         }
-        var files = new HashSet<string>((await InFolderAsync(arguments.Text("folder"))).Where(p => !Repository.IsGenerated(p)), StringComparer.Ordinal);
+        var like = arguments.Text("files");
+        var matcher = like is null ? _ => true : Glob.Matcher(like) ?? throw new ToolException($"\"files\" cannot be understood: {like}. Write it like *.cs or src/**/*.ts.");
+        var files = new HashSet<string>((await InFolderAsync(arguments.Text("folder"))).Where(p => !Repository.IsGenerated(p) && matcher(p)), StringComparer.Ordinal);
+        var context = Math.Min(arguments.Number("context") ?? 0, MaxContext);
+        var most = context > 0 ? MaxWithContext : MaxMatches;
+        var regex = arguments["regex"] is { Type: JTokenType.Boolean } pattern && (bool)pattern;
         var unsaved = editor.Unsaved().Where(f => files.Contains(f.Path)).GroupBy(f => f.Path).ToDictionary(g => g.Key, g => g.First().Content);
-        var matches = new List<string>();
+        var matches = new List<FoundLine>();
         var count = 0;
         void Add(string file, int line, string text)
         {
-            if (count++ < MaxMatches)
+            if (count++ < most)
             {
-                matches.Add($"{file}:{line}: {ClipLine(text)}");
+                matches.Add(new FoundLine(file, line, ClipLine(text)));
+            }
+        }
+        void AddFound(byte[] found, Func<string, bool> wanted)
+        {
+            foreach (var match in LinesOf(found).Select(line => Match.Match(line)).Where(m => m.Success && files.Contains(m.Groups[1].Value) && wanted(m.Groups[1].Value)))
+            {
+                Add(match.Groups[1].Value, int.Parse(match.Groups[2].Value), match.Groups[3].Value);
             }
         }
         void Scan(string file, string content)
@@ -210,22 +230,18 @@ public sealed class Toolbox
                 }
             }
         }
-        foreach (var file in unsaved)
+        foreach (var file in unsaved.Where(_ => !regex))
         {
             Scan(file.Key, file.Value);
         }
-        if (withGit)
+        if (regex)
         {
-            // Its exit code is 1 when it finds nothing. The query is always plain text: a pattern could take forever.
-            var found = await Git.BytesAsync(Root, ct, 1, "grep", "-z", "-n", "-I", "-i", "-F", "--untracked", "--full-name", "--no-color", "-e", query);
-            foreach (var line in LinesOf(found))
-            {
-                var match = Match.Match(line);
-                if (match.Success && files.Contains(match.Groups[1].Value) && !unsaved.ContainsKey(match.Groups[1].Value))
-                {
-                    Add(match.Groups[1].Value, int.Parse(match.Groups[2].Value), match.Groups[3].Value);
-                }
-            }
+            await SearchPatternAsync(query, unsaved, AddFound, ct);
+        }
+        else if (withGit)
+        {
+            // Its exit code is 1 when it finds nothing.
+            AddFound(await Git.BytesAsync(Root, ct, 1, "grep", "-z", "-n", "-I", "-i", "-F", "--untracked", "--full-name", "--no-color", "-e", query), file => !unsaved.ContainsKey(file));
         }
         else
         {
@@ -238,20 +254,111 @@ public sealed class Toolbox
                 }
             }
         }
-        return count == 0
-            ? $"Nothing contains \"{query}\"."
-            : $"{count} matches{(count > matches.Count ? $" (the first {matches.Count})" : "")}:\n{string.Join("\n", matches)}";
+        if (count == 0)
+        {
+            return $"Nothing contains \"{query}\".";
+        }
+        var shown = context > 0 ? await WithContextAsync(matches, context) : string.Join("\n", matches.Select(m => $"{m.File}:{m.Line}: {m.Text}"));
+        return $"{count} matches{(count > matches.Count ? $" (the first {matches.Count})" : "")}:\n{shown}";
+    }
+
+    private sealed record FoundLine(string File, int Line, string Text);
+
+    /// <summary>Models write \d and (?:...), that an extended regular expression does not have.</summary>
+    public static string ExtendedPattern(string pattern)
+    {
+        var inside = false;
+        return Regex.Replace(pattern, @"\\.|\(\?:|\[\^?\]?|\]", part =>
+        {
+            if (part.Value == @"\d")
+            {
+                return inside ? "0-9" : "[0-9]";
+            }
+            inside = part.Value[0] == '[' || (inside && part.Value != "]");
+            return part.Value == "(?:" && !inside ? "(" : part.Value;
+        });
+    }
+
+    /// <summary>A pattern could take forever, so Git looks for it, in a program that can be stopped; also in what is not saved.</summary>
+    private async Task SearchPatternAsync(string query, Dictionary<string, string> unsaved, Action<byte[], Func<string, bool>> add, CancellationToken ct)
+    {
+        using var time = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        time.CancelAfter(PatternTime);
+        async Task<byte[]> GrepAsync(string root, params string[] how)
+        {
+            try
+            {
+                return await Git.BytesAsync(root, time.Token, 1, ["grep", "-z", "-n", "-I", "-i", "-E", "--no-color", .. how, "-e", ExtendedPattern(query)]);
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+            {
+                throw new ToolException("the regular expression takes too long: write a simpler one.");
+            }
+        }
+        if (unsaved.Count > 0)
+        {
+            var folder = Path.Combine(Path.GetTempPath(), $"devfactory-search-{Guid.NewGuid():N}");
+            try
+            {
+                foreach (var file in unsaved)
+                {
+                    var full = Workspace.ToFull(folder, file.Key);
+                    Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+                    File.WriteAllText(full, Workspace.Normalize(file.Value));
+                }
+                add(await GrepAsync(folder, "--no-index"), _ => true);
+            }
+            finally
+            {
+                Directory.Delete(folder, recursive: true);
+            }
+        }
+        add(await GrepAsync(Root, withGit ? ["--untracked", "--full-name"] : ["--no-index", "--exclude-standard"]), file => !unsaved.ContainsKey(file));
+    }
+
+    /// <summary>The matches with the lines around them: "12: " the match, "13- " what surrounds it.</summary>
+    private async Task<string> WithContextAsync(IReadOnlyList<FoundLine> matches, int around)
+    {
+        var shown = new List<string>();
+        foreach (var file in matches.GroupBy(m => m.File))
+        {
+            var found = file.GroupBy(m => m.Line).ToDictionary(g => g.Key, g => g.First().Text);
+            var content = await editor.Read(file.Key) ?? "";
+            var lines = Repository.HasPrivateKey(content) ? [] : Workspace.Normalize(content).Split('\n');
+            shown.Add($"{file.Key}:");
+            var before = 0;
+            foreach (var line in found.Keys.SelectMany(l => Enumerable.Range(l - around, (2 * around) + 1)).Distinct().Where(l => found.ContainsKey(l) || (l >= 1 && l <= lines.Length)).OrderBy(l => l))
+            {
+                if (before > 0 && line > before + 1)
+                {
+                    shown.Add("...");
+                }
+                shown.Add(found.TryGetValue(line, out var text) ? $"{line}: {text}" : $"{line}- {ClipLine(lines[line - 1])}");
+                before = line;
+            }
+        }
+        return string.Join("\n", shown);
+    }
+
+    private async Task<ToolResult> OutlineAsync(JObject arguments, int limit, CancellationToken ct)
+    {
+        var file = await ResolveAsync(arguments.Required("path"));
+        var content = await TextOfAsync(file);
+        var known = editor.Outline is { } ask ? await ask(file, content, ct) : [];
+        return Outline.Describe(file, Workspace.Normalize(content).Split('\n').Length, known.Count > 0 ? known : Outline.Of(content, Regex.IsMatch(file, @"\.(md|markdown)$", RegexOptions.IgnoreCase)));
+    }
+
+    private async Task<string> TextOfAsync(string file)
+    {
+        var content = (Workspace.IsText(Workspace.ToFull(Root, file)) ? await editor.Read(file) : null)
+            ?? throw new ToolException($"{file} is not a text file, or it is too large.");
+        return Repository.HasPrivateKey(content) ? throw new ToolException($"{file} cannot be read: it holds a private key.") : content;
     }
 
     private async Task<ToolResult> ReadFileAsync(JObject arguments, int limit, CancellationToken ct)
     {
         var file = await ResolveAsync(arguments.Required("path"));
-        var content = (Workspace.IsText(Workspace.ToFull(Root, file)) ? await editor.Read(file) : null)
-            ?? throw new ToolException($"{file} is not a text file, or it is too large.");
-        if (Repository.HasPrivateKey(content))
-        {
-            throw new ToolException($"{file} cannot be read: it holds a private key.");
-        }
+        var content = await TextOfAsync(file);
         var text = Workspace.Normalize(content);
         var start = arguments.Number("start_line");
         var end = arguments.Number("end_line");

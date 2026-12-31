@@ -16,7 +16,8 @@ public sealed record Mention(string Kind, string Label, string Detail, string Fu
 public sealed record PickItem(string Id, string Label, string Description = "", string Section = "", bool Picked = false, bool CanEdit = false);
 
 /// <summary>A place in the code. <paramref name="Line"/> is 1-based; <paramref name="Path"/>, absolute.</summary>
-public sealed record CodePlace(string Path, int Line);
+/// <param name="Inside">The function it is in, when that is what matters.</param>
+public sealed record CodePlace(string Path, int Line, string? Inside = null);
 
 public enum PickAction { Open, Rename, Delete }
 
@@ -84,6 +85,15 @@ public interface IIde
 
     /// <summary>Where the name at this line (1-based) of a file is used.</summary>
     Task<IReadOnlyList<CodePlace>> FindReferencesAsync(string path, int line, string name, CancellationToken ct);
+
+    /// <summary>What implements or extends the name at this line (1-based) of a file.</summary>
+    Task<IReadOnlyList<CodePlace>> FindImplementationsAsync(string path, int line, string name, CancellationToken ct);
+
+    /// <summary>Where the function at this line (1-based) of a file is called or, with <paramref name="callees"/>, the functions of the solution that it calls.</summary>
+    Task<IReadOnlyList<CodePlace>> FindCallsAsync(string path, int line, string name, bool callees, CancellationToken ct);
+
+    /// <summary>What a file has inside, if it had this content. Empty if Visual Studio does not know its language.</summary>
+    Task<IReadOnlyList<OutlineItem>> OutlineAsync(WantedFile file, CancellationToken ct);
 
     /// <summary>
     /// The errors and warnings the solution's files would have with these contents, without touching them (null

@@ -1,0 +1,7 @@
+[
+  {"path": "a.py", "text": "import x\n\nclass Cart:\n    def total(self):\n        pass\n\nasync def main():\n    pass\n", "outline": "a.py, 9 lines:\n3: class Cart\n  4: def total\n7: def main"},
+  {"path": "a.go", "text": "package a\n\nfunc (c *Cart) Total() int {\n}\n", "outline": "a.go, 5 lines:\n3: func Total"},
+  {"path": "a.ts", "text": "export default class Cart {\n}\nexport async function pay() {}\n// a function of the cart\n", "outline": "a.ts, 5 lines:\n1: class Cart\n3: function pay"},
+  {"path": "a.md", "text": "# One\n\n```\n# not this\n```\n\n## Two\n", "outline": "a.md, 8 lines:\n1: heading One\n  7: heading Two"},
+  {"path": "a.txt", "text": "nothing\n", "outline": "a.txt has 2 lines, and no names were found in it. Read the lines you need."}
+]

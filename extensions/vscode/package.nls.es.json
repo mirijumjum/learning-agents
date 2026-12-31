@@ -59,6 +59,7 @@
   "config.sendProblems": "Enviar con cada mensaje los errores y avisos que VS Code marca en los archivos del contexto.",
   "config.includeRelatedFiles": "Enviar también los archivos que usa el código alrededor del cursor (con Ir a la definición y los imports), hasta 4.",
   "config.checkCommand": "Comando que comprueba el proyecto tras un cambio (por ejemplo `dotnet test` o `npm test`). Vacío: se deduce del repositorio.",
+  "config.databaseSchemaCommand": "Comando que escribe las tablas de la base de datos del proyecto, para que el modelo pueda mirarlas (por ejemplo `sqlite3 app.db .schema` o `pg_dump --schema-only mibd`). Se lanza en la carpeta del proyecto, con tu usuario. Vacío: el modelo no puede verlas. No escribas contraseñas aquí.",
   "config.checkAfterApply": "Lanzar la comprobación sola cuando se han decidido todos los cambios de una ronda y se aceptó algo.",
   "command.acceptFile": "Quedarme con todos los cambios de este archivo",
   "command.rejectFile": "Descartar todos los cambios de este archivo",

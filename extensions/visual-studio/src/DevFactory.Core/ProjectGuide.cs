@@ -1,5 +1,3 @@
-using System.Diagnostics;
-using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 using Newtonsoft.Json;
@@ -46,11 +44,6 @@ public sealed record MeasuredSpeed(double Tokens, double Seconds);
 
 public sealed record ReadEstimate(double Tokens, double SecondsFrom, double SecondsTo, bool Measured);
 
-/// <param name="Left">Seconds left at the pace so far (null until the first request ends).</param>
-public sealed record ReadProgress(int Done, int Total, int Tokens, double? Left);
-
-public sealed record ReadOutcome(int Tokens, double Seconds, MeasuredSpeed Measured);
-
 /// <summary>
 /// The project guide: notes about the whole repository, kept in its .patogramer folder, that go with every message
 /// so the model knows the project. The code is read by areas (folders): each has its own notes and a fingerprint of
@@ -61,7 +54,7 @@ public static class ProjectGuide
 {
     public const string OverviewFile = Workspace.GuideFolder + "/overview.md";
     private const string IndexFile = Workspace.GuideFolder + "/index.json";
-    private const int Format = 1;
+    internal const int Format = 1;
 
     /// <summary>A folder smaller than this part of a reading does not get notes of its own: it goes with its parent's files.</summary>
     private const double Small = 1 / 6.0;
@@ -72,14 +65,11 @@ public static class ProjectGuide
     /// <summary>The most guide sent with a message (about 4,500 tokens).</summary>
     private const int MaxText = 16_000;
 
-    private const string Header = "<!-- Written by Patogramer when it read the repository. It is written again when the code changes: edits here are lost. -->";
+    internal const string Header = "<!-- Written by Patogramer when it read the repository. It is written again when the code changes: edits here are lost. -->";
 
     /// <summary>Documents that can pass for text: they start with some.</summary>
     private static readonly Regex Document = new(@"\.(pdf|ps|eps|ai|rtf|ipynb|drawio|excalidraw)$", RegexOptions.IgnoreCase);
     private static readonly Regex BadFolder = new(@"[\\:]|(^|/)\.{0,2}(/|$)");
-    private static readonly Regex About = new(
-        @"^(readme[^/]*|package\.json|pyproject\.toml|makefile|dockerfile|docker-compose\.ya?ml|compose\.ya?ml|pom\.xml|build\.gradle(\.kts)?|cargo\.toml|go\.mod|[^/]*\.sln)$",
-        RegexOptions.IgnoreCase);
 
     // --- What is read --------------------------------------------------------------------------------------
     /// <summary>The files of the repository worth reading: what Git does not ignore, without secrets, binaries or generated files.</summary>
@@ -251,14 +241,14 @@ public static class ProjectGuide
         }
     }
 
-    private static void Write(string root, string relative, string text)
+    internal static void Write(string root, string relative, string text)
     {
         var full = Workspace.ToFull(root, relative); // refuses links and anything outside the repository
         Directory.CreateDirectory(Path.GetDirectoryName(full)!);
         File.WriteAllText(full, text, new UTF8Encoding(false));
     }
 
-    private static void Delete(string root, string relative)
+    internal static void Delete(string root, string relative)
     {
         var full = Workspace.ToFull(root, relative);
         if (File.Exists(full))
@@ -267,14 +257,14 @@ public static class ProjectGuide
         }
     }
 
-    private static void SaveIndex(string root, GuideIndex index)
+    internal static void SaveIndex(string root, GuideIndex index)
     {
         var sorted = index with { Areas = index.Areas.OrderBy(a => a.Folder, StringComparer.Ordinal).ToList() };
         Write(root, IndexFile, Workspace.Normalize(JsonConvert.SerializeObject(sorted, Formatting.Indented, Json.Panel)) + "\n");
     }
 
     // --- The plan and its estimate -----------------------------------------------------------------------------
-    private static ReadCost CostOf(IReadOnlyList<SourceFile> files) => new(
+    internal static ReadCost CostOf(IReadOnlyList<SourceFile> files) => new(
         Instructions + (int)Math.Ceiling(files.Sum(f => f.Content.Length + f.Path.Length + 40) / CharsPerToken), Math.Min(300 + (70 * files.Count), 2000));
 
     /// <summary>Looks at the whole repository and decides what has to be read, without sending anything.</summary>
@@ -322,121 +312,7 @@ public static class ProjectGuide
         return measured is not null ? new ReadEstimate(tokens, seconds, seconds, true) : new ReadEstimate(tokens, seconds / 2, seconds * 2.5, false);
     }
 
-    // --- Reading -------------------------------------------------------------------------------------------------
-    private static string Clip(string text, double max) => text.Length > max ? $"{text.Substring(0, (int)max)}\n(cut)" : text;
-
-    /// <summary>The files the overview is written from: the notes of every area, the README and build files, and the list of files.</summary>
-    private static List<SourceFile> OverviewFiles(GuidePlan plan)
-    {
-        var paths = plan.Areas.SelectMany(a => a.Paths).ToList();
-        var about = paths.Where(p => About.IsMatch(p)).Take(6).ToList();
-        var share = Math.Max(100, (plan.ReadLimit * 0.6 / Math.Max(1, plan.Areas.Count)) - 100);
-        var notes = string.Join("\n\n", plan.Areas.Select(a => $"# {(a.Folder.Length > 0 ? a.Folder : "(root)")}\n\n{Clip(ReadNotes(plan.Root, AreaFile(a.Folder)) ?? "", share)}"));
-        return
-        [
-            new SourceFile("NOTES-OF-EACH-AREA.md", Clip(notes, plan.ReadLimit * 0.65)),
-            .. about.Where(p => File.Exists(Path.Combine(plan.Root, p)))
-                .Select(p => new SourceFile(p, Clip(Workspace.Normalize(OldEncoding.ReadFile(Path.Combine(plan.Root, p)) ?? ""), plan.ReadLimit * 0.2 / about.Count))),
-            new SourceFile("LIST-OF-FILES.txt", Clip(string.Join("\n", paths), plan.ReadLimit * 0.12)),
-        ];
-    }
-
-    /// <summary>
-    /// Does what the plan says. Each area is saved as soon as it is written, so a reading that is cancelled or
-    /// fails goes on from there the next time.
-    /// </summary>
-    public static async Task<ReadOutcome> ReadAsync(
-        GuidePlan plan, ReadSpeed speed, Func<GuideRequest, CancellationToken, Task<GuidePart>> writePart, Action<ReadProgress> onProgress, CancellationToken ct)
-    {
-        var root = plan.Root;
-        var earlier = LoadIndex(root);
-        var stale = new HashSet<string>(plan.Pending.Select(p => p.Area.Folder).Concat(plan.Gone));
-        var areas = (earlier?.Demo == plan.Demo ? earlier.Areas : []).Where(a => !stale.Contains(a.Folder)).ToList();
-        var index = new GuideIndex(Format, plan.Demo, DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture), false, areas);
-        if (earlier is not null && earlier.Demo != plan.Demo)
-        {
-            Delete(root, OverviewFile); // never an example overview with real notes
-        }
-        foreach (var folder in plan.Gone)
-        {
-            Delete(root, AreaFile(folder));
-        }
-
-        var watch = Stopwatch.StartNew();
-        var costs = plan.Pending.SelectMany(a => a.Reads).Append(plan.Overview).ToList();
-        var expected = costs.Sum(speed.Seconds);
-        var gate = new object(); // in the tests, the requests end in different threads
-        int done = 0, tokens = 0;
-        double expectedDone = 0, expectedTokens = 0;
-        void Finished(ReadCost cost, int used)
-        {
-            ReadProgress progress;
-            lock (gate)
-            {
-                done++;
-                tokens += used;
-                expectedDone += speed.Seconds(cost);
-                expectedTokens += cost.Input + cost.Output;
-                progress = new ReadProgress(done, Math.Max(done, costs.Count), tokens, watch.Elapsed.TotalSeconds * Math.Max(0, expected - expectedDone) / expectedDone);
-            }
-            onProgress(progress);
-        }
-        onProgress(new ReadProgress(0, costs.Count, 0, null));
-
-        var queue = new Queue<PlannedArea>(plan.Pending);
-        var failed = false;
-        PlannedArea? Next()
-        {
-            lock (gate)
-            {
-                return !failed && queue.Count > 0 ? queue.Dequeue() : null;
-            }
-        }
-        async Task Work()
-        {
-            while (Next() is { Area: var area })
-            {
-                try
-                {
-                    var (files, fingerprint) = await Task.Run(() => ReadArea(root, area), ct); // as they are now, not when the plan was made
-                    var notes = new List<string>();
-                    foreach (var read in PackReads(files, plan.ReadLimit))
-                    {
-                        ct.ThrowIfCancellationRequested();
-                        var part = await writePart(new GuideRequest("area", area.Folder.Length > 0 ? area.Folder : "(root of the repository)", read), ct);
-                        notes.Add(part.Text);
-                        Finished(CostOf(read), part.Tokens);
-                    }
-                    lock (gate)
-                    {
-                        Write(root, AreaFile(area.Folder), $"{Header}\n\n# {(area.Folder.Length > 0 ? area.Folder : "Root of the repository")}\n\n{string.Join("\n\n---\n\n", notes)}\n");
-                        areas.Add(new IndexedArea(area.Folder, fingerprint, files.Select(f => f.Path).ToList()));
-                        SaveIndex(root, index);
-                    }
-                }
-                catch
-                {
-                    failed = true; // the others end what they are doing, and it is saved
-                    throw;
-                }
-            }
-        }
-        await Task.WhenAll(Enumerable.Range(0, speed.Parallel).Select(_ => Work()));
-
-        ct.ThrowIfCancellationRequested();
-        var name = Path.GetFileName(root.TrimEnd('\\', '/'));
-        var overview = await writePart(new GuideRequest("overview", name, await Task.Run(() => OverviewFiles(plan), ct)), ct);
-        Write(root, OverviewFile, $"{Header}\n\n# {name}\n\n{overview.Text}\n");
-        Finished(plan.Overview, overview.Tokens);
-        SaveIndex(root, index with { Complete = true });
-
-        var seconds = watch.Elapsed.TotalSeconds;
-        var foreseen = Estimate(plan, speed, new MeasuredSpeed(1, 1)).SecondsFrom;
-        return new ReadOutcome(tokens, seconds, new MeasuredSpeed(Ratio(tokens, expectedTokens), Ratio(seconds, foreseen)));
-    }
-
-    /// <summary>Kept within reason: one odd reading must not make every later estimate absurd.</summary>
-    private static double Ratio(double actual, double foreseen) => foreseen > 0 && actual > 0 ? Math.Min(20, Math.Max(0.05, actual / foreseen)) : 1;
+    internal static string Clip(string text, double max) => text.Length > max ? $"{text.Substring(0, (int)max)}\n(cut)" : text;
 
     // --- Using it --------------------------------------------------------------------------------------------------
     /// <summary>

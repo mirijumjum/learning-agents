@@ -1,7 +1,6 @@
 // What the team shares, kept on the server: rules the models follow and commands that anyone can run with /name.
 import type { TeamItem } from "./models";
 
-export const COMMAND_MODES = ["ask", "agent", "edit", "tests", "fix", "refactor", "document"];
 const COMMAND = /^\/([a-z0-9][a-z0-9-]{0,39})(?:\s+([\s\S]*))?$/;
 
 /** The message a command stands for, with what was typed after its name in the place of {input}. */

@@ -137,90 +137,130 @@ public sealed class Diagnosis(string address, Func<IDevFactoryApi> client, Func<
         onSteps(steps.ToList());
     }
 
-    private IReadOnlyList<DiagnosisStep> Failed(string id, string detail, string fix)
-    {
-        Set(id, "fail", detail, fix);
-        return steps;
-    }
+    private void Failed(string id, string detail, string fix) => Set(id, "fail", detail, fix);
 
     /// <summary>Looks at each thing in order, and stops at the first that does not work: the rest depend on it.</summary>
     public async Task<IReadOnlyList<DiagnosisStep>> RunAsync(CancellationToken ct)
     {
-        Uri url;
+        if (LookAtAddress() is not { } url)
+        {
+            return steps;
+        }
+        using var api = client();
+        if (await LookAtServerAsync(url, api, ct) is { } info && await LookAtSessionAsync(info, api, ct) && LookAtSettings(info))
+        {
+            await LookAtModelAsync(info, ct);
+        }
+        return steps;
+    }
+
+    private Uri? LookAtAddress()
+    {
         try
         {
-            url = ServerClient.CheckAddress(address);
+            var url = ServerClient.CheckAddress(address);
+            Set("address", "ok", url.AbsoluteUri);
+            return url;
         }
         catch (ArgumentException ex)
         {
-            return Failed("address", ex.Message, T("Write it in the settings, as whoever takes care of the server gave it to you."));
+            Failed("address", ex.Message, T("Write it in the settings, as whoever takes care of the server gave it to you."));
+            return null;
         }
-        Set("address", "ok", url.AbsoluteUri);
+    }
 
+    private async Task<ServerInfo?> LookAtServerAsync(Uri url, IDevFactoryApi api, CancellationToken ct)
+    {
         Set("server", "running");
-        using var api = client();
-        ServerInfo info;
         var notDevFactory = T("What answers there is not DevFactory.");
         var checkAddress = T("Something answers there, but it is not DevFactory. Check the address: it may need another port or name.");
         try
         {
-            info = await api.InfoAsync(ct);
+            var info = await api.InfoAsync(ct);
             if (info?.Name is null || string.IsNullOrEmpty(info.Auth))
             {
-                return Failed("server", notDevFactory, checkAddress);
+                Failed("server", notDevFactory, checkAddress);
+                return null;
             }
+            var secure = url.Scheme == Uri.UriSchemeHttps;
+            Set("server", "ok", $"{info.Name} {info.Version}");
+            Set("certificate", secure ? "ok" : "skip", secure ? null : T("Not needed: the server is in this computer."));
+            return info;
         }
         catch (ApiException ex) when (ex.Status is 0 or HttpStatusCode.RequestTimeout)
         {
-            var trouble = TroubleOf((int)ex.Status, ex.Code) is var known and not "other" ? known : TroubleOf((int)ex.Status, ex.Message);
-            if (!OfCertificate.Contains(trouble))
-            {
-                return Failed("server", ex.Message, FixOf(trouble, url));
-            }
-            Set("server", "ok", T("Something answers there."));
-            return Failed("certificate", ex.Message, FixOf(trouble == "untrusted" ? await CertificateTroubleAsync(url) : trouble, url));
+            await NotReachedAsync(url, ex);
         }
         catch (ApiException ex)
         {
-            return Failed("server", ex.Message, (int)ex.Status >= 500
+            Failed("server", ex.Message, (int)ex.Status >= 500
                 ? T("The way to the server works, but DevFactory does not answer behind it. Whoever takes care of it has to see whether it is started.") : checkAddress);
         }
         catch (JsonException)
         {
-            return Failed("server", notDevFactory, checkAddress);
+            Failed("server", notDevFactory, checkAddress);
         }
-        Set("server", "ok", $"{info.Name} {info.Version}");
-        Set("certificate", url.Scheme == Uri.UriSchemeHttps ? "ok" : "skip", url.Scheme == Uri.UriSchemeHttps ? null : T("Not needed: the server is in this computer."));
+        return null;
+    }
 
+    private async Task NotReachedAsync(Uri url, ApiException ex)
+    {
+        var trouble = TroubleOf((int)ex.Status, ex.Code) is var known and not "other" ? known : TroubleOf((int)ex.Status, ex.Message);
+        if (!OfCertificate.Contains(trouble))
+        {
+            Failed("server", ex.Message, FixOf(trouble, url));
+            return;
+        }
+        Set("server", "ok", T("Something answers there."));
+        Failed("certificate", ex.Message, FixOf(trouble == "untrusted" ? await CertificateTroubleAsync(url) : trouble, url));
+    }
+
+    private async Task<bool> LookAtSessionAsync(ServerInfo info, IDevFactoryApi api, CancellationToken ct)
+    {
         Set("session", "running");
         var signIn = info.SignIn is not null ? T("Sign in with your company account, with the button of the panel.") : T("Save the API token again: command “Patogramer: Save the API token”.");
         if (info.SignIn is not null && !signedIn(info))
         {
-            return Failed("session", T("You have not signed in."), signIn);
+            Failed("session", T("You have not signed in."), signIn);
+            return false;
         }
         try
         {
             Set("session", "ok", (await api.WhoAmIAsync(ct)).User);
+            return true;
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
-            return Failed("session", ex.Message, ex is ApiException { NeedsSignIn: true } ? signIn
+            Failed("session", ex.Message, ex is ApiException { NeedsSignIn: true } ? signIn
                 : ex is ApiException { Status: HttpStatusCode.Forbidden } ? T("The server knows you, but does not let you in. Ask whoever takes care of it for access.")
                 : T("Send this to whoever takes care of the server."));
+            return false;
         }
+    }
 
+    /// <summary>What the server itself says of its model.</summary>
+    private bool LookAtSettings(ServerInfo info)
+    {
         if (!info.Enabled)
         {
-            return Failed("model", T("The agents are switched off on the server."), T("Whoever takes care of the server has switched them off. Ask when they will be back."));
+            Failed("model", T("The agents are switched off on the server."), T("Whoever takes care of the server has switched them off. Ask when they will be back."));
+            return false;
         }
-        if (info.ModelState == "down")
+        switch (info.ModelState)
         {
-            return Failed("model", T("The server works, but its model server does not answer."), T("Start it (Ollama, vLLM, LM Studio…), or change its address in “Connection and model”."));
+            case "down":
+                Failed("model", T("The server works, but its model server does not answer."), T("Start it (Ollama, vLLM, LM Studio…), or change its address in “Connection and model”."));
+                return false;
+            case "missing":
+                Failed("model", T("The model server does not have the model that is set."), T("Download that model there, or choose another in “Connection and model”."));
+                return false;
+            default:
+                return true;
         }
-        if (info.ModelState == "missing")
-        {
-            return Failed("model", T("The model server does not have the model that is set."), T("Download that model there, or choose another in “Connection and model”."));
-        }
+    }
+
+    private async Task LookAtModelAsync(ServerInfo info, CancellationToken ct)
+    {
         Set("model", "running", info.Mode == "local" ? T("If it has to load first, it can take a few minutes.") : null);
         using var loading = (patient ?? client)();
         try
@@ -233,10 +273,9 @@ public sealed class Diagnosis(string address, Func<IDevFactoryApi> client, Func<
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
-            return Failed("model", ex.Message, ex is ApiException { Status: (HttpStatusCode)429 }
+            Failed("model", ex.Message, ex is ApiException { Status: (HttpStatusCode)429 }
                 ? T("You have used all your tokens of this month, or there are too many requests. If it goes on, ask for a higher limit.")
                 : T("The server works, but the model behind it does not answer. Send this to whoever takes care of the server."));
         }
-        return steps;
     }
 }

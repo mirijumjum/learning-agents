@@ -1,0 +1,60 @@
+.quick-button.urgent {
+  background: color-mix(in srgb, var(--warn) 13%, transparent);
+  border-color: color-mix(in srgb, var(--warn) 50%, transparent);
+}
+
+.quick {
+  flex-wrap: nowrap;
+}
+
+.quick-more .i {
+  color: inherit;
+}
+
+.quick-place {
+  position: relative;
+}
+
+.quick-button {
+  flex: none;
+  padding: 2px 8px;
+  font-size: 0.9em;
+  color: var(--vscode-foreground);
+  background: none;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.menu.quick-menu {
+  top: auto;
+  right: 0;
+  bottom: calc(100% + 4px);
+  z-index: 10;
+  min-width: 160px;
+}
+
+.quick-item .i {
+  color: color-mix(in srgb, var(--mode) 75%, var(--vscode-foreground)) !important;
+}
+
+.quick .grow {
+  flex: 1;
+}
+
+.quick-button:hover:not(:disabled) {
+  background: var(--hover);
+  border-color: var(--mode);
+}
+
+.quick-button .i {
+  width: 13px;
+  height: 13px;
+  color: color-mix(in srgb, var(--mode, var(--warn)) 75%, var(--vscode-foreground));
+}
+
+/* The way to the other tab: not one more of the quick ones. */
+.to-agent {
+  font-weight: 600;
+  background: color-mix(in srgb, var(--mode) 13%, transparent);
+  border-color: color-mix(in srgb, var(--mode) 45%, transparent);
+}

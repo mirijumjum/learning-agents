@@ -102,9 +102,33 @@ public sealed class Apps(TimeSpan? startTime = null, TimeSpan? settleTime = null
     /// <summary>Sends a request to one of the applications, and to nothing else: neither another port nor another computer.</summary>
     public async Task<string> CallAsync(AppCall call, int limit, CancellationToken ct)
     {
-        if (!Uri.TryCreate(call.Url, UriKind.Absolute, out var url))
+        var (url, host) = Reach(call.Url);
+        if (!Methods.Contains(call.Method))
         {
-            throw new ToolException($"{call.Url} is not an address.");
+            throw new ToolException($"\"method\" must be one of: {string.Join(", ", Methods)}.");
+        }
+        return await SendAsync(call, url, new UriBuilder(url) { Host = host }.Uri, limit, ct);
+    }
+
+    /// <summary>Whether an address is of one of the applications.</summary>
+    public bool IsMine(string address)
+    {
+        try
+        {
+            return Reach(address).Host.Length > 0;
+        }
+        catch (ToolException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>The address of one of the applications, and where it listens.</summary>
+    public (Uri Url, string Host) Reach(string address)
+    {
+        if (!Uri.TryCreate(address, UriKind.Absolute, out var url))
+        {
+            throw new ToolException($"{address} is not an address.");
         }
         var local = LocalNames.Contains(url.Host, StringComparer.OrdinalIgnoreCase) && (url.Scheme == Uri.UriSchemeHttp || url.Scheme == Uri.UriSchemeHttps);
         var callable = all.Where(a => a.Host is not null && a.IsRunning).ToList();
@@ -113,11 +137,7 @@ public sealed class Apps(TimeSpan? startTime = null, TimeSpan? settleTime = null
             var mine = string.Join(", ", callable.Select(a => $"http://localhost:{a.Port}/"));
             throw new ToolException($"only the applications you have started can be called{(mine.Length > 0 ? $": {mine}" : ". Start one with start_app, with its port")}.");
         }
-        if (!Methods.Contains(call.Method))
-        {
-            throw new ToolException($"\"method\" must be one of: {string.Join(", ", Methods)}.");
-        }
-        return await SendAsync(call, url, new UriBuilder(url) { Host = app.Host }.Uri, limit, ct);
+        return (url, app.Host!);
     }
 
     private static async Task<string> SendAsync(AppCall call, Uri url, Uri address, int limit, CancellationToken ct)

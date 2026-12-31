@@ -9,7 +9,7 @@ const MAX_PARTS = 4;
 const AT_ONCE = 2;
 const MAX_REPORT = 4000;
 
-export interface WorkPart {
+interface WorkPart {
   title: string;
   task: string;
   /** Routine work, for the fast model. */

@@ -1,0 +1,27 @@
+.accept-choice.unattended {
+  border-color: var(--vscode-editorWarning-foreground);
+}
+
+.quick,
+.agent-settings {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  margin-bottom: 6px;
+}
+
+.chip.tune.off {
+  opacity: 1;
+}
+
+.agent-details {
+  display: flex;
+  flex-wrap: wrap;
+  flex-basis: 100%;
+  gap: 4px 6px;
+}
+
+.usual {
+  flex-basis: 100%;
+}

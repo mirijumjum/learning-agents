@@ -28,6 +28,9 @@ public sealed class ClientSettings
 
     public string CheckCommand { get; set; } = "";
 
+    /// <summary>Writes the tables of the project's database, for the model to look at them.</summary>
+    public string DatabaseSchemaCommand { get; set; } = "";
+
     public bool CheckAfterApply { get; set; }
 
     /// <summary>Send with every message what Patogramer knows about the whole project, once it has read it.</summary>
@@ -187,6 +190,7 @@ public sealed class ClientSettings
         Language = Language is "en" or "es" ? Language : "auto";
         CompletionsOffFor = (CompletionsOffFor ?? "").Trim();
         CheckCommand = (CheckCommand ?? "").Trim();
+        DatabaseSchemaCommand = (DatabaseSchemaCommand ?? "").Trim();
         AgentContainer = (AgentContainer ?? "").Trim();
         AgentPermissions = CleanAutonomy(AgentPermissions);
         Model = CleanModel(Model);
