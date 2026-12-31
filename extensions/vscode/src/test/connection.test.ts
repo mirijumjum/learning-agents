@@ -18,7 +18,7 @@ import { noticeCommand } from "../core/systemNotice";
 const cases = <T>(name: string) => JSON.parse(fs.readFileSync(path.join(__dirname, "..", "..", "..", "shared-tests", name), "utf8")) as T[];
 
 type Answers = Record<string, [number, unknown]>;
-const INFO = { name: "DevFactory", version: "9", mode: "local", auth: "token", enabled: true, kinds: [] };
+const INFO = { name: "Patolink", version: "9", mode: "local", auth: "token", enabled: true, kinds: [] };
 
 /** Diagnoses a server that answers this. */
 async function diagnosis(answers: Answers, signedIn = true): Promise<Record<string, string>> {
@@ -55,7 +55,7 @@ describe("what is wrong with the connection", () => {
     assert.equal((await diagnosis({ ...good, "/v1/info": [200, { ...INFO, sign_in: { issuer: "x" } }] }, false)).session, "fail");
   });
 
-  it("knows a server that is not DevFactory, or that nobody listens", async () => {
+  it("knows a server that is not Patolink, or that nobody listens", async () => {
     for (const info of [[200, "<html>"], [200, {}], [404, "no"], [503, "no"]] as Array<[number, unknown]>) {
       assert.deepEqual(await diagnosis({ "/v1/info": info }), { address: "ok", server: "fail", certificate: "skip", session: "skip", model: "skip" });
     }
@@ -67,7 +67,7 @@ describe("what is wrong with the connection", () => {
     const steps = await look(`http://127.0.0.1:${port}`, true, (now) => seen.push(now[1].state));
     assert.deepEqual([steps[1].state, seen], ["fail", ["skip", "running", "fail"]]);
     assert.match(steps[1].fix!, /no server listens/);
-    assert.deepEqual(states(await look("http://devfactory.lan")).address, "fail");
+    assert.deepEqual(states(await look("http://patolink.lan")).address, "fail");
   });
 });
 
@@ -91,7 +91,7 @@ it("one or several, as the number says", () => {
 it("counts what has no commit yet, and the conflicts", async () => {
   assert.equal(countStatus(" M a.ts\0R  new.ts\0old.ts\0?? c.ts\0"), 3);
   assert.equal(countStatus(""), 0);
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "devfactory-"));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "patogramer-"));
   const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=x", "-c", "user.email=x@example.com", ...args], { cwd: root, stdio: "pipe" });
   try {
     assert.equal(await momentOf(root), undefined, "without Git");

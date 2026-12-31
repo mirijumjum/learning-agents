@@ -113,7 +113,7 @@ TEXT = {
         "studio": ["agents"],
         "assist": ["help inside", "the platform"],
         "uses": "uses the Ontology",
-        "external": ("External systems", ["the DevFactory server", "REST API + token"]),
+        "external": ("External systems", ["the Patolink server", "REST API + token"]),
         "common": ("Shared platform", ["Control Panel (administration), Developer Console (applications and tokens),",
                                        "Resource Management (usage), permissions, lineage and auditing in every piece"]),
         "pcs": "DEVELOPERS' PCS", "lan": "LOCAL SERVER", "out": "OUTSIDE",
@@ -122,9 +122,9 @@ TEXT = {
         "local": ("Local model", ["vLLM, Ollama..."]), "account": ("Company account", ["who you are"]),
         "runner": ("GitHub Actions runner", ["optional"]),
         "foundry": ["models (AIP)"], "github": ["pull requests", "Actions"],
-        "arch_note": ["The models come from Palantir or from the local model: DEVFACTORY_MODE decides.",
+        "arch_note": ["The models come from Palantir or from the local model: PATOLINK_MODE decides.",
                       "Only Caddy accepts connections from the network. The server and the runner only go out, over HTTPS."],
-        "cols": ["Extension", "Browser", "Company account", "DevFactory", "Models"],
+        "cols": ["Extension", "Browser", "Company account", "Patolink", "Models"],
         "steps": ["1  open the sign-in page", "2  the developer signs in", "3  one-time code (127.0.0.1)",
                   "4  code + PKCE verifier", "5  identity token", "6  request + identity token",
                   "7  the keys to check its signature", "8  call with the server's credentials", "9  answer or proposal"],
@@ -142,7 +142,7 @@ TEXT = {
         "studio": ["agentes"],
         "assist": ["ayuda en la", "plataforma"],
         "uses": "usa la Ontología",
-        "external": ("Sistemas externos", ["el servidor DevFactory", "API REST + token"]),
+        "external": ("Sistemas externos", ["el servidor Patolink", "API REST + token"]),
         "common": ("Plataforma común", ["Control Panel (administración), Developer Console (aplicaciones y tokens),",
                                         "Resource Management (consumo), permisos, linaje y auditoría en todas las piezas"]),
         "pcs": "PC DE LOS DESARROLLADORES", "lan": "SERVIDOR LOCAL", "out": "FUERA",
@@ -151,9 +151,9 @@ TEXT = {
         "local": ("Modelo local", ["vLLM, Ollama..."]), "account": ("Cuenta de empresa", ["quién eres"]),
         "runner": ("Runner de GitHub Actions", ["opcional"]),
         "foundry": ["modelos (AIP)"], "github": ["pull requests", "Actions"],
-        "arch_note": ["Los modelos son los de Palantir o el modelo local: lo decide DEVFACTORY_MODE.",
+        "arch_note": ["Los modelos son los de Palantir o el modelo local: lo decide PATOLINK_MODE.",
                       "Solo Caddy acepta conexiones de la red. El servidor y el runner solo salen, por HTTPS."],
-        "cols": ["Extensión", "Navegador", "Cuenta de empresa", "DevFactory", "Modelos"],
+        "cols": ["Extensión", "Navegador", "Cuenta de empresa", "Patolink", "Modelos"],
         "steps": ["1  abre la página de inicio de sesión", "2  el desarrollador entra", "3  código de un solo uso (127.0.0.1)",
                   "4  código + verificador PKCE", "5  token de identidad", "6  petición + token de identidad",
                   "7  las claves para comprobar su firma", "8  llamada con las credenciales del servidor", "9  respuesta o propuesta"],
@@ -194,7 +194,7 @@ def architecture(lang: str) -> Path:
     f.box(32, 56, 164, 66, "VS Code", [t["ext"]], BLUE_BG, BLUE)
     f.box(32, 156, 164, 66, "Visual Studio", [t["ext"]], BLUE_BG, BLUE)
     f.box(278, 100, 110, 66, "Caddy", t["caddy"], GREY_BG, LINE)
-    f.box(418, 100, 146, 66, "DevFactory", t["api"], TEAL_BG, TEAL)
+    f.box(418, 100, 146, 66, "Patolink", t["api"], TEAL_BG, TEAL)
     f.box(418, 204, 146, 62, *t["runner"], AMBER_BG, AMBER)
     f.box(418, 28, 146, 46, *t["local"], CORAL_BG, CORAL)
     f.box(644, 36, 124, 50, *t["account"], BLUE_BG, BLUE)

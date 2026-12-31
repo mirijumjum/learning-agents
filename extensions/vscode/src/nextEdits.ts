@@ -10,7 +10,7 @@ import type { TypingHelp } from "./typingHelp";
 
 const PAUSE_MS = 700;
 const MAX_SHOWN = 100;
-const CONTEXT_KEY = "devfactory.nextEdit";
+const CONTEXT_KEY = "patogramer.nextEdit";
 
 interface Shown {
   document: vscode.TextDocument;
@@ -38,8 +38,8 @@ export class NextEdits implements vscode.Disposable {
       vscode.workspace.onDidChangeTextDocument((event) => this.changed(event)),
       vscode.window.onDidChangeActiveTextEditor(() => this.clear()),
       vscode.window.onDidChangeTextEditorSelection(({ textEditor }) => textEditor.document === this.shown?.document && this.draw()),
-      vscode.commands.registerCommand("devfactory.nextEdit", () => this.next()),
-      vscode.commands.registerCommand("devfactory.dismissNextEdit", () => this.dismiss()),
+      vscode.commands.registerCommand("patogramer.nextEdit", () => this.next()),
+      vscode.commands.registerCommand("patogramer.dismissNextEdit", () => this.dismiss()),
     ];
   }
 

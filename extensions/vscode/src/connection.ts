@@ -1,4 +1,4 @@
-// The connection to the DevFactory server (or the demo): who we are, the company sign-in and the API token.
+// The connection to the Patolink server (or the demo): who we are, the company sign-in and the API token.
 import * as vscode from "vscode";
 import { DemoClient } from "./core/demo";
 import { SignInSession, sessionKey } from "./core/signInSession";
@@ -8,10 +8,10 @@ import { t } from "./core/i18n";
 import type { ServerInfo, WhoAmI } from "./core/models";
 import { Pulse } from "./core/pulse";
 import { Secrets } from "./core/secrets";
-import { ApiError, DevFactoryApi, ServerClient, checkServerUrl } from "./core/serverClient";
+import { ApiError, PatolinkApi, ServerClient, checkServerUrl } from "./core/serverClient";
 import { Host, describe, settings } from "./host";
 
-const API_TOKEN_KEY = "devfactory.apiToken";
+const API_TOKEN_KEY = "patogramer.apiToken";
 /** Looking for what is wrong does not wait as long as an answer. */
 const DIAGNOSIS_MS = 60_000;
 /** The model may have to load first. */
@@ -21,7 +21,7 @@ const PULSE_MS = 10_000;
 const PULSE_WAIT_MS = 5_000;
 
 export class Connection {
-  client: DevFactoryApi | undefined;
+  client: PatolinkApi | undefined;
   demo = false;
   info: ServerInfo | undefined;
   who: WhoAmI | undefined;
@@ -117,7 +117,7 @@ export class Connection {
   }
 
   private async sharedToken(): Promise<string | undefined> {
-    return (await this.secrets.get(API_TOKEN_KEY)) || process.env.DEVFACTORY_API_TOKEN || undefined;
+    return (await this.secrets.get(API_TOKEN_KEY)) || process.env.PATOLINK_API_TOKEN || undefined;
   }
 
   /** Reads the server's settings and who we are (or starts the demo). `quiet` keeps errors in the panel only. */
@@ -183,7 +183,7 @@ export class Connection {
   /** Uses the server at another address (a user setting, so it is kept). */
   async setServer(address: string): Promise<void> {
     const url = checkServerUrl(address).toString().replace(/\/+$/, "");
-    const config = vscode.workspace.getConfiguration("devfactory");
+    const config = vscode.workspace.getConfiguration("patogramer");
     const now = settings();
     if (url === now.serverUrl.trim().replace(/\/+$/, "") && !now.demo) {
       await this.connect(true);
@@ -198,7 +198,7 @@ export class Connection {
 
   /** Turns demo mode on or off (a user setting, so it is kept across windows). */
   async setDemo(on: boolean): Promise<void> {
-    await vscode.workspace.getConfiguration("devfactory").update("demoMode", on, vscode.ConfigurationTarget.Global);
+    await vscode.workspace.getConfiguration("patogramer").update("demoMode", on, vscode.ConfigurationTarget.Global);
     // The controller reconnects when the setting changes.
   }
 
@@ -226,7 +226,7 @@ export class Connection {
     }
   }
 
-  async ensureConnected(): Promise<DevFactoryApi> {
+  async ensureConnected(): Promise<PatolinkApi> {
     if (!this.client && !(await this.connect())) {
       throw new Error(this.error || t("There is no connection to the server."));
     }
@@ -316,7 +316,7 @@ export class Connection {
 
   async setApiToken(): Promise<void> {
     const token = await vscode.window.showInputBox({
-      title: t("DevFactory API token"),
+      title: t("Patolink API token"),
       prompt: t("Only for servers without the company sign-in. It is kept in the system's secure store. Leave it empty to delete it."),
       password: true,
       ignoreFocusOut: true,

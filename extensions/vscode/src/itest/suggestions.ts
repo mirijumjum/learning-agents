@@ -38,9 +38,9 @@ export async function suggestions(suite: Suite): Promise<void> {
       await type();
       await waitFor(() => nextEdits.current !== undefined, "the next edit");
       assert.deepEqual([nextEdits.current!.line, nextEdits.current!.new], [2, ["g(cost);"]]);
-      await vscode.commands.executeCommand("devfactory.nextEdit");
+      await vscode.commands.executeCommand("patogramer.nextEdit");
       assert.equal(editor.selection.active.line, 2);
-      await vscode.commands.executeCommand("devfactory.nextEdit");
+      await vscode.commands.executeCommand("patogramer.nextEdit");
       assert.equal(editor.document.getText().replace(/\r/g, ""), "f(cost);\nconst other = 1;\ng(cost);\n");
       assert.equal(state().typing.week.nextAccepted, 1);
 
@@ -53,7 +53,7 @@ export async function suggestions(suite: Suite): Promise<void> {
       assert.deepEqual(state().typing.off, ["typescript"]);
       assert.equal(controller.typing.clientFor(editor.document, "complete"), undefined);
       await controller.handle({ type: "suggestIn", language: "typescript", value: true });
-      await vscode.commands.executeCommand("devfactory.suggestions");
+      await vscode.commands.executeCommand("patogramer.suggestions");
       assert.equal(state().page.id, "suggestions");
       await controller.handle({ type: "page", page: "" });
     } finally {

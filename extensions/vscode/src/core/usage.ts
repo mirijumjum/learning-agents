@@ -1,4 +1,4 @@
-// The report of what each person has used, as a file for a spreadsheet (the same as the server's `devfactory usage --csv`).
+// The report of what each person has used, as a file for a spreadsheet (the same as the server's `patolink usage --csv`).
 import type { UsageReport } from "./models";
 
 export function usageCsv(report: UsageReport): string {

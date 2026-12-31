@@ -7,7 +7,7 @@
   setup     Installs the dependencies of each piece inside this folder (server\.venv, node_modules, NuGet).
   test      Runs the automated tests of the three pieces.
   build     Builds both extensions and leaves the installers in dist\.
-  install   Installs the VS Code extension built before (dist\devfactory-vscode.vsix).
+  install   Installs the VS Code extension built before (dist\patogramer-vscode.vsix).
   local     Starts Ollama (if it is not running) and the server, both together. Ctrl+C stops what it started.
             Lines of server\.env that begin with OLLAMA_ (OLLAMA_MODELS, OLLAMA_CONTEXT_LENGTH...) are for Ollama.
   serve     Starts the server on this PC: with server\.env if it exists, or with the simulated model.
@@ -35,8 +35,8 @@ $ErrorActionPreference = "Stop"
 $server = Join-Path $PSScriptRoot "server"
 $vscode = Join-Path $PSScriptRoot "extensions\vscode"
 $visualStudio = Join-Path $PSScriptRoot "extensions\visual-studio"
-$extension = Join-Path $visualStudio "src\DevFactory.VisualStudio\DevFactory.VisualStudio.csproj"
-$coreTests = Join-Path $visualStudio "tests\DevFactory.Core.Tests\DevFactory.Core.Tests.csproj"
+$extension = Join-Path $visualStudio "src\Patogramer.VisualStudio\Patogramer.VisualStudio.csproj"
+$coreTests = Join-Path $visualStudio "tests\Patogramer.Core.Tests\Patogramer.Core.Tests.csproj"
 $dist = Join-Path $PSScriptRoot "dist"
 $venvPython = Join-Path $server ".venv\Scripts\python.exe"
 $script:skipped = @()
@@ -113,7 +113,7 @@ function Read-ServerSettings {
     $file = Join-Path $server ".env"
     if (Test-Path $file) {
         foreach ($line in Get-Content $file -Encoding UTF8) {
-            if ($line -match '^\s*([A-Z_]+)\s*=\s*(.*?)\s*$') { $found[$Matches[1]] = $Matches[2].Trim('"', "'") }
+            if ($line -match '^\s*([A-Z_]+)\s*=\s*(.*?)\s*$') { $found[($Matches[1] -replace '^DEVFACTORY_', 'PATOLINK_')] = $Matches[2].Trim('"', "'") } # its old name still works
         }
     }
     $found
@@ -134,7 +134,7 @@ function Start-Ollama($Settings) {
         $names += "OLLAMA_CONTEXT_LENGTH"
     }
     $before = @{}
-    $log = Join-Path ([IO.Path]::GetTempPath()) "devfactory-ollama.log"
+    $log = Join-Path ([IO.Path]::GetTempPath()) "patolink-ollama.log"
     try {
         foreach ($name in $names) {
             $before[$name] = [Environment]::GetEnvironmentVariable($name)
@@ -183,22 +183,22 @@ switch ($Command) {
         New-Item -ItemType Directory -Force $dist | Out-Null
         Step "vscode" (Test-Path (Join-Path $vscode "node_modules")) "'.\dev.ps1 setup vscode' first" {
             Invoke-In $vscode "npm" @("run", "package")
-            Copy-Item (Join-Path $vscode "devfactory.vsix") (Join-Path $dist "devfactory-vscode.vsix") -Force
+            Copy-Item (Join-Path $vscode "patogramer.vsix") (Join-Path $dist "patogramer-vscode.vsix") -Force
         }
         Step "visual-studio" ((Test-DotNet) -and (Get-MSBuild)) "$dotnet and Visual Studio 2022 17.9 or later" {
             Invoke-VsixBuild
-            $built = Join-Path $visualStudio "src\DevFactory.VisualStudio\bin\Release\net472\DevFactory.VisualStudio.vsix"
-            Copy-Item $built (Join-Path $dist "devfactory-visual-studio.vsix") -Force
+            $built = Join-Path $visualStudio "src\Patogramer.VisualStudio\bin\Release\net472\Patogramer.VisualStudio.vsix"
+            Copy-Item $built (Join-Path $dist "patogramer-visual-studio.vsix") -Force
         }
         Write-Host "`nInstallers in ${dist}:"
         Get-ChildItem $dist -Filter *.vsix | ForEach-Object { Write-Host "  $($_.Name)  ($([math]::Round($_.Length / 1KB)) KB)" }
     }
     "install" {
-        $vsix = Join-Path $dist "devfactory-vscode.vsix"
+        $vsix = Join-Path $dist "patogramer-vscode.vsix"
         if (-not (Test-Path $vsix)) { throw "Run '.\dev.ps1 build vscode' first." }
         if (-not (Test-Tool "code")) { throw "The 'code' command is missing: in VS Code, install the .vsix from the Extensions view." }
         Invoke-In $PSScriptRoot "code" @("--install-extension", $vsix, "--force")
-        Write-Host "Reload VS Code. For Visual Studio, close it and double-click dist\devfactory-visual-studio.vsix."
+        Write-Host "Reload VS Code. For Visual Studio, close it and double-click dist\patogramer-visual-studio.vsix."
     }
     "local" {
         if (-not (Test-Path $venvPython)) { throw "Run '.\dev.ps1 setup server' first." }
@@ -211,7 +211,7 @@ switch ($Command) {
             }
             else { Write-Host "Ollama was already running: it keeps its own settings." }
             $models = Get-OllamaModels
-            $wanted = $settings["DEVFACTORY_LOCAL_MODEL_STRONG"]
+            $wanted = $settings["PATOLINK_LOCAL_MODEL_STRONG"]
             if (-not $models) { Write-Warning "Ollama has no models yet. In another terminal: ollama pull qwen3:8b" }
             elseif ($wanted -and $wanted -notin $models -and "${wanted}:latest" -notin $models) { Write-Warning "Ollama does not have $wanted. It has: $($models -join ', ')" }
             if (-not $wanted) { Write-Host "Choose the model in the panel of Patogramer: menu, More, Connection and model." }
@@ -230,12 +230,12 @@ switch ($Command) {
         $settings = Join-Path $server ".env"
         if (Test-Path $settings) {
             Write-Host "Using server\.env. Stop with Ctrl+C."
-            Invoke-In $server $venvPython @("-m", "devfactory", "--env-file", ".env", "serve")
+            Invoke-In $server $venvPython @("-m", "patolink", "--env-file", ".env", "serve")
         }
         else {
             Write-Host "No server\.env: demo mode, nothing leaves this PC. http://localhost:8080 - stop with Ctrl+C."
-            $env:DEVFACTORY_MODE = "demo"
-            Invoke-In $server $venvPython @("-m", "devfactory", "serve")
+            $env:PATOLINK_MODE = "demo"
+            Invoke-In $server $venvPython @("-m", "patolink", "serve")
         }
     }
     "pdf" { Invoke-In $PSScriptRoot "python" @("docs\pdf\build.py") }

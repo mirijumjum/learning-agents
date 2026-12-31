@@ -1,4 +1,4 @@
-# DevFactory
+# Patogramer
 
 *[Versión en español](README.es.md)*
 
@@ -7,7 +7,7 @@ Foundry** or **one that runs on your own machines**. You ask about your code or 
 
 ![Architecture](docs/img/architecture-en.png)
 
-- The **extensions** talk to your team's **DevFactory server**, on the local network.
+- The **extensions** talk to your team's **Patolink server**, on the local network.
 - Developers **sign in with their company e-mail**. Nobody needs a Palantir account.
 - The server runs the agents and holds the **only credentials of the models**. They never reach the PCs, GitHub or this
   repository.
@@ -17,9 +17,9 @@ Foundry** or **one that runs on your own machines**. You ask about your code or 
 
 | Folder | What it is | Manual |
 |---|---|---|
-| [`extensions/vscode`](extensions/vscode) | Patogramer, the VS Code extension | [Read](extensions/vscode/docs/manual.en.md) · [PDF](docs/pdf/DevFactory-VSCode.en.pdf) |
-| [`extensions/visual-studio`](extensions/visual-studio) | The Visual Studio extension | [Read](extensions/visual-studio/docs/manual.en.md) · [PDF](docs/pdf/DevFactory-VisualStudio.en.pdf) |
-| [`server`](server) | The server with the agents, and its deployment with Docker and GitHub Actions | [Read](server/docs/manual.en.md) · [PDF](docs/pdf/DevFactory-Server.en.pdf) |
+| [`extensions/vscode`](extensions/vscode) | Patogramer, the VS Code extension | [Read](extensions/vscode/docs/manual.en.md) · [PDF](docs/pdf/Patogramer-VSCode.en.pdf) |
+| [`extensions/visual-studio`](extensions/visual-studio) | The Visual Studio extension | [Read](extensions/visual-studio/docs/manual.en.md) · [PDF](docs/pdf/Patogramer-VisualStudio.en.pdf) |
+| [`server`](server) | The server with the agents, and its deployment with Docker and GitHub Actions | [Read](server/docs/manual.en.md) · [PDF](docs/pdf/Patolink-Server.en.pdf) |
 | [`docs/palantir-foundry`](docs/palantir-foundry) | What Palantir Foundry is and how to prepare it | [Read](docs/palantir-foundry/manual.en.md) · [PDF](docs/pdf/Palantir-Foundry.en.pdf) |
 
 `dev.ps1`, in the root folder, prepares, tests and builds everything.
@@ -37,11 +37,11 @@ You need Windows, [Git](https://git-scm.com) and the tools of the pieces you are
 **1. Clone** this branch:
 
 ```powershell
-git clone --branch feature/vscode-extension https://github.com/mirijumjum/learning-agents.git devfactory
+git clone --branch feature/vscode-extension https://github.com/mirijumjum/learning-agents.git patolink
 ```
 
 ```powershell
-cd devfactory
+cd patolink
 ```
 
 **2. See what you have.** It installs nothing; it only says which tools are missing and what each is for:
@@ -70,7 +70,7 @@ cd devfactory
 ```
 
 This installs the VS Code one. For Visual Studio, close it and double-click
-`dist\devfactory-visual-studio.vsix`.
+`dist\patogramer-visual-studio.vsix`.
 
 **5. Try it, without a server or a model.** In VS Code, click the duck in the left bar and then **Try demo
 mode**. To try the server too, run `.\dev.ps1 serve` and connect to `http://localhost:8080`: it starts

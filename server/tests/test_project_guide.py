@@ -5,11 +5,11 @@ import asyncio
 import pytest
 from aiohttp.test_utils import TestClient, TestServer
 
-from devfactory import assist, project_guide
-from devfactory.assist import SourceFile
-from devfactory.assist.prompts import propose_prompt
-from devfactory.config import ConfigError, Settings
-from devfactory.server import create_app
+from patolink import assist, project_guide
+from patolink.assist import SourceFile
+from patolink.assist.prompts import propose_prompt
+from patolink.config import ConfigError, Settings
+from patolink.server import create_app
 
 FILES = [{"path": "src/Calc.cs", "content": "class Calc {}\n"}]
 
@@ -79,6 +79,6 @@ def test_the_guide_is_checked_like_any_text(tmp_path):
 
 
 def test_the_reading_size_comes_from_the_environment():
-    assert Settings.from_env({"DEVFACTORY_GUIDE_CHARS": "20000"}).guide_chars == 20_000
+    assert Settings.from_env({"PATOLINK_GUIDE_CHARS": "20000"}).guide_chars == 20_000
     with pytest.raises(ConfigError, match="GUIDE_CHARS"):
-        Settings.from_env({"DEVFACTORY_GUIDE_CHARS": "10"}).check_server()
+        Settings.from_env({"PATOLINK_GUIDE_CHARS": "10"}).check_server()

@@ -3,7 +3,7 @@
 import * as vscode from "vscode";
 import { t } from "./core/i18n";
 
-const KEY = "devfactory.schemaAllowed";
+const KEY = "patogramer.schemaAllowed";
 let memory: vscode.Memento | undefined;
 let asking: Promise<unknown> = Promise.resolve();
 

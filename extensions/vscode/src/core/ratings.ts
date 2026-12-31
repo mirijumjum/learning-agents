@@ -1,7 +1,7 @@
 // What the developer thinks of the answers. The server only counts it by kind of work: never what was asked, nor by whom.
 import type { Entry } from "./history";
 
-/** The modes of a message that are a kind of work by themselves (RATED in server/src/devfactory/usage.py). */
+/** The modes of a message that are a kind of work by themselves (RATED in server/src/patolink/usage.py). */
 const MODES = ["ask", "agent", "review", "commit", "pr", "edit", "tests", "fix", "refactor", "document"];
 /** Of those whose message says nothing useful. */
 const KINDS: Record<string, string> = { answer: "ask", proposal: "edit", agent: "agent", review: "review" };

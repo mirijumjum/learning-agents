@@ -31,7 +31,7 @@ describe("project guide", () => {
   const read = async (signal = never, part = writer) => readRepository(await planReading(root, options), speed, part, quiet, signal);
 
   beforeEach(() => {
-    root = fs.mkdtempSync(path.join(os.tmpdir(), "devfactory-guide-"));
+    root = fs.mkdtempSync(path.join(os.tmpdir(), "patogramer-guide-"));
     asked = [];
     execFileSync("git", ["init", "-q"], { cwd: root });
     write("README.md", "# Ducks\n");
@@ -170,7 +170,7 @@ describe("project guide", () => {
     await read();
     const index = loadIndex(root)!;
     const about = (question: string, files: string[]) => guideText(root, index, question, files);
-    assert.match(about("why?", []), /# devfactory-guide-/);
+    assert.match(about("why?", []), /# patogramer-guide-/);
     assert.doesNotMatch(about("why?", []), /Notes of src\/ui/);
     assert.match(about("why?", ["src/ui/window.cs"]), /Notes of src\/ui/);
     assert.match(about("Where are the orders kept?", []), /Notes of src\/api/);

@@ -9,11 +9,11 @@ import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 
-from devfactory.agents import load_instructions
-from devfactory.check import TOOL_CODE, check
-from devfactory.config import LocalSettings, ModelNames, PalantirSettings, Settings
-from devfactory.server import create_app
-from devfactory.tools import ACTING, READING
+from patolink.agents import load_instructions
+from patolink.check import TOOL_CODE, check
+from patolink.config import LocalSettings, ModelNames, PalantirSettings, Settings
+from patolink.server import create_app
+from patolink.tools import ACTING, READING
 
 CALL = {"id": "c1", "name": "search_code", "arguments": {"query": "Add"}}
 STEP = {"text": "", "calls": [CALL], "results": [{"id": "c1", "text": "src/Calc.cs:5: Add"}]}
@@ -158,7 +158,7 @@ def test_a_model_that_does_not_take_tools_answers_without_them(tmp_path, path, k
 
 
 class CheckedModel(FakeModel):
-    """Answers `devfactory check` as models do, well or badly. `arguments` None: it writes the call as text."""
+    """Answers `patolink check` as models do, well or badly. `arguments` None: it writes the call as text."""
 
     def __init__(self, arguments: str | None, final: str = TOOL_CODE, text: str = '<tool_call>{"name": "read_file"}') -> None:
         super().__init__()
@@ -255,7 +255,7 @@ def test_the_server_can_switch_them_off(tmp_path):
             return await (await client.get("/v1/info")).json()
 
     assert "tools" in asyncio.run(info(Settings(data_dir=tmp_path)))["features"]
-    off = Settings.from_env({"DEVFACTORY_TOOLS": "false", "DEVFACTORY_DATA_DIR": str(tmp_path)})
+    off = Settings.from_env({"PATOLINK_TOOLS": "false", "PATOLINK_DATA_DIR": str(tmp_path)})
     assert "tools" not in asyncio.run(info(off))["features"]
     _, lines = asyncio.run(post(off, "/v1/assist/ask/stream", {"question": "q", "tools": ["search_code"]}))
     assert lines[-1]["done"]
@@ -310,11 +310,11 @@ def test_the_agent_can_be_switched_off(tmp_path):
         async with TestClient(TestServer(create_app(settings))) as client:
             return await (await client.get("/v1/info")).json()
 
-    values = {"DEVFACTORY_DATA_DIR": str(tmp_path), "DEVFACTORY_MCP_ALLOWED": "npx -y a, https://mcp.example.com "}
+    values = {"PATOLINK_DATA_DIR": str(tmp_path), "PATOLINK_MCP_ALLOWED": "npx -y a, https://mcp.example.com "}
     on = asyncio.run(info(Settings.from_env(values)))
-    assert Settings.from_env({"DEVFACTORY_MCP_ALLOWED": ""}).mcp_allowed == ("*",)
+    assert Settings.from_env({"PATOLINK_MCP_ALLOWED": ""}).mcp_allowed == ("*",)
     assert "agent" in on["features"] and on["mcp_allowed"] == ["npx -y a", "https://mcp.example.com"]
-    off = Settings.from_env({**values, "DEVFACTORY_AGENT": "false"})
+    off = Settings.from_env({**values, "PATOLINK_AGENT": "false"})
     assert "agent" not in asyncio.run(info(off))["features"]
     assert asyncio.run(post(off, AGENT, {"question": "q", "tools": ["read_file"]}))[0] == 403
     assert "agent" not in asyncio.run(info(Settings(data_dir=tmp_path, tools=False)))["features"]

@@ -17,10 +17,10 @@ export async function deciding(suite: Suite): Promise<void> {
     await inline.show(folder, b, { ask: false, focus: false, reveal: false });
     const front = () => path.basename(vscode.window.activeTextEditor?.document.uri.fsPath ?? "");
     assert.equal(front(), "GuideA.cs");
-    assert.ok((await lenses(vscode.window.activeTextEditor!.document.uri)).some((l) => l.command?.command === "devfactory.nextFile"));
-    await vscode.commands.executeCommand("devfactory.acceptBlockAtCursor");
+    assert.ok((await lenses(vscode.window.activeTextEditor!.document.uri)).some((l) => l.command?.command === "patogramer.nextFile"));
+    await vscode.commands.executeCommand("patogramer.acceptBlockAtCursor");
     await waitFor(() => front() === "GuideB.cs", "the next file");
-    await vscode.commands.executeCommand("devfactory.acceptFile");
+    await vscode.commands.executeCommand("patogramer.acceptFile");
     assert.equal(front(), "GuideB.cs");
   });
 
@@ -44,11 +44,11 @@ export async function deciding(suite: Suite): Promise<void> {
     };
     try {
       await show("Saved1.cs");
-      await vscode.commands.executeCommand("devfactory.saveReviewed");
+      await vscode.commands.executeCommand("patogramer.saveReviewed");
       assert.match(asked[0], /still has \d change/);
       assert.equal(disk("Saved1.cs"), old, "cancelling saves nothing");
       answer = "Keep all and save";
-      await vscode.commands.executeCommand("devfactory.saveReviewed");
+      await vscode.commands.executeCommand("patogramer.saveReviewed");
       assert.equal(disk("Saved1.cs"), proposed);
       const doc = await show("Saved2.cs");
       answer = "Discard all and save";

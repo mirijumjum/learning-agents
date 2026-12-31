@@ -160,7 +160,7 @@ export async function lookAtPage({ url, phone, screenshot, mine }: Look, limit: 
     throw new ToolError("there is no Edge, Chrome or Chromium in this computer: use call_app instead, and say in the final answer that the page was not seen.");
   }
   signal.throwIfAborted();
-  const profile = fs.mkdtempSync(path.join(os.tmpdir(), "devfactory-browser-"));
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), "patogramer-browser-"));
   const child = spawn(browser, [
     "--headless=new", "--remote-debugging-pipe", `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--disable-background-networking",
     "--disable-sync", "--mute-audio", ...(process.platform === "linux" ? ["--disable-dev-shm-usage"] : []), "about:blank",

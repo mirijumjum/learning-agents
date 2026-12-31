@@ -4,28 +4,28 @@
 #   (install.sh --with-teams leaves it set in .env with COMPOSE_FILE)
 #
 # It is a door of its own: another Caddy, on another port, that only lets the messages of the bot through. IT opens
-# port 443 of the public address towards DEVFACTORY_TEAMS_PORT of this server, and never towards its port 443, which
+# port 443 of the public address towards PATOLINK_TEAMS_PORT of this server, and never towards its port 443, which
 # is the one of the PCs and has everything else (server/docs/manual.en.md, "The bot of Microsoft Teams").
 services:
-  devfactory:
+  patolink:
     environment:
-      DEVFACTORY_TEAMS_CERTIFICATE: /run/teams.pem
-      DEVFACTORY_TEAMS_LINK_URL: https://${DEVFACTORY_DOMAIN}
+      PATOLINK_TEAMS_CERTIFICATE: /run/teams.pem
+      PATOLINK_TEAMS_LINK_URL: https://${PATOLINK_DOMAIN}
     volumes:
       - ./config/teams.pem:/run/teams.pem:ro
 
   teams-gateway:
     image: caddy:2
     ports:
-      - "${DEVFACTORY_TEAMS_PORT:-8443}:443"
+      - "${PATOLINK_TEAMS_PORT:-8443}:443"
     environment:
-      DEVFACTORY_TEAMS_DOMAIN: ${DEVFACTORY_TEAMS_DOMAIN:?Set DEVFACTORY_TEAMS_DOMAIN in .env}
+      PATOLINK_TEAMS_DOMAIN: ${PATOLINK_TEAMS_DOMAIN:?Set PATOLINK_TEAMS_DOMAIN in .env}
     volumes:
       - ./config/Caddyfile.teams:/etc/caddy/Caddyfile:ro
       - teams-caddy-data:/data
       - teams-caddy-config:/config
     depends_on:
-      devfactory:
+      patolink:
         condition: service_healthy
     restart: unless-stopped
     logging:

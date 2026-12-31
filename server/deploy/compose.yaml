@@ -1,27 +1,27 @@
-# DevFactory on the local server: the agents' API, HTTPS and the GitHub Actions runner.
+# Patolink on the local server: the agents' API, HTTPS and the GitHub Actions runner.
 #
 #   cd server/deploy
 #   sudo ./scripts/install.sh              # the first time (prepares the settings and starts it)
 #   docker compose ps                      # state
 #
 # Manual: server/docs/manual.en.md (in Spanish, manual.es.md).
-name: devfactory
+name: patolink
 
 services:
-  # The agents' API (server/src/devfactory). It goes out only to the model and the company sign-in.
-  devfactory:
+  # The agents' API (server/src/patolink). It goes out only to the model and the company sign-in.
+  patolink:
     build:
       context: ..
-      dockerfile: deploy/images/devfactory.Dockerfile
-    image: devfactory/server:local
-    env_file: config/devfactory.env
+      dockerfile: deploy/images/patolink.Dockerfile
+    image: patolink/server:local
+    env_file: config/patolink.env
     environment:
-      DEVFACTORY_HOST: 0.0.0.0
-      DEVFACTORY_PORT: "8080"
+      PATOLINK_HOST: 0.0.0.0
+      PATOLINK_PORT: "8080"
       # Same path inside and outside: the sandbox asks Docker to mount the tasks' folders by their path.
-      DEVFACTORY_DATA_DIR: ${DEVFACTORY_DATA:-/var/lib/devfactory}
+      PATOLINK_DATA_DIR: ${PATOLINK_DATA:-/var/lib/patolink}
     volumes:
-      - ${DEVFACTORY_DATA:-/var/lib/devfactory}:${DEVFACTORY_DATA:-/var/lib/devfactory}
+      - ${PATOLINK_DATA:-/var/lib/patolink}:${PATOLINK_DATA:-/var/lib/patolink}
     extra_hosts:
       # This server, seen from the container: for a local model that runs outside Docker.
       - host.docker.internal:host-gateway
@@ -50,34 +50,34 @@ services:
       - "443:443"
       - "80:80"
     environment:
-      DEVFACTORY_DOMAIN: ${DEVFACTORY_DOMAIN:?Set DEVFACTORY_DOMAIN in .env}
+      PATOLINK_DOMAIN: ${PATOLINK_DOMAIN:?Set PATOLINK_DOMAIN in .env}
     volumes:
       - ./config/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data
       - caddy-config:/config
     depends_on:
-      devfactory:
+      patolink:
         condition: service_healthy
     restart: unless-stopped
     logging: *logging
 
   # Self-hosted GitHub Actions runner. It runs the workflows of github/workflows and reaches the API over
-  # the internal network (http://devfactory:8080). Without the Docker socket: a workflow cannot leave
+  # the internal network (http://patolink:8080). Without the Docker socket: a workflow cannot leave
   # its container.
   runner:
     profiles: [runner]
     build:
       context: ..
       dockerfile: deploy/images/runner.Dockerfile
-    image: devfactory/runner:local
+    image: patolink/runner:local
     env_file: config/runner.env
     environment:
-      DEVFACTORY_URL: http://devfactory:8080
+      PATOLINK_URL: http://patolink:8080
     volumes:
       - runner-state:/runner-state
       - runner-work:/home/runner/_work
     depends_on:
-      devfactory:
+      patolink:
         condition: service_healthy
     restart: unless-stopped
     logging: *logging

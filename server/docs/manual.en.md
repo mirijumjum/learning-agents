@@ -1,8 +1,8 @@
-# DevFactory server — Installation and operation manual
+# Patolink server — Installation and operation manual
 
 *Version 0.15.0 · [Versión en español](manual.es.md)*
 
-The DevFactory server runs the agents that the VS Code and Visual Studio extensions use. It receives a
+The Patolink server runs the agents that the VS Code and Visual Studio extensions use. It receives a
 question or an instruction together with some files, calls a language model and returns an answer, a proposal
 of changes or a review. The model can be one of **Palantir Foundry**'s or **one that runs on your own
 machines**. This manual is for whoever installs and looks after it.
@@ -32,11 +32,11 @@ machines**. This manual is for whoever installs and looks after it.
 
 | Piece | What it does | Network |
 |---|---|---|
-| `devfactory` | The API with the agents | No open ports; goes out only to the model and to the company sign-in |
+| `patolink` | The API with the agents | No open ports; goes out only to the model and to the company sign-in |
 | `caddy` | HTTPS for the developers' PCs | The only one with open ports: 443, and 80, which redirects to 443 |
 | `runner` | Self-hosted GitHub Actions runner. Optional | Goes out to GitHub; reaches the API over the internal network |
 
-`DEVFACTORY_MODE` decides which models answer:
+`PATOLINK_MODE` decides which models answer:
 
 | Mode | Which models | What to fill in |
 |---|---|---|
@@ -68,10 +68,10 @@ are always the same, so it proves the installation works, not the quality. In th
 
 ### With real models, still on your PC
 
-1. Copy `server/deploy/config/devfactory.env.example` to `server/.env`.
-2. Set `DEVFACTORY_MODE` to `palantir` or `local` and fill in its section. For a local model on this same PC,
+1. Copy `server/deploy/config/patolink.env.example` to `server/.env`.
+2. Set `PATOLINK_MODE` to `palantir` or `local` and fill in its section. For a local model on this same PC,
    change the address to `http://127.0.0.1:11434/v1` (`host.docker.internal` only exists inside Docker).
-3. Try the settings from the `server` folder: `.\.venv\Scripts\devfactory --env-file .env check`.
+3. Try the settings from the `server` folder: `.\.venv\Scripts\patolink --env-file .env check`.
 4. Run `.\dev.ps1 serve` again: it uses `server/.env` when it exists.
 
 The company sign-in is optional while the server only listens on your own PC.
@@ -99,7 +99,7 @@ key of `server/.env` is only sent to the address it was written for.
 cd server
 python -m venv .venv
 .\.venv\Scripts\python -m pip install -e ".[anthropic,dev]"
-.\.venv\Scripts\devfactory serve
+.\.venv\Scripts\patolink serve
 ```
 
 ## 3. Install it on a server
@@ -114,31 +114,31 @@ python -m venv .venv
 | Incoming network | Port 443 from the developers' network |
 | Outgoing network | HTTPS to the company sign-in and, in `palantir` mode, to `<company>.palantirfoundry.com`. To build the images: Docker Hub, PyPI and, with the runner, `ghcr.io` and the Ubuntu repositories |
 | Outgoing network, runner only | `github.com`, `api.github.com`, `*.actions.githubusercontent.com` |
-| Name | An entry in the internal DNS, for example `devfactory.lan` |
+| Name | An entry in the internal DNS, for example `patolink.lan` |
 | Company sign-in | An application registered in your identity service ([section 4](#4-who-can-use-it-the-company-sign-in)) |
 | Models | Palantir's credentials and model RIDs, or a model server running |
 
 ### 3.2 First installation
 
 ```bash
-sudo git clone --branch feature/vscode-extension https://github.com/mirijumjum/learning-agents.git /opt/devfactory
-cd /opt/devfactory/server/deploy
+sudo git clone --branch feature/vscode-extension https://github.com/mirijumjum/learning-agents.git /opt/patolink
+cd /opt/patolink/server/deploy
 sudo ./scripts/install.sh
 ```
 
 The first run creates the settings files, generates the API token, prepares the data folder
-(`/var/lib/devfactory`), builds the images and starts everything **in demo mode**. That way you check the network
+(`/var/lib/patolink`), builds the images and starts everything **in demo mode**. That way you check the network
 and the certificates before touching any credentials.
 
 Then choose the models and turn on the sign-in:
 
 ```bash
-sudo nano .env                      # DEVFACTORY_DOMAIN: the server's name
-sudo nano config/devfactory.env     # the mode, its section and the company sign-in
+sudo nano .env                      # PATOLINK_DOMAIN: the server's name
+sudo nano config/patolink.env     # the mode, its section and the company sign-in
 sudo ./scripts/install.sh
 ```
 
-Before starting, the script runs `devfactory check`, which **tries the settings for real**: it contacts the
+Before starting, the script runs `patolink check`, which **tries the settings for real**: it contacts the
 sign-in service and asks each model something. If anything fails, it says what and does not touch the version
 that is running. You can run the script as many times as you like: it only creates what is missing.
 
@@ -148,16 +148,16 @@ what is wrong and how to fix it. It does not stop the server from starting: ever
 #### With Palantir
 
 ```ini
-DEVFACTORY_MODE=palantir
-DEVFACTORY_PALANTIR_URL=https://<company>.palantirfoundry.com
-DEVFACTORY_PALANTIR_API=openai
-DEVFACTORY_PALANTIR_MODEL_STRONG=<model RID>
-DEVFACTORY_PALANTIR_CLIENT_ID=<client id>
-DEVFACTORY_PALANTIR_CLIENT_SECRET=<secret>
+PATOLINK_MODE=palantir
+PATOLINK_PALANTIR_URL=https://<company>.palantirfoundry.com
+PATOLINK_PALANTIR_API=openai
+PATOLINK_PALANTIR_MODEL_STRONG=<model RID>
+PATOLINK_PALANTIR_CLIENT_ID=<client id>
+PATOLINK_PALANTIR_CLIENT_SECRET=<secret>
 ```
 
 The Palantir Foundry manual (`docs/palantir-foundry/manual.en.md`) says where each value comes from. For a first
-try, a fixed token in `DEVFACTORY_PALANTIR_TOKEN` can replace the client id and secret, but it expires.
+try, a fixed token in `PATOLINK_PALANTIR_TOKEN` can replace the client id and secret, but it expires.
 
 #### With a local model
 
@@ -173,28 +173,28 @@ docker run -d --name vllm --restart unless-stopped --gpus all --ipc=host -p 8000
   --api-key <long-key>
 ```
 
-The model is an example: choose one that fits in the GPU's memory. In DevFactory:
+The model is an example: choose one that fits in the GPU's memory. In Patolink:
 
 ```ini
-DEVFACTORY_MODE=local
-DEVFACTORY_LOCAL_URL=http://host.docker.internal:8000/v1
-DEVFACTORY_LOCAL_MODEL_STRONG=coder
-DEVFACTORY_LOCAL_API_KEY=<long-key>
-DEVFACTORY_MAX_OUTPUT_TOKENS=8000
+PATOLINK_MODE=local
+PATOLINK_LOCAL_URL=http://host.docker.internal:8000/v1
+PATOLINK_LOCAL_MODEL_STRONG=coder
+PATOLINK_LOCAL_API_KEY=<long-key>
+PATOLINK_MAX_OUTPUT_TOKENS=8000
 ```
 
 `host.docker.internal` is the server itself, seen from the container. A model on another machine uses that
 machine's address.
 
 - **Context.** `--max-model-len` is the room shared by what is sent and the answer. With 32768 tokens,
-  `DEVFACTORY_MAX_OUTPUT_TOKENS=8000` and `DEVFACTORY_GUIDE_CHARS=60000` are right. If you set neither, both are worked out from the context when the model server says it (vLLM, or Ollama once the model is loaded). The Agent mode benefits from more.
+  `PATOLINK_MAX_OUTPUT_TOKENS=8000` and `PATOLINK_GUIDE_CHARS=60000` are right. If you set neither, both are worked out from the context when the model server says it (vLLM, or Ollama once the model is loaded). The Agent mode benefits from more.
 - **Tools.** To search and read the project, and for the Agent mode, the model has to support tool calling. vLLM needs
   `--enable-auto-tool-choice` and the `--tool-call-parser` of that model: `hermes` is Qwen3's; its documentation says
-  the others'. `devfactory check` tries whether it works.
+  the others'. `patolink check` tries whether it works.
 - **Models that reason** (Qwen3, DeepSeek-R1). Set their `--reasoning-parser`: it separates the reasoning from the
   answer. For quicker answers from Qwen3, with no reasoning, add
   `--default-chat-template-kwargs '{"enable_thinking": false}'`.
-- **Network.** With `http://`, the code travels unencrypted between DevFactory and vLLM: put them on the same machine or
+- **Network.** With `http://`, the code travels unencrypted between Patolink and vLLM: put them on the same machine or
   on a private network. Do not open port 8000 to the rest: the key only protects the `/v1` paths.
 
 LM Studio, llama.cpp (with `--jinja` for the tools) and Ollama work too. With Ollama, the address ends in `:11434/v1`,
@@ -215,29 +215,33 @@ docker run -d --name vllm-fill --restart unless-stopped --gpus all --ipc=host -p
 ```
 
 ```ini
-DEVFACTORY_COMPLETION_MODEL=qwen-fill
-DEVFACTORY_COMPLETION_URL=http://host.docker.internal:8001/v1
-DEVFACTORY_COMPLETION_API_KEY=<another-key>
+PATOLINK_COMPLETION_MODEL=qwen-fill
+PATOLINK_COMPLETION_URL=http://host.docker.internal:8001/v1
+PATOLINK_COMPLETION_API_KEY=<another-key>
 ```
 
 - Use the **base** model, not the *Instruct* one: it is the one that knows how to fill a gap. The families that work are Qwen-Coder,
   DeepSeek-Coder and StarCoder2.
 - If it shares the GPU with the other model, both have to fit: lower the `--gpu-memory-utilization` of the first one too.
-- `devfactory check` asks it to complete a line and says how long it took.
+- `patolink check` asks it to complete a line and says how long it took.
 - The **next edit** is still suggested by the `fast` model, because it is not filling a gap.
+
+**If you already had the server with the name DevFactory:** the settings `DEVFACTORY_*` are still read as `PATOLINK_*`, with a notice when it starts;
+if both are there, the new one counts. On a server with Docker, what has to be moved by hand is `config/devfactory.env` to `config/patolink.env`, the
+variables `DEVFACTORY_*` in `.env` and the folder `/var/lib/devfactory`. In the metrics, `devfactory_` is now `patolink_`.
 
 ### 3.3 The certificate on the PCs
 
 Caddy creates its own certificate authority, and each PC has to trust it. On the server:
 
 ```bash
-sudo docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt ./devfactory-ca.crt
+sudo docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt ./patolink-ca.crt
 ```
 
 Copy the file to each PC and, in PowerShell:
 
 ```powershell
-Import-Certificate -FilePath .\devfactory-ca.crt -CertStoreLocation Cert:\CurrentUser\Root
+Import-Certificate -FilePath .\patolink-ca.crt -CertStoreLocation Cert:\CurrentUser\Root
 ```
 
 If the company has its own certificate authority, use a certificate from it instead: `config/Caddyfile`
@@ -245,9 +249,9 @@ explains the line to change, and nothing has to be installed on the PCs.
 
 ### 3.4 Check it
 
-1. From a PC, open `https://devfactory.lan/healthz`. It must answer `{"ok": true, ...}` with no
+1. From a PC, open `https://patolink.lan/healthz`. It must answer `{"ok": true, ...}` with no
    certificate warning.
-2. In the extension, set `https://devfactory.lan`, click **Connect** and sign in with your company account.
+2. In the extension, set `https://patolink.lan`, click **Connect** and sign in with your company account.
 3. Ask something about an open file.
 
 ## 4. Who can use it: the company sign-in
@@ -278,14 +282,14 @@ Ask whoever manages the company's accounts for:
 In **Microsoft Entra ID**: *App registrations → New registration*, for accounts in this directory only; then
 *Authentication → Add a platform → Mobile and desktop applications*. Its form does not accept `http://127.0.0.1`
 (it has to be written in the *Manifest*), so it is easier to register `http://localhost:51789/callback` and set
-that same address in `DEVFACTORY_SIGNIN_REDIRECT_URI`.
+that same address in `PATOLINK_SIGNIN_REDIRECT_URI`.
 
 ### 4.2 Fill in the settings
 
 ```ini
-DEVFACTORY_SIGNIN_ISSUER=https://login.microsoftonline.com/<tenant id>/v2.0
-DEVFACTORY_SIGNIN_CLIENT_ID=<application id>
-DEVFACTORY_SIGNIN_EMAIL_DOMAINS=company.com
+PATOLINK_SIGNIN_ISSUER=https://login.microsoftonline.com/<tenant id>/v2.0
+PATOLINK_SIGNIN_CLIENT_ID=<application id>
+PATOLINK_SIGNIN_EMAIL_DOMAINS=company.com
 ```
 
 The issuer is the address that, followed by `/.well-known/openid-configuration`, shows the service's data in a
@@ -304,7 +308,7 @@ A manager sees in their extension how much each person has used and on which tas
 commands others have written. Set their e-mails, separated by commas, and apply the settings:
 
 ```ini
-DEVFACTORY_MANAGERS=ana@company.com,luis@company.com
+PATOLINK_MANAGERS=ana@company.com,luis@company.com
 ```
 
 Everybody else sees only their own usage. On a server with neither sign-in nor token (the one on your PC), it is you. The
@@ -327,7 +331,7 @@ may go slightly over.
 
 ### 4.5 Programs that cannot sign in
 
-GitHub Actions and the command line use `DEVFACTORY_API_TOKEN`, which `install.sh` generates. Whoever has it can
+GitHub Actions and the command line use `PATOLINK_API_TOKEN`, which `install.sh` generates. Whoever has it can
 use the server and see everybody's tasks: do not hand it out to the developers.
 
 | The server listens on… | What it demands |
@@ -351,8 +355,8 @@ Optional. The runner goes out to GitHub to collect work, so no port has to be op
 
 | Workflow | When it runs | Result |
 |---|---|---|
-| `devfactory-review.yml` | When a pull request is opened or updated. Not for drafts or forks | A comment with the summary, and comments on the affected lines |
-| `devfactory-propose.yml` | By hand: **Actions → DevFactory - propose → Run workflow** | A `devfactory/<number>` branch and a draft pull request |
+| `patolink-review.yml` | When a pull request is opened or updated. Not for drafts or forks | A comment with the summary, and comments on the affected lines |
+| `patolink-propose.yml` | By hand: **Actions → Patolink - propose → Run workflow** | A `patolink/<number>` branch and a draft pull request |
 
 Good to know:
 
@@ -366,88 +370,88 @@ Good to know:
 
 ## 6. Settings reference
 
-On a server they go in `config/devfactory.env`; on your PC, in `server/.env`. After changing them, run
+On a server they go in `config/patolink.env`; on your PC, in `server/.env`. After changing them, run
 `sudo ./scripts/install.sh` in `server/deploy`: it checks them before restarting.
 
 ### Models
 
 | Variable | Default | What it does |
 |---|---|---|
-| `DEVFACTORY_MODE` | `demo` | `demo`, `palantir` or `local`. The other mode's settings may stay filled in |
-| `DEVFACTORY_PALANTIR_URL` | | `https://<company>.palantirfoundry.com` |
-| `DEVFACTORY_PALANTIR_API` | `openai` | `openai` for GPT models, `anthropic` for Claude |
-| `DEVFACTORY_PALANTIR_MODEL_STRONG` | | RID of the model for code, tests and reviews |
-| `DEVFACTORY_PALANTIR_MODEL_FAST` | the strong one | RID of the model for documentation and translations |
-| `DEVFACTORY_PALANTIR_MODEL_RESERVE` | | RID of another model of Foundry, of the same family, that answers while one of the others fails |
-| `DEVFACTORY_PALANTIR_CLIENT_ID`, `DEVFACTORY_PALANTIR_CLIENT_SECRET` | | Credentials of the service application. The token is requested and renewed by itself |
-| `DEVFACTORY_PALANTIR_TOKEN` | | A fixed token, instead of the two above. If it is set, it is the one used |
-| `DEVFACTORY_LOCAL_URL` | `http://127.0.0.1:8000/v1` | Address of the model server, up to `/v1` (added if it is missing) |
-| `DEVFACTORY_LOCAL_MODEL_STRONG` | | Name of the model for code, tests and reviews |
-| `DEVFACTORY_LOCAL_MODEL_FAST` | the strong one | Name of the model for documentation and translations |
-| `DEVFACTORY_LOCAL_MODEL_RESERVE` | | Name of another model of yours, that answers while one of the others fails |
-| `DEVFACTORY_LOCAL_RESERVE_URL`, `DEVFACTORY_LOCAL_RESERVE_API_KEY` | the ones of `DEVFACTORY_LOCAL_URL` | Where the reserve model is, if it is in another model server, and its key |
-| `DEVFACTORY_LOCAL_API_KEY` | | Only if the model server asks for one |
-| `DEVFACTORY_REASONING_EFFORT` | | Reasoning level, if the model accepts one. `none` skips it in some local models |
+| `PATOLINK_MODE` | `demo` | `demo`, `palantir` or `local`. The other mode's settings may stay filled in |
+| `PATOLINK_PALANTIR_URL` | | `https://<company>.palantirfoundry.com` |
+| `PATOLINK_PALANTIR_API` | `openai` | `openai` for GPT models, `anthropic` for Claude |
+| `PATOLINK_PALANTIR_MODEL_STRONG` | | RID of the model for code, tests and reviews |
+| `PATOLINK_PALANTIR_MODEL_FAST` | the strong one | RID of the model for documentation and translations |
+| `PATOLINK_PALANTIR_MODEL_RESERVE` | | RID of another model of Foundry, of the same family, that answers while one of the others fails |
+| `PATOLINK_PALANTIR_CLIENT_ID`, `PATOLINK_PALANTIR_CLIENT_SECRET` | | Credentials of the service application. The token is requested and renewed by itself |
+| `PATOLINK_PALANTIR_TOKEN` | | A fixed token, instead of the two above. If it is set, it is the one used |
+| `PATOLINK_LOCAL_URL` | `http://127.0.0.1:8000/v1` | Address of the model server, up to `/v1` (added if it is missing) |
+| `PATOLINK_LOCAL_MODEL_STRONG` | | Name of the model for code, tests and reviews |
+| `PATOLINK_LOCAL_MODEL_FAST` | the strong one | Name of the model for documentation and translations |
+| `PATOLINK_LOCAL_MODEL_RESERVE` | | Name of another model of yours, that answers while one of the others fails |
+| `PATOLINK_LOCAL_RESERVE_URL`, `PATOLINK_LOCAL_RESERVE_API_KEY` | the ones of `PATOLINK_LOCAL_URL` | Where the reserve model is, if it is in another model server, and its key |
+| `PATOLINK_LOCAL_API_KEY` | | Only if the model server asks for one |
+| `PATOLINK_REASONING_EFFORT` | | Reasoning level, if the model accepts one. `none` skips it in some local models |
 
 ### Company sign-in
 
 | Variable | Default | What it does |
 |---|---|---|
-| `DEVFACTORY_SIGNIN_ISSUER` | | Address of the identity service. Empty = no sign-in |
-| `DEVFACTORY_SIGNIN_CLIENT_ID` | | Id of the registered application |
-| `DEVFACTORY_SIGNIN_EMAIL_DOMAINS` | | Allowed e-mail domains, separated by commas |
-| `DEVFACTORY_MANAGERS` | | E-mails of the managers, separated by commas ([section 4.4](#44-the-managers)) |
-| `DEVFACTORY_SIGNIN_REDIRECT_URI` | `http://127.0.0.1:51789/callback` | Must match the application's |
-| `DEVFACTORY_SIGNIN_SCOPES` | `openid email profile offline_access` | Without `offline_access`, people sign in again each time the token expires |
+| `PATOLINK_SIGNIN_ISSUER` | | Address of the identity service. Empty = no sign-in |
+| `PATOLINK_SIGNIN_CLIENT_ID` | | Id of the registered application |
+| `PATOLINK_SIGNIN_EMAIL_DOMAINS` | | Allowed e-mail domains, separated by commas |
+| `PATOLINK_MANAGERS` | | E-mails of the managers, separated by commas ([section 4.4](#44-the-managers)) |
+| `PATOLINK_SIGNIN_REDIRECT_URI` | `http://127.0.0.1:51789/callback` | Must match the application's |
+| `PATOLINK_SIGNIN_SCOPES` | `openid email profile offline_access` | Without `offline_access`, people sign in again each time the token expires |
 
 ### Server and limits
 
 | Variable | Default | What it does |
 |---|---|---|
-| `DEVFACTORY_ENABLED` | `true` | `false` rejects new work without stopping the server |
-| `DEVFACTORY_API_TOKEN` | | Token for the runner and the command line; 24 characters or more. `install.sh` generates it |
-| `DEVFACTORY_HOST`, `DEVFACTORY_PORT` | `127.0.0.1`, `8080` | Listening address. Docker sets its own |
-| `DEVFACTORY_DATA_DIR` | `workspace/devfactory` | Folder of the full tasks, the usage (`usage.db`) and the team's rules (`team.json`). In Docker, `DEVFACTORY_DATA` in `.env` |
-| `DEVFACTORY_ASSIST_CONCURRENCY` | `4` | Assistant requests at the same time. With a local model, no more than it can take |
-| `DEVFACTORY_ASSIST_PER_PERSON` | `0` | How many of those may be of the same person; the others wait. `0`: all but one. It needs the company sign-in |
-| `DEVFACTORY_KEEP_JOBS_DAYS` | `90` | Days the finished full tasks are kept. After them they are deleted for good. `0`: for ever |
-| `DEVFACTORY_MAX_REQUEST_BYTES` | `4000000` | Largest request |
-| `DEVFACTORY_MAX_CONTEXT_CHARS` | `400000` | Characters of all the files in a request |
-| `DEVFACTORY_TOOLS` | `true` | Let the model ask to look at the developer's project (their editor does it, never the server) |
-| `DEVFACTORY_AGENT` | `true` | Offer the Agent mode, which changes files and runs commands in a copy of the project, on the developer's PC. Needs `DEVFACTORY_TOOLS` |
-| `DEVFACTORY_VISION` | `false` | The model understands images: the Agent sends it a screenshot of the page it has made. Without it, it only gets the errors and the text of the page |
-| `DEVFACTORY_WEB_PAGES` | `true` | Let the Agent read web pages, such as documentation. The developer's PC reads them, never the server, and asks them for each site |
-| `DEVFACTORY_EXTENSIONS_URL` | | Where developers download the extensions (`https://…`): the link of the notice of a new version. Empty: the notice has no link |
-| `DEVFACTORY_COMPLETIONS` | `true` | Let the extensions suggest code while typing, with the `fast` model. Each developer turns it on in theirs. They are many small requests: set it to `false` if the model cannot keep up |
-| `DEVFACTORY_COMPLETION_MODEL` | | A small model made to complete code, only for that. Empty: the `fast` one does it |
-| `DEVFACTORY_COMPLETION_URL` | the one of `DEVFACTORY_LOCAL_URL` | Where that model is |
-| `DEVFACTORY_COMPLETION_API_KEY` | | Its key. The one of `DEVFACTORY_LOCAL_API_KEY` is only used if the address is also that one |
-| `DEVFACTORY_COMPLETION_FORMAT` | `auto` | How it marks the gap: `qwen`, `deepseek`, `starcoder`, or `auto` (by its name) |
-| `DEVFACTORY_MCP_ALLOWED` | `*` | The MCP servers the Agent may use. By default any: it warns the developer and asks. To limit them, write them separated by commas: the beginning of the command (`npx -y @company/issues`) or of the address (`https://mcp.company.com`), or `none` for none |
-| `DEVFACTORY_DOCUMENTS` | `true` | Make Excel, Word, PDF and PowerPoint files when somebody asks for them |
-| `DEVFACTORY_DOCUMENTS_LOGO` | | The company's logo, a PNG or JPEG file of up to 2 MB: in the first page of the Word and PDF files, and in the cover of the presentations. Excel files do not have it |
-| `DEVFACTORY_DOCUMENTS_COLORS` | | The company's colors: first the one of the headings, and then up to six for the charts. For example, `#1F3A5F,#257DE0,#F47230`. The missing ones are DevFactory's |
-| `DEVFACTORY_DOCX_TEMPLATE` | | A `.docx` of the company, for the look of the Word files: its styles, header, footer and page. Its text is not copied, and the logo has to be in it. In Docker, leave it in the data folder, like the logo |
-| `DEVFACTORY_PPTX_TEMPLATE` | | A `.pptx` of the company, for the look of the presentations. Its slides are not copied, and the logo has to be in it. In Docker, leave it in the data folder |
-| `DEVFACTORY_TEAMS_SEARCH` | `false` | Let the bot of Teams search SharePoint and OneDrive, with the permissions of who asks ([section 14](#14-the-bot-of-microsoft-teams)) |
-| `DEVFACTORY_TEAMS_APP_ID`, `DEVFACTORY_TEAMS_TENANT_ID` | | The application of the bot of Teams and the company's tenant ([section 14](#14-the-bot-of-microsoft-teams)). Empty: there is no bot |
-| `DEVFACTORY_TEAMS_CERTIFICATE`, `DEVFACTORY_TEAMS_LINK_URL` | Docker sets them | The `teams.pem` of the bot and the address of this server on the PCs, for the links |
-| `DEVFACTORY_GUIDE_CHARS` | `60000`, or less if the context of the local model is small | Characters of code read at a time when reading a whole repository, and what each message may bring when looking at the project (four times more with Palantir). It has to fit in the model's context: `16000` for one of 8k tokens, `60000` for one of 32k |
-| `DEVFACTORY_MAX_OUTPUT_TOKENS` | `16000`, or a quarter of the context of the local model | Longest model answer |
-| `DEVFACTORY_MAX_TOKENS_PER_JOB` | `600000` | Token ceiling per request or task |
-| `DEVFACTORY_REQUEST_TIMEOUT` | `1800` | Seconds to wait for the model |
+| `PATOLINK_ENABLED` | `true` | `false` rejects new work without stopping the server |
+| `PATOLINK_API_TOKEN` | | Token for the runner and the command line; 24 characters or more. `install.sh` generates it |
+| `PATOLINK_HOST`, `PATOLINK_PORT` | `127.0.0.1`, `8080` | Listening address. Docker sets its own |
+| `PATOLINK_DATA_DIR` | `workspace/patolink` | Folder of the full tasks, the usage (`usage.db`) and the team's rules (`team.json`). In Docker, `PATOLINK_DATA` in `.env` |
+| `PATOLINK_ASSIST_CONCURRENCY` | `4` | Assistant requests at the same time. With a local model, no more than it can take |
+| `PATOLINK_ASSIST_PER_PERSON` | `0` | How many of those may be of the same person; the others wait. `0`: all but one. It needs the company sign-in |
+| `PATOLINK_KEEP_JOBS_DAYS` | `90` | Days the finished full tasks are kept. After them they are deleted for good. `0`: for ever |
+| `PATOLINK_MAX_REQUEST_BYTES` | `4000000` | Largest request |
+| `PATOLINK_MAX_CONTEXT_CHARS` | `400000` | Characters of all the files in a request |
+| `PATOLINK_TOOLS` | `true` | Let the model ask to look at the developer's project (their editor does it, never the server) |
+| `PATOLINK_AGENT` | `true` | Offer the Agent mode, which changes files and runs commands in a copy of the project, on the developer's PC. Needs `PATOLINK_TOOLS` |
+| `PATOLINK_VISION` | `false` | The model understands images: the Agent sends it a screenshot of the page it has made. Without it, it only gets the errors and the text of the page |
+| `PATOLINK_WEB_PAGES` | `true` | Let the Agent read web pages, such as documentation. The developer's PC reads them, never the server, and asks them for each site |
+| `PATOLINK_EXTENSIONS_URL` | | Where developers download the extensions (`https://…`): the link of the notice of a new version. Empty: the notice has no link |
+| `PATOLINK_COMPLETIONS` | `true` | Let the extensions suggest code while typing, with the `fast` model. Each developer turns it on in theirs. They are many small requests: set it to `false` if the model cannot keep up |
+| `PATOLINK_COMPLETION_MODEL` | | A small model made to complete code, only for that. Empty: the `fast` one does it |
+| `PATOLINK_COMPLETION_URL` | the one of `PATOLINK_LOCAL_URL` | Where that model is |
+| `PATOLINK_COMPLETION_API_KEY` | | Its key. The one of `PATOLINK_LOCAL_API_KEY` is only used if the address is also that one |
+| `PATOLINK_COMPLETION_FORMAT` | `auto` | How it marks the gap: `qwen`, `deepseek`, `starcoder`, or `auto` (by its name) |
+| `PATOLINK_MCP_ALLOWED` | `*` | The MCP servers the Agent may use. By default any: it warns the developer and asks. To limit them, write them separated by commas: the beginning of the command (`npx -y @company/issues`) or of the address (`https://mcp.company.com`), or `none` for none |
+| `PATOLINK_DOCUMENTS` | `true` | Make Excel, Word, PDF and PowerPoint files when somebody asks for them |
+| `PATOLINK_DOCUMENTS_LOGO` | | The company's logo, a PNG or JPEG file of up to 2 MB: in the first page of the Word and PDF files, and in the cover of the presentations. Excel files do not have it |
+| `PATOLINK_DOCUMENTS_COLORS` | | The company's colors: first the one of the headings, and then up to six for the charts. For example, `#1F3A5F,#257DE0,#F47230`. The missing ones are Patolink's |
+| `PATOLINK_DOCX_TEMPLATE` | | A `.docx` of the company, for the look of the Word files: its styles, header, footer and page. Its text is not copied, and the logo has to be in it. In Docker, leave it in the data folder, like the logo |
+| `PATOLINK_PPTX_TEMPLATE` | | A `.pptx` of the company, for the look of the presentations. Its slides are not copied, and the logo has to be in it. In Docker, leave it in the data folder |
+| `PATOLINK_TEAMS_SEARCH` | `false` | Let the bot of Teams search SharePoint and OneDrive, with the permissions of who asks ([section 14](#14-the-bot-of-microsoft-teams)) |
+| `PATOLINK_TEAMS_APP_ID`, `PATOLINK_TEAMS_TENANT_ID` | | The application of the bot of Teams and the company's tenant ([section 14](#14-the-bot-of-microsoft-teams)). Empty: there is no bot |
+| `PATOLINK_TEAMS_CERTIFICATE`, `PATOLINK_TEAMS_LINK_URL` | Docker sets them | The `teams.pem` of the bot and the address of this server on the PCs, for the links |
+| `PATOLINK_GUIDE_CHARS` | `60000`, or less if the context of the local model is small | Characters of code read at a time when reading a whole repository, and what each message may bring when looking at the project (four times more with Palantir). It has to fit in the model's context: `16000` for one of 8k tokens, `60000` for one of 32k |
+| `PATOLINK_MAX_OUTPUT_TOKENS` | `16000`, or a quarter of the context of the local model | Longest model answer |
+| `PATOLINK_MAX_TOKENS_PER_JOB` | `600000` | Token ceiling per request or task |
+| `PATOLINK_REQUEST_TIMEOUT` | `1800` | Seconds to wait for the model |
 | `HTTPS_PROXY`, `NO_PROXY` | | Corporate proxy |
 
 ### Full tasks
 
 | Variable | Default | What it does |
 |---|---|---|
-| `DEVFACTORY_DOC_LANGUAGE` | `es` | Language of the documentation it writes |
-| `DEVFACTORY_TRANSLATE_TO` | `en` | Translations, separated by commas: `es en fr de it pt ca eu gl nl pl ja zh` |
-| `DEVFACTORY_MAX_FIX_ROUNDS` | `2` | Correction rounds when the tests fail |
-| `DEVFACTORY_SANDBOX` | `off` | `off`, `docker` or `local` (see [section 7](#7-full-tasks-and-the-sandbox)) |
-| `DEVFACTORY_SANDBOX_IMAGE` | `devfactory-sandbox:latest` | Image where the tests run |
-| `DEVFACTORY_SANDBOX_TIMEOUT` | `180` | Seconds the tests may take |
+| `PATOLINK_DOC_LANGUAGE` | `es` | Language of the documentation it writes |
+| `PATOLINK_TRANSLATE_TO` | `en` | Translations, separated by commas: `es en fr de it pt ca eu gl nl pl ja zh` |
+| `PATOLINK_MAX_FIX_ROUNDS` | `2` | Correction rounds when the tests fail |
+| `PATOLINK_SANDBOX` | `off` | `off`, `docker` or `local` (see [section 7](#7-full-tasks-and-the-sandbox)) |
+| `PATOLINK_SANDBOX_IMAGE` | `patolink-sandbox:latest` | Image where the tests run |
+| `PATOLINK_SANDBOX_TIMEOUT` | `180` | Seconds the tests may take |
 
 ## 7. Full tasks and the sandbox
 
@@ -477,52 +481,52 @@ read-only disk and limited memory, processor and time.
 
 ## 8. Command line and other clients
 
-Installing the server also gives you the `devfactory` command:
+Installing the server also gives you the `patolink` command:
 
 | Command | What it does |
 |---|---|
-| `devfactory check` | Tries the settings for real: the sign-in, each model and the tools |
-| `devfactory serve` | Starts the server |
-| `devfactory usage` | What each person has used, from this server's data. `--from`, `--to` and `--csv` |
-| `devfactory measure` | Gives the agent sample tasks and says how many it solves. See below |
-| `devfactory run "<task>"` | Runs a full task on this PC, with no server |
-| `devfactory submit "<task>" --wait` | Sends it to a server, waits and downloads the result |
-| `devfactory document "<request>"` | Asks a server for an Excel, Word, PDF or PowerPoint file. See below |
-| `devfactory teams certificate`, `devfactory teams package` | Prepare the bot of Teams ([section 14](#14-the-bot-of-microsoft-teams)) |
-| `devfactory status <id>` | Shows a task |
-| `devfactory fetch <id>` | Downloads a finished task |
+| `patolink check` | Tries the settings for real: the sign-in, each model and the tools |
+| `patolink serve` | Starts the server |
+| `patolink usage` | What each person has used, from this server's data. `--from`, `--to` and `--csv` |
+| `patolink measure` | Gives the agent sample tasks and says how many it solves. See below |
+| `patolink run "<task>"` | Runs a full task on this PC, with no server |
+| `patolink submit "<task>" --wait` | Sends it to a server, waits and downloads the result |
+| `patolink document "<request>"` | Asks a server for an Excel, Word, PDF or PowerPoint file. See below |
+| `patolink teams certificate`, `patolink teams package` | Prepare the bot of Teams ([section 14](#14-the-bot-of-microsoft-teams)) |
+| `patolink status <id>` | Shows a task |
+| `patolink fetch <id>` | Downloads a finished task |
 
 Before any of them, `--env-file <file>` loads the settings from a file. `submit`, `document`, `status` and `fetch` use
-`DEVFACTORY_URL` and `DEVFACTORY_API_TOKEN`.
+`PATOLINK_URL` and `PATOLINK_API_TOKEN`.
 
 **Documents.** Write what you want and add what it needs: data (`.csv`, `.xlsx`) or texts (`.pdf`, `.docx`, `.txt`, `.md`):
 
 ```
-devfactory document "An Excel with the sales by region, with a total and a chart" --data sales.csv
-devfactory document "A five-slide presentation for the management" --data sales.xlsx --format pptx
+patolink document "An Excel with the sales by region, with a total and a chart" --data sales.csv
+patolink document "A five-slide presentation for the management" --data sales.xlsx --format pptx
 ```
 
 The model decides which sections, tables and charts it has, but **the program does the sums**, with every row. Of a table of more than
 40 rows, the model only sees the columns, a summary of each and the first five rows. If something is missing, it asks instead of making it up. The text is
 written by the model: if it has a figure that is neither in the data nor in the request, the command tells you to check it.
 
-**How good is the agent with your model?** `devfactory measure` gives it eight small tasks (find a bug, write tests, change a
+**How good is the agent with your model?** `patolink measure` gives it eight small tasks (find a bug, write tests, change a
 function and all its uses…) and says how many it solves, in how long and with how many tokens. A script checks each one, not the model.
 
 ```
-devfactory measure --repeat 3            # every task, three times: a model does not always answer the same
-devfactory measure --model fast          # with the fast model
-devfactory measure find-cause fix-discount   # only some; --list shows them all
-devfactory measure --compare             # what each model did, side by side
+patolink measure --repeat 3            # every task, three times: a model does not always answer the same
+patolink measure --model fast          # with the fast model
+patolink measure find-cause fix-discount   # only some; --list shows them all
+patolink measure --compare             # what each model did, side by side
 ```
 
 Use it to choose a model, or after changing the agent's instructions. It uses real tokens. **The code the model writes runs on that
 computer**, in a temporary folder and without the server's keys, but with your user: run it on a test machine. The tasks are in
-`src/devfactory/measure_tasks`; to add one, make another folder like those. It measures the server's part: helpers that write,
+`src/patolink/measure_tasks`; to add one, make another folder like those. It measures the server's part: helpers that write,
 proofs and applications belong to the extensions and are not used.
 
-With no Python installed: `server/clients/devfactory.ps1` does the same as `submit --wait` in PowerShell,
-and `server/clients/devfactory.http` has example calls for the Visual Studio HTTP editor.
+With no Python installed: `server/clients/patolink.ps1` does the same as `submit --wait` in PowerShell,
+and `server/clients/patolink.http` has example calls for the Visual Studio HTTP editor.
 
 ## 9. HTTP API
 
@@ -565,7 +569,7 @@ All routes need `Authorization: Bearer <token>`, except `/healthz`, `/v1/info` a
 to use them, `calls` comes instead of the answer: `[{"id", "name", "arguments"}]`. The editor runs them on the PC and
 repeats the request, adding to `steps` one `{"text", "calls", "results": [{"id", "text"}]}` per round. With
 `last: true` the model cannot ask for more, and `opened` carries the files it read whole, so it may change them. The
-server keeps nothing between requests. The tools are in `devfactory/tools/catalog.py`.
+server keeps nothing between requests. The tools are in `patolink/tools/catalog.py`.
 
 **Waiting.** When others go before, the two routes that answer in lines send `{"waiting": true}`, and `{"waiting": false}` when
 the turn comes. The other assistant routes do it too if the request accepts `application/x-ndjson`: then the answer is
@@ -612,44 +616,44 @@ Run these from `server/deploy`:
 | Task | Command |
 |---|---|
 | Status | `sudo ./scripts/status.sh` |
-| Logs | `sudo docker compose logs -f devfactory` (or `caddy`, `runner`) |
+| Logs | `sudo docker compose logs -f patolink` (or `caddy`, `runner`) |
 | Update | `sudo ./scripts/update.sh`: makes a backup, downloads the code, rebuilds and restarts |
-| Back up | `sudo ./scripts/backup.sh`: leaves it in `/var/backups/devfactory` and keeps the latest 14 |
-| Try the settings | `sudo docker compose run --rm --no-deps devfactory check` |
+| Back up | `sudo ./scripts/backup.sh`: leaves it in `/var/backups/patolink` and keeps the latest 14 |
+| Try the settings | `sudo docker compose run --rm --no-deps patolink check` |
 | Apply new settings | `sudo ./scripts/install.sh` |
-| Emergency stop | `sudo docker compose stop devfactory` |
-| Reject new work only | `DEVFACTORY_ENABLED=false` and `sudo docker compose up -d` |
+| Emergency stop | `sudo docker compose stop patolink` |
+| Reject new work only | `PATOLINK_ENABLED=false` and `sudo docker compose up -d` |
 
 **A new version of the extensions.** The server carries the version of each one and what is new in it
-(`src/devfactory/releases.json`), and the editor of whoever has an older one shows a notice. So, after updating the server, leave
-the new installers where `DEVFACTORY_EXTENSIONS_URL` points. Whoever publishes a version changes that file too: a test fails if
+(`src/patolink/releases.json`), and the editor of whoever has an older one shows a notice. So, after updating the server, leave
+the new installers where `PATOLINK_EXTENSIONS_URL` points. Whoever publishes a version changes that file too: a test fails if
 it does not match the extensions.
 
 **Daily backup.** Add this line with `sudo crontab -e`:
 
 ```text
-0 2 * * * /opt/devfactory/server/deploy/scripts/backup.sh
+0 2 * * * /opt/patolink/server/deploy/scripts/backup.sh
 ```
 
 The backup contains the tasks, the usage and the team's rules, the settings (secrets included) and Caddy's certificates. Keep it as safe
 as the server itself.
 
-**Restore.** Extract `devfactory-<date>.tar`. Then extract `data.tgz` into the data folder and `config.tgz`
-into `server/deploy`, and run `install.sh`. `caddy-data.tgz` goes into the `devfactory_caddy-data` volume;
+**Restore.** Extract `patolink-<date>.tar`. Then extract `data.tgz` into the data folder and `config.tgz`
+into `server/deploy`, and run `install.sh`. `caddy-data.tgz` goes into the `patolink_caddy-data` volume;
 without it, Caddy creates a new authority and its certificate has to be installed on the PCs again.
 
 **Restarts.** A running task is lost and marked as failed. Tasks waiting are kept and run
 afterwards.
 
 **Old tasks.** The finished full tasks are deleted for good after 90 days, when the server starts and once a day. Change it
-with `DEVFACTORY_KEEP_JOBS_DAYS` **before you update** if you want to keep the older ones: `0` keeps them all.
+with `PATOLINK_KEEP_JOBS_DAYS` **before you update** if you want to keep the older ones: `0` keeps them all.
 
 **How it is doing.** `GET /v1/metrics` has, by kind of work, how many requests there were and how they ended, how long they
 took and waited; by model, its calls, failures and time; and what runs and waits now. Prometheus reads it with the API
 token (`authorization: credentials_file`), or a manager with their sign-in. It has no names, questions or code. It starts from
 zero when the server restarts. The managers also see it in their extension, in **⋯ → How the server is doing**.
 
-**When the model fails.** With a reserve model (`DEVFACTORY_PALANTIR_MODEL_RESERVE` or `DEVFACTORY_LOCAL_MODEL_RESERVE`), a
+**When the model fails.** With a reserve model (`PATOLINK_PALANTIR_MODEL_RESERVE` or `PATOLINK_LOCAL_MODEL_RESERVE`), a
 request that finds the usual one down, overloaded or without answer goes to the reserve, and so do the others for a minute. It
 is always of the same mode: a server with a local model **never sends anything to Palantir** because its model is down. An
 answer that was already being written is not repeated: that request fails.
@@ -665,9 +669,9 @@ answer that was already being written is not repeated: that request fails.
 | A developer sees another's work | Each one lists only their own tasks and usage |
 | A model proposes writing where it should not | Paths are checked on the server and again in the extension: nothing outside the repository or in `.git` |
 | Malicious instructions inside the code | On the server the models only return text, which a person reviews. On the PC, the Agent mode works in a copy and asks for permission for each change and command |
-| A developer lets the Agent work without asking | It refuses commands that look risky, but this is **not isolation**: commands run with their user, unless the developer chooses a container for them in the extension. `DEVFACTORY_AGENT=false` takes the mode away from everybody |
-| The Agent sends data to outside programs | It warns and asks before using each tool, except in *Without asking*. `DEVFACTORY_MCP_ALLOWED` limits the MCP servers. The extension checks it: it is a rule for developers, not a barrier |
-| A web page deceives the Agent, or gets data in the address | Every site needs the developer's yes, who sees the whole address, also in *Without asking*. It is read without credentials and marked as data for the model. `DEVFACTORY_WEB_PAGES=false` takes it away. It is no barrier against the commands the Agent runs |
+| A developer lets the Agent work without asking | It refuses commands that look risky, but this is **not isolation**: commands run with their user, unless the developer chooses a container for them in the extension. `PATOLINK_AGENT=false` takes the mode away from everybody |
+| The Agent sends data to outside programs | It warns and asks before using each tool, except in *Without asking*. `PATOLINK_MCP_ALLOWED` limits the MCP servers. The extension checks it: it is a rule for developers, not a barrier |
+| A web page deceives the Agent, or gets data in the address | Every site needs the developer's yes, who sees the whole address, also in *Without asking*. It is read without credentials and marked as data for the model. `PATOLINK_WEB_PAGES=false` takes it away. It is no barrier against the commands the Agent runs |
 | Someone writes a harmful rule | Rules go into the instructions of the whole team. Each one carries its author's e-mail and anyone can read them; a manager can change or delete it |
 | A workflow reaches Palantir's credentials | The runner receives only the API token and has no access to Docker |
 | Runaway spending | The managers see who uses how much. Token ceiling per request, limited concurrency, shared out among the people, and a queue of 20 tasks |
@@ -684,20 +688,20 @@ goes no further than your model server.
 
 | Symptom | Likely cause and solution |
 |---|---|
-| `WARN  tools` in the check, or `<tool_call>` written in the chat | The model does not use the tools well. The `WARN` line says what to change; `DEVFACTORY_TOOLS=false` does without them |
-| "Fix config/devfactory.env and run this script again" | The check failed. The `FAIL` line, or the error above it, says what to change |
-| "`DEVFACTORY_…` is no longer used" | The settings are from an earlier version. The message says the new name |
+| `WARN  tools` in the check, or `<tool_call>` written in the chat | The model does not use the tools well. The `WARN` line says what to change; `PATOLINK_TOOLS=false` does without them |
+| "Fix config/patolink.env and run this script again" | The check failed. The `FAIL` line, or the error above it, says what to change |
+| "`PATOLINK_…` is no longer used" | The settings are from an earlier version. The message says the new name |
 | Certificate warning on a PC | Caddy's certificate is not installed on it ([section 3.3](#33-the-certificate-on-the-pcs)) |
 | "The company sign-in service cannot be used" | Wrong issuer, or no way out to it. Open `<issuer>/.well-known/openid-configuration` from the server |
-| The sign-in page shows a redirect error | The application's address does not match `DEVFACTORY_SIGNIN_REDIRECT_URI` |
-| "… is not a company account" | The e-mail's domain is not in `DEVFACTORY_SIGNIN_EMAIL_DOMAINS` |
-| "The sign-in service sent no ID token" | `openid` is missing in `DEVFACTORY_SIGNIN_SCOPES` |
+| The sign-in page shows a redirect error | The application's address does not match `PATOLINK_SIGNIN_REDIRECT_URI` |
+| "… is not a company account" | The e-mail's domain is not in `PATOLINK_SIGNIN_EMAIL_DOMAINS` |
+| "The sign-in service sent no ID token" | `openid` is missing in `PATOLINK_SIGNIN_SCOPES` |
 | 403 | Palantir's service application has no access to that model |
 | The model service cannot be reached | `palantir`: check the firewall or set `HTTPS_PROXY`. `local`: check that it is running and listens beyond `127.0.0.1` ([section 3.2](#32-first-installation)) |
-| 413 "does not fit in the model's context" | Send fewer files, lower `DEVFACTORY_MAX_OUTPUT_TOKENS` or raise `--max-model-len` in vLLM |
-| 502 "The model's answer could not be used" | The answer was cut off. Send fewer files or raise `DEVFACTORY_MAX_OUTPUT_TOKENS` |
+| 413 "does not fit in the model's context" | Send fewer files, lower `PATOLINK_MAX_OUTPUT_TOKENS` or raise `--max-model-len` in vLLM |
+| 502 "The model's answer could not be used" | The answer was cut off. Send fewer files or raise `PATOLINK_MAX_OUTPUT_TOKENS` |
 | "Install the extra" | Claude models need the `anthropic` extra: `pip install -e ".[anthropic]"` (already in the Docker image) |
-| The workflow stays in *Queued* | The runner is stopped or lacks the `devfactory` label: **Settings → Actions → Runners** |
+| The workflow stays in *Queued* | The runner is stopped or lacks the `patolink` label: **Settings → Actions → Runners** |
 
 ## 13. What has been tested
 
@@ -708,7 +712,7 @@ goes no further than your model server.
 | API, sign-in, limits, tasks and the three modes | Automated tests with stand-ins for Palantir, the model server and the identity service |
 | Review and pull request from GitHub Actions | Automated tests against the real API and a simulated GitHub |
 | Docker files, workflows and scripts | Checked for consistency and syntax. **Not yet run on a machine with Docker** |
-| A real Palantir, local model and company sign-in | **Not tested yet**: `devfactory check` is the first test of your own |
+| A real Palantir, local model and company sign-in | **Not tested yet**: `patolink check` is the first test of your own |
 
 Do the first installation on a test machine and follow [section 3.4](#34-check-it) before opening it to the
 team. To run the tests: `.\dev.ps1 test server`.
@@ -723,18 +727,18 @@ The messages, the files and the answers go through Teams, which belongs to Micro
 **What you need:** an administrator of Microsoft 365, an Azure subscription (the messages of Teams are free), a public name, such as
 `bot.company.com`, and IT to open a port.
 
-1. **Certificate.** `devfactory teams certificate` makes `teams.pem` (secret, for the server) and `teams.cer` (public). It lasts a year.
+1. **Certificate.** `patolink teams certificate` makes `teams.pem` (secret, for the server) and `teams.cer` (public). It lasts a year.
 2. **Application.** In [Entra](https://entra.microsoft.com), register a single-tenant application and upload `teams.cer` in **Certificates & secrets**.
    Write down the id of the application and the one of the tenant.
 3. **Bot.** In the Azure portal, create an **Azure Bot** of type *Single Tenant* with that application. In **Configuration**, the messaging endpoint is
    `https://bot.company.com/api/messages`. In **Channels**, add Microsoft Teams.
-4. **Server.** Copy `teams.pem` to `server/deploy/config`. Fill in `DEVFACTORY_TEAMS_APP_ID` and `DEVFACTORY_TEAMS_TENANT_ID` in `config/devfactory.env`, and
-   `DEVFACTORY_TEAMS_DOMAIN` in `.env`. Then, `sudo ./scripts/install.sh --with-teams`, which also tries the certificate.
+4. **Server.** Copy `teams.pem` to `server/deploy/config`. Fill in `PATOLINK_TEAMS_APP_ID` and `PATOLINK_TEAMS_TENANT_ID` in `config/patolink.env`, and
+   `PATOLINK_TEAMS_DOMAIN` in `.env`. Then, `sudo ./scripts/install.sh --with-teams`, which also tries the certificate.
 5. **Network.** IT points the public name to the company and takes its port 443 **to port 8443 of this server, never to 443**. Port 8443 only takes the
    messages of the bot; 443 is the one of the PCs and has everything else. The server has to reach `login.microsoftonline.com`,
    `login.botframework.com`, `smba.trafficmanager.net`, `*.sharepoint.com` and Let's Encrypt.
 6. **App.** With both ids in environment variables, or in a file with `--env-file`:
-   `devfactory teams package --company "Company" --website https://… --privacy https://… --terms https://…`. Upload the `.zip` in the Teams admin centre, or
+   `patolink teams package --company "Company" --website https://… --privacy https://… --terms https://…`. Upload the `.zip` in the Teams admin centre, or
    in Teams, in **Apps → Manage your apps**, if custom ones are allowed.
 
 **The documents** are given with a link to this server, which lasts an hour and **only opens from the company network or its VPN**. Whoever has the link can
@@ -748,18 +752,18 @@ the files they send. To switch it on, in the Entra application:
 2. **Expose an API:** the Application ID URI is `api://botid-<application id>`. Add the scope `access_as_user`, and authorize for it the clients of Teams:
    `1fec8e78-bce4-4aaf-ab1b-5451cc387264` (PC and mobile) and `5e3ce6c0-2b1f-4285-8d4b-75ee78787346` (web).
 3. **Manifest:** `requestedAccessTokenVersion` is `2`.
-4. **Server:** `DEVFACTORY_TEAMS_SEARCH=true`, and it has to reach `graph.microsoft.com`. Make the package again (step 6) with `--search` and a higher version.
+4. **Server:** `PATOLINK_TEAMS_SEARCH=true`, and it has to reach `graph.microsoft.com`. Make the package again (step 6) with `--search` and a higher version.
 
 > The search has only been tried with a stand-in of Microsoft. Its guides describe the sign-in with an *OAuth connection* of Azure Bot, and here the bot does without
 > it: try it first with a test group. If Teams gives no permission, the bot says so and does not search.
 
 **What it remembers:** the conversation and its files, for two hours since the last message and only in memory. *new* makes it forget them.
 
-**Who it answers:** the people of the tenant with an e-mail of `DEVFACTORY_SIGNIN_EMAIL_DOMAINS`. It does not answer guests, and in groups and channels
+**Who it answers:** the people of the tenant with an e-mail of `PATOLINK_SIGNIN_EMAIL_DOMAINS`. It does not answer guests, and in groups and channels
 it only says to write to it in private.
 
 > **Before 1 March 2027** the app has to be published again. From that day, Microsoft asks for a permission to read files (`File.ReadSelected.User`)
 > that Teams does not take until 15 January. Repeat step 6 from that date with a higher version, `--app-version 1.1.0`: the permission is added by itself.
 
-**If it does not answer:** look at `docker compose logs devfactory`. If nothing appears when you write to it, the messages do not arrive: check the network and
+**If it does not answer:** look at `docker compose logs patolink`. If nothing appears when you write to it, the messages do not arrive: check the network and
 the messaging endpoint. `rejected a request` means that the id of the application is not the same. `docker compose logs teams-gateway` says if the public certificate failed.

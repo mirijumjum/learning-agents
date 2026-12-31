@@ -2,7 +2,7 @@
 // the session and the model.
 import { t } from "./i18n";
 import type { ServerInfo } from "./models";
-import { ApiError, CancelledError, DevFactoryApi, checkServerUrl } from "./serverClient";
+import { ApiError, CancelledError, PatolinkApi, checkServerUrl } from "./serverClient";
 
 const SLOW_SECONDS = 20;
 
@@ -47,7 +47,7 @@ function fixOf(trouble: Trouble, { hostname, port }: URL): string {
     case "name":
       return t("No computer is called {0}. Check that the address is well written and, if it is a name of the company, that the VPN is on.", hostname);
     case "refused":
-      return t("The computer {0} answers, but no server listens there. Check the port and that the DevFactory server is started.", hostname);
+      return t("The computer {0} answers, but no server listens there. Check the port and that the Patolink server is started.", hostname);
     case "slow":
       return t("{0} does not answer. A firewall may be in the way, the VPN may be off or the server may be stopped.", port ? `${hostname}:${port}` : hostname);
     case "proxy":
@@ -59,7 +59,7 @@ function fixOf(trouble: Trouble, { hostname, port }: URL): string {
     case "otherName":
       return t("The certificate is for another name, not {0}. Write in the settings the name that the certificate has.", hostname);
     case "notSecure":
-      return t("Something answers there without https. Check the port of the address: DevFactory may be behind another one.");
+      return t("Something answers there without https. Check the port of the address: Patolink may be behind another one.");
     default:
       return t("Send this to whoever takes care of the server.");
   }
@@ -68,9 +68,9 @@ function fixOf(trouble: Trouble, { hostname, port }: URL): string {
 interface DiagnosisWork {
   address: string;
   /** A client that gives up soon, for the address and the session. */
-  client: () => DevFactoryApi;
+  client: () => PatolinkApi;
   /** One that waits for longer, for the model: a local one may have to load first. */
-  patient?: () => DevFactoryApi;
+  patient?: () => PatolinkApi;
   /** Whether there is a session of the company sign-in. */
   signedIn: (info: ServerInfo) => Promise<boolean>;
   /** Called every time a step changes. */
@@ -128,12 +128,12 @@ class Diagnosis {
     }
   }
 
-  private async lookAtServer(url: URL, api: DevFactoryApi): Promise<ServerInfo | undefined> {
+  private async lookAtServer(url: URL, api: PatolinkApi): Promise<ServerInfo | undefined> {
     this.set("server", { state: "running" });
     try {
       const info = await api.info(this.work.signal);
       if (info?.name === undefined || !info.auth) {
-        throw new SyntaxError(t("What answers there is not DevFactory."));
+        throw new SyntaxError(t("What answers there is not Patolink."));
       }
       this.set("server", { state: "ok", detail: `${info.name} ${info.version}` });
       this.set("certificate", url.protocol === "https:" ? { state: "ok" } : { state: "skip", detail: t("Not needed: the server is in this computer.") });
@@ -154,13 +154,13 @@ class Diagnosis {
       }
       this.failed(ofCertificate ? "certificate" : "server", error, fixOf(trouble, url));
     } else if (error instanceof ApiError && error.status >= 500) {
-      this.failed("server", error, t("The way to the server works, but DevFactory does not answer behind it. Whoever takes care of it has to see whether it is started."));
+      this.failed("server", error, t("The way to the server works, but Patolink does not answer behind it. Whoever takes care of it has to see whether it is started."));
     } else {
-      this.failed("server", error instanceof SyntaxError ? new Error(t("What answers there is not DevFactory.")) : error, t("Something answers there, but it is not DevFactory. Check the address: it may need another port or name."));
+      this.failed("server", error instanceof SyntaxError ? new Error(t("What answers there is not Patolink.")) : error, t("Something answers there, but it is not Patolink. Check the address: it may need another port or name."));
     }
   }
 
-  private async lookAtSession(info: ServerInfo, api: DevFactoryApi): Promise<boolean> {
+  private async lookAtSession(info: ServerInfo, api: PatolinkApi): Promise<boolean> {
     this.set("session", { state: "running" });
     const company = Boolean(info.sign_in);
     const signIn = company ? t("Sign in with your company account, with the button of the panel.") : t("Save the API token again: command “Patogramer: Save the API token”.");

@@ -3,7 +3,7 @@
 *Versión 3.0 · Fuentes consultadas en diciembre de 2026 · [English version](manual.en.md)*
 
 Qué es Palantir Foundry, cómo se usan sus modelos de lenguaje desde fuera y cómo prepararlo para el servidor
-DevFactory y sus extensiones. Escrita para desarrolladores y para quien administra Foundry en la empresa.
+Patolink y sus extensiones. Escrita para desarrolladores y para quien administra Foundry en la empresa.
 
 > Los nombres de los menús cambian entre versiones de Foundry, y cada empresa activa unas funciones u otras.
 > Donde esta guía dice «pide a tu administrador», es porque depende de cómo esté configurada vuestra instancia.
@@ -14,9 +14,9 @@ DevFactory y sus extensiones. Escrita para desarrolladores y para quien administ
 2. [Las piezas de la plataforma](#2-las-piezas-de-la-plataforma)
 3. [AIP: los modelos de lenguaje](#3-aip-los-modelos-de-lenguaje)
 4. [Cómo inicia sesión un programa externo](#4-cómo-inicia-sesión-un-programa-externo)
-5. [Preparar Foundry para DevFactory](#5-preparar-foundry-para-devfactory)
+5. [Preparar Foundry para Patolink](#5-preparar-foundry-para-patolink)
 6. [Primera llamada desde tu PC](#6-primera-llamada-desde-tu-pc)
-7. [Conectar DevFactory](#7-conectar-devfactory)
+7. [Conectar Patolink](#7-conectar-patolink)
 8. [Ejemplo: de una idea a una pull request revisada](#8-ejemplo-de-una-idea-a-una-pull-request-revisada)
 9. [Qué es viable y qué no](#9-qué-es-viable-y-qué-no)
 10. [Problemas frecuentes](#10-problemas-frecuentes)
@@ -41,7 +41,7 @@ proveedores.
 | Análisis y paneles | Indicadores de producción, suministro o finanzas |
 | Aplicaciones operativas | Una aplicación para que mantenimiento priorice averías y registre acciones |
 | Automatización con IA | Clasificar incidencias, resumir informes, proponer acciones |
-| Acceso controlado a modelos de lenguaje | Cualquier aplicación interna usa modelos con las reglas de la empresa. **Es lo que usa DevFactory** |
+| Acceso controlado a modelos de lenguaje | Cualquier aplicación interna usa modelos con las reglas de la empresa. **Es lo que usa Patolink** |
 
 **Cómo se despliega.** Foundry es un producto comercial. Normalmente Palantir lo opera como servicio en la nube,
 en una instancia dedicada a la empresa con su propia dirección, como `https://<empresa>.palantirfoundry.com`. No
@@ -55,7 +55,7 @@ IA sobre Azure. Comparten una palabra y nada más.
 
 ![Las piezas de Palantir Foundry](../img/foundry-parts-es.png)
 
-| Pieza | Para qué sirve | Interés para DevFactory |
+| Pieza | Para qué sirve | Interés para Patolink |
 |---|---|---|
 | Data Connection | Conectores con los sistemas de origen | Ninguno |
 | Pipeline Builder, Code Repositories | Transformaciones de datos, visuales o con código | Ninguno |
@@ -87,11 +87,11 @@ Foundry ofrece, bajo su propia dirección, rutas con la misma forma que las de l
 | Anthropic Messages | `POST /api/v2/llm/proxy/anthropic/v1/messages` | Claude |
 
 Un programa que ya habla con OpenAI o Anthropic solo tiene que cambiar la dirección, el token y el nombre del
-modelo. El token viaja siempre como `Authorization: Bearer <token>`. DevFactory usa la primera ruta o la última,
-según `DEVFACTORY_PALANTIR_API`.
+modelo. El token viaja siempre como `Authorization: Bearer <token>`. Patolink usa la primera ruta o la última,
+según `PATOLINK_PALANTIR_API`.
 
 La documentación pública de Palantir no dice si las respuestas se pueden recibir a medida que se escriben
-(*streaming*). DevFactory las pide así al responder preguntas: compruébalo en el piloto.
+(*streaming*). Patolink las pide así al responder preguntas: compruébalo en el piloto.
 
 ### 3.3 Qué garantiza
 
@@ -108,11 +108,11 @@ La documentación pública de Palantir no dice si las respuestas se pueden recib
 
 | Forma | Actúa en nombre de | Para qué |
 |---|---|---|
-| **Client credentials** | Un usuario de servicio de la aplicación | **El servidor DevFactory.** Tiene un secreto, y el token se renueva solo |
+| **Client credentials** | Un usuario de servicio de la aplicación | **El servidor Patolink.** Tiene un secreto, y el token se renueva solo |
 | Authorization code con PKCE | La persona que entra en el navegador | Aplicaciones en las que cada persona usa su propia cuenta de Foundry |
 | Token personal | Quien lo creó, con todos sus permisos | Solo pruebas manuales. Caduca y depende de una persona |
 
-DevFactory usa **un único acceso para todos, el del servidor**. Los desarrolladores inician sesión en DevFactory con
+Patolink usa **un único acceso para todos, el del servidor**. Los desarrolladores inician sesión en Patolink con
 su correo de empresa (sección 4 del manual del servidor) y no necesitan una cuenta de Foundry.
 
 | A cambio de | Ten en cuenta |
@@ -120,7 +120,7 @@ su correo de empresa (sección 4 del manual del servidor) y no necesitan una cue
 | Una sola aplicación que aprobar y ningún usuario de Foundry que gestionar | Foundry ve todo el consumo en un usuario de servicio, no por persona |
 | Las credenciales están en un único fichero del servidor | Quien lea ese fichero puede usar los modelos: da acceso a la aplicación solo a ellos |
 
-## 5. Preparar Foundry para DevFactory
+## 5. Preparar Foundry para Patolink
 
 Pasa esta lista a vuestro administrador de Foundry.
 
@@ -143,12 +143,12 @@ En **Developer Console**, una aplicación nueva:
 | Operaciones permitidas | Las del proxy LLM |
 | Usuario de servicio | Con acceso a los dos modelos y a nada más |
 
-Apunta su **client id** y su **secreto**. El secreto va solo en los ajustes del servidor DevFactory: ni en un correo,
+Apunta su **client id** y su **secreto**. El secreto va solo en los ajustes del servidor Patolink: ni en un correo,
 ni en un chat, ni en el repositorio.
 
 ## 6. Primera llamada desde tu PC
 
-Confirma que la dirección, el modelo y los permisos están bien antes de meter a DevFactory por medio. Crea un
+Confirma que la dirección, el modelo y los permisos están bien antes de meter a Patolink por medio. Crea un
 token personal en tu cuenta de Foundry, con la caducidad más corta, y en PowerShell 7:
 
 ```powershell
@@ -172,25 +172,25 @@ Invoke-RestMethod -Method Post -Uri "$env:FOUNDRY_URL/api/v2/llm/proxy/openai/v1
 Si responde con el texto, funciona. Si no, mira la [sección 10](#10-problemas-frecuentes). Al terminar, borra el
 token en Foundry.
 
-## 7. Conectar DevFactory
+## 7. Conectar Patolink
 
 Con lo que te haya dado el administrador, rellena la configuración del servidor:
 
 | Lo que te han dado | Variable |
 |---|---|
-| La dirección de la instancia | `DEVFACTORY_PALANTIR_URL` |
-| GPT o Claude | `DEVFACTORY_PALANTIR_API`: `openai` o `anthropic` |
-| RID del modelo potente | `DEVFACTORY_PALANTIR_MODEL_STRONG` |
-| RID del modelo rápido | `DEVFACTORY_PALANTIR_MODEL_FAST` |
-| Client id y secreto de la aplicación | `DEVFACTORY_PALANTIR_CLIENT_ID`, `DEVFACTORY_PALANTIR_CLIENT_SECRET` |
+| La dirección de la instancia | `PATOLINK_PALANTIR_URL` |
+| GPT o Claude | `PATOLINK_PALANTIR_API`: `openai` o `anthropic` |
+| RID del modelo potente | `PATOLINK_PALANTIR_MODEL_STRONG` |
+| RID del modelo rápido | `PATOLINK_PALANTIR_MODEL_FAST` |
+| Client id y secreto de la aplicación | `PATOLINK_PALANTIR_CLIENT_ID`, `PATOLINK_PALANTIR_CLIENT_SECRET` |
 
-Pon también `DEVFACTORY_MODE=palantir` y ejecuta `devfactory check`: pregunta algo a cada modelo y dice qué falla.
+Pon también `PATOLINK_MODE=palantir` y ejecuta `patolink check`: pregunta algo a cada modelo y dice qué falla.
 
 Dónde van y cómo se instala el servidor está en su manual (`server/docs/manual.es.md`). Pruébalo primero en tu
 propio PC, con un solo desarrollador.
 
 **Vigila el consumo.** Una petición del asistente suele ser una llamada al modelo; una tarea completa hace
-decenas. La primera semana, mira Resource Management a diario, y baja `DEVFACTORY_ASSIST_CONCURRENCY` si llegáis
+decenas. La primera semana, mira Resource Management a diario, y baja `PATOLINK_ASSIST_CONCURRENCY` si llegáis
 a los límites.
 
 ## 8. Ejemplo: de una idea a una pull request revisada
@@ -231,7 +231,7 @@ automáticas, coste semanal y errores por límite de uso.
 
 | Respuesta | Significado | Qué hacer |
 |---|---|---|
-| 400 | El modelo no admite un parámetro o la familia no es la correcta | Revisa `DEVFACTORY_PALANTIR_API` |
+| 400 | El modelo no admite un parámetro o la familia no es la correcta | Revisa `PATOLINK_PALANTIR_API` |
 | 401 | Credenciales incorrectas o token caducado | Copia otra vez el client id y el secreto, o crea otro token |
 | 403 | Sin permiso para AIP, para ese modelo o para esa operación | Revisa los scopes, las operaciones permitidas y el acceso al modelo |
 | 404 | Ruta o RID incorrectos | Copia otra vez el RID del Model Catalog |

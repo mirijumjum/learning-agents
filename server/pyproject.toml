@@ -3,9 +3,9 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "devfactory"
+name = "patolink"
 version = "0.15.0"
-description = "DevFactory server: the agents behind the Visual Studio and VS Code extensions, on Palantir, a local model or a demo."
+description = "Patolink server: the agents behind the Visual Studio and VS Code extensions, on Palantir, a local model or a demo."
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
@@ -16,7 +16,7 @@ dependencies = [
     # Checks the signature of the company sign-in.
     "pyjwt[crypto]>=2.8",
     "python-dotenv>=1.0",
-    # The documents (devfactory.documents). python-pptx brings xlsxwriter, but it is used here too.
+    # The documents (patolink.documents). python-pptx brings xlsxwriter, but it is used here too.
     "openpyxl>=3.1",
     "python-docx>=1.1",
     "python-pptx>=1.0",
@@ -30,15 +30,15 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# Claude models (DEVFACTORY_PALANTIR_API=anthropic).
+# Claude models (PATOLINK_PALANTIR_API=anthropic).
 anthropic = ["agent-framework-anthropic>=1.0.0b0"]
 dev = ["pyyaml>=6.0"]
 
 [project.scripts]
-devfactory = "devfactory.cli:main"
+patolink = "patolink.cli:main"
 
 [tool.setuptools.package-data]
-devfactory = ["instructions/*.md", "releases.json", "measure_tasks/**/*", "teams/icons/*.png"]
+patolink = ["instructions/*.md", "releases.json", "measure_tasks/**/*", "teams/icons/*.png"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

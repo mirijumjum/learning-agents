@@ -12,7 +12,7 @@ import type { About, Proposal, SourceFile, ToolCall } from "./core/models";
 import { ProposalConversation } from "./core/proposal";
 import { proposalSoFar } from "./core/proposalText";
 import type { SavedRun } from "./core/savedRuns";
-import { CancelledError, DevFactoryApi } from "./core/serverClient";
+import { CancelledError, PatolinkApi } from "./core/serverClient";
 import { Tools, askWithTools } from "./core/toolLoop";
 import { MAX_CONTEXT_CHARS, gitDiff, projectName, samePath } from "./core/workspace";
 import { Host, Task, settings } from "./host";
@@ -67,7 +67,7 @@ export class Assistant {
   }
 
   /** Answers a question; with a server that streams, the answer appears as it is written. */
-  async answer(client: DevFactoryApi, task: Task, { full, context, guide }: Request): Promise<void> {
+  async answer(client: PatolinkApi, task: Task, { full, context, guide }: Request): Promise<void> {
     const about: About = context.root ? { project: await projectName(context.root) } : {};
     const request = { question: full, files: context.files, selection: context.selection, guide, ...about };
     if (!this.connection.streams) {
@@ -110,7 +110,7 @@ export class Assistant {
   }
 
   /** Proposes a change, or refines the one this chat already has. */
-  async propose(client: DevFactoryApi, task: Task, kind: string, { text, full, context, guide }: Request): Promise<void> {
+  async propose(client: PatolinkApi, task: Task, kind: string, { text, full, context, guide }: Request): Promise<void> {
     const { root, active, selection } = context;
     const earlier = this.proposals.of(task.thread);
     await this.proposals.withdraw(); // a new round replaces what is shown in the files
@@ -162,7 +162,7 @@ export class Assistant {
   }
 
   /** Lets the agent do a task in a copy of the project, and shows what it changed as a proposal. */
-  async work(client: DevFactoryApi, task: Task, what: Request | GoOn): Promise<void> {
+  async work(client: PatolinkApi, task: Task, what: Request | GoOn): Promise<void> {
     const { info } = this.connection;
     if (!info?.features?.includes("agent")) {
       throw new Error(t("This server does not offer the agent mode: it is an old version, or it is switched off there."));
@@ -206,7 +206,7 @@ export class Assistant {
   }
 
   /** Reviews what is not committed yet. */
-  async reviewChanges(client: DevFactoryApi, task: Task, request: string): Promise<void> {
+  async reviewChanges(client: PatolinkApi, task: Task, request: string): Promise<void> {
     const start = this.context.startPath();
     if (!start) {
       throw new Error(t("Open a folder or a file of the repository so Patogramer knows what to review."));
@@ -222,7 +222,7 @@ export class Assistant {
     await this.review(client, task, { diff, request, root, source: t("Your uncommitted changes") });
   }
 
-  async review(client: DevFactoryApi, task: Task, { diff, request, root, source }: { diff: string; request: string; root: string; source: string }): Promise<void> {
+  async review(client: PatolinkApi, task: Task, { diff, request, root, source }: { diff: string; request: string; root: string; source: string }): Promise<void> {
     const { summary, findings, tokens } = await client.review({ diff, request, files: [], project: await projectName(root) }, task.signal);
     if (task.signal.aborted) {
       throw new CancelledError();

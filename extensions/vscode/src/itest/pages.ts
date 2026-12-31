@@ -105,8 +105,8 @@ export async function pages(suite: Suite): Promise<void> {
     const uri = vscode.Uri.file(path.join(folder, "src", "ducks.ts"));
     fs.writeFileSync(uri.fsPath, "export function quack(times: number) {\n  return times;\n}\n\nexport function swim() {\n  return 1;\n}\n\nconst pond = 3;\n");
     const shown = await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
-    const found = async () => (await lenses(uri)).filter((l) => l.command?.command.startsWith("devfactory.function"));
-    const configuration = () => vscode.workspace.getConfiguration("devfactory");
+    const found = async () => (await lenses(uri)).filter((l) => l.command?.command.startsWith("patogramer.function"));
+    const configuration = () => vscode.workspace.getConfiguration("patogramer");
     const at = async (line: number, count: number) => {
       shown.selection = new vscode.Selection(line, 0, line, 0);
       for (let i = 0; i < 100 && (await found()).length !== count; i++) {

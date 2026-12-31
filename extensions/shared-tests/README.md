@@ -2,7 +2,7 @@
 
 What the two extensions must do the same way, as data. The core of the VS Code extension (TypeScript) and that of the
 Visual Studio one (C#) are written apart, and each runs these cases in its own tests:
-`extensions/vscode/src/test/shared.test.ts` and `extensions/visual-studio/tests/DevFactory.Core.Tests/SharedCasesTests.cs`.
+`extensions/vscode/src/test/shared.test.ts` and `extensions/visual-studio/tests/Patogramer.Core.Tests/SharedCasesTests.cs`.
 
 A fix in one of them starts with a case here, so the other cannot be forgotten.
 

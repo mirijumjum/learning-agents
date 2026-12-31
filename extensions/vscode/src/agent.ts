@@ -12,12 +12,12 @@ import { addDone, DoneTask, Estimate, estimate } from "./core/estimate";
 import type { ServerInfo } from "./core/models";
 import { Autonomy, Permissions } from "./core/permissions";
 import type { FileStore, SavedRun } from "./core/savedRuns";
-import { DevFactoryApi } from "./core/serverClient";
+import { PatolinkApi } from "./core/serverClient";
 import { Host, settings, Task } from "./host";
 
-const ALLOWED_KEY = "devfactory.agentAllowed";
+const ALLOWED_KEY = "patogramer.agentAllowed";
 /** What the tasks done in this project took. */
-const DONE_KEY = "devfactory.agentDone";
+const DONE_KEY = "patogramer.agentDone";
 
 export class Agent {
   constructor(
@@ -84,13 +84,13 @@ export class Agent {
     return run && runAt(run, index);
   }
 
-  start(client: DevFactoryApi, info: ServerInfo, task: Task, { text, full, context, guide }: { text: string; full: string; context: ReadContext; guide: string | undefined }, proposed: Wanted[]): Promise<AgentResult> {
+  start(client: PatolinkApi, info: ServerInfo, task: Task, { text, full, context, guide }: { text: string; full: string; context: ReadContext; guide: string | undefined }, proposed: Wanted[]): Promise<AgentResult> {
     const { root, files, selection, active } = context;
     return this.run(client, info, task, { root, task: text, question: full, files, selection, guide, active, proposed, steps: [], changes: [], plan: [], approved: false });
   }
 
   /** Goes on with a task that stopped, or from one of its steps if `other` says what to do instead (see startAgain). */
-  async resume(client: DevFactoryApi, info: ServerInfo, task: Task, saved: SavedRun, undecided: Wanted[] | undefined, other?: string): Promise<AgentResult> {
+  async resume(client: PatolinkApi, info: ServerInfo, task: Task, saved: SavedRun, undecided: Wanted[] | undefined, other?: string): Promise<AgentResult> {
     return this.run(client, info, task, await startAgain(saved, undecided, other));
   }
 
@@ -99,7 +99,7 @@ export class Agent {
     this.runs.remove(entryId);
   }
 
-  private async run(client: DevFactoryApi, info: ServerInfo, task: Task, start: Start): Promise<AgentResult> {
+  private async run(client: PatolinkApi, info: ServerInfo, task: Task, start: Start): Promise<AgentResult> {
     const level = levelOf(settings(), []);
     const run = new AgentRun({
       host: this.host, runs: this.runs, finished: this.finished,

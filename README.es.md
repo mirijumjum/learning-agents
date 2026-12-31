@@ -1,4 +1,4 @@
-# DevFactory
+# Patogramer
 
 *[English version](README.md)*
 
@@ -8,7 +8,7 @@ decides con qué te quedas.
 
 ![Arquitectura](docs/img/architecture-es.png)
 
-- Las **extensiones** hablan con el **servidor DevFactory** de tu equipo, en la red local.
+- Las **extensiones** hablan con el **servidor Patolink** de tu equipo, en la red local.
 - Los desarrolladores **inician sesión con su correo de empresa**. Nadie necesita una cuenta de Palantir.
 - El servidor ejecuta los agentes y guarda las **únicas credenciales de los modelos**. Nunca llegan a los PC, a GitHub
   ni a este repositorio.
@@ -18,9 +18,9 @@ decides con qué te quedas.
 
 | Carpeta | Qué es | Manual |
 |---|---|---|
-| [`extensions/vscode`](extensions/vscode) | Patogramer, la extensión de VS Code | [Leer](extensions/vscode/docs/manual.es.md) · [PDF](docs/pdf/DevFactory-VSCode.es.pdf) |
-| [`extensions/visual-studio`](extensions/visual-studio) | La extensión de Visual Studio | [Leer](extensions/visual-studio/docs/manual.es.md) · [PDF](docs/pdf/DevFactory-VisualStudio.es.pdf) |
-| [`server`](server) | El servidor con los agentes y su despliegue con Docker y GitHub Actions | [Leer](server/docs/manual.es.md) · [PDF](docs/pdf/DevFactory-Server.es.pdf) |
+| [`extensions/vscode`](extensions/vscode) | Patogramer, la extensión de VS Code | [Leer](extensions/vscode/docs/manual.es.md) · [PDF](docs/pdf/Patogramer-VSCode.es.pdf) |
+| [`extensions/visual-studio`](extensions/visual-studio) | La extensión de Visual Studio | [Leer](extensions/visual-studio/docs/manual.es.md) · [PDF](docs/pdf/Patogramer-VisualStudio.es.pdf) |
+| [`server`](server) | El servidor con los agentes y su despliegue con Docker y GitHub Actions | [Leer](server/docs/manual.es.md) · [PDF](docs/pdf/Patolink-Server.es.pdf) |
 | [`docs/palantir-foundry`](docs/palantir-foundry) | Qué es Palantir Foundry y cómo prepararlo | [Leer](docs/palantir-foundry/manual.es.md) · [PDF](docs/pdf/Palantir-Foundry.es.pdf) |
 
 `dev.ps1`, en la carpeta raíz, prepara, prueba y genera todo.
@@ -38,11 +38,11 @@ Necesitas Windows, [Git](https://git-scm.com) y las herramientas de las piezas q
 **1. Clona** esta rama:
 
 ```powershell
-git clone --branch feature/vscode-extension https://github.com/mirijumjum/learning-agents.git devfactory
+git clone --branch feature/vscode-extension https://github.com/mirijumjum/learning-agents.git patolink
 ```
 
 ```powershell
-cd devfactory
+cd patolink
 ```
 
 **2. Mira qué tienes.** No instala nada; solo dice qué herramientas faltan y para qué es cada una:
@@ -71,7 +71,7 @@ cd devfactory
 ```
 
 Esto instala la de VS Code. Para Visual Studio, ciérralo y haz doble clic en
-`dist\devfactory-visual-studio.vsix`.
+`dist\patogramer-visual-studio.vsix`.
 
 **5. Pruébala, sin servidor ni modelo.** En VS Code, pulsa el pato de la barra izquierda y después **Probar el
 modo demo**. Para probar también el servidor, ejecuta `.\dev.ps1 serve` y conéctate a

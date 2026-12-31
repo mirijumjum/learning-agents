@@ -30,9 +30,9 @@ rl_config.invariant = 1  # the same text always gives the same file, so git only
 ROOT = Path(__file__).resolve().parents[2]
 OUT = Path(__file__).resolve().parent
 MANUALS = {
-    "DevFactory-VSCode": "extensions/vscode/docs",
-    "DevFactory-VisualStudio": "extensions/visual-studio/docs",
-    "DevFactory-Server": "server/docs",
+    "Patogramer-VSCode": "extensions/vscode/docs",
+    "Patogramer-VisualStudio": "extensions/visual-studio/docs",
+    "Patolink-Server": "server/docs",
     "Palantir-Foundry": "docs/palantir-foundry",
 }
 WORDS = {"en": ("Contents", "Page"), "es": ("Índice", "Página")}
@@ -173,7 +173,7 @@ def image(path: Path) -> Image:
 
 class Manual(BaseDocTemplate):
     def __init__(self, target: Path, title: str, page_word: str) -> None:
-        super().__init__(str(target), pagesize=A4, title=title, author="DevFactory")
+        super().__init__(str(target), pagesize=A4, title=title, author="Patogramer")
         self.heading, self.page_word, self.anchors = title, page_word, 0
         frame = Frame(MARGIN, 22 * mm, WIDTH, PAGE_H - MARGIN - 22 * mm, leftPadding=0, rightPadding=0, topPadding=0, bottomPadding=0)
         self.addPageTemplates([PageTemplate(id="page", frames=[frame], onPage=self.footer)])

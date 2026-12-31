@@ -55,7 +55,7 @@ export class Shortcuts {
     const [explain, fix] = [t("Explain it"), t("Fix it")];
     const chosen = await vscode.window.showInformationMessage(t("{0} failed.", failure.command), explain, fix);
     if (chosen) {
-      await vscode.commands.executeCommand("devfactory.openPanel");
+      await vscode.commands.executeCommand("patogramer.openPanel");
       await this.helpWithFailure(chosen === fix);
     }
   }

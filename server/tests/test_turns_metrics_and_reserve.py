@@ -9,19 +9,19 @@ import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 
-from devfactory import assist
-from devfactory.assist import SourceFile
-from devfactory.assist.answers import parse_proposal
-from devfactory.assist.models import Change
-from devfactory.assist.prompts import propose_prompt
-from devfactory.auth import Caller
-from devfactory.backends import create_client_factory
-from devfactory.config import ConfigError, LocalSettings, ModelNames, Settings, SignInSettings
-from devfactory.files import FileProtocolError
-from devfactory.jobs import JobStore
-from devfactory.metrics import Metrics
-from devfactory.server import create_app
-from devfactory.turns import Turns
+from patolink import assist
+from patolink.assist import SourceFile
+from patolink.assist.answers import parse_proposal
+from patolink.assist.models import Change
+from patolink.assist.prompts import propose_prompt
+from patolink.auth import Caller
+from patolink.backends import create_client_factory
+from patolink.config import ConfigError, LocalSettings, ModelNames, Settings, SignInSettings
+from patolink.files import FileProtocolError
+from patolink.jobs import JobStore
+from patolink.metrics import Metrics
+from patolink.server import create_app
+from patolink.turns import Turns
 
 FILE = SourceFile("Src/calc.py", "def add(a, b):\n    return a - b\n\n\ndef sub(a, b):\n    return a - b\n")
 
@@ -136,7 +136,7 @@ def test_the_most_for_each_person():
     assert Settings(assist_concurrency=4).assist_per_person == 4, "nobody can be told apart"
     assert Settings(assist_concurrency=4, sign_in=signed).assist_per_person == 3
     assert Settings(assist_concurrency=1, sign_in=signed).assist_per_person == 1
-    assert Settings.from_env({"DEVFACTORY_ASSIST_PER_PERSON": "2", "DEVFACTORY_SIGNIN_ISSUER": "https://x"}).assist_per_person == 2
+    assert Settings.from_env({"PATOLINK_ASSIST_PER_PERSON": "2", "PATOLINK_SIGNIN_ISSUER": "https://x"}).assist_per_person == 2
     with pytest.raises(ConfigError):
         Settings(assist_per_person_or_auto=-1).check_server()
 
@@ -167,7 +167,7 @@ class SlowModelServer:
 
 
 def with_model(tmp_path, scenario, **changes):
-    """Runs scenario(client of the DevFactory server, stand-in for the model server)."""
+    """Runs scenario(client of the Patolink server, stand-in for the model server)."""
 
     async def main():
         fake = SlowModelServer()
@@ -208,7 +208,7 @@ def test_who_waits_is_told(tmp_path):
     assert stream[:2] == [{"waiting": True}, {"waiting": False}] and stream[-1]["done"] is True
     assert old["answer"] == "from usual", "who does not know about it gets the usual answer"
     assert wrong[-1]["status"] == 400
-    assert "devfactory_running 1\n" in now and "devfactory_waiting 4\n" in now
+    assert "patolink_running 1\n" in now and "patolink_waiting 4\n" in now
 
 
 # --- The reserve model and the metrics -----------------------------------------------
@@ -223,9 +223,9 @@ def test_the_reserve_model_answers_when_the_usual_one_fails(tmp_path, path):
     texts, asked, metrics = with_model(tmp_path, scenario)
     assert all("from reserve" in text for text in texts)
     assert asked == ["usual", "reserve", "reserve"], "for a while the reserve goes first"
-    assert 'devfactory_model_calls_total{model="usual",outcome="error"} 1' in metrics
-    assert 'devfactory_model_reserve_total{model="usual"} 2' in metrics
-    assert 'devfactory_requests_total{kind="ask",outcome="ok"} 2' in metrics
+    assert 'patolink_model_calls_total{model="usual",outcome="error"} 1' in metrics
+    assert 'patolink_model_reserve_total{model="usual"} 2' in metrics
+    assert 'patolink_requests_total{kind="ask",outcome="ok"} 2' in metrics
 
 
 def test_the_status_says_the_same_for_people(tmp_path):
@@ -248,14 +248,14 @@ def test_the_status_says_the_same_for_people(tmp_path):
 def test_the_hours_of_the_status_move_on():
     now = [datetime(2026, 12, 29, 10, 30, tzinfo=timezone.utc)]
     metrics = Metrics(lambda: now[0])
-    metrics.count("devfactory_requests_total", kind="ask", outcome="ok")
+    metrics.count("patolink_requests_total", kind="ask", outcome="ok")
     now[0] += timedelta(hours=23)
-    metrics.count("devfactory_requests_total", kind="ask", outcome="cancelled")
-    metrics.count("devfactory_requests_total", kind="ask", outcome="error")
+    metrics.count("patolink_requests_total", kind="ask", outcome="cancelled")
+    metrics.count("patolink_requests_total", kind="ask", outcome="error")
     hours = metrics.summary()["hours"]
     assert (hours[0]["ok"], hours[-1]["failed"], sum(h["ok"] + h["failed"] for h in hours)) == (1, 1, 2)
     now[0] += timedelta(hours=1)
-    metrics.count("devfactory_requests_total", kind="ask", outcome="ok")
+    metrics.count("patolink_requests_total", kind="ask", outcome="ok")
     summary = metrics.summary()
     assert [(h["ok"], h["failed"]) for h in summary["hours"]][-2:] == [(0, 1), (1, 0)] and summary["hours"][0]["ok"] == 0
     assert summary["kinds"] == [{"kind": "ask", "ok": 2, "failed": 1, "seconds": 0.0, "waited": 0.0}]
@@ -271,9 +271,9 @@ def test_a_wrong_request_does_not_go_to_the_reserve(tmp_path):
 
 
 def test_the_reserve_can_be_another_machine_and_does_not_get_the_key():
-    values = {"DEVFACTORY_MODE": "local", "DEVFACTORY_LOCAL_MODEL_STRONG": "a", "DEVFACTORY_LOCAL_API_KEY": "k", "DEVFACTORY_LOCAL_MODEL_RESERVE": "b"}
+    values = {"PATOLINK_MODE": "local", "PATOLINK_LOCAL_MODEL_STRONG": "a", "PATOLINK_LOCAL_API_KEY": "k", "PATOLINK_LOCAL_MODEL_RESERVE": "b"}
     same = Settings.from_env(values).local
-    other = Settings.from_env({**values, "DEVFACTORY_LOCAL_RESERVE_URL": "http://other:8000"}).local
+    other = Settings.from_env({**values, "PATOLINK_LOCAL_RESERVE_URL": "http://other:8000"}).local
     assert (same.reserve_url, same.reserve_api_key) == (same.url, "k")
     assert (other.reserve_url, other.reserve_api_key) == ("http://other:8000/v1", "")
     with pytest.raises(ConfigError, match="MODEL_RESERVE"):
@@ -289,7 +289,7 @@ def test_the_metrics_are_for_managers_and_programs(tmp_path, monkeypatch):
     async def ask(name, is_service):
         monkeypatch.setattr(Settings, "check_server", lambda self: None)  # managers without a sign-in, only here
         app = create_app(Settings(data_dir=tmp_path, managers=("ana@x.com",)))
-        monkeypatch.setattr("devfactory.auth.SERVICE", Caller(name, is_service))
+        monkeypatch.setattr("patolink.auth.SERVICE", Caller(name, is_service))
         async with TestClient(TestServer(app)) as client:
             return (await client.get("/v1/metrics")).status
 
@@ -300,10 +300,10 @@ def test_the_metrics_are_for_managers_and_programs(tmp_path, monkeypatch):
 def test_the_format_of_the_metrics():
     metrics = Metrics()
     for seconds in (0.2, 3, 9999):
-        metrics.time("devfactory_wait_seconds", seconds, kind='a"b')
-    text = metrics.text({"devfactory_waiting": 2})
-    assert 'devfactory_wait_seconds_bucket{kind="a\\"b",le="0.5"} 1\n' in text
-    assert 'le="5"} 2\n' in text and 'le="+Inf"} 3\n' in text and "devfactory_waiting 2\n" in text
+        metrics.time("patolink_wait_seconds", seconds, kind='a"b')
+    text = metrics.text({"patolink_waiting": 2})
+    assert 'patolink_wait_seconds_bucket{kind="a\\"b",le="0.5"} 1\n' in text
+    assert 'le="5"} 2\n' in text and 'le="+Inf"} 3\n' in text and "patolink_waiting 2\n" in text
 
 
 # --- Old tasks ----------------------------------------------------------------------

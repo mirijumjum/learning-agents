@@ -4,7 +4,7 @@
 
 Patogramer es un asistente de programación dentro de Visual Studio. Le preguntas por tu código o le pides un
 cambio, y él te propone las modificaciones **dentro del propio archivo**, en colores, para que te quedes con
-lo que quieras y descartes el resto. Por detrás usa el **servidor DevFactory** de tu empresa, que a su vez
+lo que quieras y descartes el resto. Por detrás usa el **servidor Patolink** de tu empresa, que a su vez
 usa los modelos de **Palantir** o uno propio. Inicias sesión con tu correo de empresa; las credenciales de los
 modelos se quedan en el servidor.
 
@@ -38,7 +38,7 @@ modelos se quedan en el servidor.
 Necesitas Visual Studio 2022 **17.9 o posterior** en Windows (cualquier edición), y Git para los mensajes de
 commit y las revisiones.
 
-1. Consigue el archivo `devfactory-visual-studio.vsix`. Te lo pasa tu equipo, o lo generas (más abajo).
+1. Consigue el archivo `patogramer-visual-studio.vsix`. Te lo pasa tu equipo, o lo generas (más abajo).
 2. Cierra Visual Studio.
 3. Haz doble clic en el archivo y sigue el instalador.
 4. Abre Visual Studio. En el menú **Extensiones** aparece **Patogramer**, y ahí **Abrir el panel**. También en
@@ -46,6 +46,9 @@ commit y las revisiones.
 
 **Actualizar:** los mismos pasos con el archivo nuevo. **Desinstalar:** **Extensiones → Administrar
 extensiones → Patogramer → Desinstalar**.
+
+**Si vienes de la versión llamada DevFactory:** el servidor se llama ahora **Patolink** y la extensión tiene otro identificador. Desinstala
+la antigua antes de instalar esta. Tus ajustes, tus conversaciones y tu sesión se conservan; los atajos de teclado propios hay que ponerlos otra vez.
 
 ### Generar el instalador
 
@@ -55,14 +58,14 @@ Necesitas Visual Studio y el SDK de .NET 8. Desde la carpeta raíz del repositor
 .\dev.ps1 build visual-studio
 ```
 
-El archivo queda en `dist\devfactory-visual-studio.vsix`.
+El archivo queda en `dist\patogramer-visual-studio.vsix`.
 
 ## 2. Primeros pasos
 
 ### Conectar con el servidor
 
 1. En **Extensiones → Patogramer → Opciones…**, pon en **Dirección del servidor** la que te haya dado tu
-   equipo, por ejemplo `https://devfactory.lan`. Para un servidor en tu mismo PC vale
+   equipo, por ejemplo `https://patolink.lan`. Para un servidor en tu mismo PC vale
    `http://localhost:8080`; para otras máquinas solo se acepta `https://`.
 2. En el panel, pulsa **Conectar**.
 3. Pulsa **Iniciar sesión con tu cuenta de empresa**. Se abre el navegador; entras con tu correo de empresa y
@@ -726,7 +729,7 @@ quién los escribió. Las líneas sin commit aún no tienen historial, y el de l
 ## 14. Tareas completas en el servidor
 
 Una **tarea completa** es un trabajo largo que el servidor hace por su cuenta, desde cero y sin ver tu proyecto. Ya no se pide desde el
-panel: para trabajar en tu proyecto está el [Agente](#4-los-modos). El servidor la sigue ofreciendo con `devfactory run` y con su API
+panel: para trabajar en tu proyecto está el [Agente](#4-los-modos). El servidor la sigue ofreciendo con `patolink run` y con su API
 (`/v1/jobs`), que explica el manual del servidor. En las conversaciones antiguas se conserva lo que pediste.
 
 ## 15. Modo demo
@@ -778,7 +781,7 @@ En **Herramientas → Opciones → Patogramer**, o **Extensiones → Patogramer 
 
 | Ajuste | Por defecto | Qué hace |
 |---|---|---|
-| **Dirección del servidor** | `http://localhost:8080` | Dirección del servidor de DevFactory |
+| **Dirección del servidor** | `http://localhost:8080` | Dirección del servidor de Patolink |
 | **Modo demo** | No | Modo demo, sin servidor ni modelo |
 | **Modelo** | `strong` | Qué modelo responde, si el servidor tiene dos: `strong` (el potente) o `fast` (el rápido) |
 | **Recordar el inicio de sesión** | Sí | Recordar la sesión entre reinicios (cifrada) |
@@ -822,9 +825,9 @@ Dónde se guarda cada cosa:
 
 | Qué | Dónde |
 |---|---|
-| Los ajustes | `%APPDATA%\DevFactory\settings.json` |
-| Las conversaciones, por solución | `%LOCALAPPDATA%\DevFactory\history` |
-| Tu sesión, cifrada para tu usuario de Windows | `%LOCALAPPDATA%\DevFactory` |
+| Los ajustes | `%APPDATA%\Patogramer\settings.json` |
+| Las conversaciones, por solución | `%LOCALAPPDATA%\Patogramer\history` |
+| Tu sesión, cifrada para tu usuario de Windows | `%LOCALAPPDATA%\Patogramer` |
 
 **Colores:** en **Herramientas → Opciones → Entorno → Fuentes y colores**, los elementos **Patogramer: added
 lines** (añadidas), **Patogramer: removed lines** (quitadas) y **Patogramer: changed lines** (cambiadas). El
@@ -854,7 +857,7 @@ resumen de la semana y los ajustes. El resto tiene pruebas automáticas, y no se
 
 - En tu PC **no hay credenciales de los modelos**: solo tu sesión o el token de la API, cifrados para tu usuario de
   Windows.
-- Lo que envías va a **tu servidor de DevFactory** y de ahí a su modelo (el de Palantir o uno local). No se envía nada a otros
+- Lo que envías va a **tu servidor de Patolink** y de ahí a su modelo (el de Palantir o uno local). No se envía nada a otros
   servicios, salvo las páginas web y herramientas MCP que permitas al agente.
 - Los archivos que pueden tener secretos (`.env*`, `*secret*`, claves, certificados,
   `appsettings.<entorno>.json`) **no se envían sin tu confirmación**.
@@ -906,7 +909,7 @@ flojos para tu tema, cámbialos (ver [Accesibilidad y temas](#18-accesibilidad-y
 entera al final. Pide que lo actualicen.
 
 **La lectura del repositorio falla con un modelo local.** Lo más probable es que cada trozo de código no quepa en su
-contexto. Pide que bajen `DEVFACTORY_GUIDE_CHARS` en el servidor; lo ya leído no se pierde.
+contexto. Pide que bajen `PATOLINK_GUIDE_CHARS` en el servidor; lo ya leído no se pierde.
 
 **El agente dice «Sin probar».** No ha encontrado tests ni compilación, o dijiste que no a lanzarlos. Pon el comando en
 **Comando de comprobación**.
@@ -914,7 +917,7 @@ contexto. Pide que bajen `DEVFACTORY_GUIDE_CHARS` en el servidor; lo ya leído n
 **Los tests pasan en mi proyecto y fallan con el agente.** Suele faltar en la copia algo que Git ignora: un `.env`, un
 archivo generado. Dile en el mensaje cómo generarlo.
 
-**«Este servidor no ofrece el modo agente».** Es una versión antigua o está apagado (`DEVFACTORY_AGENT`).
+**«Este servidor no ofrece el modo agente».** Es una versión antigua o está apagado (`PATOLINK_AGENT`).
 
 **El panel dice que necesita WebView2.** Es el componente de Microsoft Edge que dibuja el panel; Windows 11 lo
 trae. Instálalo desde [la página de WebView2](https://developer.microsoft.com/microsoft-edge/webview2) y vuelve a abrir el panel.

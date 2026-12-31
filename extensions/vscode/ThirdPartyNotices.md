@@ -2,7 +2,7 @@
 
 ## Material Design Icons — "duck" icon
 
-Used as the extension icon (`media/devfactory.svg`, `media/icon.png`) and in the panel (`media/panel/icons.js`).
+Used as the extension icon (`media/patogramer.svg`, `media/icon.png`) and in the panel (`media/panel/icons.js`).
 Source: https://github.com/Templarian/MaterialDesign (`svg/duck.svg`), by the Pictogrammers icon group.
 License: Apache License 2.0, https://www.apache.org/licenses/LICENSE-2.0
 The PNG puts the icon, unchanged, on a gray square.

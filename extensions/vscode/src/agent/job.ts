@@ -4,12 +4,12 @@ import type { Container } from "../core/container";
 import { Part } from "../core/modelParts";
 import type { ModelTier, ServerInfo } from "../core/models";
 import { Permissions } from "../core/permissions";
-import { DevFactoryApi } from "../core/serverClient";
+import { PatolinkApi } from "../core/serverClient";
 import { Task } from "../host";
 
 /** What the parts of one task share. */
 export interface Job {
-  client: DevFactoryApi;
+  client: PatolinkApi;
   info: ServerInfo;
   root: string;
   project: string;

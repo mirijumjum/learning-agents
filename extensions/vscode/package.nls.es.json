@@ -1,6 +1,6 @@
 {
   "displayName": "Patogramer",
-  "description": "Patogramer, tu pato programador en VS Code: preguntar, proponer cambios, revisar y tareas completas, con el servidor DevFactory de tu empresa sobre Palantir o un modelo local. Incluye un modo demo que no necesita ninguno de los dos.",
+  "description": "Patogramer, tu pato programador en VS Code: preguntar, proponer cambios, revisar y tareas completas, con el servidor Patolink de tu empresa sobre Palantir o un modelo local. Incluye un modo demo que no necesita ninguno de los dos.",
   "view.container": "Patogramer",
   "view.panel": "Asistente",
   "submenu.editor": "Patogramer",
@@ -21,7 +21,7 @@
   "command.signIn": "Iniciar sesión con tu cuenta de empresa",
   "command.signOut": "Cerrar sesión",
   "command.setApiToken": "Guardar el token de la API (modo servicio)",
-  "config.serverUrl": "Dirección del servidor de DevFactory, por ejemplo `https://devfactory.lan`. `http://` solo se acepta para este mismo equipo.",
+  "config.serverUrl": "Dirección del servidor de Patolink, por ejemplo `https://patolink.lan`. `http://` solo se acepta para este mismo equipo.",
   "config.demoMode": "Modo demo: funciona sin servidor ni modelo. El chat responde siempre lo mismo y las propuestas añaden un comentario al archivo abierto. Para probar la extensión.",
   "config.language": "Idioma del panel y de los mensajes de Patogramer. `auto` sigue el idioma de VS Code. Los menús y los ajustes siguen siempre el idioma de VS Code.",
   "config.rememberSignIn": "Recordar la sesión entre reinicios (se guarda cifrada en el almacén seguro del sistema).",

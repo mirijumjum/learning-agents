@@ -27,8 +27,8 @@ export async function messages(suite: Suite): Promise<void> {
     await vscode.window.showTextDocument(uri);
     await waitFor(() => state().context.active?.conflicts === 1, "the button of the panel");
     const lenses = await vscode.commands.executeCommand<vscode.CodeLens[]>("vscode.executeCodeLensProvider", uri);
-    assert.ok(lenses.some((l) => l.command?.command === "devfactory.resolveConflicts" && l.range.start.line === 1));
-    await vscode.commands.executeCommand("devfactory.resolveConflicts", uri);
+    assert.ok(lenses.some((l) => l.command?.command === "patogramer.resolveConflicts" && l.range.start.line === 1));
+    await vscode.commands.executeCommand("patogramer.resolveConflicts", uri);
     const [asked, proposal, note] = state().history.slice(-3);
     assert.deepEqual([asked.mode, proposal.kind, note.kind], ["edit", "proposal", "note"]);
     assert.match(note.text, /git add/);
@@ -40,12 +40,12 @@ export async function messages(suite: Suite): Promise<void> {
     const editor = await vscode.window.showTextDocument(uri);
     editor.selection = new vscode.Selection(0, 3, 0, 3);
     await controller.conversations.newConversation();
-    await vscode.commands.executeCommand("devfactory.why");
+    await vscode.commands.executeCommand("patogramer.why");
     const [question, answer] = state().history.slice(-2);
     assert.match(question.text, /src\/vat\.ts:1\)/);
     assert.equal(answer.kind, "answer");
     editor.selection = new vscode.Selection(1, 0, 1, 0);
-    await vscode.commands.executeCommand("devfactory.why");
+    await vscode.commands.executeCommand("patogramer.why");
     assert.equal(state().history.length, 2, "nothing is asked of lines without history");
     assert.ok(state().error);
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");

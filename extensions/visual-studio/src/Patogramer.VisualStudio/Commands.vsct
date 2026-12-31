@@ -1,0 +1,368 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Menus and commands. The texts are changed to the panel's language while Visual Studio runs (Commands.cs). -->
+<CommandTable xmlns="http://schemas.microsoft.com/VisualStudio/2005-10-18/CommandTable">
+  <Extern href="stdidcmd.h" />
+  <Extern href="vsshlids.h" />
+  <Include href="KnownImageIds.vsct" />
+  <Commands package="guidPackage">
+    <Menus>
+      <Menu guid="guidCommands" id="MainMenu" priority="0x0100" type="Menu">
+        <Parent guid="guidCommands" id="MainMenuGroup" />
+        <Strings><ButtonText>Patogramer</ButtonText><CommandName>Patogramer</CommandName></Strings>
+      </Menu>
+      <Menu guid="guidCommands" id="EditorMenu" priority="0x0100" type="Menu">
+        <Parent guid="guidCommands" id="EditorMenuGroup" />
+        <Strings><ButtonText>Patogramer</ButtonText><CommandName>Patogramer</CommandName></Strings>
+      </Menu>
+    </Menus>
+    <Groups>
+      <Group guid="guidCommands" id="MainMenuGroup" priority="0x0600"><Parent guid="guidMainMenu" id="ExtensionsMenu" /></Group>
+      <Group guid="guidCommands" id="EditorMenuGroup" priority="0x0050"><Parent guid="guidSHLMainMenu" id="IDM_VS_CTXT_CODEWIN" /></Group>
+      <Group guid="guidCommands" id="ExplorerGroup" priority="0x0600"><Parent guid="guidSHLMainMenu" id="IDM_VS_CTXT_ITEMNODE" /></Group>
+      <Group guid="guidCommands" id="TabGroup" priority="0x0600"><Parent guid="guidSHLMainMenu" id="IDM_VS_CTXT_EZDOCWINTAB" /></Group>
+      <Group guid="guidCommands" id="MainPanel" priority="0x0100"><Parent guid="guidCommands" id="MainMenu" /></Group>
+      <Group guid="guidCommands" id="MainAsk" priority="0x0200"><Parent guid="guidCommands" id="MainMenu" /></Group>
+      <Group guid="guidCommands" id="MainWork" priority="0x0300"><Parent guid="guidCommands" id="MainMenu" /></Group>
+      <Group guid="guidCommands" id="MainFiles" priority="0x0400"><Parent guid="guidCommands" id="MainMenu" /></Group>
+      <Group guid="guidCommands" id="MainChanges" priority="0x0500"><Parent guid="guidCommands" id="MainMenu" /></Group>
+      <Group guid="guidCommands" id="MainChats" priority="0x0600"><Parent guid="guidCommands" id="MainMenu" /></Group>
+      <Group guid="guidCommands" id="MainAccount" priority="0x0700"><Parent guid="guidCommands" id="MainMenu" /></Group>
+      <Group guid="guidCommands" id="EditorHere" priority="0x0100"><Parent guid="guidCommands" id="EditorMenu" /></Group>
+      <Group guid="guidCommands" id="EditorChange" priority="0x0300"><Parent guid="guidCommands" id="EditorMenu" /></Group>
+      <Group guid="guidCommands" id="EditorFiles" priority="0x0500"><Parent guid="guidCommands" id="EditorMenu" /></Group>
+    </Groups>
+    <Buttons>
+      <Button guid="guidCommands" id="OpenPanel" priority="0x0010" type="Button">
+        <Parent guid="guidCommands" id="MainPanel" />
+        <Icon guid="ImageCatalogGuid" id="Comment" />
+        <CommandFlag>IconIsMoniker</CommandFlag>
+        <CommandFlag>TextChanges</CommandFlag>
+        <Strings><ButtonText>Open the panel</ButtonText><LocCanonicalName>.Patogramer.OpenPanel</LocCanonicalName></Strings>
+      </Button>
+      <Button guid="guidCommands" id="InlineChat" priority="0x0020" type="Button">
+        <Parent guid="guidCommands" id="MainPanel" />
+        <CommandFlag>TextChanges</CommandFlag>
+        <Strings><ButtonText>Ask here, in the editor</ButtonText><LocCanonicalName>.Patogramer.InlineChat</LocCanonicalName></Strings>
+      </Button>
+      <Button guid="guidCommands" id="Ask" priority="0x0010" type="Button">
+        <Parent guid="guidCommands" id="MainAsk" />
+        <CommandFlag>TextChanges</CommandFlag>
+        <Strings><ButtonText>Ask about this code</ButtonText><LocCanonicalName>.Patogramer.Ask</LocCanonicalName></Strings>
+      </Button>
+      <Button guid="guidCommands" id="Explain" priority="0x0020" type="Button">
+        <Parent guid="guidCommands" id="MainAsk" />
+        <CommandFlag>TextChanges</CommandFlag>
+        <Strings><ButtonText>Explain this code</ButtonText><LocCanonicalName>.Patogramer.Explain</LocCanonicalName></Strings>
+      </Button>
+      <Button guid="guidCommands" id="Why" priority="0x0022" type="Button">
+        <Parent guid="guidCommands" id="MainAsk" />
+        <CommandFlag>TextChanges</CommandFlag>
+        <Strings><ButtonText>Why is this like this? (Git)</ButtonText><LocCanonicalName>.Patogramer.Why</LocCanonicalName></Strings>
+      </Button>
+      <Button guid="guidCommands" id="ResolveConflicts" priority="0x0015" type="Button">
+        <Parent guid="guidCommands" id="MainWork" />
+        <CommandFlag>TextChanges</CommandFlag>
+        <Strings><ButtonText>Resolve the Git conflicts</ButtonText><LocCanonicalName>.Patogramer.ResolveConflicts</LocCanonicalName></Strings>
+      </Button>
+      <Button guid="guidCommands" id="Agent" priority="0x0025" type="Button">
+        <Parent guid="guidCommands" id="MainAsk" />
+        <CommandFlag>TextChanges</CommandFlag>
+        <Strings><ButtonText>Give the agent a task</ButtonText><LocCanonicalName>.Patogramer.Agent</LocCanonicalName></Strings>
+      </Button>
+      <Button guid="guidCommands" id="HandToAgent" priority="0x0028" type="Button">
+        <Parent guid="guidCommands" id="MainAsk" />
+        <CommandFlag>TextChanges</CommandFlag>
+        <Strings><ButtonText>Give the agent what the chat has talked about</ButtonText><LocCanonicalName>.Patogramer.HandToAgent</LocCanonicalName></Strings>
+      </Button>
+      <Button guid="guidCommands" id="Propose" priority="0x0030" type="Button">
+        <Parent guid="guidCommands" id="MainAsk" />
+        <CommandFlag>TextChanges</CommandFlag>
+        <Strings><ButtonText>Propose a change</ButtonText><LocCanonicalName>.Patogramer.Propose</LocCanonicalName></Strings>
+      </Button>
+      <Button guid="guidCommands" id="Tests" priority="0x0040" type="Button">
+        <Parent guid="guidCommands" id="MainAsk" />
+        <CommandFlag>TextChanges</CommandFlag>
+        <Strings><ButtonText>Generate tests</ButtonText><LocCanonicalName>.Patogramer.Tests</LocCanonicalName></Strings>
+      </Button>
+      <Button guid="guidCommands" id="Fix" priority="0x0050" type="Button">
+        <Parent guid="guidCommands" id="MainAsk" />
+        <CommandFlag>TextChanges</CommandFlag>
+        <Strings><ButtonText>Fix a bug</ButtonText><LocCanonicalName>.Patogramer.Fix</LocCanonicalName></Strings>
+      </Button>
+      <Button guid="guidCommands" id="Refactor" priority="0x0060" type="Button">
+        <Parent guid="guidCommands" id="MainAsk" />
+        <CommandFlag>TextChanges</CommandFlag>
+        <Strings><ButtonText>Refactor</ButtonText><LocCanonicalName>.Patogramer.Refactor</LocCanonicalName></Strings>
+      </Button>
+      <Button guid="guidCommands" id="Document" priority="0x0070" type="Button">
+        <Parent guid="guidCommands" id="MainAsk" />
+        <CommandFlag>TextChanges</CommandFlag>
+        <Strings><ButtonText>Document</ButtonText><LocCanonicalName>.Patogramer.Document</LocCanonicalName></Strings>
+      </Button>
+      <Button guid="guidCommands" id="ReviewChanges" priority="0x0010" type="Button">
+        <Parent guid="guidCommands" id="MainWork" />
+        <CommandFlag>TextChanges</CommandFlag>
+        <Strings><ButtonText>Review my changes (Git)</ButtonText><LocCanonicalName>.Patogramer.ReviewChanges</LocCanonicalName></Strings>
+      </Button>
+      <Button guid="guidCommands" id="AddFile" priority="0x0010" type="Button">
+        <Parent guid="guidCommands" id="MainFiles" />
+        <CommandFlag>TextChanges</CommandFlag>
+        <Strings><ButtonText>Add to context</ButtonText><LocCanonicalName>.Patogramer.AddFile</LocCanonicalName></Strings>
+      </Button>
+      <Button guid="guidCommands" id="AddOpenFiles" priority="0x0020" type="Button">
+        <Parent guid="guidCommands" id="MainFiles" />
+        <CommandFlag>TextChanges</CommandFlag>
+        <Strings><ButtonText>Add the open files to the context</ButtonText><LocCanonicalName>.Patogramer.AddOpenFiles</LocCanonicalName></Strings>
+      </Button>
+      <Button guid="guidCommands" id="PickFiles" priority="0x0030" type="Button">
+        <Parent guid="guidCommands" id="MainFiles" />
+        <CommandFlag>TextChanges</CommandFlag>
+        <Strings><ButtonText>Choose files for the context...</ButtonText><LocCanonicalName>.Patogramer.PickFiles</LocCanonicalName></Strings>
+      </Button>
+      <Button guid="guidCommands" id="AcceptBlock" priority="0x0010" type="Button">
+        <Parent guid="guidCommands" id="MainChanges" />
+        <CommandFlag>TextChanges</CommandFlag>
+        <Strings><ButtonText>Keep the proposed change at the cursor</ButtonText><LocCanonicalName>.Patogramer.AcceptBlock</LocCanonicalName></Strings>
+      </Button>
+      <Button guid="guidCommands" id="RejectBlock" priority="0x0020" type="Button">
+        <Parent guid="guidCommands" id="MainChanges" />
+        <CommandFlag>TextChanges</CommandFlag>
+        <Strings><ButtonText>Discard the proposed change at the cursor</ButtonText><LocCanonicalName>.Patogramer.RejectBlock</LocCanonicalName></Strings>
+      </Button>
+      <Button guid="guidCommands" id="NextBlock" priority="0x0030" type="Button">
+        <Parent guid="guidCommands" id="MainChanges" />
+        <CommandFlag>TextChanges</CommandFlag>
+        <Strings><ButtonText>Go to the next proposed change</ButtonText><LocCanonicalName>.Patogramer.NextBlock</LocCanonicalName></Strings>
+      </Button>
+      <Button guid="guidCommands" id="PreviousBlock" priority="0x0040" type="Button">
+        <Parent guid="guidCommands" id="MainChanges" />
+        <CommandFlag>TextChanges</CommandFlag>
+        <Strings><ButtonText>Go to the previous proposed change</ButtonText><LocCanonicalName>.Patogramer.PreviousBlock</LocCanonicalName></Strings>
+      </Button>
+      <Button guid="guidCommands" id="AcceptFile" priority="0x0050" type="Button">
+        <Parent guid="guidCommands" id="MainChanges" />
+        <CommandFlag>TextChanges</CommandFlag>
+        <Strings><ButtonText>Keep all the changes in this file</ButtonText><LocCanonicalName>.Patogramer.AcceptFile</LocCanonicalName></Strings>
+      </Button>
+      <Button guid="guidCommands" id="RejectFile" priority="0x0060" type="Button">
+        <Parent guid="guidCommands" id="MainChanges" />
+        <CommandFlag>TextChanges</CommandFlag>
+        <Strings><ButtonText>Discard all the changes in this file</ButtonText><LocCanonicalName>.Patogramer.RejectFile</LocCanonicalName></Strings>
+      </Button>
+      <Button guid="guidCommands" id="NextFile" priority="0x0065" type="Button">
+        <Parent guid="guidCommands" id="MainChanges" />
+        <CommandFlag>TextChanges</CommandFlag>
+        <Strings><ButtonText>Go to the next file with changes to decide</ButtonText><LocCanonicalName>.Patogramer.NextFile</LocCanonicalName></Strings>
+      </Button>
+      <Button guid="guidCommands" id="ToggleAutoAccept" priority="0x0070" type="Button">
+        <Parent guid="guidCommands" id="MainChanges" />
+        <CommandFlag>TextChanges</CommandFlag>
+        <Strings><ButtonText>Switch between deciding on the changes yourself and applying them at once</ButtonText><LocCanonicalName>.Patogramer.ToggleAutoAccept</LocCanonicalName></Strings>
+      </Button>
+      <Button guid="guidCommands" id="RunCheck" priority="0x0030" type="Button">
+        <Parent guid="guidCommands" id="MainWork" />
+        <CommandFlag>TextChanges</CommandFlag>
+        <Strings><ButtonText>Run the project check (tests or build)</ButtonText><LocCanonicalName>.Patogramer.RunCheck</LocCanonicalName></Strings>
+      </Button>
+      <Button guid="guidCommands" id="CommitMessage" priority="0x0040" type="Button">
+        <Parent guid="guidCommands" id="MainWork" />
+        <CommandFlag>TextChanges</CommandFlag>
+        <Strings><ButtonText>Write the commit message</ButtonText><LocCanonicalName>.Patogramer.CommitMessage</LocCanonicalName></Strings>
+      </Button>
+      <Button guid="guidCommands" id="PullRequest" priority="0x0050" type="Button">
+        <Parent guid="guidCommands" id="MainWork" />
+        <CommandFlag>TextChanges</CommandFlag>
+        <Strings><ButtonText>Write the pull request description</ButtonText><LocCanonicalName>.Patogramer.PullRequest</LocCanonicalName></Strings>
+      </Button>
+      <Button guid="guidCommands" id="LearnProject" priority="0x0060" type="Button">
+        <Parent guid="guidCommands" id="MainWork" />
+        <CommandFlag>TextChanges</CommandFlag>
+        <Strings><ButtonText>Read the whole repository (project guide)...</ButtonText><LocCanonicalName>.Patogramer.LearnProject</LocCanonicalName></Strings>
+      </Button>
+      <Button guid="guidCommands" id="ProjectNotes" priority="0x0070" type="Button">
+        <Parent guid="guidCommands" id="MainWork" />
+        <CommandFlag>TextChanges</CommandFlag>
+        <Strings><ButtonText>Open the project notes</ButtonText><LocCanonicalName>.Patogramer.ProjectNotes</LocCanonicalName></Strings>
+      </Button>
+      <Button guid="guidCommands" id="ForgetPermissions" priority="0x0080" type="Button">
+        <Parent guid="guidCommands" id="MainWork" />
+        <CommandFlag>TextChanges</CommandFlag>
+        <Strings><ButtonText>Forget what the agent may do in this project</ButtonText><LocCanonicalName>.Patogramer.ForgetPermissions</LocCanonicalName></Strings>
+      </Button>
+      <Button guid="guidCommands" id="Team" priority="0x0090" type="Button">
+        <Parent guid="guidCommands" id="MainWork" />
+        <CommandFlag>TextChanges</CommandFlag>
+        <Strings><ButtonText>Rules and commands of the team</ButtonText><LocCanonicalName>.Patogramer.Team</LocCanonicalName></Strings>
+      </Button>
+      <Button guid="guidCommands" id="Usage" priority="0x00A0" type="Button">
+        <Parent guid="guidCommands" id="MainWork" />
+        <CommandFlag>TextChanges</CommandFlag>
+        <Strings><ButtonText>Token usage</ButtonText><LocCanonicalName>.Patogramer.Usage</LocCanonicalName></Strings>
+      </Button>
+      <Button guid="guidCommands" id="Suggestions" priority="0x00C0" type="Button">
+        <Parent guid="guidCommands" id="MainWork" />
+        <CommandFlag>TextChanges</CommandFlag>
+        <Strings><ButtonText>Suggestions while typing...</ButtonText><LocCanonicalName>.Patogramer.Suggestions</LocCanonicalName></Strings>
+      </Button>
+      <Button guid="guidCommands" id="NewConversation" priority="0x0010" type="Button">
+        <Parent guid="guidCommands" id="MainChats" />
+        <CommandFlag>TextChanges</CommandFlag>
+        <Strings><ButtonText>New conversation</ButtonText><LocCanonicalName>.Patogramer.NewConversation</LocCanonicalName></Strings>
+      </Button>
+      <Button guid="guidCommands" id="Conversations" priority="0x0020" type="Button">
+        <Parent guid="guidCommands" id="MainChats" />
+        <CommandFlag>TextChanges</CommandFlag>
+        <Strings><ButtonText>Conversations...</ButtonText><LocCanonicalName>.Patogramer.Conversations</LocCanonicalName></Strings>
+      </Button>
+      <Button guid="guidCommands" id="SearchHistory" priority="0x0030" type="Button">
+        <Parent guid="guidCommands" id="MainChats" />
+        <CommandFlag>TextChanges</CommandFlag>
+        <Strings><ButtonText>Search the conversations...</ButtonText><LocCanonicalName>.Patogramer.SearchHistory</LocCanonicalName></Strings>
+      </Button>
+      <Button guid="guidCommands" id="ExportConversation" priority="0x0040" type="Button">
+        <Parent guid="guidCommands" id="MainChats" />
+        <CommandFlag>TextChanges</CommandFlag>
+        <Strings><ButtonText>Export the conversation to Markdown</ButtonText><LocCanonicalName>.Patogramer.ExportConversation</LocCanonicalName></Strings>
+      </Button>
+      <Button guid="guidCommands" id="DeleteConversation" priority="0x0050" type="Button">
+        <Parent guid="guidCommands" id="MainChats" />
+        <CommandFlag>TextChanges</CommandFlag>
+        <Strings><ButtonText>Delete this chat</ButtonText><LocCanonicalName>.Patogramer.DeleteConversation</LocCanonicalName></Strings>
+      </Button>
+      <Button guid="guidCommands" id="ClearHistory" priority="0x0060" type="Button">
+        <Parent guid="guidCommands" id="MainChats" />
+        <CommandFlag>TextChanges</CommandFlag>
+        <Strings><ButtonText>Delete every conversation</ButtonText><LocCanonicalName>.Patogramer.ClearHistory</LocCanonicalName></Strings>
+      </Button>
+      <Button guid="guidCommands" id="Connect" priority="0x0010" type="Button">
+        <Parent guid="guidCommands" id="MainAccount" />
+        <CommandFlag>TextChanges</CommandFlag>
+        <Strings><ButtonText>Connect to the server</ButtonText><LocCanonicalName>.Patogramer.Connect</LocCanonicalName></Strings>
+      </Button>
+      <Button guid="guidCommands" id="ToggleDemo" priority="0x0020" type="Button">
+        <Parent guid="guidCommands" id="MainAccount" />
+        <CommandFlag>TextChanges</CommandFlag>
+        <Strings><ButtonText>Turn demo mode on or off</ButtonText><LocCanonicalName>.Patogramer.ToggleDemo</LocCanonicalName></Strings>
+      </Button>
+      <Button guid="guidCommands" id="SignIn" priority="0x0030" type="Button">
+        <Parent guid="guidCommands" id="MainAccount" />
+        <CommandFlag>TextChanges</CommandFlag>
+        <Strings><ButtonText>Sign in with your company account</ButtonText><LocCanonicalName>.Patogramer.SignIn</LocCanonicalName></Strings>
+      </Button>
+      <Button guid="guidCommands" id="SignOut" priority="0x0040" type="Button">
+        <Parent guid="guidCommands" id="MainAccount" />
+        <CommandFlag>TextChanges</CommandFlag>
+        <Strings><ButtonText>Sign out</ButtonText><LocCanonicalName>.Patogramer.SignOut</LocCanonicalName></Strings>
+      </Button>
+      <Button guid="guidCommands" id="Diagnose" priority="0x0045" type="Button">
+        <Parent guid="guidCommands" id="MainAccount" />
+        <CommandFlag>TextChanges</CommandFlag>
+        <Strings><ButtonText>Check the connection</ButtonText><LocCanonicalName>.Patogramer.Diagnose</LocCanonicalName></Strings>
+      </Button>
+      <Button guid="guidCommands" id="SetApiToken" priority="0x0050" type="Button">
+        <Parent guid="guidCommands" id="MainAccount" />
+        <CommandFlag>TextChanges</CommandFlag>
+        <Strings><ButtonText>Save the API token (service mode)</ButtonText><LocCanonicalName>.Patogramer.SetApiToken</LocCanonicalName></Strings>
+      </Button>
+      <Button guid="guidCommands" id="Settings" priority="0x0060" type="Button">
+        <Parent guid="guidCommands" id="MainAccount" />
+        <CommandFlag>TextChanges</CommandFlag>
+        <Strings><ButtonText>Settings...</ButtonText><LocCanonicalName>.Patogramer.Settings</LocCanonicalName></Strings>
+      </Button>
+      <Button guid="guidCommands" id="AddFromExplorer" priority="0x0100" type="Button">
+        <Parent guid="guidCommands" id="ExplorerGroup" />
+        <CommandFlag>TextChanges</CommandFlag>
+        <Strings><ButtonText>Patogramer: add to context</ButtonText><LocCanonicalName>.Patogramer.AddItemToContext</LocCanonicalName></Strings>
+      </Button>
+    </Buttons>
+  </Commands>
+  <CommandPlacements>
+    <CommandPlacement guid="guidCommands" id="OpenPanel" priority="0x0100"><Parent guid="guidSHLMainMenu" id="IDG_VS_WNDO_OTRWNDWS1" /></CommandPlacement>
+    <CommandPlacement guid="guidCommands" id="AddFromExplorer" priority="0x0100"><Parent guid="guidCommands" id="TabGroup" /></CommandPlacement>
+    <CommandPlacement guid="guidCommands" id="InlineChat" priority="0x0010"><Parent guid="guidCommands" id="EditorHere" /></CommandPlacement>
+    <CommandPlacement guid="guidCommands" id="Explain" priority="0x0002"><Parent guid="guidCommands" id="EditorChange" /></CommandPlacement>
+    <CommandPlacement guid="guidCommands" id="ResolveConflicts" priority="0x0005"><Parent guid="guidCommands" id="EditorHere" /></CommandPlacement>
+    <CommandPlacement guid="guidCommands" id="Agent" priority="0x0040"><Parent guid="guidCommands" id="EditorChange" /></CommandPlacement>
+    <CommandPlacement guid="guidCommands" id="Tests" priority="0x0020"><Parent guid="guidCommands" id="EditorChange" /></CommandPlacement>
+    <CommandPlacement guid="guidCommands" id="Fix" priority="0x0030"><Parent guid="guidCommands" id="EditorChange" /></CommandPlacement>
+    <CommandPlacement guid="guidCommands" id="AddFile" priority="0x0010"><Parent guid="guidCommands" id="EditorFiles" /></CommandPlacement>
+  </CommandPlacements>
+  <KeyBindings>
+    <!-- Only in the text editor. Ctrl+I (VS Code's) is Visual Studio's incremental search. -->
+    <KeyBinding guid="guidCommands" id="InlineChat" editor="guidVSStd97TextEditor" key1="I" mod1="Alt" />
+  </KeyBindings>
+  <Symbols>
+    <GuidSymbol name="guidPackage" value="{6b0f7c0e-3f0a-4a6d-9a53-7f1d5b0e2c41}" />
+    <GuidSymbol name="guidVSStd97TextEditor" value="{8B382828-6202-11D1-8870-0000F87579D2}" />
+    <GuidSymbol name="guidCommands" value="{c5a1f9d2-8f5e-4d0c-8f57-1d9e6a3b7c42}">
+      <IDSymbol name="MainMenu" value="0x1000" />
+      <IDSymbol name="EditorMenu" value="0x1001" />
+      <IDSymbol name="MainMenuGroup" value="0x1020" />
+      <IDSymbol name="EditorMenuGroup" value="0x1021" />
+      <IDSymbol name="ExplorerGroup" value="0x1022" />
+      <IDSymbol name="TabGroup" value="0x1023" />
+      <IDSymbol name="MainPanel" value="0x1024" />
+      <IDSymbol name="MainAsk" value="0x1025" />
+      <IDSymbol name="MainWork" value="0x1026" />
+      <IDSymbol name="MainFiles" value="0x1027" />
+      <IDSymbol name="MainChanges" value="0x1028" />
+      <IDSymbol name="MainChats" value="0x1029" />
+      <IDSymbol name="MainAccount" value="0x102A" />
+      <IDSymbol name="EditorHere" value="0x102B" />
+      <IDSymbol name="EditorChange" value="0x102D" />
+      <IDSymbol name="EditorFiles" value="0x102F" />
+      <IDSymbol name="OpenPanel" value="0x0100" />
+      <IDSymbol name="InlineChat" value="0x0101" />
+      <IDSymbol name="Ask" value="0x0102" />
+      <IDSymbol name="Explain" value="0x0103" />
+      <IDSymbol name="Propose" value="0x0104" />
+      <IDSymbol name="Tests" value="0x0105" />
+      <IDSymbol name="Fix" value="0x0106" />
+      <IDSymbol name="Refactor" value="0x0107" />
+      <IDSymbol name="Document" value="0x0108" />
+      <IDSymbol name="ReviewChanges" value="0x0109" />
+      <IDSymbol name="AddFile" value="0x010B" />
+      <IDSymbol name="AddOpenFiles" value="0x010C" />
+      <IDSymbol name="PickFiles" value="0x010D" />
+      <IDSymbol name="Agent" value="0x010E" />
+      <IDSymbol name="HandToAgent" value="0x010F" />
+      <IDSymbol name="AcceptBlock" value="0x0110" />
+      <IDSymbol name="RejectBlock" value="0x0111" />
+      <IDSymbol name="NextBlock" value="0x0112" />
+      <IDSymbol name="PreviousBlock" value="0x0113" />
+      <IDSymbol name="AcceptFile" value="0x0114" />
+      <IDSymbol name="RejectFile" value="0x0115" />
+      <IDSymbol name="ToggleAutoAccept" value="0x0116" />
+      <IDSymbol name="NextFile" value="0x0117" />
+      <IDSymbol name="Why" value="0x0118" />
+      <IDSymbol name="ResolveConflicts" value="0x0119" />
+      <IDSymbol name="RunCheck" value="0x0120" />
+      <IDSymbol name="CommitMessage" value="0x0121" />
+      <IDSymbol name="PullRequest" value="0x0122" />
+      <IDSymbol name="LearnProject" value="0x0123" />
+      <IDSymbol name="ProjectNotes" value="0x0124" />
+      <IDSymbol name="ForgetPermissions" value="0x0125" />
+      <IDSymbol name="Team" value="0x0126" />
+      <IDSymbol name="Usage" value="0x0127" />
+      <IDSymbol name="Suggestions" value="0x0129" />
+      <IDSymbol name="NewConversation" value="0x0130" />
+      <IDSymbol name="Conversations" value="0x0131" />
+      <IDSymbol name="SearchHistory" value="0x0132" />
+      <IDSymbol name="ExportConversation" value="0x0133" />
+      <IDSymbol name="DeleteConversation" value="0x0134" />
+      <IDSymbol name="ClearHistory" value="0x0135" />
+      <IDSymbol name="Connect" value="0x0140" />
+      <IDSymbol name="ToggleDemo" value="0x0141" />
+      <IDSymbol name="SignIn" value="0x0142" />
+      <IDSymbol name="SignOut" value="0x0143" />
+      <IDSymbol name="SetApiToken" value="0x0144" />
+      <IDSymbol name="Settings" value="0x0145" />
+      <IDSymbol name="Diagnose" value="0x0146" />
+      <IDSymbol name="AddFromExplorer" value="0x0150" />
+    </GuidSymbol>
+    <!-- The Extensions menu: Visual Studio's headers do not name it. -->
+    <GuidSymbol name="guidMainMenu" value="{d309f791-903f-11d0-9efc-00a0c911004f}">
+      <IDSymbol name="ExtensionsMenu" value="0x0091" />
+    </GuidSymbol>
+  </Symbols>
+</CommandTable>

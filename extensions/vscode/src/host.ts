@@ -7,7 +7,7 @@ import type { McpSettings } from "./core/mcp";
 import type { Container } from "./core/container";
 import type { ModelTier } from "./core/models";
 import type { Autonomy } from "./core/permissions";
-import type { DevFactoryApi } from "./core/serverClient";
+import type { PatolinkApi } from "./core/serverClient";
 
 export type ModeId = "ask" | "agent" | "edit" | "tests" | "fix" | "refactor" | "document" | "review";
 
@@ -87,7 +87,7 @@ function container(image: string, network: boolean): Container | undefined {
 
 /** The extension's settings, read fresh every time (they can change at any moment). */
 export function settings() {
-  const config = vscode.workspace.getConfiguration("devfactory");
+  const config = vscode.workspace.getConfiguration("patogramer");
   return {
     serverUrl: config.get<string>("serverUrl", "http://localhost:8080"),
     demo: config.get<boolean>("demoMode", false),
@@ -184,7 +184,7 @@ export interface Host {
    * It belongs to `thread` (the open conversation by default), even if another is opened meanwhile.
    */
   withBusy(label: string, action: (signal: AbortSignal, task: Task) => Promise<void>, thread?: string): Promise<void>;
-  ensureConnected(): Promise<DevFactoryApi>;
+  ensureConnected(): Promise<PatolinkApi>;
   /** Redraws the panel. */
   notify(): void;
   /** The same in a moment, for what changes many times a second. */

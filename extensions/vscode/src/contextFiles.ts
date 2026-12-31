@@ -82,7 +82,7 @@ export class ContextFiles implements vscode.Disposable {
   private readonly disposables: vscode.Disposable[] = [];
 
   constructor(private readonly host: Host, private readonly commandFailed: () => void) {
-    this.includeRelated = vscode.workspace.getConfiguration("devfactory").get<boolean>("includeRelatedFiles", true);
+    this.includeRelated = vscode.workspace.getConfiguration("patogramer").get<boolean>("includeRelatedFiles", true);
     this.lastEditor = vscode.window.activeTextEditor;
     this.terminal = new TerminalWatcher(() => {
       this.includeTerminal = true;
@@ -387,7 +387,7 @@ export class ContextFiles implements vscode.Disposable {
         const send = t("Send anyway");
         const choice = await vscode.window.showWarningMessage(
           t("{0} may hold secrets.", item.relative),
-          { modal: true, detail: t("Its content would be sent to the DevFactory server and to its model.") },
+          { modal: true, detail: t("Its content would be sent to the Patolink server and to its model.") },
           send,
         );
         if (choice !== send) {

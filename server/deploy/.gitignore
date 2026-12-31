@@ -1,6 +1,6 @@
 # Settings with secrets: only the *.example files are committed.
 .env
-config/devfactory.env
+config/patolink.env
 config/runner.env
 config/teams.pem
 config/teams.cer

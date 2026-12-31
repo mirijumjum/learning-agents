@@ -8,9 +8,9 @@ from agent_framework import Agent
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 
-from devfactory.backends import create_client_factory, palantir
-from devfactory.config import ConfigError, ModelNames, PalantirSettings, Settings
-from devfactory.server import create_app
+from patolink.backends import create_client_factory, palantir
+from patolink.config import ConfigError, ModelNames, PalantirSettings, Settings
+from patolink.server import create_app
 
 
 class FakeFoundry:
@@ -134,10 +134,10 @@ def test_wrong_credentials_fail_without_leaking_them():
 def test_missing_settings_are_named():
     url, models = "https://example.palantirfoundry.com", ModelNames("ri.x")
     for incomplete, name in (
-        (PalantirSettings(models=models, token="t"), "DEVFACTORY_PALANTIR_URL"),
-        (PalantirSettings(url="http://example.palantirfoundry.com", models=models, token="t"), "DEVFACTORY_PALANTIR_URL"),
-        (PalantirSettings(url=url, token="t"), "DEVFACTORY_PALANTIR_MODEL_STRONG"),
-        (PalantirSettings(url=url, models=models, client_id="only-the-id"), "DEVFACTORY_PALANTIR_CLIENT_SECRET"),
+        (PalantirSettings(models=models, token="t"), "PATOLINK_PALANTIR_URL"),
+        (PalantirSettings(url="http://example.palantirfoundry.com", models=models, token="t"), "PATOLINK_PALANTIR_URL"),
+        (PalantirSettings(url=url, token="t"), "PATOLINK_PALANTIR_MODEL_STRONG"),
+        (PalantirSettings(url=url, models=models, client_id="only-the-id"), "PATOLINK_PALANTIR_CLIENT_SECRET"),
     ):
         with pytest.raises(ConfigError, match=name):
             create_client_factory(Settings(mode="palantir", palantir=incomplete))

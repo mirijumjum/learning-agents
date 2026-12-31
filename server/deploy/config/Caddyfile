@@ -1,13 +1,13 @@
-# HTTPS on the local network for {$DEVFACTORY_DOMAIN} (set in .env).
+# HTTPS on the local network for {$PATOLINK_DOMAIN} (set in .env).
 # "tls internal" creates its own certificate authority: install its root certificate on the PCs
-#   docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt ./devfactory-ca.crt
+#   docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt ./patolink-ca.crt
 # or replace it with a certificate of the company's authority:
-#   tls /etc/caddy/certs/devfactory.crt /etc/caddy/certs/devfactory.key   (and mount the folder in compose.yaml)
-{$DEVFACTORY_DOMAIN} {
+#   tls /etc/caddy/certs/patolink.crt /etc/caddy/certs/patolink.key   (and mount the folder in compose.yaml)
+{$PATOLINK_DOMAIN} {
 	tls internal
 
 	# Large proposals take minutes: the proxy must wait for them.
-	reverse_proxy devfactory:8080 {
+	reverse_proxy patolink:8080 {
 		transport http {
 			read_timeout 15m
 			write_timeout 15m

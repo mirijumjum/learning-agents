@@ -6,13 +6,13 @@ import zipfile
 import pytest
 from aiohttp.test_utils import TestClient, TestServer
 
-from devfactory.agents import BudgetExceeded
-from devfactory.backends import create_client_factory
-from devfactory.config import ConfigError, Settings, parse_languages
-from devfactory.files import FileProtocolError, parse_files, public_api
-from devfactory.jobs import JobStore
-from devfactory.server import create_app
-from devfactory.workflow import run_job, uncovered_criteria
+from patolink.agents import BudgetExceeded
+from patolink.backends import create_client_factory
+from patolink.config import ConfigError, Settings, parse_languages
+from patolink.files import FileProtocolError, parse_files, public_api
+from patolink.jobs import JobStore
+from patolink.server import create_app
+from patolink.workflow import run_job, uncovered_criteria
 
 TOKEN = "t" * 32
 

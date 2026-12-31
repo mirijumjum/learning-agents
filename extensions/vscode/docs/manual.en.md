@@ -4,7 +4,7 @@
 
 Patogramer is a coding assistant inside VS Code. You ask about your code or ask for a change, and it
 proposes the edits **inside the file itself**, in colors, so you keep what you want and discard the rest.
-Behind it is your company's **DevFactory server**, which uses **Palantir**'s models or one of its own. You
+Behind it is your company's **Patolink server**, which uses **Palantir**'s models or one of its own. You
 sign in with your work e-mail; the credentials of the models stay on the server.
 
 ## Contents
@@ -36,17 +36,28 @@ sign in with your work e-mail; the credentials of the models stay on the server.
 
 You need VS Code 1.90 or later.
 
-1. Get the `devfactory-vscode.vsix` file. Your team gives it to you, or build it (see below).
+1. Get the `patogramer-vscode.vsix` file. Your team gives it to you, or build it (see below).
 2. In VS Code: **Extensions** view → **…** menu → **Install from VSIX…** and pick the file. Or from a
    terminal:
 
    ```powershell
-   code --install-extension devfactory-vscode.vsix --force
+   code --install-extension patogramer-vscode.vsix --force
    ```
 
 3. Reload the window (**Developer: Reload Window**) if VS Code asks.
 
 The Patogramer **duck** appears in the activity bar on the left. Click it to open the **Assistant** panel.
+
+### If you come from the version called DevFactory
+
+The server is now called **Patolink**, and the extension has another identifier: VS Code sees it as a different one.
+
+1. With the old one still installed, **export the conversations** you want to keep: they do not go to the new one.
+2. Uninstall the old one (`devfactory-local.devfactory`) and install this one. With both, everything appears twice.
+3. Sign in again.
+
+Your user settings `devfactory.*` are copied by themselves to `patogramer.*` the first time. Those in the `.vscode/settings.json` of a
+repository, the colors and your own keyboard shortcuts have to be changed by hand.
 
 ### Build the installer
 
@@ -64,18 +75,18 @@ You need Node.js 20 or later. From the repository's root folder, in PowerShell:
 .\dev.ps1 install
 ```
 
-The file is left in `dist\devfactory-vscode.vsix`, and the last command installs it.
+The file is left in `dist\patogramer-vscode.vsix`, and the last command installs it.
 
 ## 2. Getting started
 
 ### Connect to the server
 
-1. Open the settings (Ctrl+,) and search for `devfactory.serverUrl`. Enter the address your team gave
-   you, for example `https://devfactory.lan`. For a server on your own PC, `http://localhost:8080` works;
+1. Open the settings (Ctrl+,) and search for `patogramer.serverUrl`. Enter the address your team gave
+   you, for example `https://patolink.lan`. For a server on your own PC, `http://localhost:8080` works;
    other machines need `https://`.
 2. In the panel, click **Connect**.
 3. Click **Sign in with your company account**. Your browser opens; sign in with your work e-mail and come back to VS Code. The session renews by itself and is kept encrypted in the
-   system's secure store (turn that off with `devfactory.rememberSignIn`).
+   system's secure store (turn that off with `patogramer.rememberSignIn`).
 4. If the server has no company sign-in (testing), click **Save the API token…** at the top of the panel and paste the one
    your team gives you.
 
@@ -223,14 +234,14 @@ can answer right there**: the exact command is shown. Click a task to see its pl
 **When it finishes** it leaves a summary: what it changed and why, what was checked (the tests, the proof of the fix and its own review)
 and what you should look at. What was checked is said by the extension, not by the model.
 
-**If you are in another window**, a notice of the system says that it has finished or needs you. `devfactory.systemNotices` turns it off.
+**If you are in another window**, a notice of the system says that it has finished or needs you. `patogramer.systemNotices` turns it off.
 
 - **Start one**: write it below. Above the box you choose how it works: whether it asks for permission, and how much
   it puts into the task: **Quick**, **Balanced** or **Thorough** (see below).
 - **Start from a ready-made task**: raise the tests of a file, update a dependency, fix the warnings, find a bug… It is written
   in the box for you to complete what is in [brackets]; nothing is sent until you send it.
 - **Leave several**: write another while it works, and it waits in the **queue**. They are done one at a time; with
-  `devfactory.agentsAtOnce`, up to four at once. If you close VS Code, those that waited do not start by themselves: press
+  `patogramer.agentsAtOnce`, up to four at once. If you close VS Code, those that waited do not start by themselves: press
   **Start those that wait**.
 - **Give it what is in the chat**: **Agent** hands over what you have written, or what you have talked about,
   and the chat.
@@ -294,8 +305,8 @@ While it works:
 - You can go on editing. If you touch a file it also changes, both changes are put together; if they are the same
   lines, it tells you.
 
-It stops by itself after 60 steps or 2 million tokens (`devfactory.agentMaxRounds` and
-`devfactory.agentMaxTokens`). A task uses far more than a question, because every step is another request.
+It stops by itself after 60 steps or 2 million tokens (`patogramer.agentMaxRounds` and
+`patogramer.agentMaxTokens`). A task uses far more than a question, because every step is another request.
 
 **If it stops half way** (it reached the limit, the connection failed, you stopped it or closed VS Code), press **Continue** at
 the end of the chat: it goes on from where it was, with what it already knew and had changed. You can for 14 days, if you
@@ -306,7 +317,7 @@ have written nothing else in that chat since.
 
 **Related tests first.** While it works it runs only the tests of what it has changed, which is much quicker, and **all of them when it finishes**: that
 is the result you see. It works with `dotnet test`, pytest, Jest, Vitest, Go and Maven; with others, or if some change has no tests, it
-runs them all each time. `devfactory.agentRelatedTests` turns it off.
+runs them all each time. `patogramer.agentRelatedTests` turns it off.
 
 **It proves its fixes.** For a bug it first writes a test that shows it. Patogramer runs that test twice: with your code as it was, where it
 must fail, and with the fix, where it must pass. The result tells you which of the two happened, whatever the model says, and a fix
@@ -357,10 +368,10 @@ they are shared with your project, and a command that changes them changes them 
 ### Running its commands in a container
 
 By default the agent runs commands on your PC, with your user. If you have **Docker**, with Linux containers, write an image
-such as `node:22` or `python:3.12` in `devfactory.agentContainer`, and each command runs in a new container of it, that only sees the agent's copy of the
+such as `node:22` or `python:3.12` in `patogramer.agentContainer`, and each command runs in a new container of it, that only sees the agent's copy of the
 project. If Docker does not answer, the agent does not start: it never goes on without the container.
 
-- **There is no network**, unless you turn on `devfactory.agentContainerNetwork`. Without it the agent cannot install anything, nor call an application
+- **There is no network**, unless you turn on `patogramer.agentContainerNetwork`. Without it the agent cannot install anything, nor call an application
   it has started.
 - **The image needs what the project needs**: its language and its tools. On Windows, the dependencies installed on your PC are not there (they are for another system); on Linux and macOS they are, and can only be read: use an
   image that has them, or let it have network to install them in its copy.
@@ -369,10 +380,10 @@ project. If Docker does not answer, the agent does not start: it never goes on w
 ### Connecting the Agent to other tools (MCP)
 
 The agent can use **MCP** servers: programs that give access to issues, documentation, a database… They go in
-`devfactory.mcpServers`, in your user settings:
+`patogramer.mcpServers`, in your user settings:
 
 ```json
-"devfactory.mcpServers": {
+"patogramer.mcpServers": {
   "issues": { "command": "npx", "args": ["-y", "the-mcp-server"], "env": { "TOKEN": "${env:MY_TOKEN}" } },
   "docs": { "url": "https://mcp.mycompany.com/docs" }
 }
@@ -429,9 +440,9 @@ With every message (except in *Review changes*) Patogramer sends:
   - the ✕ on a chip removes it.
 - **Related files** ("related files" chip): up to 4 files the code near the cursor uses, found with *Go to
   Definition* and the `import`s. Click the chip to not send them, or turn it off for good with
-  `devfactory.includeRelatedFiles`.
+  `patogramer.includeRelatedFiles`.
 - **The errors and warnings** VS Code reports in those files (the Problems panel). Turn off with
-  `devfactory.sendProblems`.
+  `patogramer.sendProblems`.
 - **The last command that failed in the terminal**: if you run, say, `npm test` and it fails, a red chip
   "failed: npm test" appears. Its output goes with your next message (once). Click the chip to not send
   it. It needs the terminal's shell integration (on by default in VS Code 1.93+).
@@ -482,7 +493,7 @@ It does so on your PC, through the extension: the server never gets into your co
 - ask VS Code where something is defined, where it is used and which errors there are now (this needs the
   extension of that language);
 - search with a pattern and only in some files, see the outline of a file, who implements something and who calls it;
-- see the tables of your database, if you write in `devfactory.databaseSchemaCommand` the command that lists them. The first time in each project it shows you the command and asks: it may come from the settings of the repository.
+- see the tables of your database, if you write in `patogramer.databaseSchemaCommand` the command that lists them. The first time in each project it shows you the command and asks: it may come from the settings of the repository.
 - see the latest commits, what one of them changed and what is not committed yet.
 
 So you can ask *"find where VAT is calculated and fix it"* without opening or adding anything. While it works you
@@ -493,7 +504,7 @@ repository, what Git ignores, or files that may hold secrets; those are only sen
 What it reads goes to your server and its model, like the files you send.
 
 Every look is one more request to the model, so it takes more time and tokens. It makes 15 at most per message.
-The **explore the project** chip switches it off, and `devfactory.exploreProject` keeps it off always.
+The **explore the project** chip switches it off, and `patogramer.exploreProject` keeps it off always.
 
 If the chip is not there, the server is an old one or has it switched off. With a local model that cannot use
 tools, Patogramer answers only with what you send.
@@ -520,7 +531,7 @@ reading again. Do not edit them by hand: they are written again.
 
 When the code changes, click **Update the project guide**: only the areas that changed are read. It is not
 updated by itself, so no tokens are spent without you knowing. The **project guide** chip leaves it out of your
-messages, and `devfactory.includeProjectGuide` leaves it out always.
+messages, and `patogramer.includeProjectGuide` leaves it out always.
 
 It **does not read** what Git ignores, files that may hold secrets (here you are not asked one by one: they are
 left out), generated and data files, binaries, and files over 400 KB.
@@ -562,7 +573,7 @@ What happens when you decide:
   decided.
 - When no changes are left, what is in the file is the starting point of the next round.
 
-The files stay **unsaved**: save them with Ctrl+S (or turn on `devfactory.saveAfterApply`). Ctrl+Z undoes
+The files stay **unsaved**: save them with Ctrl+S (or turn on `patogramer.saveAfterApply`). Ctrl+Z undoes
 like any other edit.
 
 > **Saving halfway:** with undecided changes, Ctrl+S asks before writing anything: **Keep all and save**,
@@ -588,16 +599,16 @@ its place. It needs server 0.15 or later.
 
 **The delicate ones first.** In a proposal of several files, those that change passwords, prices, the database or run commands go
 first, with a label that says why; documentation, tests and comments go last. They are simple rules over the names and the lines that change: a file
-without a label can also be wrong. `devfactory.riskFirst` turns it off.
+without a label can also be wrong. `patogramer.riskFirst` turns it off.
 
 **It learns from your corrections.** If you always correct the same thing in what it proposes (it writes `var` and you change it to `int`),
 after three times it asks whether to always write it like that. With **Yes** it goes to the project notes, which go with every message; with
 **No** it does not ask again. The names of that code do not count: only what is a habit. It is found
-on your PC, with no model. `devfactory.learnCorrections` turns it off.
+on your PC, with no model. `patogramer.learnCorrections` turns it off.
 
 ## 7. You decide, apply at once, or only the diff
 
-In the modes that change code, the list you see when you open the line above the text (or the `devfactory.proposalMode` setting)
+In the modes that change code, the list you see when you open the line above the text (or the `patogramer.proposalMode` setting)
 decides what happens to each proposal:
 
 - **I decide** (`review`): you decide every change, as described in the previous section.
@@ -631,7 +642,7 @@ When VS Code underlines an error or a warning, the **lightbulb** (Ctrl+.) offers
 Above the function where the cursor is there are buttons: **Explain**, **Tests**, **Fix** and **More…** (Refactor, Document,
 Why is it like this? and Give it to the agent). They work on that whole function, with no need to select it. They appear in the languages whose extension tells VS Code where the functions are.
 
-With `devfactory.functionButtons` you choose: `cursor` (only that function), `all` (every one) or `off` (none).
+With `patogramer.functionButtons` you choose: `cursor` (only that function), `all` (every one) or `off` (none).
 
 ## 10. Asking from the editor (Ctrl+I)
 
@@ -654,10 +665,10 @@ Turn it on with the panel's **⋯** button → **Suggestions while typing**, or 
 
 **The next edit.** When you change something, such as a name or a parameter, it looks for the next place of the same file that should
 change too, and shows it there: the old line marked, and the new one in grey next to it. **Tab** takes you there, **Tab** again accepts it
-and looks for the next one, and **Esc** takes it away. It needs server 0.13 or later. `devfactory.nextEdits` turns it off.
+and looks for the next one, and **Esc** takes it away. It needs server 0.13 or later. `patogramer.nextEdits` turns it off.
 
 **What it knows of your project.** Besides the code around the cursor, it sends pieces of the files that yours uses or that you have
-open, and your latest edits, so it uses the names that exist. `devfactory.completionsContext` turns it off.
+open, and your latest edits, so it uses the names that exist. `patogramer.completionsContext` turns it off.
 Nothing of files that may hold secrets is ever sent.
 
 **Suggestions while typing** (the icon in the bar at the bottom, or the panel's **⋯** button) is where you control all this: turn each thing
@@ -673,12 +684,12 @@ it waits ten seconds, and longer each time it fails again, up to five minutes.
 1. Saves the files the conversation changed.
 2. Runs the project's check command. It is found from the repository: `npm test` (or `npm run build`),
    `dotnet test` / `dotnet build`, `python -m pytest`, `go test ./...`, `cargo test`, Maven or Gradle.
-   Set your own with `devfactory.checkCommand`.
+   Set your own with `patogramer.checkCommand`.
 3. Shows the output live and, at the end, the result in the chat: **passes** or **fails**, with the output.
 4. If it fails, **Fix it** sends the output to the assistant, which proposes the fix. **Run again** repeats
    the check.
 
-With `devfactory.checkAfterApply` on, the check runs by itself once you have decided every change of a
+With `patogramer.checkAfterApply` on, the check runs by itself once you have decided every change of a
 round and kept at least one.
 
 ### When a command fails in the terminal
@@ -687,7 +698,7 @@ If a command fails in VS Code's terminal, the panel offers **Explain it** and **
 wrote. Nothing is sent until you press one. Stopping a command with Ctrl+C does not count.
 
 You can also right-click the terminal → **Explain the last error of the terminal**. It needs VS Code's shell integration, which is
-on by default in the usual shells. With `devfactory.failureHelp` you choose: `panel` (only the buttons), `notice` (also a notice
+on by default in the usual shells. With `patogramer.failureHelp` you choose: `panel` (only the buttons), `notice` (also a notice
 if the panel is not in sight) or `off` (nothing).
 
 ## 12. Conversations: history, search and export
@@ -739,13 +750,13 @@ wrote them. Lines not committed yet have no history, and that of files that may 
 ## 14. Full tasks on the server
 
 A **full task** is a long job that the server does by itself, from scratch and without seeing your project. It is no longer asked for from
-the panel: to work on your project there is the [Agent](#4-modes). The server still offers it with `devfactory run` and with its API
+the panel: to work on your project there is the [Agent](#4-modes). The server still offers it with `patolink run` and with its API
 (`/v1/jobs`), as its manual explains. Old conversations keep what you asked for.
 
 ## 15. Demo mode
 
 Demo mode lets you try the extension with no server and no model. Turn it on with **Try demo mode** in
-the panel, the command **Patogramer: Turn demo mode on or off**, or `devfactory.demoMode`.
+the panel, the command **Patogramer: Turn demo mode on or off**, or `patogramer.demoMode`.
 
 In demo mode:
 
@@ -788,59 +799,59 @@ last one has those of the agent that its level already chooses (Quick, Balanced 
 
 | Setting | Default | What it does |
 |---|---|---|
-| `devfactory.serverUrl` | `http://localhost:8080` | The DevFactory server's address |
-| `devfactory.demoMode` | `false` | Demo mode, with no server or model |
-| `devfactory.model` | `strong` | Which model answers, if the server has two: `strong` (powerful) or `fast` |
-| `devfactory.proposalMode` | `review` | `review` (in the file), `auto` (write at once) or `diff` (list only) |
-| `devfactory.language` | `auto` | Panel language: `auto`, `en` or `es` |
-| `devfactory.systemNotices` | `true` | A notice of the system when the agent finishes or needs you and you are in another window |
-| `devfactory.firstSteps` | `true` | Show the three first steps to who has just installed it |
-| `devfactory.functionButtons` | `cursor` | Buttons above the functions: `cursor`, `all` or `off` |
-| `devfactory.failureHelp` | `panel` | What to offer when a command fails in the terminal: `panel`, `notice` or `off` |
-| `devfactory.rememberSignIn` | `true` | Remember the sign-in across restarts (encrypted) |
-| `devfactory.saveAfterApply` | `false` | Save the files when you keep a change |
-| `devfactory.sendProblems` | `true` | Send the files' errors and warnings |
-| `devfactory.hideSecrets` | `true` | Replace the passwords and keys written in the code before it is sent |
-| `devfactory.includeRelatedFiles` | `true` | Send the related files (up to 4) |
-| `devfactory.exploreProject` | `true` | Let the model search and read the project by itself |
-| `devfactory.agentPermissions` | `ask` | `ask` (the agent asks for permission) or `auto` (without asking) |
-| `devfactory.agentPlan` | `true` | The agent shows its plan and waits for your yes. Only with `ask` |
-| `devfactory.agentReview` | `true` | The agent reviews its own changes and fixes what it finds |
-| `devfactory.agentTestFirst` | `true` | A bug is fixed with a test that fails without the fix and passes with it |
-| `devfactory.agentRelatedTests` | `true` | While it works, it runs only the tests of what it has changed, and all of them at the end |
-| `devfactory.agentHelpers` | `false` | In large changes, several helpers may write at the same time |
-| `devfactory.agentContainer` | empty | The image of the container where the agent runs its commands. Empty: on your PC |
-| `devfactory.agentContainerNetwork` | `false` | Whether they have network there |
-| `devfactory.agentMixModels` | `true` | With two models, each one does what suits it |
-| `devfactory.agentModel` | `strong` | Which model works for the agent, if the server has two |
-| `devfactory.agentsAtOnce` | `1` | How many tasks it does at once, 1 to 4; the others wait |
-| `devfactory.completions` | `false` | Suggest code in grey while you type |
-| `devfactory.completionsContext` | `true` | To suggest code, send also pieces of other files and your latest edits |
-| `devfactory.completionsOffFor` | `[]` | Languages without suggestions while typing |
-| `devfactory.nextEdits` | `true` | Show where else in the file something should change |
-| `devfactory.riskFirst` | `true` | In a proposal, the delicate files first and the trivial ones last |
-| `devfactory.learnCorrections` | `true` | Offer to write down as a rule what you always correct |
-| `devfactory.agentMaxRounds` | `60` | The most steps in one of the agent's tasks |
-| `devfactory.agentMaxTokens` | `2000000` | The most tokens in one of the agent's tasks |
-| `devfactory.mcpServers` | `{}` | MCP servers the agent may use |
-| `devfactory.includeProjectGuide` | `true` | Send the project guide, if there is one |
-| `devfactory.databaseSchemaCommand` | *(empty)* | The command that writes the tables of the database, such as `sqlite3 app.db .schema`; without passwords |
-| `devfactory.checkCommand` | *(empty)* | The check command; empty = found from the repository |
-| `devfactory.checkAfterApply` | `false` | Run the check by itself at the end of a round |
+| `patogramer.serverUrl` | `http://localhost:8080` | The Patolink server's address |
+| `patogramer.demoMode` | `false` | Demo mode, with no server or model |
+| `patogramer.model` | `strong` | Which model answers, if the server has two: `strong` (powerful) or `fast` |
+| `patogramer.proposalMode` | `review` | `review` (in the file), `auto` (write at once) or `diff` (list only) |
+| `patogramer.language` | `auto` | Panel language: `auto`, `en` or `es` |
+| `patogramer.systemNotices` | `true` | A notice of the system when the agent finishes or needs you and you are in another window |
+| `patogramer.firstSteps` | `true` | Show the three first steps to who has just installed it |
+| `patogramer.functionButtons` | `cursor` | Buttons above the functions: `cursor`, `all` or `off` |
+| `patogramer.failureHelp` | `panel` | What to offer when a command fails in the terminal: `panel`, `notice` or `off` |
+| `patogramer.rememberSignIn` | `true` | Remember the sign-in across restarts (encrypted) |
+| `patogramer.saveAfterApply` | `false` | Save the files when you keep a change |
+| `patogramer.sendProblems` | `true` | Send the files' errors and warnings |
+| `patogramer.hideSecrets` | `true` | Replace the passwords and keys written in the code before it is sent |
+| `patogramer.includeRelatedFiles` | `true` | Send the related files (up to 4) |
+| `patogramer.exploreProject` | `true` | Let the model search and read the project by itself |
+| `patogramer.agentPermissions` | `ask` | `ask` (the agent asks for permission) or `auto` (without asking) |
+| `patogramer.agentPlan` | `true` | The agent shows its plan and waits for your yes. Only with `ask` |
+| `patogramer.agentReview` | `true` | The agent reviews its own changes and fixes what it finds |
+| `patogramer.agentTestFirst` | `true` | A bug is fixed with a test that fails without the fix and passes with it |
+| `patogramer.agentRelatedTests` | `true` | While it works, it runs only the tests of what it has changed, and all of them at the end |
+| `patogramer.agentHelpers` | `false` | In large changes, several helpers may write at the same time |
+| `patogramer.agentContainer` | empty | The image of the container where the agent runs its commands. Empty: on your PC |
+| `patogramer.agentContainerNetwork` | `false` | Whether they have network there |
+| `patogramer.agentMixModels` | `true` | With two models, each one does what suits it |
+| `patogramer.agentModel` | `strong` | Which model works for the agent, if the server has two |
+| `patogramer.agentsAtOnce` | `1` | How many tasks it does at once, 1 to 4; the others wait |
+| `patogramer.completions` | `false` | Suggest code in grey while you type |
+| `patogramer.completionsContext` | `true` | To suggest code, send also pieces of other files and your latest edits |
+| `patogramer.completionsOffFor` | `[]` | Languages without suggestions while typing |
+| `patogramer.nextEdits` | `true` | Show where else in the file something should change |
+| `patogramer.riskFirst` | `true` | In a proposal, the delicate files first and the trivial ones last |
+| `patogramer.learnCorrections` | `true` | Offer to write down as a rule what you always correct |
+| `patogramer.agentMaxRounds` | `60` | The most steps in one of the agent's tasks |
+| `patogramer.agentMaxTokens` | `2000000` | The most tokens in one of the agent's tasks |
+| `patogramer.mcpServers` | `{}` | MCP servers the agent may use |
+| `patogramer.includeProjectGuide` | `true` | Send the project guide, if there is one |
+| `patogramer.databaseSchemaCommand` | *(empty)* | The command that writes the tables of the database, such as `sqlite3 app.db .schema`; without passwords |
+| `patogramer.checkCommand` | *(empty)* | The check command; empty = found from the repository |
+| `patogramer.checkAfterApply` | `false` | Run the check by itself at the end of a round |
 
-**Colors:** change them in `workbench.colorCustomizations` with `devfactory.addedLineBackground`,
-`devfactory.deletedLineBackground` and `devfactory.modifiedLineBackground` (backgrounds),
-`devfactory.modifiedTextBackground` (the words that change inside a line), and
-`devfactory.addedLineMarker`, `devfactory.deletedLineMarker` and `devfactory.modifiedLineMarker` (the bar
+**Colors:** change them in `workbench.colorCustomizations` with `patogramer.addedLineBackground`,
+`patogramer.deletedLineBackground` and `patogramer.modifiedLineBackground` (backgrounds),
+`patogramer.modifiedTextBackground` (the words that change inside a line), and
+`patogramer.addedLineMarker`, `patogramer.deletedLineMarker` and `patogramer.modifiedLineMarker` (the bar
 on the left and the marks). For example:
 
 ```json
 "workbench.colorCustomizations": {
-  "devfactory.addedLineBackground": "#2ea04370"
+  "patogramer.addedLineBackground": "#2ea04370"
 }
 ```
 
-The agent's settings and `devfactory.completions` are only read from your user settings: a repository cannot change them.
+The agent's settings and `patogramer.completions` are only read from your user settings: a repository cannot change them.
 
 ## 18. Accessibility and themes
 
@@ -859,7 +870,7 @@ If they look too strong or too weak in your theme, change them for that theme on
 
 ```json
 "workbench.colorCustomizations": {
-  "[Abyss]": { "devfactory.modifiedLineBackground": "#d2992228" }
+  "[Abyss]": { "patogramer.modifiedLineBackground": "#d2992228" }
 }
 ```
 
@@ -881,7 +892,7 @@ animate anything.
 ## 19. Security and privacy
 
 - There are **no model credentials on your PC**: only your session, encrypted in the system's secure store.
-- What you send goes to **your DevFactory server** and from there to its model (Palantir's or a local
+- What you send goes to **your Patolink server** and from there to its model (Palantir's or a local
   one). Nothing is sent to
   any other service, except the web pages and MCP tools you allow the agent.
 - Files that may hold secrets (`.env*`, `*secret*`, keys, certificates, `appsettings.<environment>.json`)
@@ -896,7 +907,7 @@ animate anything.
 - **Passwords and keys written inside the code** are replaced by something like `HIDDEN_SECRET_1a2b3c_00001` before anything is
   sent, and put back in the changes it proposes. In the answers of the chat you see the replacement. It finds the usual
   ones: known kinds of keys, connection strings and what is assigned to a name such as `password` or `apiKey`. It is a
-  **help, not a guarantee**. `devfactory.hideSecrets` turns it off.
+  **help, not a guarantee**. `patogramer.hideSecrets` turns it off.
 - With **explore the project**, the same goes for what the model searches and reads by itself: it does not see those
   files. All it looks at is shown in the chat.
 - The **Agent** runs commands on your PC, with your user, or [in a container](#running-its-commands-in-a-container). With *Ask permission* it runs none without your yes. With
@@ -914,7 +925,7 @@ animate anything.
 **"The server is busy: waiting for your turn".** Others asked before you, or you already have several requests at once. It
 goes on by itself; you can also cancel it.
 
-**"Not connected" or "Cannot reach the DevFactory server".** Check `devfactory.serverUrl`, that the server
+**"Not connected" or "Cannot reach the Patolink server".** Check `patogramer.serverUrl`, that the server
 is running, and that you use `https://` if it is not on your PC. Click **What is wrong?** and it looks for you (see
 [Check the connection](#check-the-connection)).
 
@@ -931,20 +942,20 @@ sensitive files open as a diff (the panel says so). If the colors are faint in y
 whole at the end. Ask for it to be updated.
 
 **Reading the repository fails with a local model.** Most likely each piece of code does not fit in its context.
-Ask for `DEVFACTORY_GUIDE_CHARS` to be lowered on the server; what was read is not lost.
+Ask for `PATOLINK_GUIDE_CHARS` to be lowered on the server; what was read is not lost.
 
 **The agent says "Not tried".** It found no tests or build, or you said no to running them. Set the command in
-`devfactory.checkCommand`.
+`patogramer.checkCommand`.
 
 **The tests pass in my project and fail with the agent.** The copy usually lacks something Git ignores: a `.env`, a
 generated file. Say in the message how to make it.
 
-**"This server does not offer the agent mode".** It is an old version, or it is switched off (`DEVFACTORY_AGENT`).
+**"This server does not offer the agent mode".** It is an old version, or it is switched off (`PATOLINK_AGENT`).
 
 **The terminal chip does not appear.** It needs the terminal's shell integration (VS Code 1.93+, on by
 default in PowerShell, bash and zsh). Open a new terminal after installing the extension.
 
-**"No tests or build found to run".** Set the command in `devfactory.checkCommand`.
+**"No tests or build found to run".** Set the command in `patogramer.checkCommand`.
 
 **Ctrl+I opens Copilot, not Patogramer.** Copilot takes it when it is installed. Use right click →
 Patogramer → Ask here, or assign it another shortcut.

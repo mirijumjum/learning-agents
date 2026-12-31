@@ -141,9 +141,9 @@ export async function openAtLine(root: string, relative: string, line: number): 
   });
 }
 
-/** Serves proposed contents for the diff editor: devfactory-proposal:/<change id>/<path>. */
+/** Serves proposed contents for the diff editor: patogramer-proposal:/<change id>/<path>. */
 export class ProposalContentProvider implements vscode.TextDocumentContentProvider {
-  static readonly scheme = "devfactory-proposal";
+  static readonly scheme = "patogramer-proposal";
   private readonly changed = new vscode.EventEmitter<vscode.Uri>();
   readonly onDidChange = this.changed.event;
 

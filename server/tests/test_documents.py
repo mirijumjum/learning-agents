@@ -15,18 +15,18 @@ from PIL import Image
 from pptx import Presentation
 from pptx.enum.shapes import MSO_SHAPE_TYPE
 
-from devfactory import cli, documents
-from devfactory.config import ConfigError, Settings
-from devfactory.documents import style
-from devfactory.documents.content import Question
-from devfactory.documents.data import MAX_ROWS, describe, read_csv
-from devfactory.documents.figures import figures_to_check
-from devfactory.documents.parsing import parse_document
-from devfactory.documents.reading import parse_files
-from devfactory.documents.text import Text, describe_texts
-from devfactory.documents.writing import write_column, write_number
-from devfactory.files import AssistError, FileProtocolError
-from devfactory.server import create_app
+from patolink import cli, documents
+from patolink.config import ConfigError, Settings
+from patolink.documents import style
+from patolink.documents.content import Question
+from patolink.documents.data import MAX_ROWS, describe, read_csv
+from patolink.documents.figures import figures_to_check
+from patolink.documents.parsing import parse_document
+from patolink.documents.reading import parse_files
+from patolink.documents.text import Text, describe_texts
+from patolink.documents.writing import write_column, write_number
+from patolink.files import AssistError, FileProtocolError
+from patolink.server import create_app
 
 SALES = """Fecha;Región;Importe;CP
 01/01/2026;Norte;1.200,50;08001

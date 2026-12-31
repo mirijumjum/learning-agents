@@ -6,10 +6,10 @@ step "Services"
 docker compose ps
 
 step "API (internal network)"
-docker compose exec -T devfactory python -c "import urllib.request; print(urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=5).read().decode())" \
-    || echo "The API does not answer: docker compose logs devfactory"
+docker compose exec -T patolink python -c "import urllib.request; print(urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=5).read().decode())" \
+    || echo "The API does not answer: docker compose logs patolink"
 
-domain=$(get_var .env DEVFACTORY_DOMAIN)
+domain=$(get_var .env PATOLINK_DOMAIN)
 step "HTTPS (https://$domain)"
 if command -v curl > /dev/null; then
     curl -fsS --insecure --resolve "$domain:443:127.0.0.1" "https://$domain/v1/info" && echo \

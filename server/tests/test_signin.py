@@ -10,8 +10,8 @@ from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 from cryptography.hazmat.primitives.asymmetric import rsa
 
-from devfactory.config import Settings, SignInSettings
-from devfactory.server import create_app
+from patolink.config import Settings, SignInSettings
+from patolink.server import create_app
 
 API_TOKEN = "t" * 32
 CLIENT_ID = "patogramer"
@@ -136,7 +136,7 @@ def test_forged_tokens_are_rejected(tmp_path):
 
 
 def test_new_signing_keys_are_picked_up(tmp_path, monkeypatch):
-    monkeypatch.setattr("devfactory.signin.KEYS_RETRY_SECONDS", -1)
+    monkeypatch.setattr("patolink.signin.KEYS_RETRY_SECONDS", -1)
 
     async def scenario(client, identity):
         before = await whoami(client, identity.token())

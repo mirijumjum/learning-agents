@@ -13,7 +13,7 @@ import { notesFile } from "./core/notes";
 import { ratedKind } from "./core/ratings";
 import { newVersion } from "./core/releases";
 import { FileStore, SavedRun } from "./core/savedRuns";
-import { ApiError, DevFactoryApi } from "./core/serverClient";
+import { ApiError, PatolinkApi } from "./core/serverClient";
 import { SuggestionDays, Suggestions } from "./core/suggestions";
 import { systemNotice } from "./core/systemNotice";
 import { CorrectionWatch } from "./correctionWatch";
@@ -35,16 +35,16 @@ import { TaskQueue } from "./taskQueue";
 import { Tasks } from "./tasks";
 import { TypingHelp } from "./typingHelp";
 
-const HISTORY_KEY = "devfactory.history";
+const HISTORY_KEY = "patogramer.history";
 /** Drawing the panel for each word that arrives would be too much. */
 const SOON_MS = 60;
 /** The new version that the developer does not want to hear about again. */
-const DISMISSED_KEY = "devfactory.dismissedVersion";
+const DISMISSED_KEY = "patogramer.dismissedVersion";
 
 /** How many suggestions while typing were accepted, by day. */
-const SUGGESTIONS_KEY = "devfactory.suggestionCounts";
+const SUGGESTIONS_KEY = "patogramer.suggestionCounts";
 /** How far the developer is in the first steps. */
-const FIRST_STEPS_KEY = "devfactory.firstSteps";
+const FIRST_STEPS_KEY = "patogramer.firstSteps";
 
 /** Everything the panel shows, and every action it offers. The parts live in their own modules. */
 export class Controller implements Host, vscode.Disposable {
@@ -81,7 +81,7 @@ export class Controller implements Host, vscode.Disposable {
   private redraw: NodeJS.Timeout | undefined;
 
   /** The model may look at the project by itself. */
-  explore = vscode.workspace.getConfiguration("devfactory").get<boolean>("exploreProject", true);
+  explore = vscode.workspace.getConfiguration("patogramer").get<boolean>("exploreProject", true);
   /** Whether the panel is on screen, to say elsewhere that it needs an answer. */
   isPanelVisible: () => boolean = () => true;
   /** The chats whose changes are all decided: their check runs as soon as nothing else does there. */
@@ -138,7 +138,7 @@ export class Controller implements Host, vscode.Disposable {
       (full) => this.context.rootFor(full), (document) => this.proposals.inline.shows(document.uri), () => this.notify(),
     );
     this.statusItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 50);
-    this.statusItem.command = "devfactory.openPanel";
+    this.statusItem.command = "patogramer.openPanel";
     this.disposables.push(
       this.connection,
       this.changed,
@@ -151,7 +151,7 @@ export class Controller implements Host, vscode.Disposable {
       vscode.workspace.onDidSaveTextDocument(() => this.halfWay.look(true)),
       vscode.window.onDidChangeWindowState((now) => now.focused && this.halfWay.look(true)),
       vscode.workspace.onDidChangeConfiguration((event) => {
-        if (event.affectsConfiguration("devfactory.serverUrl") || event.affectsConfiguration("devfactory.demoMode")) {
+        if (event.affectsConfiguration("patogramer.serverUrl") || event.affectsConfiguration("patogramer.demoMode")) {
           this.connection.disconnect();
           void this.connection.connect(true);
         }
@@ -209,7 +209,7 @@ export class Controller implements Host, vscode.Disposable {
     this.posted.fire(message);
   }
 
-  ensureConnected(): Promise<DevFactoryApi> {
+  ensureConnected(): Promise<PatolinkApi> {
     return this.connection.ensureConnected();
   }
 

@@ -1,4 +1,4 @@
-"""The local mode against a stand-in for a model server with the OpenAI API, and `devfactory check`."""
+"""The local mode against a stand-in for a model server with the OpenAI API, and `patolink check`."""
 
 import asyncio
 import dataclasses
@@ -8,9 +8,9 @@ import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 
-from devfactory.check import check
-from devfactory.config import ConfigError, LocalSettings, ModelNames, Settings
-from devfactory.server import create_app
+from patolink.check import check
+from patolink.config import ConfigError, LocalSettings, ModelNames, Settings
+from patolink.server import create_app
 
 
 class FakeModelServer:
@@ -101,15 +101,15 @@ def test_what_does_not_fit_in_the_context_is_not_a_broken_server(tmp_path):
 
 def test_the_address_of_vllm_may_leave_out_its_path():
     def url(value):
-        return Settings.from_env({"DEVFACTORY_LOCAL_URL": value}).local.url
+        return Settings.from_env({"PATOLINK_LOCAL_URL": value}).local.url
 
     assert url("") == "http://127.0.0.1:8000/v1"
     assert url("http://gpu:8000/") == url("http://gpu:8000/v1/") == "http://gpu:8000/v1"
 
 
 @pytest.mark.parametrize("local, name", [
-    (LocalSettings(), "DEVFACTORY_LOCAL_MODEL_STRONG"),
-    (LocalSettings(url="localhost:11434", models=ModelNames("qwen")), "DEVFACTORY_LOCAL_URL"),
+    (LocalSettings(), "PATOLINK_LOCAL_MODEL_STRONG"),
+    (LocalSettings(url="localhost:11434", models=ModelNames("qwen")), "PATOLINK_LOCAL_URL"),
 ])
 def test_missing_settings_are_named(tmp_path, local, name):
     with pytest.raises(ConfigError, match=name):

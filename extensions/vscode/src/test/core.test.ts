@@ -41,10 +41,10 @@ class MemoryStore implements SecretStore {
 
 describe("server address", () => {
   it("accepts https and loopback http only", () => {
-    assert.equal(checkServerUrl("https://devfactory.lan").hostname, "devfactory.lan");
+    assert.equal(checkServerUrl("https://patolink.lan").hostname, "patolink.lan");
     assert.equal(checkServerUrl("http://localhost:8080").port, "8080");
     assert.equal(checkServerUrl("http://127.0.0.1:8080").hostname, "127.0.0.1");
-    assert.throws(() => checkServerUrl("http://devfactory.lan"), /https/);
+    assert.throws(() => checkServerUrl("http://patolink.lan"), /https/);
     assert.throws(() => checkServerUrl("ftp://x"), /https/);
     assert.throws(() => checkServerUrl("not a url"), /is not a valid address/);
   });
@@ -79,12 +79,12 @@ describe("server client", () => {
     let auth: unknown = "unset";
     const client = new ServerClient("http://localhost:1", async () => "t", (async (_u: string, init: RequestInit) => {
       auth = (init.headers as Record<string, string>).Authorization;
-      return json({ name: "DevFactory", version: "1", auth: "user", enabled: true, kinds: [] });
+      return json({ name: "Patolink", version: "1", auth: "user", enabled: true, kinds: [] });
     }) as typeof fetch);
     await client.info();
     assert.equal(auth, undefined);
     const down = new ServerClient("http://127.0.0.1:9", async () => undefined);
-    await assert.rejects(down.info(), (e: ApiError) => e.status === 0 && /Cannot reach the DevFactory server/.test(e.message));
+    await assert.rejects(down.info(), (e: ApiError) => e.status === 0 && /Cannot reach the Patolink server/.test(e.message));
   });
 });
 
@@ -169,7 +169,7 @@ describe("company sign-in", () => {
   });
 
   it("refuses a missing client id and a redirect that is not loopback", async () => {
-    await assert.rejects(new CompanySignIn({ ...signInInfo(), client_id: "" }).signIn(() => undefined), /DEVFACTORY_SIGNIN_CLIENT_ID/);
+    await assert.rejects(new CompanySignIn({ ...signInInfo(), client_id: "" }).signIn(() => undefined), /PATOLINK_SIGNIN_CLIENT_ID/);
     await assert.rejects(new CompanySignIn({ ...signInInfo(), redirect_uri: "https://evil.example/cb" }).signIn(() => undefined), /redirect address/);
   });
 });
@@ -249,7 +249,7 @@ describe("sign-in session", () => {
 });
 
 describe("workspace rules", () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "devfactory-"));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "patogramer-"));
 
   it("keeps proposed paths inside the project", () => {
     assert.equal(toFull(root, "src/a.cs"), path.join(root, "src", "a.cs"));
@@ -261,7 +261,7 @@ describe("workspace rules", () => {
   });
 
   it("refuses paths through a link", (t) => {
-    const target = fs.mkdtempSync(path.join(os.tmpdir(), "devfactory-target-"));
+    const target = fs.mkdtempSync(path.join(os.tmpdir(), "patogramer-target-"));
     try {
       fs.symlinkSync(target, path.join(root, "linked"), "junction");
     } catch {
@@ -320,7 +320,7 @@ describe("line diff", () => {
   });
 
   it("writes unified diffs that git accepts", () => {
-    const repo = fs.mkdtempSync(path.join(os.tmpdir(), "devfactory-git-"));
+    const repo = fs.mkdtempSync(path.join(os.tmpdir(), "patogramer-git-"));
     const run = (...args: string[]) => execFileSync("git", args, { cwd: repo, encoding: "utf8" });
     run("init", "-q");
     run("config", "core.autocrlf", "false");

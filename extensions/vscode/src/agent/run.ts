@@ -9,7 +9,7 @@ import { modelFor } from "../core/modelParts";
 import type { ServerInfo } from "../core/models";
 import { Autonomy, Permissions } from "../core/permissions";
 import type { FileStore, SavedRun } from "../core/savedRuns";
-import { CancelledError, DevFactoryApi } from "../core/serverClient";
+import { CancelledError, PatolinkApi } from "../core/serverClient";
 import { WorkCopy } from "../core/workCopy";
 import { projectName } from "../core/workspace";
 import { Host, settings, Task } from "../host";
@@ -49,7 +49,7 @@ export class AgentRun {
   private tools: AgentTools | undefined;
   private servers: McpServer[] = [];
 
-  constructor(private readonly agent: RunHost, private readonly client: DevFactoryApi, private readonly info: ServerInfo, private readonly task: Task, private readonly start: Start) {
+  constructor(private readonly agent: RunHost, private readonly client: PatolinkApi, private readonly info: ServerInfo, private readonly task: Task, private readonly start: Start) {
     this.progress = new Progress(agent.host, task, agent.runs, start);
   }
 
@@ -167,7 +167,7 @@ export class AgentRun {
 /** What the developer should know about the check, whatever the model says. */
 function endText({ text, stopped }: Finished): string {
   const why = stopped === "rounds"
-    ? t("Stopped: it reached the most steps a task may take (setting devfactory.agentMaxRounds).")
-    : stopped ? t("Stopped: it reached the most tokens a task may use (setting devfactory.agentMaxTokens).") : "";
+    ? t("Stopped: it reached the most steps a task may take (setting patogramer.agentMaxRounds).")
+    : stopped ? t("Stopped: it reached the most tokens a task may use (setting patogramer.agentMaxTokens).") : "";
   return [text, why].filter(Boolean).join("\n\n");
 }

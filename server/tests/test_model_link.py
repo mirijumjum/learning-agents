@@ -8,10 +8,10 @@ import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 
-from devfactory import model_link
-from devfactory.config import LocalSettings, ModelNames, Settings
-from devfactory.model_link import can_change, with_saved_model
-from devfactory.server import create_app
+from patolink import model_link
+from patolink.config import LocalSettings, ModelNames, Settings
+from patolink.model_link import can_change, with_saved_model
+from patolink.server import create_app
 
 
 class Models:
@@ -136,7 +136,7 @@ def test_limits_of_any_context():
     assert settings.fitted(0) is settings
     assert (settings.fitted(200_000).max_output_tokens, settings.fitted(200_000).guide_chars) == (16000, 60000)
     assert (settings.fitted(2048).max_output_tokens, settings.fitted(2048).guide_chars) == (512, 4000)
-    by_hand = Settings.from_env({"DEVFACTORY_GUIDE_CHARS": "30000"}).fitted(8192)
+    by_hand = Settings.from_env({"PATOLINK_GUIDE_CHARS": "30000"}).fitted(8192)
     assert (by_hand.guide_chars, by_hand.max_output_tokens) == (30000, 2048)
 
 

@@ -1,5 +1,5 @@
 // The tools that act, for the agent mode: they change files of its copy of the project and run commands there. The
-// server only passes on what the model asks for (ACTING in server/src/devfactory/tools/catalog.py describes them to it).
+// server only passes on what the model asks for (ACTING in server/src/patolink/tools/catalog.py describes them to it).
 import { Apps } from "./apps";
 import { lookAtPage } from "./browser";
 import { CheckResult, StartProgram, runCheck, startProgram } from "./check";

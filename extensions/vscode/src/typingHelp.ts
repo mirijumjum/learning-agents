@@ -9,7 +9,7 @@ import { t } from "./core/i18n";
 import type { CompleteRequest, SourceFile } from "./core/models";
 import { RecentEdits } from "./core/recentEdits";
 import { restAfter } from "./core/rest";
-import { ApiError, DevFactoryApi } from "./core/serverClient";
+import { ApiError, PatolinkApi } from "./core/serverClient";
 import { bestSnippets } from "./core/snippets";
 import { Suggestions } from "./core/suggestions";
 import { mayHoldSecrets, samePath } from "./core/workspace";
@@ -43,9 +43,9 @@ export class TypingHelp implements vscode.Disposable {
     private readonly hasProposal: (document: vscode.TextDocument) => boolean,
     private readonly redraw: () => void,
   ) {
-    this.statusItem = vscode.window.createStatusBarItem("devfactory.suggestions", vscode.StatusBarAlignment.Right, 49);
+    this.statusItem = vscode.window.createStatusBarItem("patogramer.suggestions", vscode.StatusBarAlignment.Right, 49);
     this.statusItem.name = t("Patogramer: suggestions while typing");
-    this.statusItem.command = "devfactory.suggestions";
+    this.statusItem.command = "patogramer.suggestions";
     this.disposables = [
       this.statusItem,
       vscode.window.onDidChangeActiveTextEditor(() => this.refresh()),
@@ -83,7 +83,7 @@ export class TypingHelp implements vscode.Disposable {
   }
 
   /** Who to ask about a document, or undefined if nothing should be suggested there now. */
-  clientFor(document: vscode.TextDocument, feature: "complete" | "next_edit", asked = false): DevFactoryApi | undefined {
+  clientFor(document: vscode.TextDocument, feature: "complete" | "next_edit", asked = false): PatolinkApi | undefined {
     const { client, info, who } = this.connection;
     const { completions, completionsOffFor } = settings();
     const name = this.nameOf(document);
@@ -169,7 +169,7 @@ export class TypingHelp implements vscode.Disposable {
   /** Whether to suggest in the language of the open file. */
   async useLanguage(id: string, on: boolean): Promise<void> {
     const others = settings().completionsOffFor.filter((language) => language !== id);
-    await vscode.workspace.getConfiguration("devfactory").update("completionsOffFor", on ? others : [...others, id], vscode.ConfigurationTarget.Global);
+    await vscode.workspace.getConfiguration("patogramer").update("completionsOffFor", on ? others : [...others, id], vscode.ConfigurationTarget.Global);
   }
 
   /** The state of the page of the panel. */

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Updates DevFactory: gets the code, rebuilds the images and restarts without losing data.
+# Updates Patolink: gets the code, rebuilds the images and restarts without losing data.
 #   sudo ./scripts/update.sh            (runs git pull --ff-only first)
 #   sudo ./scripts/update.sh --no-pull  (with the code already here)
 source "$(dirname "$0")/common.sh"
@@ -22,7 +22,7 @@ if [[ $(get_var .env COMPOSE_FILE) == *compose.sandbox.yaml* ]]; then
 fi
 
 step "Check the settings"
-docker compose run --rm --no-deps devfactory check || die "Not restarted: the version that was running goes on. Fix config/devfactory.env and run it again."
+docker compose run --rm --no-deps patolink check || die "Not restarted: the version that was running goes on. Fix config/patolink.env and run it again."
 
 step "Restart"
 docker compose up -d --wait --remove-orphans

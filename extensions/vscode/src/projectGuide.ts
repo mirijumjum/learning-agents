@@ -11,11 +11,11 @@ import { readRepository, type Outcome, type Progress, type WritePart } from "./c
 import {
   Estimate, GuideIndex, Measured, OVERVIEW, Plan, estimate, guideText, loadIndex, planReading, speedOf,
 } from "./core/projectGuide";
-import { ApiError, CancelledError, DevFactoryApi } from "./core/serverClient";
+import { ApiError, CancelledError, PatolinkApi } from "./core/serverClient";
 import { GUIDE_FOLDER, MAX_CONTEXT_CHARS } from "./core/workspace";
 import { Host, describe } from "./host";
 
-const MEASURED_KEY = "devfactory.guideSpeed";
+const MEASURED_KEY = "patogramer.guideSpeed";
 const DEFAULT_READ_CHARS = 60_000;
 /** Seconds before trying again when the server is busy or fails for a moment. */
 const RETRY_AFTER = [5, 30];
@@ -34,7 +34,7 @@ export class ProjectGuide {
     /** How long and how many tokens each server really took, for the next estimates. */
     private readonly memory: vscode.Memento,
   ) {
-    this.include = vscode.workspace.getConfiguration("devfactory").get<boolean>("includeProjectGuide", true);
+    this.include = vscode.workspace.getConfiguration("patogramer").get<boolean>("includeProjectGuide", true);
   }
 
   private root(): string | undefined {
@@ -155,7 +155,7 @@ export class ProjectGuide {
   }
 
   /** Asks the server for a part, again after a moment if it was only busy. */
-  private writer(client: DevFactoryApi): WritePart {
+  private writer(client: PatolinkApi): WritePart {
     return async (request, signal) => {
       for (let attempt = 0; ; attempt++) {
         try {

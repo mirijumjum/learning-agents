@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import * as vscode from "vscode";
-import type { DevFactoryExtension } from "../extension";
+import type { PatogramerExtension } from "../extension";
 
 const STEP_MS = 60_000;
 const report: string[] = [];
@@ -15,9 +15,9 @@ export type Suite = Awaited<ReturnType<typeof openSuite>>;
 
 /** Starts the extension with Calc.cs open and its body selected. */
 export async function openSuite() {
-  const extension = vscode.extensions.getExtension("devfactory-local.devfactory");
+  const extension = vscode.extensions.getExtension("patogramer-local.patogramer");
   assert.ok(extension, "the extension is loaded");
-  const { controller, inlineChat, nextEdits } = (await extension.activate()) as DevFactoryExtension;
+  const { controller, inlineChat, nextEdits } = (await extension.activate()) as PatogramerExtension;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const state = () => controller.panelState.view() as any;
   describeState = () => {
@@ -36,7 +36,7 @@ export async function openSuite() {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     inline: (controller as any).proposals.inline,
     entries: () => state().history as Entry[],
-    config: () => vscode.workspace.getConfiguration("devfactory"),
+    config: () => vscode.workspace.getConfiguration("patogramer"),
   };
 }
 

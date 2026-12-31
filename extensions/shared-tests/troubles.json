@@ -1,5 +1,5 @@
 [
-  { "text": "getaddrinfo ENOTFOUND devfactory.lan", "trouble": "name" },
+  { "text": "getaddrinfo ENOTFOUND patolink.lan", "trouble": "name" },
   { "text": "net::ERR_NAME_NOT_RESOLVED", "trouble": "name" },
   { "text": "connect ECONNREFUSED 127.0.0.1:8080", "trouble": "refused" },
   { "text": "net::ERR_CONNECTION_REFUSED", "trouble": "refused" },

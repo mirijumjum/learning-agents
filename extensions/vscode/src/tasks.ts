@@ -234,7 +234,7 @@ export class Tasks {
     void vscode.window.showInformationMessage(message, open).then(async (choice) => {
       if (choice === open) {
         await this.host.openThread(thread);
-        await vscode.commands.executeCommand("devfactory.openPanel");
+        await vscode.commands.executeCommand("patogramer.openPanel");
       }
     });
   }

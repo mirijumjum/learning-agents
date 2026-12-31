@@ -4,9 +4,9 @@ import pytest
 from test_signin import API_TOKEN, run
 from test_usage_and_team import ASK, people
 
-from devfactory.completion import clean_completion
-from devfactory.files import AssistError
-from devfactory.usage import EVERYBODY, UsageLog, parse_limit
+from patolink.completion import clean_completion
+from patolink.files import AssistError
+from patolink.usage import EVERYBODY, UsageLog, parse_limit
 
 CODE = {"path": "src/a.py", "before": "def add(a, b):\n    ", "after": "\n"}
 

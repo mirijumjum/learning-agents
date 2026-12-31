@@ -75,7 +75,7 @@ export class Completions implements vscode.InlineCompletionItemProvider, vscode.
     if (this.known.size > REMEMBERED) {
       this.known.delete(this.known.keys().next().value!);
     }
-    const accepted = { command: "devfactory.completionAccepted", title: t("Suggestion accepted") };
+    const accepted = { command: "patogramer.completionAccepted", title: t("Suggestion accepted") };
     return found && !token.isCancellationRequested ? [new vscode.InlineCompletionItem(found, new vscode.Range(position, position), accepted)] : [];
   }
 }

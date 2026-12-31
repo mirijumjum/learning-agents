@@ -29,13 +29,13 @@ export class FunctionButtonsProvider implements vscode.CodeLensProvider, vscode.
     this.disposables = [
       this.changed,
       vscode.languages.registerCodeLensProvider({ scheme: "file" }, this),
-      vscode.commands.registerCommand("devfactory.functionAction", (uri: vscode.Uri, block: CodeBlock, action: Action) => this.run(uri, block, action)),
-      vscode.commands.registerCommand("devfactory.functionMore", (uri: vscode.Uri, block: CodeBlock) => this.more(uri, block)),
+      vscode.commands.registerCommand("patogramer.functionAction", (uri: vscode.Uri, block: CodeBlock, action: Action) => this.run(uri, block, action)),
+      vscode.commands.registerCommand("patogramer.functionMore", (uri: vscode.Uri, block: CodeBlock) => this.more(uri, block)),
       vscode.window.onDidChangeTextEditorSelection(({ textEditor }) => {
         clearTimeout(this.pause);
         this.pause = setTimeout(() => void this.moved(textEditor), PAUSE_MS);
       }),
-      vscode.workspace.onDidChangeConfiguration((event) => event.affectsConfiguration("devfactory") && this.changed.fire()),
+      vscode.workspace.onDidChangeConfiguration((event) => event.affectsConfiguration("patogramer") && this.changed.fire()),
       controller.onDidChange(() => {
         if (this.hidden !== this.wasHidden) {
           this.changed.fire();
@@ -88,7 +88,7 @@ export class FunctionButtonsProvider implements vscode.CodeLensProvider, vscode.
     const conflicts = conflictsIn(document.getText());
     if (conflicts.length) { // nothing else matters until they are resolved
       return conflicts.map((line) => new vscode.CodeLens(new vscode.Range(line, 0, line, 0), {
-        title: t("Resolve with Patogramer"), tooltip: t("Proposes how to join both sides of every conflict of this file, and says what each one wanted"), command: "devfactory.resolveConflicts", arguments: [document.uri],
+        title: t("Resolve with Patogramer"), tooltip: t("Proposes how to join both sides of every conflict of this file, and says what each one wanted"), command: "patogramer.resolveConflicts", arguments: [document.uri],
       }));
     }
     if (where === "off") {
@@ -152,12 +152,12 @@ const keyOf = (document: vscode.TextDocument, block: CodeBlock | undefined) => (
 
 function buttons({ uri }: vscode.TextDocument, block: CodeBlock): vscode.CodeLens[] {
   const at = new vscode.Range(block.line, 0, block.line, 0);
-  const button = (title: string, tooltip: string, action: Action) => new vscode.CodeLens(at, { title, tooltip, command: "devfactory.functionAction", arguments: [uri, block, action] });
+  const button = (title: string, tooltip: string, action: Action) => new vscode.CodeLens(at, { title, tooltip, command: "patogramer.functionAction", arguments: [uri, block, action] });
   return [
     button(t("Explain"), t("Patogramer: explain {0}", block.name), "ask"),
     button(modeText("tests").label, t("Patogramer: write tests for {0}", block.name), "tests"),
     button(modeText("fix").label, t("Patogramer: look for bugs in {0}", block.name), "fix"),
-    new vscode.CodeLens(at, { title: t("More…"), tooltip: t("Refactor, document or give it to the agent"), command: "devfactory.functionMore", arguments: [uri, block] }),
+    new vscode.CodeLens(at, { title: t("More…"), tooltip: t("Refactor, document or give it to the agent"), command: "patogramer.functionMore", arguments: [uri, block] }),
   ];
 }
 

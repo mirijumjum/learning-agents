@@ -13,7 +13,7 @@ export function acceptChoice(s) {
   const titles = {
     review: t("The changes appear in the file in green, red and yellow, and you keep or discard each one"),
     auto: t("The changes are written into the files at once (Ctrl+Z undoes them). Sensitive files wait for you"),
-    diff: t("The changes are only listed, to check their diff (setting devfactory.proposalMode)"),
+    diff: t("The changes are only listed, to check their diff (setting patogramer.proposalMode)"),
   };
   const option = (value, label) => el("option", { value, selected: s.proposalMode === value, title: titles[value] }, label);
   return el("select", {

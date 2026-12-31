@@ -13,7 +13,7 @@ import { ApiError, ServerClient } from "../core/serverClient";
 
 const temps: string[] = [];
 function folder(files: Record<string, string>): string {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "devfactory-"));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "patogramer-"));
   temps.push(root);
   for (const [name, content] of Object.entries(files)) {
     fs.mkdirSync(path.dirname(path.join(root, name)), { recursive: true });

@@ -1,4 +1,4 @@
-// The JSON contract of the DevFactory server (snake_case on the wire), as in extensions/visual-studio Models.cs.
+// The JSON contract of the Patolink server (snake_case on the wire), as in extensions/visual-studio Models.cs.
 
 import type { ExternalTool } from "./mcp";
 

@@ -4,7 +4,7 @@
 	auto_https disable_redirects
 }
 
-{$DEVFACTORY_TEAMS_DOMAIN} {
+{$PATOLINK_TEAMS_DOMAIN} {
 	@bot {
 		method POST
 		path /api/messages
@@ -13,7 +13,7 @@
 		request_body {
 			max_size 1MB
 		}
-		reverse_proxy devfactory:8080
+		reverse_proxy patolink:8080
 	}
 	handle {
 		respond 404

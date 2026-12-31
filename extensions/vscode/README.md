@@ -1,6 +1,6 @@
 # Patogramer for VS Code
 
-A coding assistant inside VS Code that works with your company's DevFactory server, on **Palantir**'s models or a
+A coding assistant inside VS Code that works with your company's Patolink server, on **Palantir**'s models or a
 **local** one. You sign in with your work e-mail; the models' credentials stay on the server. In English and Spanish.
 
 - **Ask** about your code in a chat, or without leaving the editor (Ctrl+I).
@@ -33,7 +33,7 @@ A coding assistant inside VS Code that works with your company's DevFactory serv
 ## Get started
 
 1. Click the **duck** in the activity bar.
-2. Set `devfactory.serverUrl` to your team's address, for example `https://devfactory.lan`.
+2. Set `patogramer.serverUrl` to your team's address, for example `https://patolink.lan`.
 3. Click **Connect** and then **Sign in with your company account**.
 4. Open a file, type what you want and press Enter.
 
@@ -56,7 +56,7 @@ From the repository's root folder:
 To debug, open `extensions/vscode` in VS Code and press F5. Two more test suites, from this folder:
 
 - `npm run test:vscode` runs the extension inside the installed VS Code, in a temporary window and in demo mode.
-- `npm test` with `DEVFACTORY_TEST_SERVER` set to `http://127.0.0.1:8080` also tests against a real server
+- `npm test` with `PATOLINK_TEST_SERVER` set to `http://127.0.0.1:8080` also tests against a real server
   (start it with `.\dev.ps1 serve`).
 
 | Path | Contents |

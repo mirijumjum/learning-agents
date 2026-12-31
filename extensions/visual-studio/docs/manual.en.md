@@ -4,7 +4,7 @@
 
 Patogramer is a coding assistant inside Visual Studio. You ask about your code or ask for a change, and it
 proposes the edits **inside the file itself**, in colors, so you keep what you want and discard the rest.
-Behind it is your company's **DevFactory server**, which uses **Palantir**'s models or one of its own. You
+Behind it is your company's **Patolink server**, which uses **Palantir**'s models or one of its own. You
 sign in with your work e-mail; the credentials of the models stay on the server.
 
 ## Contents
@@ -37,7 +37,7 @@ sign in with your work e-mail; the credentials of the models stay on the server.
 You need Visual Studio 2022 **17.9 or later** on Windows (any edition), and Git for commit messages and
 reviews.
 
-1. Get the `devfactory-visual-studio.vsix` file. Your team gives it to you, or build it (see below).
+1. Get the `patogramer-visual-studio.vsix` file. Your team gives it to you, or build it (see below).
 2. Close Visual Studio.
 3. Double-click the file and follow the installer.
 4. Open Visual Studio. The **Extensions** menu now has **Patogramer**, with **Open the panel**. It is also in
@@ -45,6 +45,9 @@ reviews.
 
 **Update:** the same steps with the new file. **Uninstall:** **Extensions → Manage Extensions → Patogramer →
 Uninstall**.
+
+**If you come from the version called DevFactory:** the server is now called **Patolink** and the extension has another identifier. Uninstall
+the old one before installing this one. Your settings, conversations and session are kept; your own keyboard shortcuts have to be set again.
 
 ### Build the installer
 
@@ -54,14 +57,14 @@ You need Visual Studio and the .NET 8 SDK. From the repository's root folder, in
 .\dev.ps1 build visual-studio
 ```
 
-The file is left in `dist\devfactory-visual-studio.vsix`.
+The file is left in `dist\patogramer-visual-studio.vsix`.
 
 ## 2. Getting started
 
 ### Connect to the server
 
 1. In **Extensions → Patogramer → Settings…**, enter in **Server address** the one your team gave
-   you, for example `https://devfactory.lan`. For a server on your own PC, `http://localhost:8080` works;
+   you, for example `https://patolink.lan`. For a server on your own PC, `http://localhost:8080` works;
    other machines need `https://`.
 2. In the panel, click **Connect**.
 3. Click **Sign in with your company account**. Your browser opens; sign in with your work e-mail and come back to
@@ -722,7 +725,7 @@ wrote them. Lines not committed yet have no history, and that of files that may 
 ## 14. Full tasks on the server
 
 A **full task** is a long job that the server does by itself, from scratch and without seeing your project. It is no longer asked for from
-the panel: to work on your project there is the [Agent](#4-modes). The server still offers it with `devfactory run` and with its API
+the panel: to work on your project there is the [Agent](#4-modes). The server still offers it with `patolink run` and with its API
 (`/v1/jobs`), as its manual explains. Old conversations keep what you asked for.
 
 ## 15. Demo mode
@@ -774,7 +777,7 @@ In **Tools → Options → Patogramer**, or **Extensions → Patogramer → Sett
 
 | Setting | Default | What it does |
 |---|---|---|
-| **Server address** | `http://localhost:8080` | The DevFactory server's address |
+| **Server address** | `http://localhost:8080` | The Patolink server's address |
 | **Demo mode** | No | Demo mode, with no server or model |
 | **Model** | `strong` | Which model answers, if the server has two: `strong` (powerful) or `fast` |
 | **Remember the sign-in** | Yes | Remember the sign-in across restarts (encrypted) |
@@ -818,9 +821,9 @@ Where everything is kept:
 
 | What | Where |
 |---|---|
-| The settings | `%APPDATA%\DevFactory\settings.json` |
-| The conversations, per solution | `%LOCALAPPDATA%\DevFactory\history` |
-| Your session, encrypted for your Windows user | `%LOCALAPPDATA%\DevFactory` |
+| The settings | `%APPDATA%\Patogramer\settings.json` |
+| The conversations, per solution | `%LOCALAPPDATA%\Patogramer\history` |
+| Your session, encrypted for your Windows user | `%LOCALAPPDATA%\Patogramer` |
 
 **Colors:** in **Tools → Options → Environment → Fonts and Colors**, the items **Patogramer: added lines**,
 **Patogramer: removed lines** and **Patogramer: changed lines**. The foreground is the color of the bar and the
@@ -848,7 +851,7 @@ settings. The rest has automatic tests, and has not been tried by hand inside Vi
 ## 19. Security and privacy
 
 - There are **no model credentials on your PC**: only your session or the API token, encrypted for your Windows user.
-- What you send goes to **your DevFactory server** and from there to its model (Palantir's or a local
+- What you send goes to **your Patolink server** and from there to its model (Palantir's or a local
   one). Nothing is sent to
   any other service, except the web pages and MCP tools you allow the agent.
 - Files that may hold secrets (`.env*`, `*secret*`, keys, certificates, `appsettings.<environment>.json`)
@@ -881,7 +884,7 @@ settings. The rest has automatic tests, and has not been tried by hand inside Vi
 **"The server is busy: waiting for your turn".** Others asked before you, or you already have several requests at once. It
 goes on by itself; you can also cancel it.
 
-**"Not connected" or "Cannot reach the DevFactory server".** Check the **Server address**, that the server
+**"Not connected" or "Cannot reach the Patolink server".** Check the **Server address**, that the server
 is running, and that you use `https://` if it is not on your PC. Click **What is wrong?** and it looks for you (see
 [Check the connection](#check-the-connection)).
 
@@ -900,7 +903,7 @@ your theme, change them (see [Accessibility and themes](#18-accessibility-and-th
 whole at the end. Ask for it to be updated.
 
 **Reading the repository fails with a local model.** Most likely each piece of code does not fit in its context.
-Ask for `DEVFACTORY_GUIDE_CHARS` to be lowered on the server; what was read is not lost.
+Ask for `PATOLINK_GUIDE_CHARS` to be lowered on the server; what was read is not lost.
 
 **The agent says "Not tried".** It found no tests or build, or you said no to running them. Set the command in
 **Check command**.
@@ -908,7 +911,7 @@ Ask for `DEVFACTORY_GUIDE_CHARS` to be lowered on the server; what was read is n
 **The tests pass in my project and fail with the agent.** The copy usually lacks something Git ignores: a `.env`, a
 generated file. Say in the message how to make it.
 
-**"This server does not offer the agent mode".** It is an old version, or it is switched off (`DEVFACTORY_AGENT`).
+**"This server does not offer the agent mode".** It is an old version, or it is switched off (`PATOLINK_AGENT`).
 
 **The panel says it needs WebView2.** It is the Microsoft Edge component that draws the panel; Windows 11 has
 it. Install it from [Microsoft's WebView2 page](https://developer.microsoft.com/microsoft-edge/webview2) and open the panel again.

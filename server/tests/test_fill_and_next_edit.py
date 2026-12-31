@@ -8,12 +8,12 @@ from aiohttp.test_utils import TestClient, TestServer
 from test_signin import run
 from test_usage_and_team import people
 
-from devfactory.check import check
-from devfactory.completion import Edit, completion_prompt
-from devfactory.config import ConfigError, FillSettings, Settings
-from devfactory.fill import FORMATS, Snippet, create_fill_model, fill_prompt
-from devfactory.next_edit import find_edit
-from devfactory.server import create_app
+from patolink.check import check
+from patolink.completion import Edit, completion_prompt
+from patolink.config import ConfigError, FillSettings, Settings
+from patolink.fill import FORMATS, Snippet, create_fill_model, fill_prompt
+from patolink.next_edit import find_edit
+from patolink.server import create_app
 
 CODE = {"path": "src/a.py", "before": "def add(first, second):\n    return first", "after": "\n"}
 CONTEXT = [{"path": "src/b.py", "text": "def total(): ..."}]
@@ -90,7 +90,7 @@ def test_each_family_marks_the_gap_its_way():
 
 def test_its_settings():
     def filling(**changes):
-        return Settings.from_env({"DEVFACTORY_LOCAL_URL": "http://gpu:8000", "DEVFACTORY_LOCAL_API_KEY": "local", **{f"DEVFACTORY_COMPLETION_{k}": v for k, v in changes.items()}}).filling
+        return Settings.from_env({"PATOLINK_LOCAL_URL": "http://gpu:8000", "PATOLINK_LOCAL_API_KEY": "local", **{f"PATOLINK_COMPLETION_{k}": v for k, v in changes.items()}}).filling
 
     same = filling(MODEL="deepseek-coder-1.3b-base")
     assert (same.url, same.api_key, same.style) == ("http://gpu:8000/v1", "local", "deepseek")

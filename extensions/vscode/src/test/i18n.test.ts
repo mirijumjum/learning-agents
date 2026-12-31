@@ -52,7 +52,7 @@ describe("languages", () => {
     assert.equal(getLanguage(), "es");
     assert.equal(t("Connected as {0}", "Ana"), "Conectado como Ana");
     assert.equal(t("A message nobody translated"), "A message nobody translated");
-    assert.throws(() => checkServerUrl("http://devfactory.lan"), /Usa https:\/\//);
+    assert.throws(() => checkServerUrl("http://patolink.lan"), /Usa https:\/\//);
     assert.throws(() => toFull(process.cwd(), "../x"), /no está permitida/);
   });
 

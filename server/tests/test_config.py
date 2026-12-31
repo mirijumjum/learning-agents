@@ -4,7 +4,7 @@ import dataclasses
 
 import pytest
 
-from devfactory.config import ConfigError, Settings, SignInSettings, is_secure_url
+from patolink.config import ConfigError, Settings, SignInSettings, is_secure_url
 
 SIGN_IN = SignInSettings(issuer="https://login.example.com", client_id="app", email_domains=("company.com",))
 
@@ -17,38 +17,52 @@ def test_defaults_are_the_demo_on_this_machine():
 
 def test_the_mode_chooses_among_settings_filled_in_side_by_side():
     env = {
-        "DEVFACTORY_PALANTIR_MODEL_STRONG": "ri.big", "DEVFACTORY_PALANTIR_MODEL_FAST": "ri.small",
-        "DEVFACTORY_LOCAL_MODEL_STRONG": "qwen", "DEVFACTORY_LOCAL_URL": "http://gpu:8000/v1/",
+        "PATOLINK_PALANTIR_MODEL_STRONG": "ri.big", "PATOLINK_PALANTIR_MODEL_FAST": "ri.small",
+        "PATOLINK_LOCAL_MODEL_STRONG": "qwen", "PATOLINK_LOCAL_URL": "http://gpu:8000/v1/",
     }
-    in_palantir = Settings.from_env({**env, "DEVFACTORY_MODE": "Palantir"})
-    in_local = Settings.from_env({**env, "DEVFACTORY_MODE": "local"})
+    in_palantir = Settings.from_env({**env, "PATOLINK_MODE": "Palantir"})
+    in_local = Settings.from_env({**env, "PATOLINK_MODE": "local"})
     assert (in_palantir.models.strong, in_palantir.models.fast) == ("ri.big", "ri.small")
     assert (in_local.models.strong, in_local.models.fast) == ("qwen", "qwen"), "one model is enough"
     assert in_local.local.url == "http://gpu:8000/v1"
 
 
 @pytest.mark.parametrize("env, message", [
-    ({"DEVFACTORY_MODE": "openai"}, "demo, local, palantir"),
-    ({"DEVFACTORY_PORT": "http"}, "DEVFACTORY_PORT"),
-    ({"DEVFACTORY_PALANTIR_API": "gemini"}, "DEVFACTORY_PALANTIR_API"),
-    ({"DEVFACTORY_PROVIDER": "foundry"}, "DEVFACTORY_MODE"),
-    ({"DEVFACTORY_FOUNDRY_AUTH": "user"}, "DEVFACTORY_SIGNIN_ISSUER"),
+    ({"PATOLINK_MODE": "openai"}, "demo, local, palantir"),
+    ({"PATOLINK_PORT": "http"}, "PATOLINK_PORT"),
+    ({"PATOLINK_PALANTIR_API": "gemini"}, "PATOLINK_PALANTIR_API"),
+    ({"PATOLINK_PROVIDER": "foundry"}, "PATOLINK_MODE"),
+    ({"PATOLINK_FOUNDRY_AUTH": "user"}, "PATOLINK_SIGNIN_ISSUER"),
 ])
 def test_wrong_or_old_variables_are_explained(env, message):
     with pytest.raises(ConfigError, match=message):
         Settings.from_env(env)
 
 
+def test_the_settings_of_when_it_was_called_devfactory_still_work():
+    settings = Settings.from_env({"DEVFACTORY_MODE": "local", "DEVFACTORY_PORT": "9000", "PATOLINK_PORT": "9001"})
+    assert (settings.mode, settings.port) == ("local", 9001), "the new name wins"
+
+
+def test_the_data_of_when_it_was_called_devfactory_is_kept(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    assert Settings.from_env({}).data_dir == Settings.data_dir
+    (tmp_path / "workspace" / "devfactory").mkdir(parents=True)
+    assert Settings.from_env({}).data_dir.name == "devfactory"
+    (tmp_path / "workspace" / "patolink").mkdir()
+    assert Settings.from_env({}).data_dir.name == "patolink"
+
+
 def test_secrets_are_not_printed():
-    env = {"DEVFACTORY_API_TOKEN": "s3cret", "DEVFACTORY_PALANTIR_TOKEN": "s3cret",
-           "DEVFACTORY_PALANTIR_CLIENT_SECRET": "s3cret", "DEVFACTORY_LOCAL_API_KEY": "s3cret"}
+    env = {"PATOLINK_API_TOKEN": "s3cret", "PATOLINK_PALANTIR_TOKEN": "s3cret",
+           "PATOLINK_PALANTIR_CLIENT_SECRET": "s3cret", "PATOLINK_LOCAL_API_KEY": "s3cret"}
     assert "s3cret" not in repr(Settings.from_env(env))
 
 
 @pytest.mark.parametrize("changes, message", [
     ({"mode": "palantir"}, "company account"),
     ({"mode": "local", "api_token": "t" * 32}, "company account"),
-    ({"mode": "demo"}, "DEVFACTORY_API_TOKEN"),
+    ({"mode": "demo"}, "PATOLINK_API_TOKEN"),
     ({"mode": "local", "sign_in": SIGN_IN, "api_token": "short"}, "24 characters"),
     ({"mode": "local", "sign_in": SIGN_IN, "sandbox": "local"}, "SANDBOX"),
     ({"sign_in": dataclasses.replace(SIGN_IN, issuer="http://login.example.com")}, "https"),

@@ -42,6 +42,6 @@ add_compose_file() {
 
 data_dir() {
     local dir
-    dir=$(get_var .env DEVFACTORY_DATA)
-    echo "${dir:-/var/lib/devfactory}"
+    dir=$(get_var .env PATOLINK_DATA)
+    echo "${dir:-/var/lib/patolink}"
 }

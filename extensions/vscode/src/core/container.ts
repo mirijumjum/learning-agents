@@ -70,11 +70,11 @@ export function startInContainer(container: Container, linked: string[]): StartP
 /** Fails if the agent cannot work in the container: it must not go on without it. */
 export async function checkContainer({ image }: Container, signal?: AbortSignal): Promise<void> {
   if (!/^[a-z0-9][\w./:@-]*$/i.test(image)) {
-    throw new Error(t("\"{0}\" is not the name of a container image: look at the setting devfactory.agentContainer.", image));
+    throw new Error(t("\"{0}\" is not the name of a container image: look at the setting patogramer.agentContainer.", image));
   }
   await new Promise<void>((resolve, reject) => {
     execFile("docker", ["version", "--format", "{{.Server.Os}}"], { windowsHide: true, timeout: 20_000, signal }, (error, output) =>
-      (error || output.trim() !== "linux" ? reject(new Error(t("The agent has to work in a container, but Docker does not answer or does not run Linux containers. Start it, or empty the setting devfactory.agentContainer."))) : resolve()));
+      (error || output.trim() !== "linux" ? reject(new Error(t("The agent has to work in a container, but Docker does not answer or does not run Linux containers. Start it, or empty the setting patogramer.agentContainer."))) : resolve()));
   });
 }
 

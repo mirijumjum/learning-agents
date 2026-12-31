@@ -6,7 +6,7 @@ import { lenses, lf, step, waitFor, type Suite } from "./suite";
 export async function proposals(suite: Suite): Promise<void> {
   const { controller, state, calc, original, document } = suite;
   await step("demo mode connects", async () => {
-    await vscode.workspace.getConfiguration("devfactory").update("demoMode", true, vscode.ConfigurationTarget.Global);
+    await vscode.workspace.getConfiguration("patogramer").update("demoMode", true, vscode.ConfigurationTarget.Global);
     await waitFor(() => state().connection.demo && state().connection.connected, "the demo connection");
   });
 
@@ -23,8 +23,8 @@ export async function proposals(suite: Suite): Promise<void> {
     const change = state().proposal.changes[0];
     assert.equal(change.blocks, 1);
     const found = await lenses(calc);
-    assert.deepEqual(found.map((l) => l.command?.command).filter(Boolean).sort(), ["devfactory.acceptBlock", "devfactory.acceptFile", "devfactory.rejectBlock", "devfactory.rejectFile"]);
-    assert.equal(found.find((l) => l.command?.command === "devfactory.acceptBlock")?.range.start.line, 4);
+    assert.deepEqual(found.map((l) => l.command?.command).filter(Boolean).sort(), ["patogramer.acceptBlock", "patogramer.acceptFile", "patogramer.rejectBlock", "patogramer.rejectFile"]);
+    assert.equal(found.find((l) => l.command?.command === "patogramer.acceptBlock")?.range.start.line, 4);
     assert.ok(document.isDirty, "the file is changed in the editor, not saved");
     // The editor title has Keep all / Discard all while the file has changes to decide.
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -32,12 +32,12 @@ export async function proposals(suite: Suite): Promise<void> {
     const ranges = inline.styles.add;
     assert.ok(ranges, "the added-lines style exists");
     const hover = inline.hover(document, inline.previews.get(calc.toString()).model.hunks[0]);
-    assert.match(hover.value, /\[\$\(check\) Keep\]\(command:devfactory\.acceptBlock\?/);
-    assert.match(hover.value, /\[\$\(discard\) Discard\]\(command:devfactory\.rejectBlock\?/);
+    assert.match(hover.value, /\[\$\(check\) Keep\]\(command:patogramer\.acceptBlock\?/);
+    assert.match(hover.value, /\[\$\(discard\) Discard\]\(command:patogramer\.rejectBlock\?/);
   });
 
   await step("rejecting the block puts the file back", async () => {
-    const reject = (await lenses(calc)).find((l) => l.command?.command === "devfactory.rejectBlock")!;
+    const reject = (await lenses(calc)).find((l) => l.command?.command === "patogramer.rejectBlock")!;
     await vscode.commands.executeCommand(reject.command!.command, ...reject.command!.arguments!);
     assert.equal(lf(document), original);
     assert.equal(state().proposal.changes[0].status, "discarded");
@@ -48,7 +48,7 @@ export async function proposals(suite: Suite): Promise<void> {
     await controller.messenger.run("Try again");
     assert.equal(state().proposal.changes[0].blocks, 1);
     await vscode.window.showTextDocument(document);
-    await vscode.commands.executeCommand("devfactory.acceptFile"); // the ✓ button in the editor title
+    await vscode.commands.executeCommand("patogramer.acceptFile"); // the ✓ button in the editor title
     assert.match(lf(document), /\(Try again\)/);
     assert.equal(lf(document).split("Patogramer demo").length - 1, 1);
     assert.equal(state().proposal.changes[0].status, "applied");

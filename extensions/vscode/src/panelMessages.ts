@@ -32,7 +32,7 @@ const ACTIONS: Record<string, (c: Controller, m: PanelMessage) => unknown> = {
   server: (c, m) => c.pages.setServer(text(m.url)),
   findModels: (c, m) => c.pages.findModels(text(m.url)),
   saveModel: (c, m) => c.pages.saveModel(text(m.url), text(m.strong), text(m.fast)),
-  settings: () => vscode.commands.executeCommand("workbench.action.openSettings", "devfactory"),
+  settings: () => vscode.commands.executeCommand("workbench.action.openSettings", "patogramer"),
   demo: (c, m) => c.connection.setDemo(Boolean(m.value)),
   signIn: (c) => c.connection.signIn(),
   signOut: (c) => c.connection.signOut(),

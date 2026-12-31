@@ -13,7 +13,7 @@ const RENEW_BEFORE_MS = 2 * 60_000;
 /** Where the session of an issuer is kept. */
 export function sessionKey(issuer: string): string {
   const hash = createHash("sha256").update(issuer.replace(/\/+$/, "").toLowerCase()).digest("hex").slice(0, 16);
-  return `devfactory.signIn.${hash}`;
+  return `patogramer.signIn.${hash}`;
 }
 
 /**

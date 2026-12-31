@@ -89,7 +89,7 @@ describe("shared cases", () => {
 
   it("checks", () => {
     for (const { files, changed = [], check } of cases<{ files: Record<string, string>; changed?: string[]; check: string | null }>("checks.json")) {
-      const root = fs.mkdtempSync(path.join(os.tmpdir(), "devfactory-"));
+      const root = fs.mkdtempSync(path.join(os.tmpdir(), "patogramer-"));
       try {
         for (const [name, content] of Object.entries(files)) {
           fs.mkdirSync(path.dirname(path.join(root, name)), { recursive: true });

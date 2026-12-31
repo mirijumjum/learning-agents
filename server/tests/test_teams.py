@@ -14,11 +14,11 @@ from aiohttp.test_utils import TestClient, TestServer
 from cryptography import x509
 from cryptography.hazmat.primitives.asymmetric import rsa
 
-from devfactory import cli
-from devfactory.config import ConfigError, Settings, SignInSettings, TeamsSettings
-from devfactory.server import create_app
-from devfactory.teams.memory import Shelf
-from devfactory.teams.package import manifest, make_certificate
+from patolink import cli
+from patolink.config import ConfigError, Settings, SignInSettings, TeamsSettings
+from patolink.server import create_app
+from patolink.teams.memory import Shelf
+from patolink.teams.package import manifest, make_certificate
 
 APP, TENANT = "11111111-2222-3333-4444-555555555555", "99999999-2222-3333-4444-555555555555"
 CSV = "Región;Importe\nNorte;10,5\nSur;20\n"
@@ -131,7 +131,7 @@ def run(tmp_path, certificate, scenario, search=False, **changes):
         async with TestServer(microsoft.app()) as service:
             microsoft.url = str(service.make_url("")).rstrip("/")
             teams = TeamsSettings(
-                app_id=APP, tenant_id=TENANT, certificate=str(certificate[0]), link_url="https://devfactory.lan",
+                app_id=APP, tenant_id=TENANT, certificate=str(certificate[0]), link_url="https://patolink.lan",
                 login_url=microsoft.url, metadata_url=f"{microsoft.url}/openid", file_hosts=("127.0.0.1",),
                 search=search, graph_url=f"{microsoft.url}/graph",
             )  # fmt: skip
@@ -170,7 +170,7 @@ def test_a_file_and_then_a_document_with_its_link(tmp_path, certificate):
     async def scenario(say, microsoft, client):
         await say(microsoft.message(attachments=microsoft.attached()))
         await say("Hazme un excel con esto")
-        link = re.search(r"\((https://devfactory\.lan(/teams/files/[\w-]+))\)", microsoft.texts[2])
+        link = re.search(r"\((https://patolink\.lan(/teams/files/[\w-]+))\)", microsoft.texts[2])
         file = await client.get(link.group(2))
         other = await client.get("/teams/files/other")
         return microsoft.texts, file.headers, await file.read(), other.status
@@ -200,7 +200,7 @@ def test_it_remembers_until_it_is_told_to_forget(tmp_path, certificate, monkeypa
         prompts.append(prompt)
         return "Vale"
 
-    monkeypatch.setattr("devfactory.teams.answering.ask_agent", model)
+    monkeypatch.setattr("patolink.teams.answering.ask_agent", model)
 
     async def scenario(say, microsoft, client):
         await say(microsoft.message("Mira", attachments=microsoft.attached()))
@@ -216,7 +216,7 @@ def test_it_remembers_until_it_is_told_to_forget(tmp_path, certificate, monkeypa
 
 
 def test_the_second_document_changes_the_first(tmp_path, certificate, monkeypatch):
-    from devfactory import documents
+    from patolink import documents
 
     prompts, real = [], documents.ask_agent
 
@@ -356,7 +356,7 @@ def searching(monkeypatch, *answers):
         prompts.append(prompt)
         return left.pop(0)
 
-    monkeypatch.setattr("devfactory.teams.answering.ask_agent", model)
+    monkeypatch.setattr("patolink.teams.answering.ask_agent", model)
     return prompts
 
 
@@ -380,7 +380,7 @@ def test_it_searches_as_the_person_and_says_where_it_read_it(tmp_path, certifica
 
 @pytest.mark.parametrize("bad", [{"oid": "other"}, {"name": "signin/failure"}, {"from": {"id": "29:x", "aadObjectId": "x"}}])
 def test_it_only_searches_with_the_token_of_who_asks(tmp_path, certificate, monkeypatch, bad):
-    monkeypatch.setattr("devfactory.teams.search.PeopleTokens.__init__.__defaults__", (1,))
+    monkeypatch.setattr("patolink.teams.search.PeopleTokens.__init__.__defaults__", (1,))
     searching(monkeypatch, "SEARCH: x")
 
     async def scenario(say, microsoft, client):
@@ -403,18 +403,18 @@ def test_without_the_setting_it_does_not_search(tmp_path, certificate, monkeypat
 
 
 def test_the_settings_are_checked(tmp_path, certificate):
-    good = {"DEVFACTORY_TEAMS_APP_ID": APP, "DEVFACTORY_TEAMS_TENANT_ID": TENANT, "DEVFACTORY_TEAMS_CERTIFICATE": str(certificate[0]),
-            "DEVFACTORY_TEAMS_LINK_URL": "https://devfactory.lan/", "DEVFACTORY_SIGNIN_EMAIL_DOMAINS": "company.com"}  # fmt: skip
+    good = {"PATOLINK_TEAMS_APP_ID": APP, "PATOLINK_TEAMS_TENANT_ID": TENANT, "PATOLINK_TEAMS_CERTIFICATE": str(certificate[0]),
+            "PATOLINK_TEAMS_LINK_URL": "https://patolink.lan/", "PATOLINK_SIGNIN_EMAIL_DOMAINS": "company.com"}  # fmt: skip
     settings = Settings.from_env(good)
     settings.check_server()
-    assert settings.teams.link_url == "https://devfactory.lan"
-    for name, bad in (("APP_ID", "x"), ("TENANT_ID", ""), ("CERTIFICATE", "no.pem"), ("LINK_URL", "http://devfactory.lan")):
+    assert settings.teams.link_url == "https://patolink.lan"
+    for name, bad in (("APP_ID", "x"), ("TENANT_ID", ""), ("CERTIFICATE", "no.pem"), ("LINK_URL", "http://patolink.lan")):
         with pytest.raises(ConfigError, match=name):
-            Settings.from_env({**good, f"DEVFACTORY_TEAMS_{name}": bad}).check_server()
+            Settings.from_env({**good, f"PATOLINK_TEAMS_{name}": bad}).check_server()
     with pytest.raises(ConfigError, match="EMAIL_DOMAINS"):
-        Settings.from_env({**good, "DEVFACTORY_SIGNIN_EMAIL_DOMAINS": ""}).check_server()
+        Settings.from_env({**good, "PATOLINK_SIGNIN_EMAIL_DOMAINS": ""}).check_server()
     with pytest.raises(ConfigError, match="CERTIFICATE"):  # the public one has no key
-        create_app(Settings.from_env({**good, "DEVFACTORY_TEAMS_CERTIFICATE": str(certificate[1]), "DEVFACTORY_DATA_DIR": str(tmp_path)}))
+        create_app(Settings.from_env({**good, "PATOLINK_TEAMS_CERTIFICATE": str(certificate[1]), "PATOLINK_DATA_DIR": str(tmp_path)}))
 
 
 def test_without_teams_there_is_no_bot(tmp_path):
@@ -429,8 +429,8 @@ def test_the_commands_prepare_the_certificate_and_the_app(tmp_path, monkeypatch,
     assert cli.main(["teams", "certificate", "--out", str(tmp_path)]) == 0
     assert b"PRIVATE" in (tmp_path / "teams.pem").read_bytes() and b"PRIVATE" not in (tmp_path / "teams.cer").read_bytes()
     assert cli.main(["teams", "certificate", "--out", str(tmp_path)]) == 2, "it never writes over the one in use"
-    monkeypatch.setenv("DEVFACTORY_TEAMS_APP_ID", APP)
-    monkeypatch.setenv("DEVFACTORY_TEAMS_TENANT_ID", TENANT)
+    monkeypatch.setenv("PATOLINK_TEAMS_APP_ID", APP)
+    monkeypatch.setenv("PATOLINK_TEAMS_TENANT_ID", TENANT)
     site = ["--company", "Company", "--website", "https://c.com", "--privacy", "https://c.com/p", "--terms", "https://c.com/t"]
     out = tmp_path / "app.zip"
     assert cli.main(["teams", "package", "--out", str(out)]) == 2

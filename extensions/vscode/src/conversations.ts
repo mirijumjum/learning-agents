@@ -125,7 +125,7 @@ export class Conversations {
         return;
       }
       if (chosen.clear) {
-        await vscode.commands.executeCommand("devfactory.clearHistory");
+        await vscode.commands.executeCommand("patogramer.clearHistory");
       } else if (!chosen.id) {
         await this.newConversation();
       } else {
@@ -161,7 +161,7 @@ export class Conversations {
       if (chosen) {
         this.focusEntry = chosen.entry;
         await this.open(chosen.thread);
-        await vscode.commands.executeCommand("devfactory.openPanel");
+        await vscode.commands.executeCommand("patogramer.openPanel");
       }
     });
     picker.onDidHide(() => picker.dispose());

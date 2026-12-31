@@ -3,7 +3,7 @@
 *[English version](README.md)*
 
 Un asistente de programación dentro de Visual Studio 2022 (17.9+) que usa los modelos de **Palantir** o uno propio
-servido con **vLLM**, a través del servidor DevFactory de tu empresa. Es la misma extensión que la de VS Code: el
+servido con **vLLM**, a través del servidor Patolink de tu empresa. Es la misma extensión que la de VS Code: el
 mismo panel, los mismos modos y los cambios dentro del archivo, en colores. En español y en inglés.
 
 - **Pregunta** por tu código en un chat, o sin salir del editor (Alt+I).
@@ -44,18 +44,18 @@ Desde la carpeta raíz del repositorio:
 
 `dotnet build` no puede generar el instalador: `dev.ps1` usa el MSBuild de Visual Studio, sin necesitar ninguna
 carga de trabajo. Para depurar con F5, instala la carga **Desarrollo de extensiones de Visual Studio** y abre
-`DevFactory.VisualStudio.sln`.
+`Patogramer.VisualStudio.sln`.
 
 | Ruta | Contenido |
 |---|---|
-| `src/DevFactory.Core` | Lo que no depende de Visual Studio: cliente del servidor, inicio de sesión, demo, diff, historial |
-| `src/DevFactory.Core/Panel` | El panel y sus acciones; habla con Visual Studio solo a través de `IIde`. `Controller.cs` junta las piezas |
-| `src/DevFactory.Core/Panel/Agent` | Cada tarea del agente, por partes: cómo empieza, sus pasos, sus comprobaciones, sus ayudantes, su resultado |
-| `src/DevFactory.Core/l10n` | Los textos propios en español; el resto son los de `extensions/vscode/l10n`. Un test comprueba que no falte ninguno |
-| `src/DevFactory.VisualStudio/Shell` | Ventana, menús, opciones, diálogos y la implementación de `IIde` |
-| `src/DevFactory.VisualStudio/Editor` | Los cambios dentro del archivo, la bombilla, Alt+I y el código sugerido al escribir |
+| `src/Patogramer.Core` | Lo que no depende de Visual Studio: cliente del servidor, inicio de sesión, demo, diff, historial |
+| `src/Patogramer.Core/Panel` | El panel y sus acciones; habla con Visual Studio solo a través de `IIde`. `Controller.cs` junta las piezas |
+| `src/Patogramer.Core/Panel/Agent` | Cada tarea del agente, por partes: cómo empieza, sus pasos, sus comprobaciones, sus ayudantes, su resultado |
+| `src/Patogramer.Core/l10n` | Los textos propios en español; el resto son los de `extensions/vscode/l10n`. Un test comprueba que no falte ninguno |
+| `src/Patogramer.VisualStudio/Shell` | Ventana, menús, opciones, diálogos y la implementación de `IIde` |
+| `src/Patogramer.VisualStudio/Editor` | Los cambios dentro del archivo, la bombilla, Alt+I y el código sugerido al escribir |
 | `../shared-tests` | Casos que tienen que pasar las dos extensiones: qué es un secreto, qué rutas y comandos son peligrosos |
-| `tests/DevFactory.Core.Tests` | Tests del núcleo y del panel, con un Visual Studio simulado |
+| `tests/Patogramer.Core.Tests` | Tests del núcleo y del panel, con un Visual Studio simulado |
 
 La página del panel es la de `extensions/vscode/media/panel`: un cambio allí llega a las dos
 extensiones.
@@ -63,5 +63,5 @@ extensiones.
 Dos tests se ejecutan contra un servidor real en modo demo. Arráncalo con `.\dev.ps1 serve` y, en otra ventana:
 
 ```powershell
-$env:DEVFACTORY_TEST_SERVER = "http://127.0.0.1:8080"; .\dev.ps1 test visual-studio
+$env:PATOLINK_TEST_SERVER = "http://127.0.0.1:8080"; .\dev.ps1 test visual-studio
 ```

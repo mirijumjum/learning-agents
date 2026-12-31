@@ -22,8 +22,8 @@ if [[ ! -f .runner ]]; then
     ./config.sh --unattended --replace \
         --url "$RUNNER_URL" \
         --token "$RUNNER_TOKEN" \
-        --name "${RUNNER_NAME:-devfactory-server}" \
-        --labels "${RUNNER_LABELS:-devfactory}" \
+        --name "${RUNNER_NAME:-patolink-server}" \
+        --labels "${RUNNER_LABELS:-patolink}" \
         --runnergroup "${RUNNER_GROUP:-Default}" \
         --work _work
     for file in "${files[@]}"; do
@@ -35,9 +35,9 @@ if [[ ! -f .runner ]]; then
     echo "Runner registered. You can delete RUNNER_TOKEN from config/runner.env now."
 fi
 
-# What the workflows see: only the address and the token of DevFactory's API.
+# What the workflows see: only the address and the token of Patolink's API.
 umask 077
-printf 'DEVFACTORY_URL=%s\nDEVFACTORY_API_TOKEN=%s\n' "${DEVFACTORY_URL:-http://devfactory:8080}" "${DEVFACTORY_API_TOKEN:-}" > .env
+printf 'PATOLINK_URL=%s\nPATOLINK_API_TOKEN=%s\n' "${PATOLINK_URL:-http://patolink:8080}" "${PATOLINK_API_TOKEN:-}" > .env
 unset RUNNER_TOKEN
 
 exec ./run.sh

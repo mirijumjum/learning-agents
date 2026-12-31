@@ -34,7 +34,7 @@ for (const withGit of [true, false]) {
     };
 
     beforeEach(() => {
-      root = fs.mkdtempSync(path.join(os.tmpdir(), "devfactory-tools-"));
+      root = fs.mkdtempSync(path.join(os.tmpdir(), "patogramer-tools-"));
       unsaved = [];
       if (withGit) {
         execFileSync("git", ["init", "-q"], { cwd: root });

@@ -2,7 +2,7 @@
 
 *[English version](README.md)*
 
-Un asistente de programación dentro de VS Code que trabaja con el servidor DevFactory de tu empresa, sobre los
+Un asistente de programación dentro de VS Code que trabaja con el servidor Patolink de tu empresa, sobre los
 modelos de **Palantir** o uno **local**. Inicias sesión con tu correo de empresa; las credenciales de los modelos se
 quedan en el servidor. En español y en inglés.
 
@@ -36,7 +36,7 @@ quedan en el servidor. En español y en inglés.
 ## Empezar
 
 1. Pulsa el **pato** de la barra de actividad.
-2. Pon en `devfactory.serverUrl` la dirección de tu equipo, por ejemplo `https://devfactory.lan`.
+2. Pon en `patogramer.serverUrl` la dirección de tu equipo, por ejemplo `https://patolink.lan`.
 3. Pulsa **Conectar** y después **Iniciar sesión con tu cuenta de empresa**.
 4. Abre un archivo, escribe qué quieres y pulsa Enter.
 
@@ -61,7 +61,7 @@ carpeta:
 
 - `npm run test:vscode` ejecuta la extensión dentro del VS Code instalado, en una ventana temporal y en modo
   demo.
-- `npm test` con `DEVFACTORY_TEST_SERVER` en `http://127.0.0.1:8080` prueba también contra un servidor real
+- `npm test` con `PATOLINK_TEST_SERVER` en `http://127.0.0.1:8080` prueba también contra un servidor real
   (arráncalo con `.\dev.ps1 serve`).
 
 | Ruta | Contenido |

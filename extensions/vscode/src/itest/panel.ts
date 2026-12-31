@@ -26,7 +26,7 @@ export async function panel(suite: Suite): Promise<void> {
   });
 
   await step("the project check runs, and Fix it sends its output", async () => {
-    await vscode.workspace.getConfiguration("devfactory").update("checkCommand", "node -e \"console.log('3 tests, 1 failed'); process.exit(2)\"", vscode.ConfigurationTarget.Global);
+    await vscode.workspace.getConfiguration("patogramer").update("checkCommand", "node -e \"console.log('3 tests, 1 failed'); process.exit(2)\"", vscode.ConfigurationTarget.Global);
     await controller.runCheck();
     const check = state().history.at(-1);
     assert.equal(check.kind, "check");
@@ -110,24 +110,24 @@ export async function panel(suite: Suite): Promise<void> {
     const shown = await vscode.window.showTextDocument(doc);
     await waitFor(() => lf(doc) === original, "Calc.cs as it was");
     shown.selection = new vscode.Selection(4, 0, 4, 10);
-    await vscode.commands.executeCommand("devfactory.inlineChat");
+    await vscode.commands.executeCommand("patogramer.inlineChat");
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const threads: Set<vscode.CommentThread> = (inlineChat as any).threads;
     assert.equal(threads.size, 1);
     const thread = [...threads][0];
     assert.equal(thread.range?.start.line, 4);
-    await vscode.commands.executeCommand("devfactory.inlineChat.ask", { thread, text: "What does this do?" });
+    await vscode.commands.executeCommand("patogramer.inlineChat.ask", { thread, text: "What does this do?" });
     assert.equal(thread.comments.length, 2);
     assert.equal(thread.comments[0].body, "What does this do?");
     const answer = thread.comments[1].body;
     assert.ok(typeof answer !== "string" && answer.value.length > 20, String(answer));
-    await vscode.commands.executeCommand("devfactory.inlineChat.change", { thread, text: "Make Add add" });
+    await vscode.commands.executeCommand("patogramer.inlineChat.change", { thread, text: "Make Add add" });
     assert.equal(thread.comments.length, 4);
     assert.match((thread.comments[3].body as vscode.MarkdownString).value, /Alt\+Y/);
-    assert.ok((await lenses(calc)).some((l) => l.command?.command === "devfactory.acceptBlock"), "Keep/Discard in the file");
-    await vscode.commands.executeCommand("devfactory.rejectFile", calc.toString());
+    assert.ok((await lenses(calc)).some((l) => l.command?.command === "patogramer.acceptBlock"), "Keep/Discard in the file");
+    await vscode.commands.executeCommand("patogramer.rejectFile", calc.toString());
     await waitFor(() => lf(doc) === original, "the proposal discarded");
-    await vscode.commands.executeCommand("devfactory.inlineChat.close", thread);
+    await vscode.commands.executeCommand("patogramer.inlineChat.close", thread);
     assert.equal(threads.size, 0);
   });
 }

@@ -42,10 +42,10 @@ export class DiagnosticActions implements vscode.CodeActionProvider {
       };
       const fix = new vscode.CodeAction(t("Patogramer: fix “{0}”", short(diagnostic.message)), vscode.CodeActionKind.QuickFix);
       fix.diagnostics = [diagnostic];
-      fix.command = { command: "devfactory.fixDiagnostic", title: fix.title, arguments: [request] };
+      fix.command = { command: "patogramer.fixDiagnostic", title: fix.title, arguments: [request] };
       const explain = new vscode.CodeAction(t("Patogramer: explain “{0}”", short(diagnostic.message)), vscode.CodeActionKind.QuickFix);
       explain.diagnostics = [diagnostic];
-      explain.command = { command: "devfactory.fixDiagnostic", title: explain.title, arguments: [{ ...request, explain: true }] };
+      explain.command = { command: "patogramer.fixDiagnostic", title: explain.title, arguments: [{ ...request, explain: true }] };
       actions.push(fix, explain);
     }
     return actions;

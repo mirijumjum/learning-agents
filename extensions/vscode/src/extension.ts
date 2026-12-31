@@ -9,11 +9,12 @@ import { ProposalContentProvider } from "./editorOps";
 import { FunctionButtonsProvider } from "./functionButtons";
 import { InlineChat } from "./inlineChat";
 import { NextEdits } from "./nextEdits";
+import { adoptOldSettings } from "./oldSettings";
 import { PanelView } from "./panelView";
 
-/** Loads the panel's language: the devfactory.language setting, or VS Code's display language. */
+/** Loads the panel's language: the patogramer.language setting, or VS Code's display language. */
 export function loadLanguage(extensionUri: vscode.Uri): { language: Language; bundle: Record<string, string> } {
-  const setting = vscode.workspace.getConfiguration("devfactory").get<string>("language", "auto");
+  const setting = vscode.workspace.getConfiguration("patogramer").get<string>("language", "auto");
   const language = pickLanguage(setting, vscode.env.language);
   let bundle: Record<string, string> = {};
   if (language !== "en") {
@@ -29,13 +30,14 @@ export function loadLanguage(extensionUri: vscode.Uri): { language: Language; bu
 }
 
 /** What activate returns: used by the integration tests only. */
-export interface DevFactoryExtension {
+export interface PatogramerExtension {
   controller: Controller;
   inlineChat: InlineChat;
   nextEdits: NextEdits;
 }
 
-export function activate(context: vscode.ExtensionContext): DevFactoryExtension {
+export async function activate(context: vscode.ExtensionContext): Promise<PatogramerExtension> {
+  await adoptOldSettings(context);
   let messages = loadLanguage(context.extensionUri);
   const controller = new Controller(context);
   const panel = new PanelView(context.extensionUri, controller, () => messages);
@@ -54,7 +56,7 @@ export function activate(context: vscode.ExtensionContext): DevFactoryExtension 
     vscode.workspace.registerTextDocumentContentProvider(ProposalContentProvider.scheme, controller.proposals.content),
     vscode.languages.registerCodeActionsProvider({ scheme: "file" }, new DiagnosticActions(), { providedCodeActionKinds: DiagnosticActions.kinds }),
     vscode.workspace.onDidChangeConfiguration((event) => {
-      if (event.affectsConfiguration("devfactory.language")) {
+      if (event.affectsConfiguration("patogramer.language")) {
         messages = loadLanguage(context.extensionUri);
         panel.sendLanguage();
         controller.notify();

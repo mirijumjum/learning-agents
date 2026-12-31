@@ -7,7 +7,7 @@ type Messages = () => { language: string; bundle: Record<string, string> };
 
 /** The Patogramer panel in the side bar: a webview that draws the controller's state. */
 export class PanelView implements vscode.WebviewViewProvider, vscode.Disposable {
-  static readonly id = "devfactory.panel";
+  static readonly id = "patogramer.panel";
   private view: vscode.WebviewView | undefined;
   private pendingInput: { text: string; send: boolean } | undefined;
   private readonly sender = new StateSender();

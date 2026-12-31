@@ -1,4 +1,4 @@
-"""server/deploy: devfactory-action against the real API (demo mode) and a stand-in for GitHub,
+"""server/deploy: patolink-action against the real API (demo mode) and a stand-in for GitHub,
 plus checks of the compose files and workflows."""
 
 import asyncio
@@ -15,15 +15,15 @@ import pytest
 import yaml
 from aiohttp import web
 
-from devfactory.config import ConfigError, Settings
-from devfactory.server import create_app
+from patolink.config import ConfigError, Settings
+from patolink.server import create_app
 
 ROOT = Path(__file__).resolve().parents[1]
 DEPLOY = ROOT / "deploy"
 TOKEN = "t" * 40
 CS = "namespace Demo;\n\npublic static class Calc\n{\n    public static int Add(int a, int b) => a - b;\n}\n"
 
-spec = importlib.util.spec_from_file_location("devfactory_action", DEPLOY / "github" / "devfactory_action.py")
+spec = importlib.util.spec_from_file_location("patolink_action", DEPLOY / "github" / "patolink_action.py")
 action = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(action)
 
@@ -55,7 +55,7 @@ class FakeGitHub:
 
 @pytest.fixture
 def services(tmp_path, monkeypatch):
-    """The DevFactory API and the GitHub stand-in, on real ports in a background loop."""
+    """The Patolink API and the GitHub stand-in, on real ports in a background loop."""
     settings = dataclasses.replace(
         Settings(mode="demo", data_dir=tmp_path / "data", translate_to=("en",)), api_token=TOKEN
     )
@@ -76,8 +76,8 @@ def services(tmp_path, monkeypatch):
     thread = threading.Thread(target=loop.run_forever, daemon=True)
     thread.start()
     asyncio.run_coroutine_threadsafe(start(), loop).result(30)
-    monkeypatch.setenv("DEVFACTORY_URL", f"http://127.0.0.1:{ports['api']}")
-    monkeypatch.setenv("DEVFACTORY_API_TOKEN", TOKEN)
+    monkeypatch.setenv("PATOLINK_URL", f"http://127.0.0.1:{ports['api']}")
+    monkeypatch.setenv("PATOLINK_API_TOKEN", TOKEN)
     monkeypatch.setenv("GITHUB_API_URL", f"http://127.0.0.1:{ports['gh']}")
     monkeypatch.setenv("GITHUB_TOKEN", "gh-token")
     monkeypatch.setenv("GITHUB_REPOSITORY", "acme/app")
@@ -134,7 +134,7 @@ def test_review_comments_on_the_pull_request(services, repo, tmp_path):
     assert body["body"].startswith(action.MARKER) and "Demo review" in body["body"]
     # The demo's finding is on line 1 of the changed file, which is in the diff: an inline comment.
     assert body["comments"] == [{"path": "src/Calc.cs", "line": 1, "side": "RIGHT", "body": "**warning**: Demo finding"}]
-    assert "DevFactory review" in (tmp_path / "summary.md").read_text(encoding="utf-8")
+    assert "Patolink review" in (tmp_path / "summary.md").read_text(encoding="utf-8")
 
 
 def test_review_falls_back_to_a_plain_comment(services, repo):
@@ -193,10 +193,10 @@ def test_propose_pushes_a_branch_and_opens_a_draft_pull_request(services, repo):
 
     assert action.main(["propose", "--instruction", "Fix Add\nso it adds", "--files", "src/*.cs", "--kind", "fix", "--base", "main"]) == 0
 
-    branch = "devfactory/4242"
+    branch = "patolink/4242"
     content = git(remote, "show", f"{branch}:src/Calc.cs")
     assert content.endswith("// changed by the demo")
-    assert git(remote, "log", "-1", "--format=%an|%s", branch) == "github-actions[bot]|DevFactory: Fix Add"
+    assert git(remote, "log", "-1", "--format=%an|%s", branch) == "github-actions[bot]|Patolink: Fix Add"
     method, path, body = services.calls[-1]
     assert (method, path) == ("POST", "/repos/acme/app/pulls")
     assert (body["head"], body["base"], body["draft"]) == (branch, "main", True)
@@ -233,32 +233,32 @@ def load(name: str) -> dict:
 def test_compose_services_are_hardened_and_only_caddy_is_exposed():
     compose = load("compose.yaml")
     services = compose["services"]
-    assert set(services) == {"devfactory", "caddy", "runner"}
+    assert set(services) == {"patolink", "caddy", "runner"}
     assert [name for name, s in services.items() if "ports" in s] == ["caddy"]
-    api = services["devfactory"]
+    api = services["patolink"]
     assert api["read_only"] is True and api["cap_drop"] == ["ALL"]
     # The data folder has the same path inside and outside: the sandbox mounts job folders by path.
     host, inside = api["volumes"][0].split(":")
-    assert host == inside == api["environment"]["DEVFACTORY_DATA_DIR"]
+    assert host == inside == api["environment"]["PATOLINK_DATA_DIR"]
     runner = services["runner"]
     assert runner["profiles"] == ["runner"]
     assert not any("docker.sock" in v for v in runner.get("volumes", [])), "workflows must not control Docker"
     assert runner["env_file"] == "config/runner.env", "the runner must not receive the Palantir credentials"
-    for service in ("devfactory", "runner"):
+    for service in ("patolink", "runner"):
         build = services[service]["build"]
         assert (DEPLOY / build["context"] / build["dockerfile"]).is_file()
 
 
 def test_sandbox_override_matches_the_sandbox_image():
     override = load("compose.sandbox.yaml")["services"]
-    assert override["devfactory"]["environment"]["DEVFACTORY_SANDBOX_IMAGE"] == override["sandbox-image"]["image"]
+    assert override["patolink"]["environment"]["PATOLINK_SANDBOX_IMAGE"] == override["sandbox-image"]["image"]
     assert (DEPLOY / override["sandbox-image"]["build"]["context"] / override["sandbox-image"]["build"]["dockerfile"]).is_file()
 
 
 def test_teams_has_a_door_of_its_own_that_only_lets_its_messages_through():
     services = load("compose.teams.yaml")["services"]
     assert services["teams-gateway"]["ports"] == ["8443:443"], "never the port of the PCs"
-    assert "ports" not in services["devfactory"]
+    assert "ports" not in services["patolink"]
     caddy = (DEPLOY / "config" / "Caddyfile.teams").read_text(encoding="utf-8")
     assert caddy.count("reverse_proxy") == 1 and "path /api/messages" in caddy and "respond 404" in caddy
     ignored = (DEPLOY / ".gitignore").read_text(encoding="utf-8")
@@ -271,22 +271,22 @@ def template(name: str) -> dict[str, str]:
 
 
 @pytest.mark.parametrize("changes, reason", [
-    ({"DEVFACTORY_MODE": "palantir"}, None),
-    ({"DEVFACTORY_MODE": "local"}, None),
-    ({"DEVFACTORY_SIGNIN_ISSUER": ""}, "company account"),
+    ({"PATOLINK_MODE": "palantir"}, None),
+    ({"PATOLINK_MODE": "local"}, None),
+    ({"PATOLINK_SIGNIN_ISSUER": ""}, "company account"),
 ])
 def test_the_settings_template_only_needs_its_blanks_filled(changes, reason):
-    values = template("config/devfactory.env.example")
+    values = template("config/patolink.env.example")
     for name in values:
         Settings.from_env({name: values[name]})  # each value is valid, and no retired name is used
     filled = {
-        **values, "DEVFACTORY_HOST": "0.0.0.0",
-        "DEVFACTORY_PALANTIR_URL": "https://company.palantirfoundry.com", "DEVFACTORY_PALANTIR_MODEL_STRONG": "ri.x",
-        "DEVFACTORY_PALANTIR_CLIENT_ID": "id", "DEVFACTORY_PALANTIR_CLIENT_SECRET": "secret",
-        "DEVFACTORY_LOCAL_MODEL_STRONG": "qwen", "DEVFACTORY_SIGNIN_ISSUER": "https://login.example.com",
-        "DEVFACTORY_SIGNIN_CLIENT_ID": "app", "DEVFACTORY_SIGNIN_EMAIL_DOMAINS": "company.com", **changes,
+        **values, "PATOLINK_HOST": "0.0.0.0",
+        "PATOLINK_PALANTIR_URL": "https://company.palantirfoundry.com", "PATOLINK_PALANTIR_MODEL_STRONG": "ri.x",
+        "PATOLINK_PALANTIR_CLIENT_ID": "id", "PATOLINK_PALANTIR_CLIENT_SECRET": "secret",
+        "PATOLINK_LOCAL_MODEL_STRONG": "qwen", "PATOLINK_SIGNIN_ISSUER": "https://login.example.com",
+        "PATOLINK_SIGNIN_CLIENT_ID": "app", "PATOLINK_SIGNIN_EMAIL_DOMAINS": "company.com", **changes,
     }
-    assert set(filled) - {"DEVFACTORY_HOST", "DEVFACTORY_MODE"} <= set(values), "every setting to fill in is in the template"
+    assert set(filled) - {"PATOLINK_HOST", "PATOLINK_MODE"} <= set(values), "every setting to fill in is in the template"
     settings = Settings.from_env(filled)
     if reason:
         with pytest.raises(ConfigError, match=reason):
@@ -298,26 +298,26 @@ def test_the_settings_template_only_needs_its_blanks_filled(changes, reason):
 
 def test_secrets_stay_out_of_git():
     ignored = (DEPLOY / ".gitignore").read_text(encoding="utf-8").split()
-    assert {".env", "config/devfactory.env", "config/runner.env"} <= set(ignored)
-    for example in ("config/devfactory.env.example", "config/runner.env.example"):
+    assert {".env", "config/patolink.env", "config/runner.env"} <= set(ignored)
+    for example in ("config/patolink.env.example", "config/runner.env.example"):
         values = template(example)
-        for key in ("DEVFACTORY_API_TOKEN", "DEVFACTORY_PALANTIR_TOKEN", "DEVFACTORY_PALANTIR_CLIENT_SECRET", "DEVFACTORY_LOCAL_API_KEY", "RUNNER_TOKEN"):
+        for key in ("PATOLINK_API_TOKEN", "PATOLINK_PALANTIR_TOKEN", "PATOLINK_PALANTIR_CLIENT_SECRET", "PATOLINK_LOCAL_API_KEY", "RUNNER_TOKEN"):
             assert values.get(key, "") == "", f"{example} must not ship a value for {key}"
 
 
-@pytest.mark.parametrize("name", ["devfactory-review.yml", "devfactory-propose.yml"])
+@pytest.mark.parametrize("name", ["patolink-review.yml", "patolink-propose.yml"])
 def test_workflows_run_on_the_server_and_never_interpolate_inputs(name):
     text = (DEPLOY / "github" / "workflows" / name).read_text(encoding="utf-8")
     workflow = yaml.safe_load(text)
     job = next(iter(workflow["jobs"].values()))
-    assert job["runs-on"] == ["self-hosted", "devfactory"]
+    assert job["runs-on"] == ["self-hosted", "patolink"]
     for step in job["steps"]:
         assert "${{" not in step.get("run", ""), "inputs must reach scripts through env, never inline"
     assert "secrets." not in text, "no GitHub secrets: the runner already has the API token"
 
 
 def test_review_workflow_skips_forks():
-    workflow = yaml.safe_load((DEPLOY / "github" / "workflows" / "devfactory-review.yml").read_text(encoding="utf-8"))
+    workflow = yaml.safe_load((DEPLOY / "github" / "workflows" / "patolink-review.yml").read_text(encoding="utf-8"))
     assert "head.repo.full_name == github.repository" in workflow["jobs"]["review"]["if"]
 
 
@@ -325,5 +325,5 @@ def test_runner_env_reaches_jobs_only_with_the_api_settings():
     entrypoint = (DEPLOY / "images" / "runner-entrypoint.sh").read_text(encoding="utf-8")
     assert "unset RUNNER_TOKEN" in entrypoint
     written = [line for line in entrypoint.splitlines() if "> .env" in line]
-    assert len(written) == 1 and "DEVFACTORY_URL" in written[0] and "DEVFACTORY_API_TOKEN" in written[0]
-    assert json.dumps(load("compose.yaml")["services"]["runner"]["environment"]) == '{"DEVFACTORY_URL": "http://devfactory:8080"}'
+    assert len(written) == 1 and "PATOLINK_URL" in written[0] and "PATOLINK_API_TOKEN" in written[0]
+    assert json.dumps(load("compose.yaml")["services"]["runner"]["environment"]) == '{"PATOLINK_URL": "http://patolink:8080"}'

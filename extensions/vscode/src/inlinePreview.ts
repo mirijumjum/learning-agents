@@ -29,11 +29,11 @@ const KEY = process.platform === "darwin" ? { accept: "⌥Y", reject: "⌥N" } :
 
 /** One color per kind of block; the strong one is the bar on the left and the mark in the scroll bar. */
 function decoration(kind: "added" | "deleted" | "modified"): vscode.TextEditorDecorationType {
-  const strong = new vscode.ThemeColor(`devfactory.${kind}LineMarker`);
-  const media = vscode.extensions.getExtension("devfactory-local.devfactory")?.extensionUri;
+  const strong = new vscode.ThemeColor(`patogramer.${kind}LineMarker`);
+  const media = vscode.extensions.getExtension("patogramer-local.patogramer")?.extensionUri;
   return vscode.window.createTextEditorDecorationType({
     isWholeLine: true,
-    backgroundColor: new vscode.ThemeColor(`devfactory.${kind}LineBackground`),
+    backgroundColor: new vscode.ThemeColor(`patogramer.${kind}LineBackground`),
     borderColor: strong,
     borderStyle: "solid",
     borderWidth: "0 0 0 4px",
@@ -101,8 +101,8 @@ export class InlinePreviews implements vscode.CodeLensProvider, vscode.Disposabl
   private readonly styles = { add: decoration("added"), delete: decoration("deleted"), modify: decoration("modified") };
   /** The words that change inside a modified line, over the yellow of the line. */
   private readonly words = vscode.window.createTextEditorDecorationType({
-    backgroundColor: new vscode.ThemeColor("devfactory.modifiedTextBackground"),
-    borderColor: new vscode.ThemeColor("devfactory.modifiedLineMarker"),
+    backgroundColor: new vscode.ThemeColor("patogramer.modifiedTextBackground"),
+    borderColor: new vscode.ThemeColor("patogramer.modifiedLineMarker"),
     borderStyle: "solid",
     borderWidth: "0 0 2px 0",
   });
@@ -145,16 +145,16 @@ export class InlinePreviews implements vscode.CodeLensProvider, vscode.Disposabl
       vscode.workspace.onDidCloseTextDocument((document) => this.documentClosed(document)),
       vscode.window.onDidChangeVisibleTextEditors(() => this.decorateAll()),
       vscode.window.onDidChangeActiveTextEditor(() => this.updateContextKey()),
-      vscode.commands.registerCommand("devfactory.acceptBlockAtCursor", () => this.decideAtCursor(true)),
-      vscode.commands.registerCommand("devfactory.rejectBlockAtCursor", () => this.decideAtCursor(false)),
-      vscode.commands.registerCommand("devfactory.nextBlock", () => this.move(1)),
-      vscode.commands.registerCommand("devfactory.previousBlock", () => this.move(-1)),
-      vscode.commands.registerCommand("devfactory.acceptBlock", (key: string, id: string) => this.andNext(key, () => this.decide(key, id, true))),
-      vscode.commands.registerCommand("devfactory.rejectBlock", (key: string, id: string) => this.andNext(key, () => this.decide(key, id, false))),
-      vscode.commands.registerCommand("devfactory.acceptFile", (key?: unknown) => this.andNext(this.keyOf(key), () => this.decideAll(this.keyOf(key), true))),
-      vscode.commands.registerCommand("devfactory.rejectFile", (key?: unknown) => this.andNext(this.keyOf(key), () => this.decideAll(this.keyOf(key), false))),
-      vscode.commands.registerCommand("devfactory.nextFile", (key?: unknown) => this.nextFile(this.keyOf(key))),
-      vscode.commands.registerCommand("devfactory.saveReviewed", () => this.saveReviewed(this.keyOf(undefined))),
+      vscode.commands.registerCommand("patogramer.acceptBlockAtCursor", () => this.decideAtCursor(true)),
+      vscode.commands.registerCommand("patogramer.rejectBlockAtCursor", () => this.decideAtCursor(false)),
+      vscode.commands.registerCommand("patogramer.nextBlock", () => this.move(1)),
+      vscode.commands.registerCommand("patogramer.previousBlock", () => this.move(-1)),
+      vscode.commands.registerCommand("patogramer.acceptBlock", (key: string, id: string) => this.andNext(key, () => this.decide(key, id, true))),
+      vscode.commands.registerCommand("patogramer.rejectBlock", (key: string, id: string) => this.andNext(key, () => this.decide(key, id, false))),
+      vscode.commands.registerCommand("patogramer.acceptFile", (key?: unknown) => this.andNext(this.keyOf(key), () => this.decideAll(this.keyOf(key), true))),
+      vscode.commands.registerCommand("patogramer.rejectFile", (key?: unknown) => this.andNext(this.keyOf(key), () => this.decideAll(this.keyOf(key), false))),
+      vscode.commands.registerCommand("patogramer.nextFile", (key?: unknown) => this.nextFile(this.keyOf(key))),
+      vscode.commands.registerCommand("patogramer.saveReviewed", () => this.saveReviewed(this.keyOf(undefined))),
     );
   }
 
@@ -386,12 +386,12 @@ export class InlinePreviews implements vscode.CodeLensProvider, vscode.Disposabl
     const left = preview.model.hunks.length;
     const lenses = [
       new vscode.CodeLens(top, { title: `${t("Patogramer: {0} change(s) to review", left)} (${summary(preview.model.hunks)})`, command: "" }),
-      new vscode.CodeLens(top, { title: `$(check-all) ${t("Keep all")}`, command: "devfactory.acceptFile", arguments: [key], tooltip: t("Keep every proposed change in this file") }),
-      new vscode.CodeLens(top, { title: `$(discard) ${t("Discard all")}`, command: "devfactory.rejectFile", arguments: [key], tooltip: t("Leave this file as it was") }),
+      new vscode.CodeLens(top, { title: `$(check-all) ${t("Keep all")}`, command: "patogramer.acceptFile", arguments: [key], tooltip: t("Keep every proposed change in this file") }),
+      new vscode.CodeLens(top, { title: `$(discard) ${t("Discard all")}`, command: "patogramer.rejectFile", arguments: [key], tooltip: t("Leave this file as it was") }),
     ];
     const { decided, total } = this.progress();
     if (this.previews.size > 1) {
-      lenses.push(new vscode.CodeLens(top, { title: `$(arrow-right) ${t("Next file")} (${t("{0} of {1} files decided", decided, total)})`, command: "devfactory.nextFile", arguments: [key], tooltip: t("Go to the next file with changes to decide") }));
+      lenses.push(new vscode.CodeLens(top, { title: `$(arrow-right) ${t("Next file")} (${t("{0} of {1} files decided", decided, total)})`, command: "patogramer.nextFile", arguments: [key], tooltip: t("Go to the next file with changes to decide") }));
     }
     if (preview.pending.sensitive) {
       lenses.push(new vscode.CodeLens(top, { title: `$(warning) ${t("Sensitive file (CI, settings, dependencies or secrets): check it before keeping it")}`, command: "" }));
@@ -401,8 +401,8 @@ export class InlinePreviews implements vscode.CodeLensProvider, vscode.Disposabl
       const what = describeHunk(hunk);
       lenses.push(
         new vscode.CodeLens(at, { title: what, command: "" }),
-        new vscode.CodeLens(at, { title: `$(check) ${t("Keep")} (${KEY.accept})`, command: "devfactory.acceptBlock", arguments: [key, hunk.id], tooltip: t("Keep this change") }),
-        new vscode.CodeLens(at, { title: `$(discard) ${t("Discard")} (${KEY.reject})`, command: "devfactory.rejectBlock", arguments: [key, hunk.id], tooltip: t("Leave these lines as they were") }),
+        new vscode.CodeLens(at, { title: `$(check) ${t("Keep")} (${KEY.accept})`, command: "patogramer.acceptBlock", arguments: [key, hunk.id], tooltip: t("Keep this change") }),
+        new vscode.CodeLens(at, { title: `$(discard) ${t("Discard")} (${KEY.reject})`, command: "patogramer.rejectBlock", arguments: [key, hunk.id], tooltip: t("Leave these lines as they were") }),
       );
     }
     return lenses;
@@ -521,7 +521,7 @@ export class InlinePreviews implements vscode.CodeLensProvider, vscode.Disposabl
   private updateContextKey(): void {
     const editor = vscode.window.activeTextEditor;
     const has = Boolean(editor && this.previews.get(editor.document.uri.toString())?.model.hunks.length);
-    void vscode.commands.executeCommand("setContext", "devfactory.blocksInEditor", has);
+    void vscode.commands.executeCommand("setContext", "patogramer.blocksInEditor", has);
   }
 
   private async withdraw(preview: Preview): Promise<void> {
@@ -580,10 +580,10 @@ export class InlinePreviews implements vscode.CodeLensProvider, vscode.Disposabl
     const key = document.uri.toString();
     const args = encodeURIComponent(JSON.stringify([key, hunk.id]));
     const hover = new vscode.MarkdownString(undefined, true);
-    hover.isTrusted = { enabledCommands: ["devfactory.acceptBlock", "devfactory.rejectBlock"] };
+    hover.isTrusted = { enabledCommands: ["patogramer.acceptBlock", "patogramer.rejectBlock"] };
     hover.appendMarkdown(`**Patogramer** · ${describeHunk(hunk)}\n\n`);
-    hover.appendMarkdown(`[$(check) ${t("Keep")}](command:devfactory.acceptBlock?${args} "${KEY.accept}") &nbsp;&nbsp; `);
-    hover.appendMarkdown(`[$(discard) ${t("Discard")}](command:devfactory.rejectBlock?${args} "${KEY.reject}")\n\n`);
+    hover.appendMarkdown(`[$(check) ${t("Keep")}](command:patogramer.acceptBlock?${args} "${KEY.accept}") &nbsp;&nbsp; `);
+    hover.appendMarkdown(`[$(discard) ${t("Discard")}](command:patogramer.rejectBlock?${args} "${KEY.reject}")\n\n`);
     if (hunk.kind === "modify") {
       hover.appendMarkdown(`${t("Before the change:")}\n`).appendCodeblock(hunk.oldLines.join("\n"), document.languageId);
     } else if (hunk.kind === "delete") {

@@ -23,10 +23,13 @@ function findCode(): string {
 }
 
 const extension = path.resolve(__dirname, "..", "..");
-const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "devfactory-itest-"));
+const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "patogramer-itest-"));
 const workspace = path.join(scratch, "ws");
 fs.mkdirSync(path.join(workspace, "src"), { recursive: true });
 fs.writeFileSync(path.join(workspace, "src", "Calc.cs"), "namespace Demo;\n\npublic static class Calc\n{\n    public static int Add(int a, int b) => a - b;\n}\n");
+// As who comes from the version whose settings were called devfactory.*.
+fs.mkdirSync(path.join(scratch, "profile", "User"), { recursive: true });
+fs.writeFileSync(path.join(scratch, "profile", "User", "settings.json"), JSON.stringify({ "devfactory.agentMaxRounds": 61 }));
 const report = path.join(scratch, "result.txt");
 
 const result = spawnSync(findCode(), [
@@ -40,7 +43,7 @@ const result = spawnSync(findCode(), [
   `--extensionDevelopmentPath=${extension}`,
   `--extensionTestsPath=${path.join(__dirname, "index.js")}`,
   workspace,
-], { env: { ...process.env, DEVFACTORY_ITEST_OUT: report }, encoding: "utf8", timeout: 300_000 });
+], { env: { ...process.env, PATOGRAMER_ITEST_OUT: report }, encoding: "utf8", timeout: 300_000 });
 
 const text = fs.existsSync(report) ? fs.readFileSync(report, "utf8") : "";
 console.log(text || (result.stdout + result.stderr).slice(-3000));

@@ -7,8 +7,8 @@ import { waitFor, type Suite } from "./suite";
 
 export async function pictures(suite: Suite): Promise<void> {
   const { inlineChat, folder, inline } = suite;
-  // Optional: pictures of the proposal colors in several themes (DEVFACTORY_SHOTS=folder; shots.ps1 takes them).
-  const shots = process.env.DEVFACTORY_SHOTS;
+  // Optional: pictures of the proposal colors in several themes (PATOGRAMER_SHOTS=folder; shots.ps1 takes them).
+  const shots = process.env.PATOGRAMER_SHOTS;
   if (shots) {
     const sample = ["class Shapes", "{", "    int Sides = 3;", "    int Old() => 0;", "    // keep", "    int Gone() => 1;", "    int Area() => Sides * 2;", "}", ""].join("\n");
     const proposed = ["// Shapes with any number of sides", "class Shapes", "{", "    int Sides = 4;", "    // keep", "    int Area() => Sides * 2;", "    int Perimeter(int side) => Sides * side;", "}", ""].join("\n");
@@ -19,13 +19,13 @@ export async function pictures(suite: Suite): Promise<void> {
     for (const command of ["workbench.action.closeSidebar", "workbench.action.closePanel", "workbench.action.closeAuxiliaryBar", "notifications.clearAll"]) {
       await vscode.commands.executeCommand(command).then(undefined, () => undefined);
     }
-    if (process.env.DEVFACTORY_SHOTS_CHAT) {
+    if (process.env.PATOGRAMER_SHOTS_CHAT) {
       const sampleEditor = vscode.window.activeTextEditor!;
       sampleEditor.selection = new vscode.Selection(6, 0, 6, 10);
       const thread = inlineChat.open(sampleEditor)!;
-      await vscode.commands.executeCommand("devfactory.inlineChat.ask", { thread, text: "What does Area return?" });
+      await vscode.commands.executeCommand("patogramer.inlineChat.ask", { thread, text: "What does Area return?" });
     }
-    const themes = process.env.DEVFACTORY_SHOTS_CHAT ? ["Dark Modern", "Light Modern"] : ["Dark Modern", "Light Modern", "Default High Contrast", "Default High Contrast Light", "Monokai", "Solarized Light", "Solarized Dark", "Abyss", "Kimbie Dark", "Quiet Light"];
+    const themes = process.env.PATOGRAMER_SHOTS_CHAT ? ["Dark Modern", "Light Modern"] : ["Dark Modern", "Light Modern", "Default High Contrast", "Default High Contrast Light", "Monokai", "Solarized Light", "Solarized Dark", "Abyss", "Kimbie Dark", "Quiet Light"];
     for (const [i, theme] of themes.entries()) {
       await vscode.workspace.getConfiguration("workbench").update("colorTheme", theme, vscode.ConfigurationTarget.Global);
       await new Promise((r) => setTimeout(r, 1200));

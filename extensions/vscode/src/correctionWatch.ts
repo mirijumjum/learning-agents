@@ -8,8 +8,8 @@ import { addProjectNote } from "./core/notes";
 import { mayHoldSecrets, samePath } from "./core/workspace";
 import { settings } from "./host";
 
-const FOUND_KEY = "devfactory.corrections";
-const ANSWERED_KEY = "devfactory.correctionsAnswered";
+const FOUND_KEY = "patogramer.corrections";
+const ANSWERED_KEY = "patogramer.correctionsAnswered";
 /** Later than this, a change in the file is another matter. */
 const WATCHED_MS = 3600_000;
 const MAX_WATCHED = 50;

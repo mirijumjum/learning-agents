@@ -1,4 +1,4 @@
-"""devfactory measure: the sample tasks, and what a model needs to solve them. The model here is a list of answers."""
+"""patolink measure: the sample tasks, and what a model needs to solve them. The model here is a list of answers."""
 
 import asyncio
 import dataclasses
@@ -8,9 +8,9 @@ import json
 import pytest
 from agent_framework import BaseChatClient, ChatResponse, ChatResponseUpdate, Content, ResponseStream
 
-from devfactory.config import ConfigError, LocalSettings, ModelNames, Settings
-from devfactory.measure import Project, compare, measure, measure_task, task_names
-from devfactory.tools import Call
+from patolink.config import ConfigError, LocalSettings, ModelNames, Settings
+from patolink.measure import Project, compare, measure, measure_task, task_names
+from patolink.tools import Call
 
 # What solves each task: the changes of a good answer.
 SOLUTIONS = {
@@ -148,14 +148,14 @@ async def test_what_cannot_be_measured_is_said(settings):
 
 
 def test_the_tools_stay_in_the_project_and_do_not_give_the_keys(tmp_path, monkeypatch):
-    monkeypatch.setenv("DEVFACTORY_PALANTIR_TOKEN", "secret")
+    monkeypatch.setenv("PATOLINK_PALANTIR_TOKEN", "secret")
     (tmp_path / "project/tests").mkdir(parents=True)
     (tmp_path / "out.txt").write_text("x")
     project = Project((tmp_path / "project").resolve())
     run = lambda name, **arguments: project.run(Call("1", name, arguments))  # noqa: E731
     assert "not allowed" in run("read_file", path="../out.txt")
     assert "Error" in run("run_command", command="dir")
-    run("write_file", path="tests/test_env.py", content="import os, unittest\nclass T(unittest.TestCase):\n    def test(self):\n        self.fail(str('DEVFACTORY_PALANTIR_TOKEN' in os.environ))\n")
+    run("write_file", path="tests/test_env.py", content="import os, unittest\nclass T(unittest.TestCase):\n    def test(self):\n        self.fail(str('PATOLINK_PALANTIR_TOKEN' in os.environ))\n")
     assert "AssertionError: False" in run("run_check")
     assert "appears 0 times" in run("edit_file", path="tests/test_env.py", old_text="nope", new_text="")
     assert run("search_code", query="FAIL").startswith("tests/test_env.py:4:")

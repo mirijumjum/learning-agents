@@ -18,18 +18,18 @@ export async function preview(suite: Suite): Promise<void> {
     assert.equal(await inline.show(folder, pending, { ask: false, focus: true, reveal: true }), true);
     const doc = await vscode.workspace.openTextDocument(shapes);
     assert.deepEqual(lf(doc).split("\n"), ["// header", "class Shapes", "{", "    int Sides = 4;", "    // keep", "    int Gone() => 1;", "}", ""]);
-    const starts = () => lenses(shapes).then((all) => all.filter((l) => l.command?.command === "devfactory.acceptBlock").map((l) => l.range.start.line));
+    const starts = () => lenses(shapes).then((all) => all.filter((l) => l.command?.command === "patogramer.acceptBlock").map((l) => l.range.start.line));
     assert.deepEqual(await starts(), [0, 3, 5]);
     const shown = await vscode.window.showTextDocument(doc);
     await shown.edit((e) => e.insert(new vscode.Position(1, 0), "// mine\n"));
     assert.deepEqual(await starts(), [0, 4, 6]);
     assert.equal(inline.blocksLeft(pending), 3);
 
-    const ids: string[] = (await lenses(shapes)).filter((l) => l.command?.command === "devfactory.acceptBlock").map((l) => l.command!.arguments![1]);
+    const ids: string[] = (await lenses(shapes)).filter((l) => l.command?.command === "patogramer.acceptBlock").map((l) => l.command!.arguments![1]);
     const key = shapes.toString();
-    await vscode.commands.executeCommand("devfactory.rejectBlock", key, ids[0]); // drop the header
-    await vscode.commands.executeCommand("devfactory.acceptBlock", key, ids[2]); // remove Gone()
-    await vscode.commands.executeCommand("devfactory.acceptBlock", key, ids[1]); // keep 4 sides (Old() goes too)
+    await vscode.commands.executeCommand("patogramer.rejectBlock", key, ids[0]); // drop the header
+    await vscode.commands.executeCommand("patogramer.acceptBlock", key, ids[2]); // remove Gone()
+    await vscode.commands.executeCommand("patogramer.acceptBlock", key, ids[1]); // keep 4 sides (Old() goes too)
     assert.equal(lf(doc), ["// mine", "class Shapes", "{", "    int Sides = 4;", "    // keep", "}", ""].join("\n"));
     assert.equal(inline.blocksLeft(pending), undefined);
   });
@@ -45,7 +45,7 @@ export async function preview(suite: Suite): Promise<void> {
     const { words, was } = inline.insideOf(hunk) as { words: vscode.Range[]; was: vscode.DecorationOptions[] };
     assert.deepEqual(words.map((r) => shown.getText(r)), ["10", "long"]);
     assert.deepEqual(was.map((w) => [w.range.start.line, w.renderOptions?.after?.contentText?.trim()]), [[1, "was: int x = 1;"], [2, "was: int y = 2;"]]);
-    await vscode.commands.executeCommand("devfactory.rejectFile");
+    await vscode.commands.executeCommand("patogramer.rejectFile");
   });
 
   await step("a proposed new file is created, and rejecting it removes it", async () => {
@@ -54,7 +54,7 @@ export async function preview(suite: Suite): Promise<void> {
     assert.equal(await inline.show(folder, pending, { ask: false, focus: false, reveal: true }), true);
     assert.ok(fs.existsSync(created.fsPath));
     assert.equal(lf(await vscode.workspace.openTextDocument(created)), "class New\n{\n}\n");
-    await vscode.commands.executeCommand("devfactory.rejectFile", created.toString());
+    await vscode.commands.executeCommand("patogramer.rejectFile", created.toString());
     await waitFor(() => !fs.existsSync(created.fsPath), "the new file to be removed", 3000);
   });
 
@@ -86,11 +86,11 @@ export async function preview(suite: Suite): Promise<void> {
   await step("Alt+] moves to the block and Alt+Y accepts it", async () => {
     const editor = vscode.window.activeTextEditor!;
     editor.selection = new vscode.Selection(0, 0, 0, 0);
-    await vscode.commands.executeCommand("devfactory.nextBlock");
-    const starts = (await lenses(calc)).filter((l) => l.command?.command === "devfactory.acceptBlock").map((l) => l.range.start.line);
+    await vscode.commands.executeCommand("patogramer.nextBlock");
+    const starts = (await lenses(calc)).filter((l) => l.command?.command === "patogramer.acceptBlock").map((l) => l.range.start.line);
     assert.ok(starts.includes(editor.selection.active.line), `cursor ${editor.selection.active.line}, blocks ${starts}`);
     for (let i = 0; i < 5 && state().proposal.changes[0].status === "pending"; i++) {
-      await vscode.commands.executeCommand("devfactory.acceptBlockAtCursor");
+      await vscode.commands.executeCommand("patogramer.acceptBlockAtCursor");
     }
     assert.equal(state().proposal.changes[0].status, "applied");
     assert.match(lf(document), /\(Fix this error, line 6/);

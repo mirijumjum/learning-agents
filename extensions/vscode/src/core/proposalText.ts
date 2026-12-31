@@ -1,4 +1,4 @@
-// A proposal while the model writes it (the format is that of server/src/devfactory/instructions/assist_propose.md): what
+// A proposal while the model writes it (the format is that of server/src/patolink/instructions/assist_propose.md): what
 // it is going to do and the code it is writing, for the developer to see that it goes on.
 
 const LAST_LINES = 12;

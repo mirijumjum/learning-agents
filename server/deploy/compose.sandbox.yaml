@@ -9,10 +9,10 @@
 # (server/docs/manual.en.md, "Security"). Without this file full tasks still work, but their tests are not
 # run; the IDE assistant is not affected.
 services:
-  devfactory:
+  patolink:
     environment:
-      DEVFACTORY_SANDBOX: docker
-      DEVFACTORY_SANDBOX_IMAGE: devfactory/sandbox:local
+      PATOLINK_SANDBOX: docker
+      PATOLINK_SANDBOX_IMAGE: patolink/sandbox:local
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
     group_add:
@@ -24,4 +24,4 @@ services:
     build:
       context: ./images
       dockerfile: sandbox.Dockerfile
-    image: devfactory/sandbox:local
+    image: patolink/sandbox:local

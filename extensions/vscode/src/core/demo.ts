@@ -4,7 +4,7 @@ import { t } from "./i18n";
 import {
   AgentRequest, AskRequest, AskResponse, CompleteRequest, Completion, NextEdit, NextEditRequest, GuidePart, GuideRequest, KINDS, Proposal, ProposeRequest, Rating, Review, ReviewRequest, ServerInfo, ServerStatus, Summary, SummaryRequest, TeamItem, ToolStep, UsageReport, WeekSummary, WhoAmI,
 } from "./models";
-import { CancelledError, DevFactoryApi } from "./serverClient";
+import { CancelledError, PatolinkApi } from "./serverClient";
 import { COMMITS_FILE, COMMIT_PROMPT, DIFF_FILE, PR_PROMPT, demoCommitMessage, demoPrDescription } from "./gitText";
 import { addDays } from "./usage";
 
@@ -160,11 +160,11 @@ function demoItem(kind: TeamItem["kind"], name: string, text: string, mode = "")
 }
 
 /**
- * Stands in for the DevFactory server, with no server, model or network: to try the extension.
+ * Stands in for the Patolink server, with no server, model or network: to try the extension.
  * The chat always gives the same answer; proposals add a comment to the open file.
  */
-export class DemoClient implements DevFactoryApi {
-  readonly baseUrl = "demo://devfactory/";
+export class DemoClient implements PatolinkApi {
+  readonly baseUrl = "demo://patolink/";
   /** Rules and commands: they last until VS Code closes. */
   private items: TeamItem[] | undefined;
   /** The tokens a month of each person; "" is everybody's. */
@@ -177,7 +177,7 @@ export class DemoClient implements DevFactoryApi {
   ) {}
 
   async info(): Promise<ServerInfo> {
-    return { name: "DevFactory", version: "demo", mode: "demo", auth: "demo", enabled: true, kinds: [...KINDS], languages: ["en"], features: ["ask_stream", "project_guide", "tools", "agent", "agent_plan", "usage", "limits", "summary", "team", "complete", "next_edit", "model_choice", "feedback", "status"], mcp_allowed: ["*"] };
+    return { name: "Patolink", version: "demo", mode: "demo", auth: "demo", enabled: true, kinds: [...KINDS], languages: ["en"], features: ["ask_stream", "project_guide", "tools", "agent", "agent_plan", "usage", "limits", "summary", "team", "complete", "next_edit", "model_choice", "feedback", "status"], mcp_allowed: ["*"] };
   }
 
   async whoami(): Promise<WhoAmI> {
@@ -195,7 +195,7 @@ export class DemoClient implements DevFactoryApi {
     }
     return {
       answer: t(
-        "**Demo mode.** This answer is always the same: Patogramer is not connected to a server, so no model has read your code.\n\nWhat you can try:\n\n- **Edit**, **Tests**, **Fix**, **Refactor** and **Document** propose a comment in the open file (above the selection, if there is one). It appears in the file as a green line, with Keep and Discard above it; or write another message to refine it.\n- **Review changes** gives an example finding on your first uncommitted change.\n- The **Agent** tab does a small example task, with its plan and its questions.\n\nTo use the real agents, turn off demo mode and connect to your DevFactory server.",
+        "**Demo mode.** This answer is always the same: Patogramer is not connected to a server, so no model has read your code.\n\nWhat you can try:\n\n- **Edit**, **Tests**, **Fix**, **Refactor** and **Document** propose a comment in the open file (above the selection, if there is one). It appears in the file as a green line, with Keep and Discard above it; or write another message to refine it.\n- **Review changes** gives an example finding on your first uncommitted change.\n- The **Agent** tab does a small example task, with its plan and its questions.\n\nTo use the real agents, turn off demo mode and connect to your Patolink server.",
       ),
       tokens: 0,
     };

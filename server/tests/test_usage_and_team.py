@@ -9,13 +9,13 @@ from datetime import date, timedelta
 import pytest
 from test_signin import API_TOKEN, run
 
-from devfactory import assist
-from devfactory.assist.prompts import propose_prompt, review_prompt, task_prompt
-from devfactory.assist.requests import rules_of
-from devfactory.config import ConfigError, Settings, SignInSettings
-from devfactory.files import AssistError
-from devfactory.team import TeamLibrary
-from devfactory.usage import EVERYBODY, UsageLog, as_csv, parse_range
+from patolink import assist
+from patolink.assist.prompts import propose_prompt, review_prompt, task_prompt
+from patolink.assist.requests import rules_of
+from patolink.config import ConfigError, Settings, SignInSettings
+from patolink.files import AssistError
+from patolink.team import TeamLibrary
+from patolink.usage import EVERYBODY, UsageLog, as_csv, parse_range
 
 ASK = {"question": "What does it do?"}
 AGENT = {"question": "Do it", "tools": ["list_files", "write_file"]}
@@ -140,11 +140,11 @@ def test_bad_dates_are_rejected(query):
 
 def test_managers_need_the_sign_in(tmp_path):
     with pytest.raises(ConfigError, match="MANAGERS"):
-        Settings.from_env({"DEVFACTORY_MODE": "demo", "DEVFACTORY_MANAGERS": "boss@company.com"}).check_server()
+        Settings.from_env({"PATOLINK_MODE": "demo", "PATOLINK_MANAGERS": "boss@company.com"}).check_server()
     settings = Settings.from_env({
-        "DEVFACTORY_MODE": "demo", "DEVFACTORY_MANAGERS": "Boss@Company.com, eva@company.com",
-        "DEVFACTORY_SIGNIN_ISSUER": "https://login.example.com", "DEVFACTORY_SIGNIN_CLIENT_ID": "x",
-        "DEVFACTORY_SIGNIN_EMAIL_DOMAINS": "company.com",
+        "PATOLINK_MODE": "demo", "PATOLINK_MANAGERS": "Boss@Company.com, eva@company.com",
+        "PATOLINK_SIGNIN_ISSUER": "https://login.example.com", "PATOLINK_SIGNIN_CLIENT_ID": "x",
+        "PATOLINK_SIGNIN_EMAIL_DOMAINS": "company.com",
     })
     assert settings.managers == ("boss@company.com", "eva@company.com")
     assert isinstance(settings.sign_in, SignInSettings)
@@ -208,7 +208,7 @@ def test_the_rules_of_the_project_reach_the_model(tmp_path):
 
 def test_a_request_cannot_bring_rules_of_its_own(tmp_path, monkeypatch):
     seen = []
-    monkeypatch.setattr("devfactory.assist.prompts.ask_prompt", lambda *args: seen.append(args[-1]) or "QUESTION:\nx")
+    monkeypatch.setattr("patolink.assist.prompts.ask_prompt", lambda *args: seen.append(args[-1]) or "QUESTION:\nx")
 
     async def scenario(client, identity):
         ana, = people(client, identity, "ana")
@@ -225,7 +225,7 @@ def test_the_command_line_shows_the_usage(tmp_path):
     log.add("ana@company.com", "ask", 1234)
     log.close()
     done = subprocess.run(
-        [sys.executable, "-m", "devfactory.cli", "usage"], capture_output=True, text=True, timeout=60,
-        env={**os.environ, "DEVFACTORY_MODE": "demo", "DEVFACTORY_DATA_DIR": str(tmp_path)},
+        [sys.executable, "-m", "patolink.cli", "usage"], capture_output=True, text=True, timeout=60,
+        env={**os.environ, "PATOLINK_MODE": "demo", "PATOLINK_DATA_DIR": str(tmp_path)},
     )
     assert "ana@company.com" in done.stdout and "1,234" in done.stdout, done.stderr

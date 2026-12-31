@@ -1,9 +1,9 @@
 {
-  "name": "devfactory",
+  "name": "patogramer",
   "displayName": "%displayName%",
   "description": "%description%",
   "version": "0.21.0",
-  "publisher": "devfactory-local",
+  "publisher": "patogramer-local",
   "private": true,
   "license": "UNLICENSED",
   "engines": {
@@ -19,311 +19,311 @@
     "viewsContainers": {
       "activitybar": [
         {
-          "id": "devfactory",
+          "id": "patogramer",
           "title": "%view.container%",
-          "icon": "media/devfactory.svg"
+          "icon": "media/patogramer.svg"
         }
       ]
     },
     "views": {
-      "devfactory": [
+      "patogramer": [
         {
           "type": "webview",
-          "id": "devfactory.panel",
+          "id": "patogramer.panel",
           "name": "%view.panel%"
         }
       ]
     },
     "commands": [
       {
-        "command": "devfactory.openPanel",
+        "command": "patogramer.openPanel",
         "title": "%command.openPanel%",
         "category": "Patogramer",
         "icon": "$(hubot)"
       },
       {
-        "command": "devfactory.ask",
+        "command": "patogramer.ask",
         "title": "%command.ask%",
         "category": "Patogramer"
       },
       {
-        "command": "devfactory.explain",
+        "command": "patogramer.explain",
         "title": "%command.explain%",
         "category": "Patogramer"
       },
       {
-        "command": "devfactory.why",
+        "command": "patogramer.why",
         "title": "%command.why%",
         "category": "Patogramer"
       },
       {
-        "command": "devfactory.resolveConflicts",
+        "command": "patogramer.resolveConflicts",
         "title": "%command.resolveConflicts%",
         "category": "Patogramer"
       },
       {
-        "command": "devfactory.explainFailure",
+        "command": "patogramer.explainFailure",
         "title": "%command.explainFailure%",
         "category": "Patogramer"
       },
       {
-        "command": "devfactory.agent",
+        "command": "patogramer.agent",
         "title": "%command.agent%",
         "category": "Patogramer"
       },
       {
-        "command": "devfactory.handToAgent",
+        "command": "patogramer.handToAgent",
         "title": "%command.handToAgent%",
         "category": "Patogramer"
       },
       {
-        "command": "devfactory.suggestions",
+        "command": "patogramer.suggestions",
         "title": "%command.suggestions%",
         "category": "Patogramer"
       },
       {
-        "command": "devfactory.nextEdit",
+        "command": "patogramer.nextEdit",
         "title": "%command.nextEdit%",
         "category": "Patogramer"
       },
       {
-        "command": "devfactory.dismissNextEdit",
+        "command": "patogramer.dismissNextEdit",
         "title": "%command.dismissNextEdit%",
         "category": "Patogramer"
       },
       {
-        "command": "devfactory.propose",
+        "command": "patogramer.propose",
         "title": "%command.propose%",
         "category": "Patogramer"
       },
       {
-        "command": "devfactory.tests",
+        "command": "patogramer.tests",
         "title": "%command.tests%",
         "category": "Patogramer"
       },
       {
-        "command": "devfactory.fix",
+        "command": "patogramer.fix",
         "title": "%command.fix%",
         "category": "Patogramer"
       },
       {
-        "command": "devfactory.refactor",
+        "command": "patogramer.refactor",
         "title": "%command.refactor%",
         "category": "Patogramer"
       },
       {
-        "command": "devfactory.document",
+        "command": "patogramer.document",
         "title": "%command.document%",
         "category": "Patogramer"
       },
       {
-        "command": "devfactory.reviewChanges",
+        "command": "patogramer.reviewChanges",
         "title": "%command.reviewChanges%",
         "category": "Patogramer"
       },
       {
-        "command": "devfactory.addFile",
+        "command": "patogramer.addFile",
         "title": "%command.addFile%",
         "category": "Patogramer"
       },
       {
-        "command": "devfactory.connect",
+        "command": "patogramer.connect",
         "title": "%command.connect%",
         "category": "Patogramer"
       },
       {
-        "command": "devfactory.toggleDemo",
+        "command": "patogramer.toggleDemo",
         "title": "%command.toggleDemo%",
         "category": "Patogramer",
         "icon": "$(beaker)"
       },
       {
-        "command": "devfactory.signIn",
+        "command": "patogramer.signIn",
         "title": "%command.signIn%",
         "category": "Patogramer"
       },
       {
-        "command": "devfactory.signOut",
+        "command": "patogramer.signOut",
         "title": "%command.signOut%",
         "category": "Patogramer"
       },
       {
-        "command": "devfactory.setApiToken",
+        "command": "patogramer.setApiToken",
         "title": "%command.setApiToken%",
         "category": "Patogramer"
       },
       {
-        "command": "devfactory.connection",
+        "command": "patogramer.connection",
         "title": "%command.connection%",
         "category": "Patogramer"
       },
       {
-        "command": "devfactory.diagnose",
+        "command": "patogramer.diagnose",
         "title": "%command.diagnose%",
         "category": "Patogramer"
       },
       {
-        "command": "devfactory.pickFiles",
+        "command": "patogramer.pickFiles",
         "title": "%command.pickFiles%",
         "category": "Patogramer",
         "icon": "$(files)"
       },
       {
-        "command": "devfactory.addOpenFiles",
+        "command": "patogramer.addOpenFiles",
         "title": "%command.addOpenFiles%",
         "category": "Patogramer"
       },
       {
-        "command": "devfactory.newConversation",
+        "command": "patogramer.newConversation",
         "title": "%command.newConversation%",
         "category": "Patogramer",
         "icon": "$(add)"
       },
       {
-        "command": "devfactory.deleteConversation",
+        "command": "patogramer.deleteConversation",
         "title": "%command.deleteConversation%",
         "category": "Patogramer",
         "icon": "$(trash)"
       },
       {
-        "command": "devfactory.clearHistory",
+        "command": "patogramer.clearHistory",
         "title": "%command.clearHistory%",
         "category": "Patogramer",
         "icon": "$(clear-all)"
       },
       {
-        "command": "devfactory.toggleAutoAccept",
+        "command": "patogramer.toggleAutoAccept",
         "title": "%command.toggleAutoAccept%",
         "category": "Patogramer",
         "icon": "$(check-all)"
       },
       {
-        "command": "devfactory.runCheck",
+        "command": "patogramer.runCheck",
         "title": "%command.runCheck%",
         "category": "Patogramer",
         "icon": "$(pass)"
       },
       {
-        "command": "devfactory.learnProject",
+        "command": "patogramer.learnProject",
         "title": "%command.learnProject%",
         "category": "Patogramer",
         "icon": "$(book)"
       },
       {
-        "command": "devfactory.team",
+        "command": "patogramer.team",
         "title": "%command.team%",
         "category": "Patogramer"
       },
       {
-        "command": "devfactory.usage",
+        "command": "patogramer.usage",
         "title": "%command.usage%",
         "category": "Patogramer"
       },
       {
-        "command": "devfactory.projectNotes",
+        "command": "patogramer.projectNotes",
         "title": "%command.projectNotes%",
         "category": "Patogramer"
       },
       {
-        "command": "devfactory.forgetPermissions",
+        "command": "patogramer.forgetPermissions",
         "title": "%command.forgetPermissions%",
         "category": "Patogramer"
       },
       {
-        "command": "devfactory.conversations",
+        "command": "patogramer.conversations",
         "title": "%command.conversations%",
         "category": "Patogramer",
         "icon": "$(list-unordered)"
       },
       {
-        "command": "devfactory.searchHistory",
+        "command": "patogramer.searchHistory",
         "title": "%command.searchHistory%",
         "category": "Patogramer",
         "icon": "$(search)"
       },
       {
-        "command": "devfactory.exportConversation",
+        "command": "patogramer.exportConversation",
         "title": "%command.exportConversation%",
         "category": "Patogramer",
         "icon": "$(export)"
       },
       {
-        "command": "devfactory.commitMessage",
+        "command": "patogramer.commitMessage",
         "title": "%command.commitMessage%",
         "category": "Patogramer",
         "icon": "$(sparkle)"
       },
       {
-        "command": "devfactory.prDescription",
+        "command": "patogramer.prDescription",
         "title": "%command.prDescription%",
         "category": "Patogramer",
         "icon": "$(git-pull-request)"
       },
       {
-        "command": "devfactory.acceptBlockAtCursor",
+        "command": "patogramer.acceptBlockAtCursor",
         "title": "%command.acceptBlockAtCursor%",
         "category": "Patogramer"
       },
       {
-        "command": "devfactory.rejectBlockAtCursor",
+        "command": "patogramer.rejectBlockAtCursor",
         "title": "%command.rejectBlockAtCursor%",
         "category": "Patogramer"
       },
       {
-        "command": "devfactory.nextBlock",
+        "command": "patogramer.nextBlock",
         "title": "%command.nextBlock%",
         "category": "Patogramer",
         "icon": "$(arrow-down)"
       },
       {
-        "command": "devfactory.previousBlock",
+        "command": "patogramer.previousBlock",
         "title": "%command.previousBlock%",
         "category": "Patogramer",
         "icon": "$(arrow-up)"
       },
       {
-        "command": "devfactory.acceptFile",
+        "command": "patogramer.acceptFile",
         "title": "%command.acceptFile%",
         "category": "Patogramer",
         "icon": "$(check-all)"
       },
       {
-        "command": "devfactory.rejectFile",
+        "command": "patogramer.rejectFile",
         "title": "%command.rejectFile%",
         "category": "Patogramer",
         "icon": "$(discard)"
       },
       {
-        "command": "devfactory.nextFile",
+        "command": "patogramer.nextFile",
         "title": "%command.nextFile%",
         "category": "Patogramer",
         "icon": "$(arrow-right)"
       },
       {
-        "command": "devfactory.saveReviewed",
+        "command": "patogramer.saveReviewed",
         "title": "%command.saveReviewed%",
         "category": "Patogramer"
       },
       {
-        "command": "devfactory.inlineChat",
+        "command": "patogramer.inlineChat",
         "title": "%command.inlineChat%",
         "category": "Patogramer",
         "icon": "$(comment-discussion)"
       },
       {
-        "command": "devfactory.inlineChat.change",
+        "command": "patogramer.inlineChat.change",
         "title": "%command.inlineChatChange%",
         "category": "Patogramer",
         "icon": "$(edit)"
       },
       {
-        "command": "devfactory.inlineChat.ask",
+        "command": "patogramer.inlineChat.ask",
         "title": "%command.inlineChatAsk%",
         "category": "Patogramer",
         "icon": "$(question)"
       },
       {
-        "command": "devfactory.inlineChat.close",
+        "command": "patogramer.inlineChat.close",
         "title": "%command.inlineChatClose%",
         "category": "Patogramer",
         "icon": "$(close)"
@@ -331,185 +331,185 @@
     ],
     "submenus": [
       {
-        "id": "devfactory.editor",
+        "id": "patogramer.editor",
         "label": "%submenu.editor%"
       }
     ],
     "menus": {
       "editor/context": [
         {
-          "submenu": "devfactory.editor",
-          "group": "1_devfactory@1"
+          "submenu": "patogramer.editor",
+          "group": "1_patogramer@1"
         }
       ],
-      "devfactory.editor": [
+      "patogramer.editor": [
         {
-          "command": "devfactory.resolveConflicts",
+          "command": "patogramer.resolveConflicts",
           "when": "git.activeResourceHasMergeConflicts",
           "group": "0_here@0"
         },
         {
-          "command": "devfactory.inlineChat",
+          "command": "patogramer.inlineChat",
           "group": "0_here@1"
         },
         {
-          "command": "devfactory.explain",
+          "command": "patogramer.explain",
           "group": "1_code@1"
         },
         {
-          "command": "devfactory.tests",
+          "command": "patogramer.tests",
           "group": "1_code@2"
         },
         {
-          "command": "devfactory.fix",
+          "command": "patogramer.fix",
           "group": "1_code@3"
         },
         {
-          "command": "devfactory.agent",
+          "command": "patogramer.agent",
           "group": "1_code@4"
         },
         {
-          "command": "devfactory.addFile",
+          "command": "patogramer.addFile",
           "group": "2_context@1"
         }
       ],
       "scm/resourceState/context": [
         {
-          "command": "devfactory.resolveConflicts",
+          "command": "patogramer.resolveConflicts",
           "when": "scmProvider == git && scmResourceGroup == merge",
           "group": "1_modification@9"
         }
       ],
       "explorer/context": [
         {
-          "command": "devfactory.addFile",
+          "command": "patogramer.addFile",
           "when": "!explorerResourceIsFolder",
-          "group": "7_devfactory@1"
+          "group": "7_patogramer@1"
         }
       ],
       "editor/title/context": [
         {
-          "command": "devfactory.addFile",
+          "command": "patogramer.addFile",
           "when": "resourceScheme == file",
-          "group": "7_devfactory@1"
+          "group": "7_patogramer@1"
         }
       ],
       "scm/title": [
         {
-          "command": "devfactory.commitMessage",
+          "command": "patogramer.commitMessage",
           "when": "scmProvider == git",
           "group": "navigation@50"
         },
         {
-          "command": "devfactory.prDescription",
+          "command": "patogramer.prDescription",
           "when": "scmProvider == git",
           "group": "inline"
         },
         {
-          "command": "devfactory.reviewChanges",
+          "command": "patogramer.reviewChanges",
           "when": "scmProvider == git",
           "group": "inline"
         }
       ],
       "commandPalette": [
         {
-          "command": "devfactory.nextFile",
-          "when": "devfactory.blocksInEditor"
+          "command": "patogramer.nextFile",
+          "when": "patogramer.blocksInEditor"
         },
         {
-          "command": "devfactory.saveReviewed",
-          "when": "devfactory.blocksInEditor"
+          "command": "patogramer.saveReviewed",
+          "when": "patogramer.blocksInEditor"
         },
         {
-          "command": "devfactory.acceptBlockAtCursor",
-          "when": "devfactory.blocksInEditor"
+          "command": "patogramer.acceptBlockAtCursor",
+          "when": "patogramer.blocksInEditor"
         },
         {
-          "command": "devfactory.rejectBlockAtCursor",
-          "when": "devfactory.blocksInEditor"
+          "command": "patogramer.rejectBlockAtCursor",
+          "when": "patogramer.blocksInEditor"
         },
         {
-          "command": "devfactory.nextBlock",
-          "when": "devfactory.blocksInEditor"
+          "command": "patogramer.nextBlock",
+          "when": "patogramer.blocksInEditor"
         },
         {
-          "command": "devfactory.previousBlock",
-          "when": "devfactory.blocksInEditor"
+          "command": "patogramer.previousBlock",
+          "when": "patogramer.blocksInEditor"
         },
         {
-          "command": "devfactory.acceptFile",
-          "when": "devfactory.blocksInEditor"
+          "command": "patogramer.acceptFile",
+          "when": "patogramer.blocksInEditor"
         },
         {
-          "command": "devfactory.rejectFile",
-          "when": "devfactory.blocksInEditor"
+          "command": "patogramer.rejectFile",
+          "when": "patogramer.blocksInEditor"
         },
         {
-          "command": "devfactory.inlineChat.change",
+          "command": "patogramer.inlineChat.change",
           "when": "false"
         },
         {
-          "command": "devfactory.inlineChat.ask",
+          "command": "patogramer.inlineChat.ask",
           "when": "false"
         },
         {
-          "command": "devfactory.inlineChat.close",
+          "command": "patogramer.inlineChat.close",
           "when": "false"
         },
         {
-          "command": "devfactory.nextEdit",
-          "when": "devfactory.nextEdit"
+          "command": "patogramer.nextEdit",
+          "when": "patogramer.nextEdit"
         },
         {
-          "command": "devfactory.dismissNextEdit",
-          "when": "devfactory.nextEdit"
+          "command": "patogramer.dismissNextEdit",
+          "when": "patogramer.nextEdit"
         }
       ],
       "editor/title": [
         {
-          "command": "devfactory.acceptFile",
-          "when": "devfactory.blocksInEditor",
+          "command": "patogramer.acceptFile",
+          "when": "patogramer.blocksInEditor",
           "group": "navigation@-30"
         },
         {
-          "command": "devfactory.rejectFile",
-          "when": "devfactory.blocksInEditor",
+          "command": "patogramer.rejectFile",
+          "when": "patogramer.blocksInEditor",
           "group": "navigation@-29"
         },
         {
-          "command": "devfactory.previousBlock",
-          "when": "devfactory.blocksInEditor",
+          "command": "patogramer.previousBlock",
+          "when": "patogramer.blocksInEditor",
           "group": "navigation@-28"
         },
         {
-          "command": "devfactory.nextBlock",
-          "when": "devfactory.blocksInEditor",
+          "command": "patogramer.nextBlock",
+          "when": "patogramer.blocksInEditor",
           "group": "navigation@-27"
         }
       ],
       "comments/commentThread/context": [
         {
-          "command": "devfactory.inlineChat.change",
+          "command": "patogramer.inlineChat.change",
           "group": "inline@1",
-          "when": "commentController == devfactory-inline"
+          "when": "commentController == patogramer-inline"
         },
         {
-          "command": "devfactory.inlineChat.ask",
+          "command": "patogramer.inlineChat.ask",
           "group": "inline@2",
-          "when": "commentController == devfactory-inline"
+          "when": "commentController == patogramer-inline"
         }
       ],
       "comments/commentThread/title": [
         {
-          "command": "devfactory.inlineChat.close",
+          "command": "patogramer.inlineChat.close",
           "group": "inline",
-          "when": "commentController == devfactory-inline"
+          "when": "commentController == patogramer-inline"
         }
       ],
       "terminal/context": [
         {
-          "command": "devfactory.explainFailure",
-          "group": "9_devfactory"
+          "command": "patogramer.explainFailure",
+          "group": "9_patogramer"
         }
       ]
     },
@@ -518,19 +518,19 @@
         "title": "%config.section.general%",
         "order": 1,
         "properties": {
-          "devfactory.serverUrl": {
+          "patogramer.serverUrl": {
             "type": "string",
             "default": "http://localhost:8080",
             "markdownDescription": "%config.serverUrl%",
             "order": 1
           },
-          "devfactory.demoMode": {
+          "patogramer.demoMode": {
             "type": "boolean",
             "default": false,
             "description": "%config.demoMode%",
             "order": 2
           },
-          "devfactory.language": {
+          "patogramer.language": {
             "type": "string",
             "enum": [
               "auto",
@@ -546,7 +546,7 @@
             ],
             "order": 3
           },
-          "devfactory.model": {
+          "patogramer.model": {
             "type": "string",
             "enum": [
               "strong",
@@ -560,20 +560,20 @@
             "description": "%config.model%",
             "order": 4
           },
-          "devfactory.rememberSignIn": {
+          "patogramer.rememberSignIn": {
             "type": "boolean",
             "default": true,
             "description": "%config.rememberSignIn%",
             "order": 5
           },
-          "devfactory.hideSecrets": {
+          "patogramer.hideSecrets": {
             "type": "boolean",
             "default": true,
             "scope": "application",
             "description": "%config.hideSecrets%",
             "order": 6
           },
-          "devfactory.systemNotices": {
+          "patogramer.systemNotices": {
             "type": "boolean",
             "default": true,
             "scope": "application",
@@ -586,7 +586,7 @@
         "title": "%config.section.changes%",
         "order": 2,
         "properties": {
-          "devfactory.proposalMode": {
+          "patogramer.proposalMode": {
             "type": "string",
             "enum": [
               "review",
@@ -602,38 +602,38 @@
             ],
             "order": 1
           },
-          "devfactory.saveAfterApply": {
+          "patogramer.saveAfterApply": {
             "type": "boolean",
             "default": false,
             "description": "%config.saveAfterApply%",
             "order": 2
           },
-          "devfactory.checkCommand": {
+          "patogramer.checkCommand": {
             "type": "string",
             "default": "",
             "description": "%config.checkCommand%",
             "order": 3
           },
-          "devfactory.databaseSchemaCommand": {
+          "patogramer.databaseSchemaCommand": {
             "type": "string",
             "default": "",
             "description": "%config.databaseSchemaCommand%",
             "order": 3
           },
-          "devfactory.checkAfterApply": {
+          "patogramer.checkAfterApply": {
             "type": "boolean",
             "default": false,
             "description": "%config.checkAfterApply%",
             "order": 4
           },
-          "devfactory.riskFirst": {
+          "patogramer.riskFirst": {
             "type": "boolean",
             "default": true,
             "scope": "application",
             "description": "%config.riskFirst%",
             "order": 5
           },
-          "devfactory.learnCorrections": {
+          "patogramer.learnCorrections": {
             "type": "boolean",
             "default": true,
             "scope": "application",
@@ -646,7 +646,7 @@
         "title": "%config.section.typing%",
         "order": 3,
         "properties": {
-          "devfactory.functionButtons": {
+          "patogramer.functionButtons": {
             "type": "string",
             "enum": [
               "cursor",
@@ -662,21 +662,21 @@
             ],
             "order": 1
           },
-          "devfactory.completions": {
+          "patogramer.completions": {
             "type": "boolean",
             "default": false,
             "scope": "application",
             "description": "%config.completions%",
             "order": 2
           },
-          "devfactory.completionsContext": {
+          "patogramer.completionsContext": {
             "type": "boolean",
             "default": true,
             "scope": "application",
             "description": "%config.completionsContext%",
             "order": 3
           },
-          "devfactory.completionsOffFor": {
+          "patogramer.completionsOffFor": {
             "type": "array",
             "items": {
               "type": "string"
@@ -686,7 +686,7 @@
             "description": "%config.completionsOffFor%",
             "order": 4
           },
-          "devfactory.nextEdits": {
+          "patogramer.nextEdits": {
             "type": "boolean",
             "default": true,
             "scope": "application",
@@ -699,7 +699,7 @@
         "title": "%config.section.agent%",
         "order": 4,
         "properties": {
-          "devfactory.agentPermissions": {
+          "patogramer.agentPermissions": {
             "type": "string",
             "enum": [
               "ask",
@@ -714,7 +714,7 @@
             ],
             "order": 1
           },
-          "devfactory.agentsAtOnce": {
+          "patogramer.agentsAtOnce": {
             "type": "integer",
             "default": 1,
             "minimum": 1,
@@ -723,7 +723,7 @@
             "description": "%config.agentsAtOnce%",
             "order": 2
           },
-          "devfactory.mcpServers": {
+          "patogramer.mcpServers": {
             "type": "object",
             "default": {},
             "scope": "application",
@@ -733,14 +733,14 @@
             "markdownDescription": "%config.mcpServers%",
             "order": 3
           },
-          "devfactory.agentContainer": {
+          "patogramer.agentContainer": {
             "type": "string",
             "default": "",
             "scope": "application",
             "description": "%config.agentContainer%",
             "order": 4
           },
-          "devfactory.agentContainerNetwork": {
+          "patogramer.agentContainerNetwork": {
             "type": "boolean",
             "default": false,
             "scope": "application",
@@ -753,31 +753,31 @@
         "title": "%config.section.context%",
         "order": 5,
         "properties": {
-          "devfactory.includeRelatedFiles": {
+          "patogramer.includeRelatedFiles": {
             "type": "boolean",
             "default": true,
             "description": "%config.includeRelatedFiles%",
             "order": 1
           },
-          "devfactory.includeProjectGuide": {
+          "patogramer.includeProjectGuide": {
             "type": "boolean",
             "default": true,
             "description": "%config.includeProjectGuide%",
             "order": 2
           },
-          "devfactory.exploreProject": {
+          "patogramer.exploreProject": {
             "type": "boolean",
             "default": true,
             "description": "%config.exploreProject%",
             "order": 3
           },
-          "devfactory.sendProblems": {
+          "patogramer.sendProblems": {
             "type": "boolean",
             "default": true,
             "description": "%config.sendProblems%",
             "order": 4
           },
-          "devfactory.failureHelp": {
+          "patogramer.failureHelp": {
             "type": "string",
             "enum": [
               "panel",
@@ -793,7 +793,7 @@
             ],
             "order": 5
           },
-          "devfactory.firstSteps": {
+          "patogramer.firstSteps": {
             "type": "boolean",
             "default": true,
             "description": "%config.firstSteps%",
@@ -805,42 +805,42 @@
         "title": "%config.section.advanced%",
         "order": 6,
         "properties": {
-          "devfactory.agentPlan": {
+          "patogramer.agentPlan": {
             "type": "boolean",
             "default": true,
             "scope": "application",
             "description": "%config.agentPlan%",
             "order": 1
           },
-          "devfactory.agentReview": {
+          "patogramer.agentReview": {
             "type": "boolean",
             "default": true,
             "scope": "application",
             "description": "%config.agentReview%",
             "order": 2
           },
-          "devfactory.agentTestFirst": {
+          "patogramer.agentTestFirst": {
             "type": "boolean",
             "default": true,
             "scope": "application",
             "description": "%config.agentTestFirst%",
             "order": 3
           },
-          "devfactory.agentHelpers": {
+          "patogramer.agentHelpers": {
             "type": "boolean",
             "default": false,
             "scope": "application",
             "description": "%config.agentHelpers%",
             "order": 4
           },
-          "devfactory.agentMixModels": {
+          "patogramer.agentMixModels": {
             "type": "boolean",
             "default": true,
             "scope": "application",
             "description": "%config.agentMixModels%",
             "order": 5
           },
-          "devfactory.agentModel": {
+          "patogramer.agentModel": {
             "type": "string",
             "enum": [
               "strong",
@@ -855,7 +855,7 @@
             "description": "%config.agentModel%",
             "order": 6
           },
-          "devfactory.agentMaxTokens": {
+          "patogramer.agentMaxTokens": {
             "type": "integer",
             "default": 2000000,
             "minimum": 1000,
@@ -863,7 +863,7 @@
             "description": "%config.agentMaxTokens%",
             "order": 7
           },
-          "devfactory.agentMaxRounds": {
+          "patogramer.agentMaxRounds": {
             "type": "integer",
             "default": 60,
             "minimum": 1,
@@ -871,7 +871,7 @@
             "description": "%config.agentMaxRounds%",
             "order": 8
           },
-          "devfactory.agentRelatedTests": {
+          "patogramer.agentRelatedTests": {
             "type": "boolean",
             "default": true,
             "scope": "application",
@@ -883,7 +883,7 @@
     ],
     "colors": [
       {
-        "id": "devfactory.addedLineBackground",
+        "id": "patogramer.addedLineBackground",
         "description": "%color.addedLineBackground%",
         "defaults": {
           "dark": "#2ea04347",
@@ -893,7 +893,7 @@
         }
       },
       {
-        "id": "devfactory.deletedLineBackground",
+        "id": "patogramer.deletedLineBackground",
         "description": "%color.deletedLineBackground%",
         "defaults": {
           "dark": "#f8514947",
@@ -903,7 +903,7 @@
         }
       },
       {
-        "id": "devfactory.modifiedLineBackground",
+        "id": "patogramer.modifiedLineBackground",
         "description": "%color.modifiedLineBackground%",
         "defaults": {
           "dark": "#d299223d",
@@ -913,7 +913,7 @@
         }
       },
       {
-        "id": "devfactory.modifiedTextBackground",
+        "id": "patogramer.modifiedTextBackground",
         "description": "%color.modifiedTextBackground%",
         "defaults": {
           "dark": "#d2992233",
@@ -923,7 +923,7 @@
         }
       },
       {
-        "id": "devfactory.addedLineMarker",
+        "id": "patogramer.addedLineMarker",
         "description": "%color.addedLineMarker%",
         "defaults": {
           "dark": "#2ea043",
@@ -933,7 +933,7 @@
         }
       },
       {
-        "id": "devfactory.deletedLineMarker",
+        "id": "patogramer.deletedLineMarker",
         "description": "%color.deletedLineMarker%",
         "defaults": {
           "dark": "#f85149",
@@ -943,7 +943,7 @@
         }
       },
       {
-        "id": "devfactory.modifiedLineMarker",
+        "id": "patogramer.modifiedLineMarker",
         "description": "%color.modifiedLineMarker%",
         "defaults": {
           "dark": "#d29922",
@@ -955,50 +955,50 @@
     ],
     "keybindings": [
       {
-        "command": "devfactory.saveReviewed",
+        "command": "patogramer.saveReviewed",
         "key": "ctrl+s",
         "mac": "cmd+s",
-        "when": "editorTextFocus && devfactory.blocksInEditor"
+        "when": "editorTextFocus && patogramer.blocksInEditor"
       },
       {
-        "command": "devfactory.acceptBlockAtCursor",
+        "command": "patogramer.acceptBlockAtCursor",
         "key": "alt+y",
         "mac": "alt+y",
-        "when": "editorTextFocus && devfactory.blocksInEditor"
+        "when": "editorTextFocus && patogramer.blocksInEditor"
       },
       {
-        "command": "devfactory.rejectBlockAtCursor",
+        "command": "patogramer.rejectBlockAtCursor",
         "key": "alt+n",
         "mac": "alt+n",
-        "when": "editorTextFocus && devfactory.blocksInEditor"
+        "when": "editorTextFocus && patogramer.blocksInEditor"
       },
       {
-        "command": "devfactory.nextBlock",
+        "command": "patogramer.nextBlock",
         "key": "alt+]",
         "mac": "alt+]",
-        "when": "editorTextFocus && devfactory.blocksInEditor"
+        "when": "editorTextFocus && patogramer.blocksInEditor"
       },
       {
-        "command": "devfactory.previousBlock",
+        "command": "patogramer.previousBlock",
         "key": "alt+[",
         "mac": "alt+[",
-        "when": "editorTextFocus && devfactory.blocksInEditor"
+        "when": "editorTextFocus && patogramer.blocksInEditor"
       },
       {
-        "command": "devfactory.inlineChat",
+        "command": "patogramer.inlineChat",
         "key": "ctrl+i",
         "mac": "cmd+i",
         "when": "editorTextFocus && !inlineChatHasProvider"
       },
       {
-        "command": "devfactory.nextEdit",
+        "command": "patogramer.nextEdit",
         "key": "tab",
-        "when": "devfactory.nextEdit && editorTextFocus && !suggestWidgetVisible && !inlineSuggestionVisible && !editorReadonly && !editorHasSelection && !editorHasMultipleSelections && !inSnippetMode && !editorTabMovesFocus"
+        "when": "patogramer.nextEdit && editorTextFocus && !suggestWidgetVisible && !inlineSuggestionVisible && !editorReadonly && !editorHasSelection && !editorHasMultipleSelections && !inSnippetMode && !editorTabMovesFocus"
       },
       {
-        "command": "devfactory.dismissNextEdit",
+        "command": "patogramer.dismissNextEdit",
         "key": "escape",
-        "when": "devfactory.nextEdit && editorTextFocus && !suggestWidgetVisible && !inlineSuggestionVisible && !findWidgetVisible"
+        "when": "patogramer.nextEdit && editorTextFocus && !suggestWidgetVisible && !inlineSuggestionVisible && !findWidgetVisible"
       }
     ]
   },
@@ -1006,7 +1006,7 @@
     "compile": "tsc -p .",
     "watch": "tsc -w -p .",
     "test": "tsc -p . && node --test \"out/test/*.test.js\"",
-    "package": "tsc -p . && vsce package --no-dependencies --allow-missing-repository --skip-license -o devfactory.vsix",
+    "package": "tsc -p . && vsce package --no-dependencies --allow-missing-repository --skip-license -o patogramer.vsix",
     "test:vscode": "tsc -p . && node out/itest/launch.js"
   },
   "devDependencies": {

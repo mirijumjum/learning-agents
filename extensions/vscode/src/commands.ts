@@ -10,7 +10,7 @@ type Action = (...args: any[]) => unknown;
 
 export function registerCommands(controller: Controller, panel: PanelView): vscode.Disposable[] {
   const commands = { ...panelCommands(controller, panel), ...modeCommands(controller, panel), ...directCommands(controller) };
-  return Object.entries(commands).map(([name, action]) => vscode.commands.registerCommand(`devfactory.${name}`, action));
+  return Object.entries(commands).map(([name, action]) => vscode.commands.registerCommand(`patogramer.${name}`, action));
 }
 
 /** Open the panel in a mode. Those that need nothing more are sent at once. */

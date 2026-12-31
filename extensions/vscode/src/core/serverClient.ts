@@ -26,7 +26,7 @@ export class CancelledError extends Error {
 }
 
 /** What the panel needs from Patogramer: the real server (ServerClient) or the demo (DemoClient). */
-export interface DevFactoryApi {
+export interface PatolinkApi {
   readonly baseUrl: string;
   info(signal?: AbortSignal): Promise<ServerInfo>;
   whoami(signal?: AbortSignal): Promise<WhoAmI>;
@@ -86,7 +86,7 @@ export function checkServerUrl(address: string): URL {
   try {
     url = new URL(address.trim());
   } catch {
-    throw new Error(t("\"{0}\" is not a valid address (for example https://devfactory.lan).", address));
+    throw new Error(t("\"{0}\" is not a valid address (for example https://patolink.lan).", address));
   }
   if (url.protocol === "https:" || (url.protocol === "http:" && isLoopback(url))) {
     return url;
@@ -94,8 +94,8 @@ export function checkServerUrl(address: string): URL {
   throw new Error(t("Use https:// for a server on another machine (http:// only for localhost): your sign-in travels in every request."));
 }
 
-/** Talks to the DevFactory server. Never logs or stores the token it sends. */
-export class ServerClient implements DevFactoryApi {
+/** Talks to the Patolink server. Never logs or stores the token it sends. */
+export class ServerClient implements PatolinkApi {
   readonly baseUrl: string;
   /** The model the developer chose, looked at in every request. Undefined: the server's usual one. */
   chosenModel: () => ModelTier | undefined = () => undefined;
@@ -344,7 +344,7 @@ export class ServerClient implements DevFactoryApi {
         }
         const cause = error instanceof Error ? (error.cause as NodeJS.ErrnoException | undefined) : undefined;
         const reason = cause?.message || cause?.code || (error instanceof Error ? error.message : String(error));
-        throw new ApiError(0, t("Cannot reach the DevFactory server at {0}: {1}", this.baseUrl, reason), false, cause?.code);
+        throw new ApiError(0, t("Cannot reach the Patolink server at {0}: {1}", this.baseUrl, reason), false, cause?.code);
       }
       if (response.ok) {
         return response;

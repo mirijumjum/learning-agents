@@ -7,16 +7,16 @@ import json
 import pytest
 from aiohttp.test_utils import TestClient, TestServer
 
-from devfactory import assist
-from devfactory.assist import SourceFile, check_repo_path
-from devfactory.assist import proposing as proposing_module
-from devfactory.assist.answers import parse_proposal, parse_review, unified_diff
-from devfactory.assist.prompts import JUST_ANSWER, NOTHING_NEW, SAME_CODE
-from devfactory.assist.streaming import ThinkFilter
-from devfactory.backends import create_client_factory
-from devfactory.config import Settings
-from devfactory.files import AssistError, FileProtocolError
-from devfactory.server import create_app
+from patolink import assist
+from patolink.assist import SourceFile, check_repo_path
+from patolink.assist import proposing as proposing_module
+from patolink.assist.answers import parse_proposal, parse_review, unified_diff
+from patolink.assist.prompts import JUST_ANSWER, NOTHING_NEW, SAME_CODE
+from patolink.assist.streaming import ThinkFilter
+from patolink.backends import create_client_factory
+from patolink.config import Settings
+from patolink.files import AssistError, FileProtocolError
+from patolink.server import create_app
 
 CS = "namespace Demo;\n\npublic static class Calc\n{\n    public static int Add(int a, int b) => a - b;\n}\n"
 

@@ -1,5 +1,5 @@
-// Against a running DevFactory server (the demo mode is enough):
-//   DEVFACTORY_TEST_SERVER=http://127.0.0.1:8766 DEVFACTORY_TEST_TOKEN=<api token> npm test
+// Against a running Patolink server (the demo mode is enough):
+//   PATOLINK_TEST_SERVER=http://127.0.0.1:8766 PATOLINK_TEST_TOKEN=<api token> npm test
 // If the server has a company sign-in whose page asks nothing (a stand-in), it signs in instead of using the token.
 import assert from "node:assert/strict";
 import { before, describe, it } from "node:test";
@@ -9,11 +9,11 @@ import { ApiError, ServerClient } from "../core/serverClient";
 import { runAgent } from "../core/agentLoop";
 import { Tools, askWithTools } from "../core/toolLoop";
 
-const server = process.env.DEVFACTORY_TEST_SERVER;
-const token = process.env.DEVFACTORY_TEST_TOKEN;
+const server = process.env.PATOLINK_TEST_SERVER;
+const token = process.env.PATOLINK_TEST_TOKEN;
 const CS = "namespace Demo;\n\npublic static class Calc\n{\n    public static int Add(int a, int b) => a - b;\n}\n";
 
-describe("against a DevFactory server", { skip: server ? false : "DEVFACTORY_TEST_SERVER is not set" }, () => {
+describe("against a Patolink server", { skip: server ? false : "PATOLINK_TEST_SERVER is not set" }, () => {
   let signedIn: string | undefined;
   const client = new ServerClient(server ?? "http://127.0.0.1:1", async () => signedIn ?? token);
 
@@ -27,7 +27,7 @@ describe("against a DevFactory server", { skip: server ? false : "DEVFACTORY_TES
 
   it("connects and knows who we are", async () => {
     const info = await client.info();
-    assert.equal(info.name, "DevFactory");
+    assert.equal(info.name, "Patolink");
     assert.ok(info.kinds.includes("tests"));
     const who = await client.whoami();
     assert.ok(["demo", "local", "palantir"].includes(who.mode));

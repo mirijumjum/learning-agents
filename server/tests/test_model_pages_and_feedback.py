@@ -9,11 +9,11 @@ import pytest
 from test_signin import run
 from test_usage_and_team import AGENT, ASK, people
 
-from devfactory.agents import client_per_model
-from devfactory.config import ConfigError, LocalSettings, ModelNames, Settings
-from devfactory.files import AssistError
-from devfactory.api.general import features, latest_extensions
-from devfactory.usage import UsageLog, parse_rating
+from patolink.agents import client_per_model
+from patolink.config import ConfigError, LocalSettings, ModelNames, Settings
+from patolink.files import AssistError
+from patolink.api.general import features, latest_extensions
+from patolink.usage import UsageLog, parse_rating
 
 EXTENSIONS = Path(__file__).resolve().parents[2] / "extensions"
 PAGE = "https://docs.example.com/guide"
@@ -105,13 +105,13 @@ def test_the_ide_learns_which_is_the_latest_version(tmp_path):
 def test_the_versions_told_are_those_of_the_repository():
     told = latest_extensions(Settings())
     vscode = json.loads((EXTENSIONS / "vscode" / "package.json").read_text(encoding="utf-8"))["version"]
-    manifest = (EXTENSIONS / "visual-studio" / "src" / "DevFactory.VisualStudio" / "source.extension.vsixmanifest").read_text(encoding="utf-8")
+    manifest = (EXTENSIONS / "visual-studio" / "src" / "Patogramer.VisualStudio" / "source.extension.vsixmanifest").read_text(encoding="utf-8")
     assert told["vscode"]["version"] == vscode
     assert told["visual_studio"]["version"] == re.search(r'<Identity[^>]*\sVersion="([^"]+)"', manifest).group(1)
 
 
 def test_the_download_address_must_be_safe():
-    with pytest.raises(ConfigError, match="DEVFACTORY_EXTENSIONS_URL"):
+    with pytest.raises(ConfigError, match="PATOLINK_EXTENSIONS_URL"):
         Settings(extensions_url="http://intranet.example.com").check_server()
 
 

@@ -1,5 +1,5 @@
 // The tools the model can use to look at the project, run here, on the developer's computer. The server only
-// passes on what the model asks for (server/src/devfactory/tools/catalog.py describes them to it). They only read, only
+// passes on what the model asks for (server/src/patolink/tools/catalog.py describes them to it). They only read, only
 // inside the repository, and never what Git ignores or may hold secrets: what they return goes to the model.
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -249,7 +249,7 @@ export class Toolbox {
       }
     };
     if (unsaved.size) {
-      const folder = fs.mkdtempSync(path.join(os.tmpdir(), "devfactory-search-"));
+      const folder = fs.mkdtempSync(path.join(os.tmpdir(), "patogramer-search-"));
       try {
         for (const [file, content] of unsaved) {
           fs.mkdirSync(path.dirname(toFull(folder, file)), { recursive: true });

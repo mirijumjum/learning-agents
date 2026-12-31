@@ -5,7 +5,7 @@ import type { SignInInfo } from "./models";
 
 /** What the company's identity service gave after a sign-in. The refresh token may change every time it is used. */
 export interface SignInTokens {
-  /** The ID token: signed by the company, it says who the developer is. The DevFactory server checks it. */
+  /** The ID token: signed by the company, it says who the developer is. The Patolink server checks it. */
   token: string;
   /** Milliseconds since the epoch. */
   expiresAt: number;
@@ -73,7 +73,7 @@ export class CompanySignIn {
    */
   async signIn(openBrowser: (url: string) => unknown, signal?: AbortSignal): Promise<SignInTokens> {
     if (!this.info.client_id?.trim()) {
-      throw new SignInError(t("The server has no sign-in application configured (DEVFACTORY_SIGNIN_CLIENT_ID)."));
+      throw new SignInError(t("The server has no sign-in application configured (PATOLINK_SIGNIN_CLIENT_ID)."));
     }
     const redirect = new URL(this.info.redirect_uri);
     if (redirect.protocol !== "http:" || !["127.0.0.1", "localhost", "[::1]"].includes(redirect.hostname)) {

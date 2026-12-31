@@ -6,7 +6,7 @@ import type { Controller } from "./controller";
 import { t } from "./core/i18n";
 import type { ModeId } from "./host";
 
-const CONTROLLER_ID = "devfactory-inline";
+const CONTROLLER_ID = "patogramer-inline";
 
 /** A message in the box. */
 class Note implements vscode.Comment {
@@ -34,10 +34,10 @@ export class InlineChat implements vscode.Disposable {
     };
     this.disposables.push(
       this.comments,
-      vscode.commands.registerCommand("devfactory.inlineChat", () => this.open()),
-      vscode.commands.registerCommand("devfactory.inlineChat.change", (reply: vscode.CommentReply) => this.send(reply, "edit")),
-      vscode.commands.registerCommand("devfactory.inlineChat.ask", (reply: vscode.CommentReply) => this.send(reply, "ask")),
-      vscode.commands.registerCommand("devfactory.inlineChat.close", (thread: vscode.CommentThread) => this.close(thread)),
+      vscode.commands.registerCommand("patogramer.inlineChat", () => this.open()),
+      vscode.commands.registerCommand("patogramer.inlineChat.change", (reply: vscode.CommentReply) => this.send(reply, "edit")),
+      vscode.commands.registerCommand("patogramer.inlineChat.ask", (reply: vscode.CommentReply) => this.send(reply, "ask")),
+      vscode.commands.registerCommand("patogramer.inlineChat.close", (thread: vscode.CommentThread) => this.close(thread)),
     );
   }
 
@@ -61,7 +61,7 @@ export class InlineChat implements vscode.Disposable {
     const thread = this.comments.createCommentThread(editor.document.uri, range, []);
     thread.label = "Patogramer";
     thread.canReply = true;
-    thread.contextValue = "devfactory-inline";
+    thread.contextValue = "patogramer-inline";
     thread.collapsibleState = vscode.CommentThreadCollapsibleState.Expanded;
     this.threads.add(thread);
     return thread;
