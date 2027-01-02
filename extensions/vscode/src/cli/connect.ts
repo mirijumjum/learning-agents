@@ -7,40 +7,42 @@ import type { ServerInfo } from "../core/models";
 import { Secrets } from "../core/secrets";
 import { PatolinkApi, ServerClient } from "../core/serverClient";
 import { SignInSession, sessionKey } from "../core/signInSession";
-import type { Terminal } from "./terminal";
+import type { Ui } from "./ui";
 
 export interface Connection {
   client: PatolinkApi;
   info: ServerInfo;
+  /** The name of the one that answers. */
+  model: string;
 }
 
 /** The sign-in lasts while the program runs: nothing is written to the disk. */
 const NOWHERE = { get: async () => undefined, store: async () => undefined, delete: async () => undefined };
 
-export async function connect(url: string, demo: boolean, terminal: Terminal): Promise<Connection> {
+export async function connect(url: string, demo: boolean, ui: Ui): Promise<Connection> {
   if (demo) {
     const client = new DemoClient(0, 0);
-    return { client, info: await client.info() };
+    return { client, info: await client.info(), model: t("demo") };
   }
   const apiToken = process.env.PATOLINK_API_TOKEN;
   let signedIn: (again: boolean) => Promise<string | undefined> = async () => undefined;
   const client = new ServerClient(url, async (again) => apiToken || signedIn(again));
   const secrets = new Secrets();
   client.secrets = () => secrets;
-  client.onWaiting = (_signal, waiting) => waiting && terminal.note(t("The server is busy: waiting for your turn…"));
+  client.onWaiting = (_signal, waiting) => waiting && ui.note(t("The server is busy: waiting for your turn…"));
   const info = await client.info();
   if (info.sign_in && !apiToken) {
     const company = new CompanySignIn(info.sign_in);
     const session = new SignInSession(NOWHERE, sessionKey(info.sign_in.issuer), false);
-    terminal.note(t("Waiting for the sign-in in the browser…"));
+    ui.note(t("Waiting for the sign-in in the browser…"));
     await session.signIn(company, (address) => {
-      terminal.say(address); // in case no browser opens
+      ui.say(address); // in case no browser opens
       openBrowser(address);
     });
     signedIn = (again) => session.getToken(company, again);
   }
-  await client.whoami(); // says now if the server does not let us in
-  return { client, info };
+  const { models } = await client.whoami(); // says now if the server does not let us in
+  return { client, info, model: models.strong || info.mode };
 }
 
 function openBrowser(address: string): void {

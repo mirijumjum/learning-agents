@@ -1,16 +1,19 @@
 #!/usr/bin/env node
 // Patogramer in the terminal:
-//   patogramer                       a conversation; /chat and /code change the mode
+//   patogramer                       the application; /chat and /code change the mode
 //   patogramer chat "a question"     answers and ends
 //   patogramer code "a task"         does it, asks whether to keep the changes, and ends
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { parseArgs } from "node:util";
 import { pickLanguage, setLanguage, t } from "../core/i18n";
+import { ApiError } from "../core/serverClient";
 import { findRoot } from "../core/workspace";
+import { App, commands } from "./app";
 import { connect } from "./connect";
-import { Mode, Session } from "./session";
-import { Terminal } from "./terminal";
+import { Session } from "./session";
+import { PlainText } from "./terminal";
+import type { Message, Mode, Ui } from "./ui";
 
 const DEFAULT_URL = "http://127.0.0.1:8080";
 const isMode = (value: string | undefined): value is Mode => value === "chat" || value === "code";
@@ -24,7 +27,10 @@ function usage(): string {
   ].join("\n");
 }
 
-const help = () => t("/chat ask · /code program · /new another conversation · /exit leave · Ctrl+C stops what is running");
+const help = () => [
+  ...commands().map(({ value, about }) => `- \`${value}\` ${about}`), "",
+  t("**Shift+Tab** changes between chat and program. **Alt+Enter** starts another line. **@** names a file, that goes with the message. **Esc** stops what is running. **Up** brings back what you wrote before."),
+].join("\n");
 
 function useLanguage(): void {
   const language = pickLanguage(process.env.PATOGRAMER_LANGUAGE, Intl.DateTimeFormat().resolvedOptions().locale);
@@ -40,28 +46,43 @@ async function main(): Promise<number> {
     console.log(usage());
     return values.help ? 0 : 2;
   }
-  const terminal = new Terminal();
+  const root = findRoot(process.cwd(), process.cwd());
+  let session: Session | undefined;
+  const ui: Ui = process.stdin.isTTY && process.stdout.isTTY ? new App(async () => session?.files() ?? []) : new PlainText();
   try {
-    const root = findRoot(process.cwd(), process.cwd());
-    const session = new Session(root, await connect(values.url ?? process.env.PATOLINK_URL ?? DEFAULT_URL, values.demo ?? false, terminal), terminal);
+    ui.onInterrupt = () => ui.close();
+    ui.working(t("Connecting…"));
+    const connection = await connect(values.url ?? (process.env.PATOLINK_URL || DEFAULT_URL), values.demo ?? false, ui);
+    ui.working(undefined);
+    session = new Session(root, connection, ui);
+    const mode = isMode(first) ? first : "chat";
     const once = rest.join(" ").trim();
     if (once) {
-      return (await send(session, terminal, first as Mode, once)) ? 0 : 1;
+      return (await send(session, ui, { mode, text: once })) ? 0 : 1;
     }
-    terminal.say(`Patogramer · ${root}\n${help()}`);
-    await converse(session, terminal, isMode(first) ? first : "chat");
+    ui.welcome({ root, model: connection.model });
+    await converse(session, ui, mode);
     return 0;
+  } catch (error) {
+    ui.working(undefined);
+    ui.error(messageOf(error));
+    if (error instanceof ApiError && error.status === 0) {
+      ui.note(t("To try it with no server: patogramer --demo"));
+    }
+    return 1;
   } finally {
-    terminal.close();
+    ui.close();
   }
 }
 
-async function converse(session: Session, terminal: Terminal, mode: Mode): Promise<void> {
+async function converse(session: Session, ui: Ui, mode: Mode): Promise<void> {
   for (;;) {
-    let text = (await terminal.message(`\n${mode}> `))?.trim();
-    if (text === undefined) {
+    const message = await ui.message(mode);
+    if (!message) {
       return;
     }
+    mode = message.mode;
+    let text = message.text.trim();
     const command = /^\/(\w+)(?:\s+|$)/.exec(text);
     if (command) {
       const [all, name] = command;
@@ -70,35 +91,37 @@ async function converse(session: Session, terminal: Terminal, mode: Mode): Promi
       }
       if (name === "new") {
         session.forget();
+        ui.clear();
         continue;
       }
       if (!isMode(name)) {
-        terminal.say(help());
+        ui.say(help());
         continue;
       }
       mode = name;
       text = text.slice(all.length); // "/code fix the test" changes the mode and does it
     }
     if (text) {
-      await send(session, terminal, mode, text);
+      await send(session, ui, { mode, text });
     }
   }
 }
 
-/** Does what is asked, until it ends or Ctrl+C stops it. Whether it went well. */
-async function send(session: Session, terminal: Terminal, mode: Mode, text: string): Promise<boolean> {
+/** Does what is asked, until it ends or the developer stops it. Whether it went well. */
+async function send(session: Session, ui: Ui, message: Message): Promise<boolean> {
   const task = new AbortController();
-  const before = terminal.onInterrupt;
-  // The second time, it leaves: the first one may be waiting for an answer.
-  terminal.onInterrupt = () => (task.signal.aborted ? terminal.close() : task.abort());
+  const before = ui.onInterrupt;
+  // The second time, it leaves: the first one may not be enough.
+  ui.onInterrupt = () => (task.signal.aborted ? ui.close() : task.abort());
   try {
-    await session.send(mode, text, task.signal);
+    await session.send(message, task.signal);
     return true;
   } catch (error) {
-    terminal.error(task.signal.aborted ? t("Cancelled.") : messageOf(error));
+    ui.error(task.signal.aborted ? t("Cancelled.") : messageOf(error));
     return false;
   } finally {
-    terminal.onInterrupt = before;
+    ui.working(undefined);
+    ui.onInterrupt = before;
   }
 }
 

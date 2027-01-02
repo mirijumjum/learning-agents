@@ -42,7 +42,7 @@ quedan en el servidor. En español y en inglés.
 
 ## En el terminal
 
-El mismo asistente como comando, con dos modos: `chat` responde sobre el proyecto de la carpeta en la que estás y no cambia
+El mismo asistente como aplicación de terminal, con dos modos: `chat` responde sobre el proyecto de la carpeta en la que estás y no cambia
 nada; `code` hace una tarea en una copia, pregunta antes de cada comando y enseña los cambios antes de aplicarlos.
 Necesita Node.js 20.3+ y Git. Una sola vez, desde esta carpeta:
 
@@ -60,7 +60,8 @@ Después, en cualquier proyecto:
 patogramer --url https://patolink.lan
 ```
 
-- `/chat` y `/code` cambian de modo, `/new` empieza otra conversación, `/exit` sale y Ctrl+C para lo que esté en marcha.
+- **Mayús+Tab** cambia entre chat y programar, **`/`** enseña los comandos y **`@`** nombra un archivo, que va con el mensaje.
+- **Alt+Intro** empieza otra línea, **Arriba** recupera lo que escribiste antes, **Esc** para lo que esté en marcha y **Ctrl+C** dos veces sale.
 - `patogramer chat "..."` y `patogramer code "..."` hacen una cosa y terminan. `--demo` lo prueba sin servidor.
 - La dirección puede estar en `PATOLINK_URL` (si no hay, `http://127.0.0.1:8080`) y el token de la API en `PATOLINK_API_TOKEN`. Con
   cuentas de empresa abre el navegador cada vez que arranca: la sesión no se guarda.
@@ -100,7 +101,7 @@ carpeta:
 | `src/tasks.ts`, `assistant.ts`, `proposals.ts`, `pages.ts` | Lo que se está ejecutando en cada chat, lo que se pide a los modelos, los cambios propuestos, y las páginas del equipo y del gasto |
 | `src/inlinePreview.ts`, `src/inlineChat.ts` | Los cambios dentro del archivo y Ctrl+I |
 | `src/connection.ts`, `contextFiles.ts`, `conversations.ts`, `rounds.ts`, `projectCheck.ts`, `projectGuide.ts`, `projectTools.ts`, `gitWriter.ts` | Una responsabilidad cada uno |
-| `src/cli/` | El comando para el terminal, sobre `src/core/` |
+| `src/cli/` | La aplicación para el terminal, sobre `src/core/` |
 | `src/agent.ts`, `src/agent/` | El modo Agente: lo que le pide el panel, y cada tarea por partes (cómo empieza, sus pasos, sus comprobaciones, sus ayudantes, su resultado) |
 | `src/core/agentLoop.ts`, `agentTools.ts`, `workCopy.ts`, `permissions.ts`, `mcp.ts` | De qué está hecho el agente: el bucle, sus herramientas, la copia aparte, los permisos y los servidores MCP |
 | `src/core/apps.ts`, `sharedWork.ts`, `modelParts.ts`, `encoding.ts` | Lo que arranca el agente, sus ayudantes que escriben, qué modelo hace qué y la codificación antigua de Windows |

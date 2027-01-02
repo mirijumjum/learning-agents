@@ -3,83 +3,89 @@
 import { checksIn } from "../agent/checks";
 import { environmentText } from "../agent/prompts";
 import { Outcome, runAgent } from "../core/agentLoop";
-import { AgentTools, PlanStep } from "../core/agentTools";
+import { AgentTools } from "../core/agentTools";
 import { findChecks, joinChecks } from "../core/check";
 import { MAX_TEXT, conversationText, withContext } from "../core/context";
 import type { Entry } from "../core/history";
+import { describeCall } from "../core/describeCall";
 import { t } from "../core/i18n";
-import { unifiedDiff } from "../core/lineDiff";
-import type { ToolCall } from "../core/models";
+import type { SourceFile, ToolCall } from "../core/models";
 import { Answer, PermissionRequest, Permissions } from "../core/permissions";
+import { hasPrivateKey, isSecret, repositoryFiles } from "../core/repository";
 import { askWithTools } from "../core/toolLoop";
 import { Toolbox } from "../core/toolbox";
 import { WorkCopy } from "../core/workCopy";
 import { projectName, readText, toFull } from "../core/workspace";
 import { applyChanges } from "./apply";
 import type { Connection } from "./connect";
-import type { Terminal } from "./terminal";
-
-export type Mode = "chat" | "code";
+import { Message, Option, Ui } from "./ui";
 
 const TOOL_CHARS = 60_000;
 const CHECK_CHARS = 12_000;
 /** The usual ones of the extension. */
 const MAX_ROUNDS = 60;
 const MAX_TOKENS = 2_000_000;
-const MARKS: Record<PlanStep["status"], string> = { done: "x", doing: ">", pending: " " };
+/** What the files named in a message may add up to: the server and a small model have their limits. */
+const MAX_NAMED = 60_000;
 
 export class Session {
   private entries: Entry[] = [];
   /** What the developer allowed for good: until the program ends. */
   private readonly allowed = new Set<string>();
 
-  constructor(private readonly root: string, private readonly connection: Connection, private readonly terminal: Terminal) {}
+  constructor(private readonly root: string, private readonly connection: Connection, private readonly ui: Ui) {}
 
   /** Starts another conversation. */
   forget(): void {
     this.entries = [];
   }
 
-  async send(mode: Mode, text: string, signal: AbortSignal): Promise<void> {
+  /** The files that can be named in a message. */
+  async files(): Promise<string[]> {
+    return (await repositoryFiles(this.root)).map((f) => f.path).filter((file) => !isSecret(file));
+  }
+
+  async send({ mode, text }: Message, signal: AbortSignal): Promise<void> {
     if (text.length > MAX_TEXT) {
       throw new Error(t("The message is too long: {0} characters at most.", MAX_TEXT));
     }
     const question = withContext(text, [conversationText(this.entries, MAX_TEXT - text.length - 10)]);
-    const answer = mode === "chat" ? await this.ask(question, signal) : await this.work(question, signal);
+    const files = await this.named(text);
+    const answer = mode === "chat" ? await this.ask(question, files, signal) : await this.work(question, files, signal);
     const time = new Date().toISOString();
-    this.entries.push({ id: "", time, role: "user", mode: mode === "chat" ? "ask" : "agent", text, files: [] });
+    this.entries.push({ id: "", time, role: "user", mode: mode === "chat" ? "ask" : "agent", text, files: files.map((f) => f.path) });
     this.entries.push({ id: "", time, role: "assistant", kind: "answer", text: answer });
     if (mode === "code") { // told apart for the model: it did it, it did not just say it
       this.entries.splice(-1, 1, { id: "", time, role: "assistant", kind: "agent", text: answer } as Entry);
     }
   }
 
-  private async ask(question: string, signal: AbortSignal): Promise<string> {
-    const { root, terminal, connection: { client, info } } = this;
+  private async ask(question: string, files: SourceFile[], signal: AbortSignal): Promise<string> {
+    const { root, ui, connection: { client, info } } = this;
+    ui.working(t("Thinking about the answer…"));
     const box = new Toolbox(root, { read: async (name) => readText(toFull(root, name)), unsaved: () => [] });
     const tools = info.features?.includes("tools") ? {
       names: Object.keys(box.tools), limit: info.tool_chars ?? TOOL_CHARS,
       run: (call: ToolCall, limit: number) => box.run(call, limit, signal), onCall: (call: ToolCall) => this.did(call),
     } : undefined;
     const project = await projectName(root);
-    const { reply, tokens } = await askWithTools((use) => this.written((show) => client.askStream({ question, files: [], project, ...use }, show, signal)), tools, signal);
+    const { reply, tokens } = await askWithTools((use) => this.written((show) => client.askStream({ question, files, project, ...use }, show, signal)), tools, signal);
     this.spent(tokens);
-    terminal.say();
     return reply.answer;
   }
 
-  private async work(question: string, signal: AbortSignal): Promise<string> {
-    const { root, terminal, connection: { info } } = this;
+  private async work(question: string, files: SourceFile[], signal: AbortSignal): Promise<string> {
+    const { root, ui, connection: { info } } = this;
     if (!info.features?.includes("agent")) {
       throw new Error(t("This server has no agent mode, so there is only chat."));
     }
-    terminal.note(t("Copying the project…"));
+    ui.working(t("Copying the project…"));
     const copy = await WorkCopy.create(root, [], [], signal);
     try {
       let answer: string;
       let failure: unknown;
       try {
-        answer = await this.runTask(copy, question, signal);
+        answer = await this.runTask(copy, question, files, signal);
       } catch (error) {
         failure = error;
         answer = t("Not finished: this is what was done so far.");
@@ -94,8 +100,9 @@ export class Session {
     }
   }
 
-  private async runTask(copy: WorkCopy, question: string, signal: AbortSignal): Promise<string> {
-    const { root, terminal, connection: { client, info } } = this;
+  private async runTask(copy: WorkCopy, question: string, files: SourceFile[], signal: AbortSignal): Promise<string> {
+    const { root, ui, connection: { client, info } } = this;
+    ui.working(t("Working on the task…"));
     const parts = findChecks(copy.folder);
     const check = joinChecks(parts);
     const box = new Toolbox(copy.folder, { read: async (name) => copy.read(name), unsaved: () => [] });
@@ -103,8 +110,8 @@ export class Session {
     const permissions = new Permissions("ask", (request, { always, risk }) => this.permit(request, always, risk, signal), this.allowed);
     const tools = new AgentTools(copy, box, permissions, {
       check, ...checksIn(copy, parts, false), changed: false,
-      onPlan: (steps) => steps.forEach((step) => terminal.note(`  [${MARKS[step.status]}] ${step.text}`)),
-      onOutput: () => undefined,
+      onPlan: (steps) => ui.plan(steps),
+      onOutput: (_command, output) => ui.output(output?.trimEnd().split("\n").at(-1)),
     });
     const run = (call: ToolCall, limit: number) => {
       this.did(call);
@@ -119,7 +126,7 @@ export class Session {
       const { text } = await run(call, CHECK_CHARS);
       return tools.checked?.result.exitCode === 0 || tools.checkRefused ? undefined : { call, text };
     };
-    const request = { question, files: [], project: await projectName(root), environment: environmentText(check, "ask", undefined), external: [] };
+    const request = { question, files, project: await projectName(root), environment: environmentText(check, "ask", undefined), external: [] };
     try {
       const done = await runAgent({
         send: (use) => this.written((show) => client.agentStream({ ...request, ...use }, show, signal)),
@@ -130,10 +137,10 @@ export class Session {
       });
       this.spent(done.tokens);
       if (done.stopped) {
-        terminal.error(t("It stopped before finishing: the task was too long."));
+        ui.error(t("It stopped before finishing: the task was too long."));
       }
       if (check && tools.checked?.result.exitCode !== 0 && (await copy.changes()).changes.length) {
-        terminal.error(t("The project's check has not passed with these changes."));
+        ui.error(t("The project's check has not passed with these changes."));
       }
       return done.text;
     } finally {
@@ -143,30 +150,32 @@ export class Session {
 
   /** Shows the changes and, if the developer wants them, puts them in the project. Says what was done, for the model. */
   private async deliver(copy: WorkCopy, title: string | undefined): Promise<string> {
-    const { root, terminal } = this;
+    const { root, ui } = this;
     const { changes, documents, skipped } = await copy.changes();
+    ui.working(undefined); // now it is the developer's turn
     if (skipped.length) {
-      terminal.note(t("Not delivered, because they are not text or may hold secrets: {0}", skipped.join(", ")));
+      ui.note(t("Not delivered, because they are not text or may hold secrets: {0}", skipped.join(", ")));
     }
     if (!changes.length && !documents.length) {
-      terminal.note(t("No changes."));
+      ui.note(t("No changes."));
       return "Nothing changed in the project.";
     }
     if (title) {
-      terminal.say(title);
+      ui.say(title);
     }
-    changes.forEach((change) => terminal.diff(unifiedDiff(change.path, change.before, change.after) || change.path));
-    documents.forEach((document) => terminal.say(`${document.path} (${document.action})`));
+    changes.forEach((change) => ui.change(change));
+    documents.forEach((document) => ui.say(`${document.path} (${document.action})`));
     const count = changes.length + documents.length;
-    if ((await terminal.choose(`${t("Apply the changes to {0} file(s)? (y/n)", count)} `, ["y", "s", "n"]) ?? "n") === "n") {
-      terminal.say(t("Discarded"));
+    const options = [{ key: "y", label: t("Apply") }, { key: "n", label: t("Discard") }];
+    if (await ui.choose({ title: t("Apply the changes to {0} file(s)?", count), options }) !== "y") {
+      ui.say(t("Discarded"));
       return "The developer discarded these changes: the files are as they were.";
     }
     const clashes = await applyChanges(root, changes, documents);
     if (clashes.length) {
-      terminal.error(t("Left as they are, because you changed the same meanwhile: {0}", clashes.join(", ")));
+      ui.error(t("Left as they are, because you changed the same meanwhile: {0}", clashes.join(", ")));
     }
-    terminal.say(t("Applied to {0} file(s).", count - clashes.length));
+    ui.say(t("Applied to {0} file(s).", count - clashes.length));
     return `The developer applied the changes${clashes.length ? `, except those of ${clashes.join(", ")}` : ""}.`;
   }
 
@@ -175,40 +184,52 @@ export class Session {
     if (request.kind === "edit") {
       return { answer: "once" };
     }
-    const { terminal } = this;
-    terminal.say(`\n${request.title}${request.reason ? `: ${request.reason}` : ""}\n  ${request.detail}`);
-    if (risk) {
-      terminal.error(t("Look at it twice: it could affect things outside this project."));
-    }
-    const answer = await terminal.choose(`${always ? t("Allow it? (y: yes, a: always, n: no)") : t("Allow it? (y/n)")} `, always ? ["y", "s", "a", "n"] : ["y", "s", "n"], signal);
-    return { answer: answer === "a" ? "always" : answer === undefined || answer === "n" ? "no" : "once" };
+    const options: Option[] = [
+      { key: "y", label: t("Allow") },
+      ...(always ? [{ key: "a", label: t("Always, until you leave") }] : []),
+      { key: "n", label: t("No") },
+    ];
+    const answer = await this.ui.choose({
+      title: request.reason ? `${request.title}: ${request.reason}` : request.title, detail: request.detail, options,
+      warning: risk && t("Look at it twice: it could affect things outside this project."),
+    }, signal);
+    return { answer: answer === "a" ? "always" : answer === "y" ? "once" : "no" };
   }
 
-  /** Writes what the model says as it arrives, and ends the line. */
-  private async written<T>(send: (show: (piece: string) => void) => Promise<T>): Promise<T> {
-    let any = false;
-    try {
-      return await send((piece) => {
-        any = true;
-        this.terminal.write(piece);
-      });
-    } finally {
-      if (any) {
-        this.terminal.say();
+  /** The files named with "@", as they are now. Those that may hold secrets stay here. */
+  private async named(text: string): Promise<SourceFile[]> {
+    const names = new Set([...text.matchAll(/(?:^|\s)@(\S+)/g)].flatMap(([, name]) => [name, name.replace(/[.,;:!?)]+$/, "")]));
+    const files: SourceFile[] = [];
+    let room = Math.min(MAX_NAMED, this.connection.info.tool_chars ?? MAX_NAMED);
+    for (const path of names.size ? (await this.files()).filter((file) => names.has(file)) : []) {
+      const content = readText(toFull(this.root, path));
+      if (content === undefined || hasPrivateKey(content) || content.length > room) {
+        this.ui.note(t("{0} does not go with the message: it is not text, it is too large or it holds a key.", path));
+        continue;
       }
+      room -= content.length;
+      files.push({ path, content });
+    }
+    return files;
+  }
+
+  private async written<T>(send: (show: (piece: string) => void) => Promise<T>): Promise<T> {
+    try {
+      return await send((piece) => this.ui.answer(piece));
+    } finally {
+      this.ui.answered();
     }
   }
 
-  private did({ name, arguments: args }: ToolCall): void {
-    if (name !== "update_plan") {
-      const about = ["path", "query", "command", "url", "folder"].map((key) => args[key]).find((value) => typeof value === "string") ?? "";
-      this.terminal.note(`  - ${name} ${String(about).split("\n")[0].slice(0, 120)}`.trimEnd());
+  private did(call: ToolCall): void {
+    if (call.name !== "update_plan") {
+      this.ui.did(describeCall(call));
     }
   }
 
   private spent(tokens: number): void {
     if (tokens) {
-      this.terminal.note(t("{0} tokens.", tokens));
+      this.ui.note(t("{0} tokens.", tokens));
     }
   }
 }

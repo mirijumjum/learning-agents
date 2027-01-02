@@ -1,4 +1,5 @@
 // Others that work for the agent: those that look for answers, those that write a part, and the one that reviews.
+import { describeCall } from "../core/describeCall";
 import { runAgent } from "../core/agentLoop";
 import { AgentTools } from "../core/agentTools";
 import { t } from "../core/i18n";
@@ -9,7 +10,7 @@ import { askWithTools } from "../core/toolLoop";
 import { Toolbox, ToolError } from "../core/toolbox";
 import { WorkCopy } from "../core/workCopy";
 import { describe, settings } from "../host";
-import { describeCall, projectTools } from "../projectTools";
+import { projectTools } from "../projectTools";
 import { checksIn } from "./checks";
 import { copyToolbox } from "./editorTools";
 import type { Job } from "./job";

@@ -6,6 +6,7 @@ import type { Agent } from "./agent";
 import type { AgentResult } from "./agent/result";
 import type { Connection } from "./connection";
 import type { ContextFiles, ReadContext } from "./contextFiles";
+import { describeCall } from "./core/describeCall";
 import type { Entry } from "./core/history";
 import { t } from "./core/i18n";
 import { type About, can, type Proposal, type SourceFile, type ToolCall } from "./core/models";
@@ -16,7 +17,7 @@ import { CancelledError, PatolinkApi } from "./core/serverClient";
 import { Tools, askWithTools } from "./core/toolLoop";
 import { MAX_CONTEXT_CHARS, gitDiff, projectName, samePath } from "./core/workspace";
 import { Host, Task, settings } from "./host";
-import { describeCall, projectTools } from "./projectTools";
+import { projectTools } from "./projectTools";
 import type { Proposals } from "./proposals";
 
 interface Request {

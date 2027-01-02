@@ -1,4 +1,5 @@
 // The work of the agent once it has its copy and its tools: what happens at each step, and before it is over.
+import { describeCall } from "../core/describeCall";
 import { Finished, Memory, type Outcome, runAgent } from "../core/agentLoop";
 import { AgentTools } from "../core/agentTools";
 import { selfReviewText } from "../core/context";
@@ -9,7 +10,6 @@ import { Work } from "../core/report";
 import { Toolbox, type ToolResult } from "../core/toolbox";
 import { WorkCopy } from "../core/workCopy";
 import { settings } from "../host";
-import { describeCall } from "../projectTools";
 import { reviewChanges } from "./helpers";
 import type { Job } from "./job";
 import { Progress } from "./progress";
