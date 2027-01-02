@@ -48,6 +48,23 @@ jobs:
       - run: npm ci
       - run: npm test
 
+  desktop:
+    name: Desktop application
+    runs-on: windows-latest # as its users
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: extensions/desktop
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: extensions/desktop/package-lock.json
+      - run: npm ci
+      - run: npm test
+
   visual-studio:
     name: Visual Studio extension
     runs-on: windows-latest

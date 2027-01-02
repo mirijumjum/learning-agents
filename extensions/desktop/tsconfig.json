@@ -1,0 +1,11 @@
+{
+  "extends": "../vscode/tsconfig.json",
+  "compilerOptions": {
+    "rootDir": "..",
+    "outDir": "out",
+    "resolveJsonModule": true,
+    "skipLibCheck": true,
+    "typeRoots": ["node_modules/@types"]
+  },
+  "include": ["src"]
+}

@@ -20,6 +20,7 @@ decides con qué te quedas.
 |---|---|---|
 | [`extensions/vscode`](extensions/vscode) | Patogramer, la extensión de VS Code | [Leer](extensions/docs/manual.es.md) |
 | [`extensions/visual-studio`](extensions/visual-studio) | La extensión de Visual Studio | [Leer](extensions/docs/manual.es.md) |
+| [`extensions/desktop`](extensions/desktop) | Patogramer en su propia ventana, sin editor | [Leer](extensions/desktop/README.es.md) |
 | [`server`](server) | El servidor con los agentes y su despliegue en Linux y GitHub Actions | [Leer](server/docs/manual.es.md) |
 | [`docs/palantir-foundry`](docs/palantir-foundry) | Qué es Palantir Foundry y cómo prepararlo | [Leer](docs/palantir-foundry/manual.es.md) |
 

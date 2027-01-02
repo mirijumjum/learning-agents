@@ -11,7 +11,7 @@ import { ApiError } from "../core/serverClient";
 import { findRoot } from "../core/workspace";
 import { App, commands } from "./app";
 import { connect } from "./connect";
-import { Session } from "./session";
+import { Session, namedFiles } from "./session";
 import { PlainText } from "./terminal";
 import type { Message, Mode, Ui } from "./ui";
 
@@ -47,14 +47,13 @@ async function main(): Promise<number> {
     return values.help ? 0 : 2;
   }
   const root = findRoot(process.cwd(), process.cwd());
-  let session: Session | undefined;
-  const ui: Ui = process.stdin.isTTY && process.stdout.isTTY ? new App(async () => session?.files() ?? []) : new PlainText();
+  const ui: Ui = process.stdin.isTTY && process.stdout.isTTY ? new App(() => namedFiles(root)) : new PlainText();
   try {
     ui.onInterrupt = () => ui.close();
     ui.working(t("Connecting…"));
     const connection = await connect(values.url ?? (process.env.PATOLINK_URL || DEFAULT_URL), values.demo ?? false, ui);
     ui.working(undefined);
-    session = new Session(root, connection, ui);
+    const session = new Session(root, connection, ui);
     const mode = isMode(first) ? first : "chat";
     const once = rest.join(" ").trim();
     if (once) {

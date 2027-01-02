@@ -1,7 +1,7 @@
-// What the agent asks the developer, and what it tells the model of where it works.
+// What the agent asks the developer, and what it tells the model of a task that goes on.
 import { PlanReply } from "../core/agentTools";
 import { t } from "../core/i18n";
-import { Autonomy, PermissionRequest } from "../core/permissions";
+import { PermissionRequest } from "../core/permissions";
 import { Prompt, Task } from "../host";
 
 /** Tells the model that the steps it sees are of an earlier time. */
@@ -30,17 +30,6 @@ function riskText({ kind }: PermissionRequest): string {
   return kind === "page"
     ? t("This address is inside your computer or your network, and what it says goes to the model.")
     : t("Look at it twice: it could affect things outside this project.");
-}
-
-/** Where the agent works and what is around it, for the model. */
-export function environmentText(check: string | undefined, autonomy: Autonomy, inside: string | undefined): string {
-  const windows = process.platform === "win32";
-  return [
-    inside ?? `System: ${windows ? "Windows, commands run in cmd.exe" : `${process.platform}, commands run in /bin/sh`}.`,
-    check ? `run_check runs: ${check}` : "No tests or build were found, so there is no run_check: check your work in another way if you can.",
-    `${inside ? "" : "Installed dependencies are shared with the project. "}Files that Git ignores are not in the copy.`,
-    autonomy === "ask" ? "The developer is asked for permission for each change and command." : "Nobody is watching: decide by yourself, and say in the final answer what you assumed. Risky commands are refused.",
-  ].join("\n");
 }
 
 /** The plan before anything is changed: the developer can correct it, or ask for another. */

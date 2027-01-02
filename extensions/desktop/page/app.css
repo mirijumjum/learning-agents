@@ -1,0 +1,150 @@
+/* The colors the shared styles take from the editor. Here they are ours. */
+:root {
+  color-scheme: light dark;
+  --vscode-font-family: "Segoe UI", system-ui, sans-serif;
+  --vscode-font-size: 14px;
+  --vscode-editor-font-family: "Cascadia Code", Consolas, Menlo, monospace;
+  --vscode-editor-font-size: 13px;
+  --vscode-foreground: light-dark(#24211d, #e6e1da);
+  --vscode-descriptionForeground: light-dark(#6a645b, #a39c91);
+  --vscode-errorForeground: light-dark(#b3261e, #ff8a80);
+  --vscode-editorWarning-foreground: light-dark(#8a5a00, #e5b454);
+  --vscode-textCodeBlock-background: light-dark(#f3efe8, #2a2723);
+  --vscode-widget-border: light-dark(#ddd6ca, #3d3933);
+  --page: light-dark(#fdfbf7, #1f1d1a);
+  --side: light-dark(#f5f1e9, #191715);
+  --accent: light-dark(#a85400, #ffa733);
+  --on-accent: light-dark(#fff, #221500);
+  --ask: light-dark(#1f6f86, #6bb8cf);
+}
+
+* { box-sizing: border-box; }
+
+body {
+  display: grid;
+  grid-template-columns: 250px minmax(0, 1fr);
+  background: var(--page);
+}
+
+[hidden] { display: none !important; }
+
+.i, .avatar svg { flex: none; width: 16px; height: 16px; }
+
+button, select, input, textarea { font: inherit; color: inherit; }
+
+button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 4px 12px;
+  background: none;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+button:hover:not(:disabled) { background: var(--hover); }
+button:disabled { opacity: 0.5; cursor: default; }
+button.main { color: var(--on-accent); background: var(--accent); border-color: transparent; }
+button.main:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 88%, var(--vscode-foreground)); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* --- The side --- */
+aside {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  height: 100vh;
+  padding: 12px;
+  background: var(--side);
+  border-right: 1px solid var(--line);
+}
+
+#folder { display: flex; align-items: center; gap: 8px; }
+#folder select, #folder button { flex: 1; min-width: 0; min-height: 30px; font-weight: 600; text-overflow: ellipsis; }
+#folder select { padding: 4px; background: transparent; border: 1px solid transparent; border-radius: 8px; }
+#folder select:hover { border-color: var(--line); }
+#folder option { background: var(--page); }
+#chats { flex: 1; min-height: 0; overflow-y: auto; }
+.entry { display: flex; border-radius: 8px; }
+.entry button { border-color: transparent; background: none !important; }
+.entry button:first-child { display: block; flex: 1; min-width: 0; overflow: hidden; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+.entry:hover { background: var(--card); }
+.entry.on { background: var(--soft); }
+.entry .delete { padding: 4px 8px; opacity: 0; }
+.entry:hover .delete, .entry .delete:focus-visible { opacity: 0.75; }
+#connection { border-color: transparent; }
+#connection span { flex: 1; overflow: hidden; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+.light { flex: none; width: 8px; height: 8px; background: var(--s); border-radius: 50%; }
+
+/* --- The conversation --- */
+main { display: flex; flex-direction: column; min-width: 0; height: 100vh; }
+#talk, #now { scrollbar-gutter: stable both-edges; overflow-y: auto; }
+#now { flex: none; max-height: 60vh; }
+#talk { flex: 1; min-height: 0; padding: 20px 0 8px; }
+#talk > *, #now > *, #composer { width: min(780px, 100% - 40px); margin-inline: auto; }
+#talk > * { margin-block: 10px; }
+#talk .md { line-height: 1.55; overflow-wrap: anywhere; }
+.user { width: fit-content !important; max-width: min(640px, 100% - 80px); margin-right: max(20px, (100% - 780px) / 2) !important; padding: 8px 14px; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--soft); border-radius: 14px 14px 4px; }
+.user.code { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent); }
+#talk > .did { display: flex; gap: 8px; margin-block: 4px; color: var(--vscode-descriptionForeground); overflow-wrap: anywhere; }
+.did .i { margin-top: 3px; color: var(--ok); }
+.did span { min-width: 0; }
+.note { color: var(--vscode-descriptionForeground); font-size: 0.9em; }
+#talk > .error { padding: 8px 12px; white-space: pre-wrap; overflow-wrap: anywhere; background: color-mix(in srgb, var(--bad) 10%, transparent); border-radius: 8px; }
+.welcome { display: flex; flex-direction: column; align-items: center; gap: 6px; max-width: 460px; padding-top: 14vh; text-align: center; }
+.welcome .avatar { color: var(--accent); }
+.welcome .avatar svg { width: 64px; height: 64px; }
+.welcome h2 { font-size: 1.5em; }
+
+.change { overflow: hidden; border: 1px solid var(--line); border-radius: 10px; }
+.change summary { display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: var(--card); color: inherit; }
+.change summary strong { overflow: hidden; text-overflow: ellipsis; }
+.diff { padding: 6px 0; background: none; border-radius: 0; }
+.diff div { width: max-content; min-width: 100%; padding: 0 12px; line-height: 1.5; }
+.diff .added { background: color-mix(in srgb, var(--ok) 16%, transparent); }
+.diff .removed { background: color-mix(in srgb, var(--bad) 15%, transparent); }
+.diff .hunk { color: var(--vscode-descriptionForeground); }
+
+/* --- What goes on now --- */
+#now > * { margin-block: 6px; }
+.working { display: flex; align-items: center; gap: 8px; }
+.working .avatar { color: var(--accent); }
+.working .avatar svg { width: 20px; height: 22px; }
+.output-line { overflow: hidden; font: var(--vscode-editor-font-size) var(--vscode-editor-font-family); text-overflow: ellipsis; white-space: nowrap; }
+.plan { max-height: 24vh; padding: 0; overflow-y: auto; list-style: none; }
+.plan li { display: flex; align-items: center; gap: 8px; padding: 2px 0; }
+.plan .done { color: var(--vscode-descriptionForeground); }
+.plan .doing { font-weight: 600; }
+.question { padding: 12px 14px; background: var(--card); border: 1px solid var(--accent); border-radius: 12px; }
+.question pre { max-height: 30vh; margin: 8px 0; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.question .row { margin-top: 10px; }
+
+/* --- Where it is written --- */
+#composer { --mode: var(--ask); position: relative; margin-block: 8px 16px; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--mode) 60%, var(--line)); border-radius: 14px; }
+#composer.code { --mode: var(--accent); }
+#composer:focus-within { border-color: var(--mode); }
+#composer textarea { display: block; width: 100%; padding: 4px; resize: none; background: none; border: 0; outline: none; line-height: 1.5; }
+#composer textarea::placeholder { color: var(--vscode-descriptionForeground); }
+#composer .row { flex-wrap: nowrap; margin-top: 6px; }
+.modes { display: flex; padding: 2px; background: var(--soft); border-radius: 10px; }
+.modes button { min-height: 26px; border: 0; }
+.modes [aria-pressed="true"] { color: var(--page); background: var(--mode) !important; }
+.tip { flex: 1; overflow: hidden; font-size: 0.85em; text-align: center; text-overflow: ellipsis; white-space: nowrap; }
+.go { margin-left: auto; }
+.names { position: absolute; bottom: 100%; left: 0; z-index: 1; width: 100%; margin-bottom: 6px; padding: 4px; background: var(--page); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 6px 20px rgb(0 0 0 / 18%); }
+.names div { padding: 5px 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-radius: 6px; cursor: pointer; }
+.names [aria-selected="true"], .names div:hover { background: var(--soft); }
+
+/* --- The server --- */
+dialog { width: min(460px, 90vw); padding: 18px 20px; color: inherit; background: var(--page); border: 1px solid var(--line); border-radius: 14px; }
+dialog::backdrop { background: rgb(0 0 0 / 35%); }
+dialog label { display: block; margin: 12px 0; }
+dialog input { display: block; width: 100%; margin-top: 4px; padding: 7px 10px; background: transparent; border: 1px solid var(--line); border-radius: 8px; }
+dialog [role="status"] { min-height: 1.4em; }
+
+@media (max-width: 720px) {
+  body { grid-template-columns: 180px minmax(0, 1fr); }
+  .tip { visibility: hidden; }
+}

@@ -1,13 +1,13 @@
-// The two modes of the command line: "chat" answers about the project without changing it, and "code" does a task in a
+// The two modes of the terminal and the desktop: "chat" answers about the project without changing it, and "code" does a task in a
 // copy of the project and then asks whether to keep the changes.
 import { checksIn } from "../agent/checks";
-import { environmentText } from "../agent/prompts";
 import { Outcome, runAgent } from "../core/agentLoop";
 import { AgentTools } from "../core/agentTools";
 import { findChecks, joinChecks } from "../core/check";
 import { MAX_TEXT, conversationText, withContext } from "../core/context";
 import type { Entry } from "../core/history";
 import { describeCall } from "../core/describeCall";
+import { environmentText } from "../core/environment";
 import { t } from "../core/i18n";
 import type { SourceFile, ToolCall } from "../core/models";
 import { Answer, PermissionRequest, Permissions } from "../core/permissions";
@@ -28,21 +28,21 @@ const MAX_TOKENS = 2_000_000;
 /** What the files named in a message may add up to: the server and a small model have their limits. */
 const MAX_NAMED = 60_000;
 
-export class Session {
-  private entries: Entry[] = [];
-  /** What the developer allowed for good: until the program ends. */
-  private readonly allowed = new Set<string>();
+/** The files that can be named in a message. */
+export async function namedFiles(root: string): Promise<string[]> {
+  return (await repositoryFiles(root)).map((f) => f.path).filter((file) => !isSecret(file));
+}
 
-  constructor(private readonly root: string, private readonly connection: Connection, private readonly ui: Ui) {}
+export class Session {
+  /** `entries` is what was said before, and grows; `allowed`, what the developer allowed for good: until the program ends. */
+  constructor(
+    private readonly root: string, private readonly connection: Connection, private readonly ui: Ui,
+    private readonly entries: Entry[] = [], private readonly allowed = new Set<string>(),
+  ) {}
 
   /** Starts another conversation. */
   forget(): void {
-    this.entries = [];
-  }
-
-  /** The files that can be named in a message. */
-  async files(): Promise<string[]> {
-    return (await repositoryFiles(this.root)).map((f) => f.path).filter((file) => !isSecret(file));
+    this.entries.length = 0;
   }
 
   async send({ mode, text }: Message, signal: AbortSignal): Promise<void> {
@@ -201,7 +201,7 @@ export class Session {
     const names = new Set([...text.matchAll(/(?:^|\s)@(\S+)/g)].flatMap(([, name]) => [name, name.replace(/[.,;:!?)]+$/, "")]));
     const files: SourceFile[] = [];
     let room = Math.min(MAX_NAMED, this.connection.info.tool_chars ?? MAX_NAMED);
-    for (const path of names.size ? (await this.files()).filter((file) => names.has(file)) : []) {
+    for (const path of names.size ? (await namedFiles(this.root)).filter((file) => names.has(file)) : []) {
       const content = readText(toFull(this.root, path));
       if (content === undefined || hasPrivateKey(content) || content.length > room) {
         this.ui.note(t("{0} does not go with the message: it is not text, it is too large or it holds a key.", path));
