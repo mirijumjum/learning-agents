@@ -17,8 +17,8 @@ import httpx
 import jwt
 
 from patolink.config import TeamsSettings, is_secure_url
-from patolink.files import AssistError
-from patolink.teams.connector import Connector, TeamsUnavailable
+from patolink.errors import AssistError
+from patolink.teams.connector import Connector, TeamsUnavailable, read_file
 from patolink.teams.memory import Shelf
 
 SCOPE = "Files.Read.All"
@@ -148,20 +148,12 @@ def _is_whole(item: object) -> bool:
 async def download(settings: TeamsSettings, token: str, found: Found, limit: int) -> bytes:
     """Graph answers with the address where the file is for a moment. That one needs no token, and does not get it."""
     address = f"{settings.graph_url}/v1.0/drives/{quote(found.drive, safe='')}/items/{quote(found.item, safe='')}/content"
-    data = bytearray()
     try:
         async with httpx.AsyncClient(timeout=60) as client:
             response = await client.get(address, headers={"Authorization": f"Bearer {token}"})
             place = response.headers.get("Location", "")
             if response.status_code != 302 or not is_secure_url(place) or not (urlsplit(place).hostname or "").lower().endswith(settings.file_hosts):
                 raise TeamsUnavailable(f"Microsoft Graph did not give a file (HTTP {response.status_code}).")
-            async with client.stream("GET", place) as content:
-                if content.status_code != 200:
-                    raise TeamsUnavailable(f"SharePoint did not give a file (HTTP {content.status_code}).")
-                async for piece in content.aiter_bytes():
-                    data += piece
-                    if len(data) > limit:
-                        raise AssistError(f"The file is larger than {limit // 1_000_000} MB.")
+            return await read_file(client, place, limit)
     except httpx.HTTPError as exc:
-        raise TeamsUnavailable(f"SharePoint cannot be reached ({type(exc).__name__}).") from exc
-    return bytes(data)
+        raise TeamsUnavailable(f"Microsoft Graph cannot be reached ({type(exc).__name__}).") from exc

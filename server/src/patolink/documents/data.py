@@ -16,7 +16,7 @@ from dataclasses import dataclass
 
 from openpyxl import load_workbook
 
-from patolink.files import AssistError
+from patolink.errors import AssistError
 
 MAX_ROWS = 50_000
 MAX_COLUMNS = 100

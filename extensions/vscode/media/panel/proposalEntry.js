@@ -64,7 +64,7 @@ export function proposedFiles(s, e) {
   const pending = changes.filter((c) => c.status === "pending").length;
   const rows = changes.map((c) => {
     const inFile = c.blocks !== null && c.blocks !== undefined;
-    const open = () => post(c.action === "delete" || s.proposalMode === "diff" ? "diff" : "showInFile", { id: c.id });
+    const open = () => post(c.action === "delete" ? "diff" : "showInFile", { id: c.id });
     const whole = isWhole(c);
     const more = openChanges.has(c.id) && !whole;
     const decide = (type, sign, label) => button(sign, () => post(type, { id: c.id }), { class: `verdict ${type}`, title: label, "aria-label": `${label}: ${c.path}` });

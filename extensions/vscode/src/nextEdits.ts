@@ -58,7 +58,7 @@ export class NextEdits implements vscode.Disposable {
       return;
     }
     this.clear();
-    if (reason === undefined && settings().nextEdits && this.help.clientFor(document, "next_edit")) { // not when undoing
+    if (reason === undefined && settings().nextEdits && this.help.clientFor(document)) { // not when undoing
       this.timer = setTimeout(() => void this.ask(document), PAUSE_MS);
     }
   }
@@ -66,7 +66,7 @@ export class NextEdits implements vscode.Disposable {
   /** Asks for the next edit now. */
   async ask(document: vscode.TextDocument): Promise<void> {
     const editor = vscode.window.activeTextEditor;
-    const client = this.help.clientFor(document, "next_edit");
+    const client = this.help.clientFor(document);
     if (!client || editor?.document !== document || document.getText().length > MAX_FILE_BYTES) {
       return;
     }

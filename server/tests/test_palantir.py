@@ -85,7 +85,7 @@ def settings_for(url: str, api: str = "openai", **credentials) -> Settings:
 async def ask_twice(fake: FakeFoundry, api: str, **credentials) -> None:
     async with TestServer(fake.app()) as server:
         factory = create_client_factory(settings_for(str(server.make_url("")).rstrip("/"), api, **credentials))
-        agent = Agent(factory("coder"), "Be brief.", name="t")
+        agent = Agent(factory("assist_propose"), "Be brief.", name="t")
         for _ in range(2):
             assert (await agent.run("hi")).text == "hola"
 
@@ -145,7 +145,7 @@ def test_missing_settings_are_named():
 
 def test_one_model_shares_one_client():
     factory = create_client_factory(settings_for("https://example.palantirfoundry.com", token="t"))
-    assert factory("coder") is factory("translator")
+    assert factory("assist_propose") is factory("assist_guide_area")
 
 
 @pytest.mark.parametrize("credentials, status, message", [

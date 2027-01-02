@@ -1,7 +1,5 @@
 # Patolink's API (server/src/patolink). Built from server/deploy:
 #   docker compose build patolink
-FROM docker:27-cli AS docker-cli
-
 FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -10,9 +8,6 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
     # The file system is read-only (compose.yaml): any cache goes to /tmp.
     HOME=/tmp
-
-# Only the Docker client, to start the sandbox's containers (compose.sandbox.yaml).
-COPY --from=docker-cli /usr/local/bin/docker /usr/local/bin/docker
 
 # The letters of the PDF documents, for any European language.
 RUN apt-get update && apt-get install -y --no-install-recommends fonts-dejavu-core && rm -rf /var/lib/apt/lists/*
@@ -23,7 +18,7 @@ COPY src ./src
 # [anthropic]: for Claude models on Palantir (PATOLINK_PALANTIR_API=anthropic).
 RUN pip install ".[anthropic]" && patolink --help > /dev/null
 
-# Same uid as the sandbox: the tasks' files can be read on both sides.
+# The owner of the data folder (scripts/install.sh).
 RUN useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin patolink
 USER 10001:10001
 

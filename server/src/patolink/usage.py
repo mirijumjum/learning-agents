@@ -14,7 +14,7 @@ from collections import defaultdict
 from datetime import date, timedelta
 from pathlib import Path
 
-from patolink.files import AssistError
+from patolink.errors import AssistError
 
 DEFAULT_DAYS = 30
 MAX_DAYS = 800
@@ -22,9 +22,8 @@ MAX_LIMIT = 10**12
 NEAR_LIMIT = 0.8  # of the limit of the month: worth telling the managers
 EVERYBODY = "*"  # the limit of whoever has none of their own
 
-# What a request can say it is for, when its route does not tell: what is counted, and whether it is a message of its own.
 RATED = ("ask", "agent", "review", "commit", "pr", "edit", "tests", "fix", "refactor", "document")
-
+# What a request can say it is for, when its route does not tell: what is counted, and whether it is a message of its own.
 ACTIVITIES = {"commit": ("commit", True), "pr": ("pr", True), "helper": ("agent", False)}
 
 

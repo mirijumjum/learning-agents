@@ -215,18 +215,18 @@ internal sealed class NextEditView
             foreach (var row in RowsOf(snapshot.GetLineFromLineNumber(number)))
             {
                 var mark = new Rectangle { Width = Math.Max(row.TextWidth, 4), Height = row.TextHeight, Fill = removed, IsHitTestVisible = false };
-                Add(layer, mark, row.TextLeft, row.TextTop);
+                Notes.Add(layer, mark, row.TextLeft, row.TextTop);
             }
         }
         var first = place.New.FirstOrDefault(l => l.Trim().Length > 0)?.Trim() ?? "";
         var now = first.Length == 0 ? T("→ (deleted)") : $"→ {first.Substring(0, Math.Min(MaxShown, first.Length))}{(place.New.Count > 1 ? " …" : "")}";
         if (RowsOf(snapshot.GetLineFromLineNumber(place.Line + place.Old.Count - 1)).LastOrDefault() is { } end)
         {
-            Add(layer, Note(there ? $"{now}   {T("Tab accepts it, Esc does not")}" : now), end.TextRight + 24, end.TextTop);
+            Notes.AddAfter(layer, view, end, there ? $"{now}   {T("Tab accepts it, Esc does not")}" : now);
         }
         if (!there && RowsOf(snapshot.GetLineFromLineNumber(CaretLine)).LastOrDefault() is { } here)
         {
-            Add(layer, Note(T("Tab: next edit, line {0}", place.Line + 1)), here.TextRight + 24, here.TextTop);
+            Notes.AddAfter(layer, view, here, T("Tab: next edit, line {0}", place.Line + 1));
         }
     }
 
@@ -234,25 +234,4 @@ internal sealed class NextEditView
     private IEnumerable<ITextViewLine> RowsOf(ITextSnapshotLine line) =>
         view.BufferGraph.MapUpToSnapshot(line.Extent, SpanTrackingMode.EdgeInclusive, view.TextSnapshot).SelectMany(span => view.TextViewLines.GetTextViewLinesIntersectingSpan(span));
 
-    private TextBlock Note(string note)
-    {
-        var text = view.FormattedLineSource.DefaultTextProperties;
-        return new TextBlock
-        {
-            Text = note,
-            FontFamily = text.Typeface.FontFamily,
-            FontSize = text.FontRenderingEmSize,
-            FontStyle = FontStyles.Italic,
-            Foreground = text.ForegroundBrush,
-            Opacity = 0.65,
-            IsHitTestVisible = false,
-        };
-    }
-
-    private static void Add(IAdornmentLayer layer, UIElement element, double left, double top)
-    {
-        Canvas.SetLeft(element, left);
-        Canvas.SetTop(element, top);
-        layer.AddAdornment(AdornmentPositioningBehavior.OwnerControlled, null, null, element, null);
-    }
 }

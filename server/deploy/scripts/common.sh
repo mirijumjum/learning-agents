@@ -40,6 +40,16 @@ add_compose_file() {
     set_var .env COMPOSE_FILE "$files"
 }
 
+# drop_compose_file FILE: no longer uses it. Compose does not start if one of them is missing.
+drop_compose_file() {
+    local files
+    files=:$(get_var .env COMPOSE_FILE):
+    [[ $files == *:$1:* ]] || return 0
+    files=${files/:$1:/:}
+    files=${files#:}
+    set_var .env COMPOSE_FILE "${files%:}"
+}
+
 data_dir() {
     local dir
     dir=$(get_var .env PATOLINK_DATA)

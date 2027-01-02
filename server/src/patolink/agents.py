@@ -9,24 +9,12 @@ from importlib import resources
 from agent_framework import Agent, AgentResponse, FunctionTool, Message, SupportsChatGetResponse
 
 from patolink.config import ModelNames, Settings
-from patolink.files import AssistError
+from patolink.errors import AssistError, BudgetExceeded
 
 log = logging.getLogger("patolink")
 
-# role -> tier. "strong" writes things that must be correct, "fast" writes prose.
-ROLES = {
-    "analyst": "strong",
-    "coder": "strong",
-    "unit_tester": "strong",
-    "integration_tester": "strong",
-    "e2e_tester": "strong",
-    "user_docs": "fast",
-    "tech_docs": "fast",
-    "translator": "fast",
-}
-
-# The IDE assistant (patolink.assist): one agent per request, outside the workflow.
-ASSIST_ROLES = {
+# role -> tier. "strong" for what must be correct, "fast" for what is simple or cannot wait.
+TIERS = {
     "assist_ask": "strong",
     "assist_propose": "strong",
     "assist_review": "strong",
@@ -40,7 +28,6 @@ ASSIST_ROLES = {
     "teams_chat": "strong",  # the bot of Teams (patolink.teams)
     "assist_document": "strong",  # it has to choose the right columns and sums (patolink.documents)
 }
-TIERS = {**ROLES, **ASSIST_ROLES}
 
 # (role, tier) -> chat client. The tier may be left out: each role has its own. Each model backend (patolink.backends) makes one.
 ClientFactory = Callable[..., SupportsChatGetResponse]
@@ -64,12 +51,8 @@ def load_instructions(role: str) -> str:
     return resources.files("patolink").joinpath("instructions", f"{role}.md").read_text(encoding="utf-8")
 
 
-class BudgetExceeded(RuntimeError):
-    pass
-
-
 class Meter:
-    """Token ceiling per job: a runaway loop stops here, whatever the model says."""
+    """Token ceiling of a request: a runaway loop stops here, whatever the model says."""
 
     def __init__(self, limit: int) -> None:
         self.limit = limit
@@ -98,19 +81,6 @@ def _length(prompt: str | Sequence[Message]) -> int:
         return len(prompt)
     parts = (content for message in prompt for content in message.contents)
     return sum(len(str(part.text or part.result or part.arguments or "")) for part in parts)
-
-
-class Team:
-    """The agents of one job, plus the shared meter."""
-
-    def __init__(self, settings: Settings, client_factory: ClientFactory, meter: Meter) -> None:
-        self.meter = meter
-        self._agents = {role: make_agent(settings, client_factory, role) for role in ROLES}
-
-    async def ask(self, role: str, prompt: str) -> str:
-        text = await ask_agent(self._agents[role], prompt, self.meter)
-        log.info("%s answered (%s tokens used so far)", role, self.meter.used)
-        return text
 
 
 def agent_options(settings: Settings, max_tokens: int | None = None) -> dict[str, object]:

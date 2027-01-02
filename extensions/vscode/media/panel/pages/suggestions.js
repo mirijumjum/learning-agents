@@ -6,16 +6,16 @@ import { time } from "../widgets.js";
 
 /** The code in grey and the next edit: what is on, where, and how it goes. */
 export function suggestionsPage(s) {
-  const { on, next, nextAvailable, context, pausedUntil, language, off, week } = s.typing;
+  const { on, next, context, pausedUntil, language, off, week } = s.typing;
   const choice = (checked, name, label, hint, disabled) => el("div", { class: "choice" },
     el("label", { class: "check" }, el("input", { type: "checkbox", checked, disabled, onchange: (e) => post("setting", { name, value: e.target.checked }) }), label),
     el("p", { class: "hint" }, hint));
   const rate = (accepted, shown) => (shown ? t("{0} of {1} accepted ({2}%)", numbers(accepted), numbers(shown), Math.min(100, Math.round((100 * accepted) / shown))) : t("none yet"));
   const here = language && !off.includes(language);
   return [
-    keep("typing choices", [on, next, nextAvailable, context], () => el("section", {},
+    keep("typing choices", [on, next, context], () => el("section", {},
       choice(on, "completions", t("Suggest code in grey while I type"), t("Tab accepts it and Esc takes it away. It asks the model very often, so it uses many more tokens.")),
-      nextAvailable ? choice(next, "nextEdits", t("Suggest the next edit"), t("When you change something, it shows where else in the file it should change. Tab goes there, and Tab again accepts it."), !on) : null,
+      choice(next, "nextEdits", t("Suggest the next edit"), t("When you change something, it shows where else in the file it should change. Tab goes there, and Tab again accepts it."), !on),
       choice(context, "completionsContext", t("Look at other files too"), t("It also sends pieces of the files yours uses or that are open, and your latest edits, so it uses the names that exist. Never files that may hold secrets."), !on))),
     on ? keep("typing where", [pausedUntil, language, off], () => el("section", {},
       el("h4", {}, t("When and where")),
@@ -27,7 +27,7 @@ export function suggestionsPage(s) {
     keep("typing week", week, () => el("section", {},
       el("h4", {}, t("Your last 7 days")),
       el("p", {}, t("Code in grey"), ": ", el("strong", {}, rate(week.accepted, week.shown))),
-      nextAvailable ? el("p", {}, t("Next edits"), ": ", el("strong", {}, rate(week.nextAccepted, week.nextShown))) : null,
+      el("p", {}, t("Next edits"), ": ", el("strong", {}, rate(week.nextAccepted, week.nextShown))),
       week.tokens ? el("p", {}, tokensOf(week.tokens)) : null,
       el("p", { class: "hint" }, t("Only you see this: it is counted on this computer. If you accept few, turn it off or pause it, and save tokens.")))),
   ];

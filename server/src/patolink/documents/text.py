@@ -21,7 +21,7 @@ import pypdfium2
 from docx.table import Table as WordTable
 
 from patolink.documents.data import MAX_UNZIPPED, clean_text
-from patolink.files import AssistError
+from patolink.errors import AssistError
 
 MAX_PAGES = 500
 MAX_CHARS = 2_000_000

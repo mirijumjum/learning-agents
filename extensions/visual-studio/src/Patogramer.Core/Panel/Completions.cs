@@ -26,7 +26,7 @@ public sealed class Completions(Controller host)
     /// <param name="asked">The developer asked for it, instead of just typing.</param>
     public async Task<string> SuggestAsync(string path, string text, int position, bool asked, CancellationToken ct)
     {
-        if (host.Typing.ClientFor(path, "complete", asked) is not { } client || text.Length > Workspace.MaxFileBytes)
+        if (host.Typing.ClientFor(path, asked) is not { } client || text.Length > Workspace.MaxFileBytes)
         {
             return "";
         }

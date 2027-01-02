@@ -28,7 +28,7 @@ A coding assistant inside VS Code that works with your company's Patolink server
 - **It tells you when it needs you** and you are in another window, and if the connection fails, it says why and how to fix it.
 - **Try it with no server** in demo mode: click **Try demo mode** in the panel.
 
-**User manual / Manual de usuario:** `docs/manual.en.md` (English) and `docs/manual.es.md` (español).
+**User manual / Manual de usuario:** `extensions/docs/manual.en.md` (English) and `extensions/docs/manual.es.md` (español), in the repository.
 
 ## Get started
 
@@ -69,7 +69,7 @@ To debug, open `extensions/vscode` in VS Code and press F5. Two more test suites
 | `src/correctionWatch.ts`, `src/core/corrections.ts`, `risk.ts`, `estimate.ts`, `relatedTests.ts` | What the developer always corrects, the order of the changes, what a task usually takes, and which tests to run first |
 | `src/tasks.ts`, `assistant.ts`, `proposals.ts`, `pages.ts` | What is running in each chat, what is asked of the models, the proposed changes, and the team and usage pages |
 | `src/inlinePreview.ts`, `src/inlineChat.ts` | Changes inside the file, and Ctrl+I |
-| `src/connection.ts`, `contextFiles.ts`, `conversations.ts`, `rounds.ts`, `projectCheck.ts`, `projectGuide.ts`, `projectTools.ts`, `gitWriter.ts`, `jobs.ts` | One responsibility each |
+| `src/connection.ts`, `contextFiles.ts`, `conversations.ts`, `rounds.ts`, `projectCheck.ts`, `projectGuide.ts`, `projectTools.ts`, `gitWriter.ts` | One responsibility each |
 | `src/agent.ts`, `src/agent/` | Agent mode: what the panel asks of it, and each task in parts (how it starts, its steps, its checks, its helpers, its result) |
 | `src/core/agentLoop.ts`, `agentTools.ts`, `workCopy.ts`, `permissions.ts`, `mcp.ts` | What the agent is made of: the loop, its tools, the separate copy, the permissions and the MCP servers |
 | `src/core/apps.ts`, `sharedWork.ts`, `modelParts.ts`, `encoding.ts` | What the agent starts, its helpers that write, which model does what, and the old encoding of Windows |

@@ -11,7 +11,7 @@ from test_usage_and_team import AGENT, ASK, people
 
 from patolink.agents import client_per_model
 from patolink.config import ConfigError, LocalSettings, ModelNames, Settings
-from patolink.files import AssistError
+from patolink.errors import AssistError
 from patolink.api.general import features, latest_extensions
 from patolink.usage import UsageLog, parse_rating
 

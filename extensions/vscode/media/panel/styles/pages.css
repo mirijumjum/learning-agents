@@ -248,8 +248,3 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) .page input[type="dat
   padding: 0;
   list-style: none;
 }
-
-/* The four numbers of the server: two and two in a narrow panel. */
-.figures.four {
-  grid-template-columns: repeat(auto-fit, minmax(100px, 1fr));
-}

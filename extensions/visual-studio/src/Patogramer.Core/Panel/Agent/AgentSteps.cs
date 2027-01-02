@@ -28,7 +28,7 @@ internal sealed class AgentSteps(
             },
             CallAsync, async () => await CheckAsync() ?? await ProveAsync(), box.Tools.Keys.Where(name => !external.ContainsKey(name)).ToList(), job.ToolChars,
             settings.AgentMaxRounds, settings.AgentMaxTokens, progress.Spent, state.Steps, SaveStepAsync, ReviewAsync,
-            state.Memory, progress.News, job.Info.Can("agent_summary") ? SummarizeAsync : null, job.Used), Ct);
+            state.Memory, progress.News, SummarizeAsync, job.Used), Ct);
     }
 
     /// <summary>Whether what it leaves works, as far as its check and its proof can say.</summary>

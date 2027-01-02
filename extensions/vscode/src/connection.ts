@@ -5,7 +5,7 @@ import { SignInSession, sessionKey } from "./core/signInSession";
 import { CompanySignIn, comesBack } from "./core/companySignIn";
 import { DiagnosisStep, diagnose } from "./core/diagnosis";
 import { t } from "./core/i18n";
-import type { ServerInfo, WhoAmI } from "./core/models";
+import { can, type ServerInfo, type WhoAmI } from "./core/models";
 import { Pulse } from "./core/pulse";
 import { Secrets } from "./core/secrets";
 import { ApiError, PatolinkApi, ServerClient, checkServerUrl } from "./core/serverClient";
@@ -95,10 +95,6 @@ export class Connection {
     this.error = "";
   }
 
-  get streams(): boolean {
-    return Boolean(this.info?.features?.includes("ask_stream"));
-  }
-
   /** Somebody can already ask something. */
   get ready(): boolean {
     return Boolean(this.client && (this.demo || this.who));
@@ -106,7 +102,7 @@ export class Connection {
 
   /** The server has two models, and the developer says which. */
   get choosesModel(): boolean {
-    return Boolean(this.info?.features?.includes("model_choice"));
+    return can(this.info, "model_choice");
   }
 
   private async tokenFor(forceRefresh: boolean): Promise<string | undefined> {

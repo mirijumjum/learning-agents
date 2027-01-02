@@ -9,8 +9,8 @@ from aiohttp import web
 from patolink.api.common import read_json
 from patolink.auth import CALLER, is_manager, json_error
 from patolink.config import Settings
-from patolink.files import AssistError
-from patolink.usage import EVERYBODY, UsageLog, as_csv, parse_limit, parse_range, parse_rating, parse_week
+from patolink.errors import AssistError
+from patolink.usage import EVERYBODY, UsageLog, parse_limit, parse_range, parse_rating, parse_week
 
 log = logging.getLogger("patolink")
 
@@ -71,8 +71,6 @@ class UsageApi:
         except AssistError as exc:
             return json_error(400, str(exc))
         report = self.usage.report(*days, user)
-        if user is None and request.query.get("format") == "csv":
-            return web.Response(text=as_csv(report), content_type="text/csv", charset="utf-8")
         if user is None:
             report["ratings"] = self.usage.ratings(*days)
             limits = self.usage.limits()

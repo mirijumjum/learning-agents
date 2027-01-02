@@ -13,7 +13,7 @@ from patolink.agents import ClientFactory, Meter, ask_agent, make_agent
 from patolink.assist import check_repo_path
 from patolink.completion import Edit, edits_text, parse_edits
 from patolink.config import Settings
-from patolink.files import AssistError
+from patolink.errors import AssistError
 
 MAX_TEXT_CHARS = 40_000
 MAX_ANSWER_TOKENS = 700

@@ -6,7 +6,7 @@ import re
 
 from patolink.assist.models import Selection, SourceFile
 from patolink.config import Settings
-from patolink.files import AssistError
+from patolink.errors import AssistError
 
 MAX_FILES = 60
 MAX_HISTORY = 10

@@ -15,7 +15,7 @@ from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
-from patolink.files import AssistError
+from patolink.errors import AssistError
 
 KINDS = ("rule", "command")
 MODES = ("ask", "agent", "edit", "tests", "fix", "refactor", "document")

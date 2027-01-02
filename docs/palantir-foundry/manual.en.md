@@ -190,7 +190,7 @@ Set also `PATOLINK_MODE=palantir`, and run `patolink check`: it asks each model 
 Where they go, and how to install the server, is in the server manual (`server/docs/manual.en.md`). Try it
 first on your own PC, with a single developer.
 
-**Watch the usage.** An assistant request is usually one call to the model; a full task makes dozens. In the
+**Watch the usage.** An assistant request is usually one call to the model; a task of the agent makes dozens. In the
 first week, look at Resource Management daily, and lower `PATOLINK_ASSIST_CONCURRENCY` if you reach the limits.
 
 ## 8. Example: from an idea to a reviewed pull request

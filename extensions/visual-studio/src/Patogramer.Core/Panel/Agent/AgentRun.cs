@@ -88,7 +88,7 @@ internal sealed class AgentRun(Controller host, AgentRunHost agent, IPatolinkApi
             progress.State = progress.State with { Approved = reply.Approved };
             return reply;
         }
-        var asksPlan = settings.AgentPlan && autonomy == "ask" && !start.Run.Approved && info.Can("agent_plan");
+        var asksPlan = settings.AgentPlan && autonomy == "ask" && !start.Run.Approved;
         return new AgentToolsOptions(
             job.Check, start.Proposed.Count > 0, progress.SetPlan, progress.ShowOutput, asksPlan ? ApproveAsync : null, Proves: settings.AgentTestFirst,
             Narrow: AgentChecks.Narrower(made, job.Parts, settings.AgentRelatedTests), Container: job.Container, CheckOf: AgentChecks.Of(job.Parts),

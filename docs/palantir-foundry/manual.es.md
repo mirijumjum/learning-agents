@@ -189,7 +189,7 @@ Pon también `PATOLINK_MODE=palantir` y ejecuta `patolink check`: pregunta algo 
 Dónde van y cómo se instala el servidor está en su manual (`server/docs/manual.es.md`). Pruébalo primero en tu
 propio PC, con un solo desarrollador.
 
-**Vigila el consumo.** Una petición del asistente suele ser una llamada al modelo; una tarea completa hace
+**Vigila el consumo.** Una petición del asistente suele ser una llamada al modelo; una tarea del agente hace
 decenas. La primera semana, mira Resource Management a diario, y baja `PATOLINK_ASSIST_CONCURRENCY` si llegáis
 a los límites.
 

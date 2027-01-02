@@ -1,8 +1,8 @@
-# Manual de usuario de Patogramer para VS Code
+# Manual de usuario de Patogramer
 
-*Versión 0.21.0 · [English version](manual.en.md)*
+*VS Code 0.21.0 · Visual Studio 3.8.0 · [English version](manual.en.md)*
 
-Patogramer es un asistente de programación dentro de VS Code. Le preguntas por tu código o le pides un
+Patogramer es un asistente de programación dentro de VS Code y de Visual Studio. Le preguntas por tu código o le pides un
 cambio, y él te propone las modificaciones **dentro del propio archivo**, en colores, para que te quedes con
 lo que quieras y descartes el resto. Por detrás usa el **servidor Patolink** de tu empresa, que a su vez
 usa los modelos de **Palantir** o uno propio. Inicias sesión con tu correo de empresa; las credenciales de los
@@ -16,24 +16,25 @@ modelos se quedan en el servidor.
 4. [Los modos](#4-los-modos)
 5. [Qué se envía con tu mensaje](#5-qué-se-envía-con-tu-mensaje)
 6. [Revisar los cambios propuestos](#6-revisar-los-cambios-propuestos)
-7. [Decidir tú, aplicar al momento o solo el diff](#7-decidir-tú-aplicar-al-momento-o-solo-el-diff)
+7. [Decidir tú o aplicar al momento](#7-decidir-tú-o-aplicar-al-momento)
 8. [Refinar una propuesta y deshacer una ronda](#8-refinar-una-propuesta-y-deshacer-una-ronda)
 9. [Corregir errores con la bombilla](#9-corregir-errores-con-la-bombilla)
-10. [Preguntar desde el editor (Ctrl+I)](#10-preguntar-desde-el-editor-ctrli)
+10. [Preguntar desde el editor (Ctrl+I o Alt+I)](#10-preguntar-desde-el-editor-ctrli-o-alti)
 11. [Comprobar el proyecto (tests o compilación)](#11-comprobar-el-proyecto-tests-o-compilación)
 12. [Conversaciones: historial, búsqueda y exportación](#12-conversaciones-historial-búsqueda-y-exportación)
 13. [Mensajes de commit y descripciones de pull request](#13-mensajes-de-commit-y-descripciones-de-pull-request)
-14. [Tareas completas en el servidor](#14-tareas-completas-en-el-servidor)
-15. [Modo demo](#15-modo-demo)
-16. [Atajos de teclado](#16-atajos-de-teclado)
-17. [Ajustes](#17-ajustes)
-18. [Accesibilidad y temas](#18-accesibilidad-y-temas)
-19. [Seguridad y privacidad](#19-seguridad-y-privacidad)
-20. [Problemas frecuentes](#20-problemas-frecuentes)
+14. [Modo demo](#14-modo-demo)
+15. [Atajos de teclado](#15-atajos-de-teclado)
+16. [Ajustes](#16-ajustes)
+17. [Accesibilidad y temas](#17-accesibilidad-y-temas)
+18. [Seguridad y privacidad](#18-seguridad-y-privacidad)
+19. [Problemas frecuentes](#19-problemas-frecuentes)
 
 ---
 
 ## 1. Instalar
+
+### En VS Code
 
 Necesitas VS Code 1.90 o posterior.
 
@@ -50,9 +51,25 @@ Necesitas VS Code 1.90 o posterior.
 En la barra de actividad (a la izquierda) aparece el **patito** de Patogramer. Al pulsarlo se abre el panel
 **Asistente**.
 
+### En Visual Studio
+
+Necesitas Visual Studio 2022 **17.9 o posterior** en Windows (cualquier edición), y Git para los mensajes de
+commit y las revisiones.
+
+1. Consigue el archivo `patogramer-visual-studio.vsix`. Te lo pasa tu equipo, o lo generas (más abajo).
+2. Cierra Visual Studio.
+3. Haz doble clic en el archivo y sigue el instalador.
+4. Abre Visual Studio. En el menú **Extensiones** aparece **Patogramer**, y ahí **Abrir el panel**. También en
+   **Ver → Otras ventanas**. Acopla el panel donde quieras, como cualquier otra ventana.
+
+**Actualizar:** los mismos pasos con el archivo nuevo. **Desinstalar:** **Extensiones → Administrar
+extensiones → Patogramer → Desinstalar**.
+
 ### Si vienes de la versión llamada DevFactory
 
-El servidor se llama ahora **Patolink**, y la extensión tiene otro identificador: VS Code la ve como una distinta.
+El servidor se llama ahora **Patolink**, y las extensiones tienen otro identificador: el editor las ve como distintas.
+
+**En VS Code:**
 
 1. Con la antigua aún instalada, **exporta las conversaciones** que quieras guardar: no pasan a la nueva.
 2. Desinstala la antigua (`devfactory-local.devfactory`) e instala esta. Con las dos a la vez, todo sale repetido.
@@ -61,9 +78,12 @@ El servidor se llama ahora **Patolink**, y la extensión tiene otro identificado
 Tus ajustes de usuario `devfactory.*` se copian solos a `patogramer.*` la primera vez. Los que haya en el `.vscode/settings.json` de un
 repositorio, los colores y los atajos de teclado propios hay que cambiarlos a mano.
 
+**En Visual Studio:** desinstala la antigua antes de instalar esta. Tus ajustes, tus conversaciones y tu sesión se conservan; los
+atajos de teclado propios hay que ponerlos otra vez.
+
 ### Generar el instalador
 
-Necesitas Node.js 20 o posterior. Desde la carpeta raíz del repositorio, en PowerShell:
+Desde la carpeta raíz del repositorio, en PowerShell. El de VS Code necesita Node.js 20 o posterior:
 
 ```powershell
 .\dev.ps1 setup vscode
@@ -77,22 +97,41 @@ Necesitas Node.js 20 o posterior. Desde la carpeta raíz del repositorio, en Pow
 .\dev.ps1 install
 ```
 
-El fichero queda en `dist\patogramer-vscode.vsix`, y la última orden lo instala.
+El archivo queda en `dist\patogramer-vscode.vsix`, y la última orden lo instala. El de Visual Studio necesita Visual Studio y el SDK de
+.NET 8, y queda en `dist\patogramer-visual-studio.vsix`:
+
+```powershell
+.\dev.ps1 build visual-studio
+```
 
 ## 2. Primeros pasos
 
+### Dónde están los comandos y los ajustes
+
+Este manual vale para los dos editores, que tienen el mismo panel. Lo que solo tiene uno de ellos lo dice. Los comandos y los ajustes van por su nombre:
+
+| | VS Code | Visual Studio |
+|---|---|---|
+| Comandos | La paleta de comandos (Ctrl+Mayús+P), como **Patogramer: …** | El menú **Extensiones → Patogramer** |
+| Ajustes | Ctrl+, y busca «Patogramer» | **Herramientas → Opciones → Patogramer**, o **Extensiones → Patogramer → Opciones…** |
+
+El nombre de cada ajuste es aquí el de Visual Studio. La tabla de [Ajustes](#16-ajustes) tiene al lado el de VS Code. El botón **⋯** del
+panel tiene en los dos los comandos habituales.
+
 ### Conectar con el servidor
 
-1. Abre los ajustes (Ctrl+,) y busca `patogramer.serverUrl`. Pon la dirección que te haya dado tu
+1. Abre los ajustes y busca **Dirección del servidor** (`patogramer.serverUrl` en VS Code). Pon la que te haya dado tu
    equipo, por ejemplo `https://patolink.lan`. Para un servidor en tu mismo PC vale
    `http://localhost:8080`; para otras máquinas solo se acepta `https://`.
 2. En el panel, pulsa **Conectar**.
-3. Pulsa **Iniciar sesión con tu cuenta de empresa**. Se abre el navegador; entras con tu correo de empresa y vuelves a VS Code. La sesión se renueva sola y se guarda cifrada en el
-   almacén seguro del sistema (puedes desactivarlo con `patogramer.rememberSignIn`).
+3. Pulsa **Iniciar sesión con tu cuenta de empresa**. Se abre el navegador; entras con tu correo de empresa y vuelves al
+   editor. La sesión se renueva sola y se guarda cifrada: en el almacén seguro del sistema en VS Code, y para tu usuario de
+   Windows en Visual Studio. **Recordar el inicio de sesión** lo desactiva.
 4. Si el servidor no tiene inicio de sesión de empresa (pruebas), pulsa **Guardar el token de la API…** arriba en
-   el panel y pega el que te dé tu equipo.
+   el panel y pega el que te dé tu equipo. También es un comando.
 
-Arriba del panel verás un punto verde con tu nombre cuando todo esté listo.
+Cuando todo esté listo, arriba del panel verás un punto verde con quién eres y qué modelos responden: **Palantir**, **Modelo local** o
+**Servidor en modo demo**.
 
 ### Qué significa cada color
 
@@ -115,14 +154,14 @@ Si el punto del menú está amarillo y dice que el servidor de modelos no respon
 
 ### Comprobar la conexión
 
-**¿Qué falla?**, en el panel, o **Patogramer: Comprobar la conexión** mira paso a paso la dirección, el servidor, su
+**¿Qué falla?**, en el panel, o el comando **Comprobar la conexión** mira paso a paso la dirección, el servidor, su
 certificado, tu sesión y el modelo, y dice cómo arreglar lo primero que falla. Al final le pide al modelo una palabra, así que
 gasta unos pocos tokens. Un modelo local quizá tenga que cargarse antes: espera hasta cinco minutos. **Copiar** prepara el resultado para enviárselo a quien lleva el servidor.
 
 ### Sin servidor: el modo demo
 
 Si todavía no tienes servidor, pulsa **Probar el modo demo**. Todo funciona igual, pero las respuestas y
-los cambios son ejemplos (ver [Modo demo](#15-modo-demo)).
+los cambios son ejemplos (ver [Modo demo](#14-modo-demo)).
 
 ### Tu primer cambio
 
@@ -157,7 +196,7 @@ En el chat:
   - **@** añade un archivo, una carpeta, tus cambios o los errores; **/** usa un [comando del equipo](#normas-y-comandos-del-equipo).
   - Encima del texto, **una línea** dice lo que va con tu mensaje: «2 archivos + proyecto · Yo decido». Púlsala para ver y cambiar
     los archivos (ver [sección 5](#5-qué-se-envía-con-tu-mensaje)), quién decide los cambios (ver
-    [sección 7](#7-decidir-tú-aplicar-al-momento-o-solo-el-diff)) y el modelo. **+** añade archivos.
+    [sección 7](#7-decidir-tú-o-aplicar-al-momento)) y el modelo. **+** añade archivos.
   - Los **botones rápidos** (Tests, Corregir, Refactorizar y Documentar) y **Agente**, que se lo pasa al agente. Los que no caben en la fila están detrás de los tres puntos.
   - Debajo, los **modos**, uno al lado del otro, y el botón de enviar (se vuelve rojo, para cancelar, mientras trabaja).
   - **Potente** o **Rápido**, al abrir esa línea, si tu servidor tiene dos modelos: el potente para trabajo difícil y el rápido
@@ -174,7 +213,7 @@ con qué) y todos los ajustes. Arriba dice tu cuenta, el modelo y el servidor. E
 - **Conversaciones**: exportar la que está abierta o borrarlas todas.
 - **Ajustes**: las sugerencias mientras escribes, olvidar los permisos del agente, el modo demo y cerrar sesión.
 
-La cabecera de la vista ya no tiene un menú propio: todo está en el **⋯**, y también en la paleta de comandos.
+Todo está en el **⋯**, y también en los comandos. En Visual Studio, el menú **Extensiones → Patogramer** sirve sin abrir el panel.
 
 Los **pulgares** (arriba y abajo) debajo de una respuesta dicen si ha servido; pulsa el mismo otra vez para quitarlo. Solo se cuenta el tipo de
 tarea (Preguntar, Corregir, Agente…): ni tu nombre, ni tu pregunta, ni tu código. Los gestores ven qué tipos fallan más.
@@ -212,7 +251,7 @@ refina la propuesta.
 
 También desde el editor: **clic derecho → Patogramer** tiene lo que más se usa: Preguntar aquí,
 Explicar este código, Generar tests, Corregir un error, Darle una tarea al agente y Añadir al contexto (y Resolver los conflictos
-de Git, si los hay). *Explicar* y *Generar tests* se lanzan directamente, sin escribir nada. Lo demás está en la paleta de comandos (**Patogramer: …**), en los botones de encima de las funciones y en el panel.
+de Git, si los hay). *Explicar* y *Generar tests* se lanzan directamente, sin escribir nada. Lo demás está en los comandos, en los botones de encima de las funciones y en el panel.
 
 **Consejo:** selecciona las líneas que te interesan antes de enviar. La selección se envía marcada y el
 asistente se centra en ella.
@@ -236,14 +275,14 @@ contestarle ahí mismo**: se ve el comando exacto. Pulsa una tarea para ver su p
 **Al terminar** deja un resumen: qué ha cambiado y por qué, qué se ha comprobado (los tests, la prueba del arreglo y su propia
 revisión) y qué deberías mirar tú. Lo comprobado lo dice la extensión, no el modelo.
 
-**Si estás en otra ventana**, un aviso del sistema te dice que ha terminado o que te necesita. `patogramer.systemNotices` lo apaga.
+**Si estás en otra ventana**, un aviso del sistema te dice que ha terminado o que te necesita. En Visual Studio, al pulsarlo se abre la tarea. **Avisos del sistema** lo apaga.
 
 - **Empezar una**: escríbela abajo. Encima de la caja eliges cómo trabaja: si pide permiso, y cuánto se esfuerza:
   **Rápido**, **Equilibrado** o **A fondo** (se explica abajo).
 - **Partir de una tarea ya preparada**: subir los tests de un archivo, actualizar una dependencia, arreglar los avisos, buscar un
   fallo… Se escribe en la caja para que completes lo que va entre [corchetes]; no se envía nada hasta que tú lo envíes.
-- **Dejar varias**: escribe otra mientras trabaja y espera en la **cola**. Se hacen de una en una; con `patogramer.agentsAtOnce`,
-  hasta cuatro a la vez. Si cierras VS Code, las que esperaban no empiezan solas: pulsa **Empezar las que esperan**.
+- **Dejar varias**: escribe otra mientras trabaja y espera en la **cola**. Se hacen de una en una; con **Agente: tareas a la vez**,
+  hasta cuatro a la vez. Si cierras el editor, las que esperaban no empiezan solas: pulsa **Empezar las que esperan**.
 - **Pasarle lo del chat**: **Agente** le da lo que tengas escrito, o lo que habéis hablado, y el chat.
 
 ### Cómo trabaja el Agente
@@ -298,15 +337,15 @@ Mientras trabaja:
 - Puedes seguir en el **chat**, o dejarle más tareas. Un aviso te dice cuándo termina o si necesita una respuesta.
 - Puedes **hablarle**: escribe en la misma caja y pulsa enviar. Lo lee antes de su siguiente paso (sale una marca verde), sin pararse.
 - Si dices que **no**, puedes escribir por qué o qué hacer en su lugar: el agente lo lee y sigue.
-- Si duda, **te pregunta** con opciones (solo en *Pedir permiso*). Si el panel no se ve, sale una notificación.
+- Si duda, **te pregunta** con opciones (solo en *Pedir permiso*). Si el panel no se ve, sale un aviso.
 - **Parar** lo detiene. Lo que haya hecho se enseña para que decidas; nunca se escribe solo.
 - Puedes seguir editando. Si tocas un archivo que él también cambia, se juntan los dos cambios; si son las mismas
   líneas, te avisa.
 
-Se para solo a los 60 pasos o a los 2 millones de tokens (`patogramer.agentMaxRounds` y
-`patogramer.agentMaxTokens`). Una tarea gasta bastante más que una pregunta, porque cada paso es otra petición.
+Se para solo a los 60 pasos o a los 2 millones de tokens (**Agente: máximo de pasos** y
+**Agente: máximo de tokens**). Una tarea gasta bastante más que una pregunta, porque cada paso es otra petición.
 
-**Si se queda a medias** (llegó al límite, falló la conexión, lo paraste o cerraste VS Code), pulsa **Continuar** al final del
+**Si se queda a medias** (llegó al límite, falló la conexión, lo paraste o cerraste el editor), pulsa **Continuar** al final del
 chat: sigue desde donde estaba, con lo que ya sabía y lo que ya había cambiado. Se puede durante 14 días, si no has
 escrito otra cosa después en ese chat.
 
@@ -315,7 +354,7 @@ escrito otra cosa después en ese chat.
 
 **Primero los tests afectados.** Mientras trabaja lanza solo los tests de lo que ha cambiado, que es mucho más rápido, y **todos al terminar**: ese es
 el resultado que ves. Funciona con `dotnet test`, pytest, Jest, Vitest, Go y Maven; con otros, o si algún cambio no tiene tests, los lanza
-todos cada vez. `patogramer.agentRelatedTests` lo apaga.
+todos cada vez. **Agente: primero los tests afectados** lo apaga.
 
 **Demuestra sus arreglos.** Ante un fallo, escribe primero un test que lo enseñe. Patogramer lanza ese test dos veces: con tu código como
 estaba, donde tiene que fallar, y con el arreglo, donde tiene que pasar. El resultado te dice qué ha ocurrido, diga lo que diga el modelo,
@@ -333,8 +372,8 @@ archivos, antes te propone deshacerlo. Se puede durante 14 días.
 
 **Qué más sabe hacer:**
 
-- **Renombrar** con VS Code en todos los sitios donde se usa algo, si tienes la extensión de ese lenguaje.
-- **Ver los errores** que marca VS Code en lo que ha cambiado.
+- **Renombrar** algo en todos los sitios donde se usa. En VS Code, si tienes la extensión de ese lenguaje; en Visual Studio, en C# y Visual Basic.
+- **Ver los errores** que marca el editor en lo que ha cambiado, sin compilar. En Visual Studio, en C# y Visual Basic.
 - **Leer páginas web**, como la documentación de una librería, siempre con tu permiso. Las lee tu PC, sin tus contraseñas ni
   cookies, y solo su texto, que va al modelo. Si la dirección es de tu ordenador o de tu red, te avisa y pregunta todas las veces.
   Pega un enlace en la tarea y te pedirá leerlo.
@@ -351,7 +390,7 @@ archivos, antes te propone deshacerlo. Se puede durante 14 días.
   cambiado en las mismas líneas se lo queda el agente para hacerlo él. Gasta más tokens, así que solo lo hace *A fondo*.
 - **Preguntar a ayudantes**: hasta cuatro búsquedas a la vez, que solo leen.
 - **Recordar**: apunta datos del proyecto («aquí los tests usan xUnit») en `.patogramer/notes.md`, que va con todos tus
-  mensajes, en todos los modos. Ábrelo y corrígelo con **Patogramer: Abrir las notas del proyecto**.
+  mensajes, en todos los modos. Ábrelo y corrígelo con el comando **Abrir las notas del proyecto**.
 
 **Cada modelo lo suyo.** Si tu servidor tiene dos modelos, el potente planea y revisa, el rápido busca y hace lo sencillo, y el que elijas
 en los detalles hace el resto. El chip **cada modelo lo suyo** lo apaga, y entonces el tuyo lo hace todo.
@@ -370,22 +409,23 @@ copian: se comparten con tu proyecto, y un comando que las cambie las cambia de 
 ### Ejecutar sus comandos en un contenedor
 
 Por defecto, el agente ejecuta los comandos en tu PC, con tu usuario. Si tienes **Docker**, con contenedores de Linux, escribe
-una imagen como `node:22` o `python:3.12` en `patogramer.agentContainer`, y cada comando se ejecuta en un contenedor nuevo de ella, que solo ve la copia
+una imagen como `node:22`, `python:3.12` o `mcr.microsoft.com/dotnet/sdk:8.0` en **Agente: contenedor**, y cada comando se ejecuta en un contenedor nuevo de ella, que solo ve la copia
 del proyecto del agente. Si Docker no responde, el agente no empieza: nunca sigue sin el contenedor.
 
-- **No hay red**, salvo que actives `patogramer.agentContainerNetwork`. Sin ella el agente no puede instalar nada, ni llamar a una aplicación que haya
+- **No hay red**, salvo que actives **Agente: red en el contenedor**. Sin ella el agente no puede instalar nada, ni llamar a una aplicación que haya
   arrancado.
 - **La imagen necesita lo que necesita el proyecto**: su lenguaje y sus herramientas. En Windows, las dependencias instaladas en tu PC no están allí (son de otro sistema); en Linux y macOS sí, y solo se pueden leer:
   usa una imagen que las tenga, o dale red para que las instale en su copia.
+- Los proyectos de .NET Framework o con ventanas de escritorio no se compilan en Linux: con ellos, déjalo vacío.
 - La comprobación que lanzas tú, los servidores MCP y lo que hace el editor por su cuenta siguen en tu PC.
 
 ### Conectar el Agente con otras herramientas (MCP)
 
 El agente puede usar servidores **MCP**: programas que dan acceso a incidencias, documentación, una base de datos…
-Se ponen en `patogramer.mcpServers`, en tus ajustes de usuario:
+Se ponen en el ajuste **Agente: servidores MCP**, en JSON. En VS Code es `patogramer.mcpServers`, en tus ajustes de usuario:
 
 ```json
-"patogramer.mcpServers": {
+{
   "incidencias": { "command": "npx", "args": ["-y", "el-servidor-mcp"], "env": { "TOKEN": "${env:MI_TOKEN}" } },
   "documentacion": { "url": "https://mcp.miempresa.com/docs" }
 }
@@ -398,7 +438,7 @@ cuáles se pueden usar, el chat dice cuál se queda fuera y el agente sigue sin 
 ### Normas y comandos del equipo
 
 El equipo comparte en el servidor dos cosas, que cualquiera puede añadir desde su PC en **Normas y comandos del
-equipo** (botón **⋯** del panel, junto a **+**, o paleta de comandos):
+equipo** (botón **⋯** del panel, junto a **+**, o los comandos):
 
 - **Normas**: lo que debe cumplir el código de todos («los errores se registran siempre con nuestro logger»). Van con
   todos los mensajes de todo el equipo, sin que nadie haga nada.
@@ -439,17 +479,19 @@ Con cada mensaje (salvo en *Revisar cambios*) se envía:
   archivo: sin ninguno, va solo tu pregunta, con lo demás de esta lista que haya. Ni siquiera hace falta un proyecto abierto.
 - **Los archivos que añadas**:
   - el botón **+** abre un buscador con los archivos abiertos y los del proyecto (Espacio marca varios);
-  - clic derecho en una pestaña o en el explorador → **Añadir al contexto** (admite varios);
-  - **Patogramer: Añadir los archivos abiertos al contexto** añade todas las pestañas;
+  - clic derecho en una pestaña, o en un archivo del explorador → **Añadir al contexto** (admite varios). En Visual Studio es el
+    **Explorador de soluciones**, y **Patogramer: añadir al contexto**;
+  - el comando **Añadir los archivos abiertos al contexto** añade todas las pestañas;
   - la ✕ de cada chip lo quita.
 - **Archivos relacionados** (chip «archivos relacionados»): hasta 4 archivos que usa el código cerca del
-  cursor, encontrados con *Ir a la definición* y con los `import`. Pulsa el chip para no enviarlos, o
-  desactívalo siempre con `patogramer.includeRelatedFiles`.
-- **Los errores y avisos** que VS Code marca en esos archivos (panel Problemas). Se desactiva con
-  `patogramer.sendProblems`.
-- **El último comando que falló en el terminal**: si ejecutas por ejemplo `npm test` y falla, aparece un
-  chip rojo «falló: npm test». Su salida va con tu siguiente mensaje (una sola vez). Pulsa el chip para no
-  enviarla. Necesita la integración del terminal con la shell (activa por defecto en VS Code 1.93+).
+  cursor, encontrados por las definiciones (en Visual Studio, las de C# y Visual Basic) y por los `import`. Pulsa el chip para
+  no enviarlos, o desactívalo siempre con **Incluir archivos relacionados**.
+- **Los errores y avisos** que marca el editor en esos archivos (el panel Problemas o la Lista de errores). **Enviar la lista de
+  errores** lo desactiva.
+- **Lo último que falló**. Su salida va con tu siguiente mensaje (una sola vez). Pulsa el chip para no enviarla.
+  - En VS Code, el último comando del terminal: si ejecutas por ejemplo `npm test` y falla, aparece un chip rojo «falló: npm
+    test». Necesita la integración del terminal con la shell (activa por defecto en VS Code 1.93+).
+  - En Visual Studio, la última compilación: el chip dice «falló: Compilación». Una compilación correcta lo quita.
 - **Lo hablado antes en el mismo chat**, para que puedas seguir con «¿y por qué?»: los últimos mensajes, hasta
   unos 10.000 caracteres. Para otro tema, empieza una **conversación nueva** (**+**).
 
@@ -468,12 +510,14 @@ que nombran las respuestas (`src/Calc.cs:12`) también son enlaces y se abren en
   con **Enter** o **Tab** (Esc la cierra). El archivo se añade al contexto y en el texto queda `@Calc.cs`.
 - **@** también trae otras cosas, que se leen al enviar:
   - `@cambios`: lo que llevas sin confirmar en Git;
-  - `@terminal`: el último comando del terminal y su salida;
+  - `@terminal` (VS Code): el último comando del terminal y su salida;
+  - `@compilación` (Visual Studio): la última compilación y su salida;
   - `@errores`: los errores y avisos de todo el proyecto;
   - una **carpeta** (`@src/`): todos sus archivos de texto.
-- **Arrastra** archivos desde el explorador, desde una pestaña o desde el Explorador de Windows y
-  suéltalos sobre la caja de mensaje. VS Code pide mantener pulsada **Mayús** al soltar en un panel; si no
-  ocurre nada, vuelve a intentarlo con Mayús. De una carpeta se añaden sus archivos; lo que no es texto se ignora.
+- **Arrastra** archivos desde el Explorador de Windows y suéltalos sobre la caja de mensaje. De una carpeta se añaden sus archivos; lo
+  que no es texto se ignora. En VS Code también puedes arrastrarlos desde su explorador o desde una pestaña, y pide mantener pulsada
+  **Mayús** al soltar en un panel: si no ocurre nada, vuelve a intentarlo con Mayús. Desde el Explorador de soluciones de Visual
+  Studio, usa el clic derecho.
 
 ### Cuánto se envía
 
@@ -493,10 +537,10 @@ Si lo que envías no basta, el modelo puede **mirar en tu proyecto** antes de re
 Lo hace en tu PC a través de la extensión: el servidor nunca entra en tu equipo. Puede:
 
 - listar los archivos, buscar un texto y leer un archivo entero o unas líneas;
-- preguntar a VS Code dónde se define algo, dónde se usa y qué errores hay ahora (necesita la extensión de ese
-  lenguaje);
+- preguntar al editor dónde se define algo, dónde se usa y qué errores hay ahora (en VS Code necesita la extensión de ese
+  lenguaje; en Visual Studio, lo que se define y se usa es lo de C# y Visual Basic);
 - buscar con un patrón y solo en algunos archivos, ver el esquema de un archivo, quién implementa algo y quién lo llama;
-- ver las tablas de tu base de datos, si escribes en `patogramer.databaseSchemaCommand` el comando que las lista. La primera vez en cada proyecto te enseña el comando y te pregunta: puede venir de los ajustes del repositorio.
+- ver las tablas de tu base de datos, si escribes en **Comando del esquema de la base de datos** el comando que las lista. En VS Code, la primera vez en cada proyecto te enseña el comando y te pregunta: puede venir de los ajustes del repositorio.
 - ver los últimos commits, lo que cambió uno y lo que aún no tiene commit.
 
 Así puedes pedir *«busca dónde se calcula el IVA y corrígelo»* sin abrir ni añadir nada. Mientras trabaja ves qué
@@ -507,7 +551,7 @@ repositorio, ni lo que ignora Git, ni los archivos que pueden tener secretos; es
 tú y lo confirmas. Lo que lee va a tu servidor y a su modelo, igual que los archivos que envías.
 
 Cada consulta es otra petición al modelo, así que gasta más tiempo y tokens. Hace 15 como mucho por mensaje. El
-chip **explorar el proyecto** lo apaga, y `patogramer.exploreProject` lo deja apagado siempre.
+chip **explorar el proyecto** lo apaga, y **Dejar que el modelo explore el proyecto** lo deja apagado siempre.
 
 Si el chip no aparece, el servidor es antiguo o lo tiene desactivado. Con un modelo local que no sepa usar
 herramientas, Patogramer responde solo con lo que envías.
@@ -519,11 +563,10 @@ parte, cómo encajan y qué convenciones siguen. Después, cada mensaje lleva el
 tengan que ver con lo que pides. Así puedes preguntar *«¿dónde se validan los pedidos?»* incluso sin ningún
 archivo abierto.
 
-1. En un chat nuevo, pulsa **Leer el repositorio entero** (también está en el menú **⋯** del panel y en la
-   paleta de comandos).
+1. En un chat nuevo, pulsa **Leer el repositorio entero** (también está en el menú **⋯** del panel y en los comandos).
 2. **Antes de empezar** ves cuántos archivos leerá, cuánto tardará, cuántos tokens usará y qué se queda fuera.
    Hasta que no pulsas **Leerlo** no se envía nada.
-3. Mientras lee, una notificación dice por dónde va y cuánto queda. Puedes seguir trabajando o cancelar: lo
+3. Mientras lee, una notificación (en Visual Studio, el centro de estado de tareas, abajo a la izquierda) dice por dónde va y cuánto queda. Puedes seguir trabajando o cancelar: lo
    leído se guarda y la próxima vez sigue desde ahí.
 
 La **primera estimación** con un servidor es un margen amplio, porque aún no se sabe lo rápido que es. Al
@@ -535,7 +578,7 @@ sin volver a pagar la lectura. No los edites a mano: se reescriben.
 
 Cuando el código cambie, pulsa **Actualizar la guía del proyecto**: solo se leen las zonas que han cambiado. No
 se actualiza sola, para no gastar tokens sin que lo sepas. El chip **guía del proyecto** la quita de tus
-mensajes, y `patogramer.includeProjectGuide` la quita siempre.
+mensajes, y **Enviar la guía del proyecto** la quita siempre.
 
 **No se leen** los archivos que ignora Git, los que pueden tener secretos (aquí no se pregunta uno a uno: se
 quedan fuera), los generados o de datos, los binarios y los de más de 400 KB.
@@ -559,13 +602,12 @@ cambios en archivos largos.
 Tienes varias formas; usa la que te resulte más cómoda:
 
 - **Encima de cada cambio**: **✓ Quedármelo** o **Descartar**, junto a lo que es (p. ej. «+2 líneas
-  añadidas»).
-- **Al pasar el ratón** por las líneas de color: los mismos dos botones y, si las líneas cambian, cómo eran
-  antes.
+  añadidas»). En Visual Studio, si el cambio está en la primera línea del archivo, los botones salen debajo.
+- **Al pasar el ratón** por las líneas de color se ve cómo eran antes. En VS Code salen también los mismos dos botones.
 - **Con el teclado**, con el cursor en el cambio: **Alt+Y** para quedártelo y **Alt+N** para descartarlo.
   **Alt+]** y **Alt+[** saltan al cambio siguiente o anterior.
-- **Todo el archivo a la vez**: en la barra de arriba del editor, **✓** (Quedarme con todo) y **Descartar
-  todo**, y las flechas ↑ ↓ para ir de un cambio a otro. También en la primera línea del archivo.
+- **Todo el archivo a la vez**: **Quedarme con todo**, **Descartar todo** y las flechas ↑ ↓ para ir de un cambio a otro. En VS Code
+  están en la barra de arriba del editor y en la primera línea del archivo; en Visual Studio, junto al primer cambio.
 - **Desde el panel**: en cada archivo de la propuesta, su nombre te lleva al cambio, **✓** se queda con todo el
   archivo y **✕** lo descarta (en **⋯**, el antes y el después, uno al lado del otro); y para
   toda la propuesta, **Quedarme con todo (N)** y **Descartar todo**.
@@ -574,17 +616,18 @@ Qué pasa al decidir:
 
 - **Quedármelo** deja el cambio en el archivo. En un cambio rojo, quita esas líneas.
 - **Descartar** deja esas líneas como estaban.
-- Un **archivo nuevo** que descartas se borra.
+- Un **archivo nuevo** que descartas se borra. En Visual Studio va a la Papelera de reciclaje y, en proyectos con el formato
+  antiguo (no SDK), añades tú al proyecto los archivos nuevos: **Agregar → Elemento existente**.
 - Si escribes en el archivo mientras tanto, los cambios siguen a sus líneas; un cambio que editas a mano se
   da por decidido.
 - Cuando ya no quedan cambios, lo que haya en el archivo es el punto de partida de la siguiente ronda.
 
-Los archivos quedan **sin guardar**: guárdalos con Ctrl+S (o activa `patogramer.saveAfterApply`). Ctrl+Z
+Los archivos quedan **sin guardar**: guárdalos con Ctrl+S (o activa **Guardar después de aplicar**). Ctrl+Z
 deshace como cualquier otra edición.
 
 > **Guardar a medias:** con cambios sin decidir, Ctrl+S pregunta antes de escribir nada: **Quedármelo todo y
 > guardar**, **Descartar todo y guardar**, o Cancelar para seguir revisando. Si guardas de otra forma (menú
-> Archivo, Guardar todo), el archivo se escribe con líneas viejas y nuevas mezcladas; un aviso lo dice y
+> Archivo, Guardar todo, o al compilar en Visual Studio), el archivo se escribe con líneas viejas y nuevas mezcladas; un aviso lo dice y
 > ofrece las mismas dos salidas.
 
 ### Varios archivos
@@ -596,8 +639,8 @@ decididos»).
 ### Archivos sensibles
 
 Los archivos de CI (como `.github/workflows/tests.yml`), `.vscode/`, configuración, dependencias o los que
-pueden tener secretos muestran sus cambios en el archivo como cualquier otro, con un **aviso** en la primera
-línea y la etiqueta **sensible** en el panel. **Quedarme con todo**, en el panel, pide confirmar cada uno.
+pueden tener secretos muestran sus cambios en el archivo como cualquier otro, con un **aviso** junto al primer
+cambio y la etiqueta **sensible** en el panel. **Quedarme con todo**, en el panel, pide confirmar cada uno.
 
 Si tienes activado el autoguardado de VS Code (`files.autoSave`), mostrar el cambio lo escribiría en el disco
 antes de que decidas. En ese caso se abre el **diff**, y el panel dice por qué.
@@ -607,26 +650,27 @@ sitio queda la propuesta. Necesita el servidor 0.15 o posterior.
 
 **Primero lo delicado.** En una propuesta de varios archivos, los que cambian contraseñas, precios, la base de datos o ejecutan comandos van
 primero, con una etiqueta que dice por qué; la documentación, los tests y los comentarios van al final. Son reglas sencillas sobre los nombres y las
-líneas que cambian: un archivo sin etiqueta también puede estar mal. `patogramer.riskFirst` lo apaga.
+líneas que cambian: un archivo sin etiqueta también puede estar mal. **Primero los archivos delicados** lo apaga.
 
 **Aprende de tus correcciones.** Si siempre corriges lo mismo en lo que propone (escribe `var` y tú lo cambias por `int`), a la tercera vez te
 pregunta si lo escribe siempre así. Con **Sí** va a las notas del proyecto, que van con todos los mensajes; con **No**, no vuelve a
 preguntarlo. Los nombres propios de ese código no
-cuentan: solo lo que es costumbre. Se detecta en tu PC, sin ningún modelo. `patogramer.learnCorrections` lo apaga.
+cuentan: solo lo que es costumbre. Se detecta en tu PC, sin ningún modelo. **Aprender de tus correcciones** lo apaga.
 
-## 7. Decidir tú, aplicar al momento o solo el diff
+## 7. Decidir tú o aplicar al momento
 
-En los modos que cambian código, la lista que sale al abrir la línea de encima del texto (o el ajuste `patogramer.proposalMode`)
+En los modos que cambian código, la lista que sale al abrir la línea de encima del texto (o el ajuste **Cambios propuestos**)
 decide qué pasa con cada propuesta:
 
 - **Yo decido** (`review`): tú decides cada cambio, como se describe en la sección anterior.
 - **Aplicar al momento** (`auto`): los cambios se escriben directamente en los archivos al llegar, sin colores. Ctrl+Z los
   deshace en cada archivo. Los archivos sensibles nunca se aceptan por ti: te esperan en el archivo, en
   colores. Los borrados de archivos se quedan en el panel para que decidas tú.
-- **Solo el diff** (`diff`, solo desde los ajustes): la propuesta se lista en el panel; el nombre
-  de cada archivo abre el comparador de VS Code y **✓** escribe el archivo entero.
 
-El comando **Patogramer: Cambiar entre decidir tú los cambios y aplicarlos al momento** cambia entre los dos primeros.
+Esto es para el chat. Lo que deja el agente depende de su propio permiso: si pregunta, tú decides sobre sus cambios; si trabaja
+sin preguntar, se escriben cuando la comprobación pasa (ver [Los modos](#4-los-modos)).
+
+El comando **Cambiar entre decidir tú los cambios y aplicarlos al momento** pasa de uno a otro.
 
 ## 8. Refinar una propuesta y deshacer una ronda
 
@@ -636,12 +680,12 @@ El comando **Patogramer: Cambiar entre decidir tú los cambios y aplicarlos al m
 - **Deshacer esta ronda**: en el historial, bajo una propuesta de la que te quedaste con algo, el enlace
   **Deshacer esta ronda** devuelve **todos** los archivos que tocó a como estaban antes de ella (los
   archivos que creó se borran). Pide confirmación. Funciona también después de
-  cerrar VS Code, durante 30 días. Si cambiaste algo después, se queda; si fueron las mismas líneas, te avisa antes
+  cerrar el editor, durante 30 días. Si cambiaste algo después, se queda; si fueron las mismas líneas, te avisa antes
   de que se pierda.
 
 ## 9. Corregir errores con la bombilla
 
-Cuando VS Code subraya un error o un aviso, la **bombilla** (Ctrl+.) ofrece:
+Cuando el editor subraya un error o un aviso, la **bombilla** (Ctrl+.) ofrece:
 
 - **Patogramer: corregir «…»**: selecciona las líneas del error y pide la corrección en modo *Corregir*.
 - **Patogramer: explicar «…»**: pregunta qué significa el error y cómo arreglarlo, sin cambiar nada.
@@ -649,21 +693,21 @@ Cuando VS Code subraya un error o un aviso, la **bombilla** (Ctrl+.) ofrece:
 ### Botones encima de las funciones
 
 Encima de la función donde está el cursor hay botones: **Explicar**, **Tests**, **Corregir** y **Más…** (Refactorizar, Documentar,
-¿Por qué está así? y Dárselo al agente). Trabajan sobre esa función entera, sin que tengas que seleccionarla. Salen en los lenguajes cuya extensión le dice a VS Code dónde están las funciones.
+¿Por qué está así? y Dárselo al agente). Trabajan sobre esa función entera, sin que tengas que seleccionarla. En VS Code salen en los lenguajes cuya extensión le dice dónde están las funciones; en Visual Studio, en C# y Visual Basic.
 
-Con `patogramer.functionButtons` eliges: `cursor` (solo en esa función), `all` (en todas) u `off` (sin botones).
+Con **Botones encima de las funciones** eliges: `cursor` (solo en esa función), `all` (en todas) u `off` (sin botones).
 
-## 10. Preguntar desde el editor (Ctrl+I)
+## 10. Preguntar desde el editor (Ctrl+I o Alt+I)
 
-Sin ir al panel: selecciona unas líneas (o deja el cursor en una) y pulsa **Ctrl+I**, o clic derecho →
+Sin ir al panel: selecciona unas líneas (o deja el cursor en una) y pulsa **Ctrl+I** en VS Code o **Alt+I** en Visual Studio, o clic derecho →
 **Patogramer → Preguntar aquí, en el editor**. Se abre un cuadro bajo esas líneas:
 
-- Escribe y pulsa **Preguntar**: la respuesta aparece en el propio cuadro, mientras se escribe.
-- Escribe y pulsa **Proponer un cambio**: el cambio aparece en el archivo en colores, como desde el panel.
-  Quédatelo con **Alt+Y** o descártalo con **Alt+N**; escribe otra vez en el cuadro para afinarlo.
-- La **✕** de la cabecera cierra el cuadro. Al abrir otro en el mismo archivo se cierra el anterior.
+- Escribe y pulsa **Preguntar** (Ctrl+Enter en Visual Studio): la respuesta aparece en el propio cuadro, mientras se escribe.
+- Escribe y pulsa **Proponer un cambio** (Enter en Visual Studio): el cambio aparece en el archivo en colores, como desde el
+  panel. Quédatelo con **Alt+Y** o descártalo con **Alt+N**; escribe otra vez en el cuadro para afinarlo.
+- La **✕** cierra el cuadro, y en Visual Studio también **Esc**. Al abrir otro en el mismo archivo se cierra el anterior.
 
-Todo queda también en la conversación del panel. Si tienes GitHub Copilot instalado, Ctrl+I es suyo:
+Todo queda también en la conversación del panel. Si tienes GitHub Copilot instalado en VS Code, Ctrl+I es suyo:
 usa el clic derecho o asigna otro atajo a **Patogramer: Preguntar aquí, en el editor**.
 
 ### Código sugerido mientras escribes
@@ -674,65 +718,65 @@ Se enciende con el botón **⋯** del panel → **Sugerencias mientras escribes*
 
 **La siguiente edición.** Cuando cambias algo, como un nombre o un parámetro, busca el siguiente sitio del mismo archivo que también
 debería cambiar, y lo enseña allí: la línea vieja marcada y la nueva en gris al lado. **Tab** te lleva, otro **Tab** lo acepta y busca el
-siguiente, y **Esc** lo quita. Necesita el servidor 0.13 o posterior. `patogramer.nextEdits` lo apaga.
+siguiente, y **Esc** lo quita. Necesita el servidor 0.13 o posterior. **Sugerir la siguiente edición** lo apaga.
 
 **Lo que sabe de tu proyecto.** Además del código de alrededor del cursor, envía trozos de los archivos que usa el tuyo o que tienes
-abiertos, y tus últimas ediciones, para que use los nombres que existen. `patogramer.completionsContext` lo apaga.
+abiertos, y tus últimas ediciones, para que use los nombres que existen. **Sugerencias: mirar otros archivos** lo apaga.
 Nunca se envía nada de los archivos que pueden tener secretos.
 
-**Sugerencias mientras escribes** (el icono de la barra de abajo, o el botón **⋯** del panel) es donde se controla todo esto: enciende o apaga
-cada cosa, **pausa una hora**, deja fuera el lenguaje del archivo abierto y mira cuántas sugerencias has aceptado en los últimos 7 días y
+**Sugerencias mientras escribes** (el botón **⋯** del panel, o en VS Code el icono de la barra de abajo) es donde se controla todo esto: enciende o apaga
+cada cosa, **pausa una hora**, deja fuera los archivos como el abierto y mira cuántas sugerencias has aceptado en los últimos 7 días y
 los tokens que han gastado. Esos números se quedan en tu PC. Si el servidor falla,
 espera diez segundos y va alargando la espera, hasta cinco minutos, mientras siga fallando.
 
 ## 11. Comprobar el proyecto (tests o compilación)
 
-**Patogramer: Comprobar el proyecto** (menú **⋯** del panel o paleta de comandos), o el botón **Comprobar
+El comando **Comprobar el proyecto** (en Visual Studio, **Ejecutar la comprobación del proyecto**), o el botón **Comprobar
 (…)** que aparece bajo una propuesta ya decidida:
 
 1. Guarda los archivos que cambió la conversación.
 2. Ejecuta el comando de comprobación del proyecto. Se deduce del repositorio: `npm test` (o `npm run
    build`), `dotnet test` / `dotnet build`, `python -m pytest`, `go test ./...`, `cargo test`, Maven o
-   Gradle. Puedes fijarlo con el ajuste `patogramer.checkCommand`.
+   Gradle. Puedes fijarlo con el ajuste **Comando de comprobación**.
 3. Enseña la salida en directo y, al terminar, el resultado en el chat: **pasa** o **falla**, con la salida.
 4. Si falla, **Corrígelo** manda la salida al asistente y te propone la corrección. **Volver a lanzar**
    repite la comprobación.
 
-Con `patogramer.checkAfterApply` activado, la comprobación se lanza sola cuando has decidido todos los
+Con **Comprobar después de aplicar** activado, la comprobación se lanza sola cuando has decidido todos los
 cambios de una ronda y te quedaste con alguno.
 
-### Cuando falla un comando en el terminal
+### Cuando falla un comando o la compilación
 
-Si falla un comando en el terminal de VS Code, el panel ofrece **Explícalo** y **Corrígelo**: envían el comando y el final de lo que
-escribió. No se envía nada hasta que pulsas uno. Parar un comando con Ctrl+C no cuenta.
+Si falla un comando en el terminal de VS Code, o la compilación de la solución en Visual Studio, el panel ofrece **Explícalo** y **Corrígelo**:
+envían el comando y el final de lo que escribió. No se envía nada hasta que pulsas uno. Parar un comando con Ctrl+C no cuenta.
 
-También puedes hacer clic derecho en el terminal → **Explicar el último error del terminal**. Hace falta la integración del shell de
-VS Code, que viene activada en los shells habituales. Con `patogramer.failureHelp` eliges: `panel` (solo los botones), `notice`
-(además, un aviso si el panel no está a la vista) u `off` (nada).
+En VS Code también puedes hacer clic derecho en el terminal → **Explicar el último error del terminal**. Hace falta la integración del
+shell, que viene activada en los shells habituales. Con **Cuando falla la compilación** (`patogramer.failureHelp` en VS Code) eliges:
+`panel` (solo los botones), `notice` (además, un aviso si el panel no está a la vista) u `off` (nada).
 
 ## 12. Conversaciones: historial, búsqueda y exportación
 
-- Todo lo que hablas queda en el historial, guardado **por espacio de trabajo**, y sigue ahí al reiniciar.
+- Todo lo que hablas queda en el historial, guardado **por espacio de trabajo** o **por solución**, y sigue ahí al reiniciar.
 - Puedes tener **varias conversaciones**. Cada una se llama como su primer mensaje.
   - **+** (o *Nueva conversación*) empieza otra, aunque la actual siga trabajando (hasta 4 a la vez). Los cambios sin
     decidir de cada chat salen de los archivos al dejarlo, y vuelven al abrirlo otra vez.
-  - Clic en el nombre (o *Conversaciones…*) las lista: ábrelas, **renómbralas** (lápiz) o **bórralas**
-    (papelera).
+  - Clic en el nombre (o *Conversaciones…*) las lista: ábrelas, **renómbralas** o **bórralas** con sus
+    botones.
 - **La lupa** (o *Buscar en las conversaciones…*) busca en todas, sin importar mayúsculas ni acentos.
   Al elegir un resultado se abre esa conversación en ese mensaje.
 - **Exportar** abre la conversación como un documento Markdown, para guardarla o pegarla donde quieras.
 - **Borrar este chat**: el botón de la **papelera**, arriba en el panel. Retira también sus cambios sin decidir.
   El aviso que sale permite **Deshacer** el borrado, pero no vuelve a poner esos cambios.
-- **Borrar todas las conversaciones** (menú **⋯** o al final de la lista) las elimina tras confirmar.
+- **Borrar todas las conversaciones** (al final de la lista) las elimina tras confirmar. En VS Code está también en el menú **⋯**; en Visual Studio, en **Extensiones → Patogramer**.
 
 Solo la última ronda de la conversación actual tiene botones activos; las anteriores quedan como registro.
 
 ## 13. Mensajes de commit y descripciones de pull request
 
-- **Mensaje de commit**: en la vista **Control de código fuente**, el botón ✨ (o *Escribir el mensaje de
-  commit*). Usa los cambios preparados (*staged*); si no hay, todos los cambios sin confirmar. El mensaje
-  se escribe en la caja de commit para que lo revises y confirmes tú. Si no se encuentra el repositorio,
-  se copia al portapapeles.
+- **Mensaje de commit**: el comando **Escribir el mensaje de commit** o, en VS Code, el botón ✨ de la vista **Control de código
+  fuente**. Usa los cambios preparados (*staged*); si no hay, todos los cambios sin confirmar. En VS Code el mensaje
+  se escribe en la caja de commit, o se copia al portapapeles si no se encuentra el repositorio. En Visual Studio **se copia al
+  portapapeles** y se abre **Cambios de GIT**: pégalo ahí. Revísalo y confirma tú.
 - **Descripción de la pull request**: *Escribir la descripción de la pull request* compara tu rama con su
   base (la rama por defecto de `origin`, o `main`/`master`) y abre la descripción en un documento nuevo:
   título, resumen, cambios y cómo probarlo.
@@ -745,7 +789,7 @@ de usarlo.
 Cuando Git no puede unir dos cambios, deja los dos en el archivo, entre `<<<<<<<` y `>>>>>>>`. Patogramer propone cómo unirlos:
 
 - Con el archivo abierto, pulsa **Resolver con Patogramer** encima del conflicto, o **Resolver los conflictos** en el panel.
-- En **Control de código fuente**, clic derecho en el archivo, en el grupo de cambios de fusión (*Merge Changes*) → **Resolver los conflictos de Git**. El comando, si el archivo abierto no tiene conflictos, coge todos los del repositorio.
+- El comando **Resolver los conflictos de Git**, si el archivo abierto no tiene conflictos, coge todos los del repositorio. En el **Control de código fuente** de VS Code también puedes hacer clic derecho en el archivo, en el grupo de cambios de fusión (*Merge Changes*).
 
 El modelo recibe el archivo, los commits de cada lado y lo que cambió cada uno, y dice qué quería cada lado. Te quedas con el resultado o
 lo descartas como cualquier cambio. Si queda alguna marca de conflicto, te avisa y nunca se escribe solo. Después **guarda el archivo y
@@ -753,20 +797,14 @@ prepáralo** (`git add`): Patogramer no lo hace por ti. Si un lado borró el arc
 
 ### ¿Por qué está esto así?
 
-Selecciona unas líneas (o deja el cursor en una), y elige **¿Por qué está esto así? (Git)** en la paleta de comandos o en **Más…**, encima de la función. Responde con los ocho
+Selecciona unas líneas (o deja el cursor en una), y elige **¿Por qué está esto así? (Git)** en los comandos o en **Más…**, encima de la función. Responde con los ocho
 últimos commits que tocaron esas líneas, nombrándolos, y si ninguno lo explica, lo dice. Envía sus mensajes, sus fechas y sus cambios, no
 quién los escribió. Las líneas sin commit aún no tienen historial, y el de los archivos que pueden tener secretos no se envía.
 
-## 14. Tareas completas en el servidor
-
-Una **tarea completa** es un trabajo largo que el servidor hace por su cuenta, desde cero y sin ver tu proyecto. Ya no se pide desde el
-panel: para trabajar en tu proyecto está el [Agente](#4-los-modos). El servidor la sigue ofreciendo con `patolink run` y con su API
-(`/v1/jobs`), que explica el manual del servidor. En las conversaciones antiguas se conserva lo que pediste.
-
-## 15. Modo demo
+## 14. Modo demo
 
 Sirve para probar la extensión sin servidor ni modelo. Se activa con **Probar el modo demo** en el panel,
-con el comando **Patogramer: Activar o desactivar el modo demo** o con `patogramer.demoMode`.
+con el comando **Activar o desactivar el modo demo** o con el ajuste **Modo demo**.
 
 En modo demo:
 
@@ -783,7 +821,7 @@ En modo demo:
 
 Para salir: **Salir del modo demo** arriba del panel.
 
-## 16. Atajos de teclado
+## 15. Atajos de teclado
 
 | Atajo | Acción | Cuándo |
 |---|---|---|
@@ -795,112 +833,126 @@ Para salir: **Salir del modo demo** arriba del panel.
 | Ctrl+S | Decidir los cambios y guardar | Con cambios propuestos en el archivo |
 | Alt+] | Ir al siguiente cambio | Con cambios propuestos en el archivo |
 | Alt+[ | Ir al cambio anterior | Con cambios propuestos en el archivo |
-| Ctrl+I | Preguntar o pedir un cambio aquí, en el editor | En un archivo (si Copilot no lo usa) |
+| Ctrl+I (VS Code) o Alt+I (Visual Studio) | Preguntar o pedir un cambio aquí, en el editor | En un archivo (si Copilot no lo usa) |
 | Tab | Aceptar el código sugerido en gris | Con las sugerencias encendidas |
 | @ | Añadir un archivo, una carpeta, tus cambios o los errores | En la caja de mensaje |
 | Ctrl+. | Bombilla: Patogramer corregir / explicar | Sobre un error o aviso |
 
-Puedes cambiarlos en **Archivo → Preferencias → Métodos abreviados de teclado** buscando «Patogramer».
+Todos los comandos pueden tener el suyo: en VS Code, en **Archivo → Preferencias → Métodos abreviados de teclado**; en Visual
+Studio, en **Herramientas → Opciones → Entorno → Teclado**. Busca «Patogramer». En los teclados donde los corchetes necesitan AltGr,
+asigna otro a los comandos de ir al cambio siguiente o anterior. En macOS, Alt es ⌥.
 
-## 17. Ajustes
+## 16. Ajustes
 
-Van en seis secciones: general, los cambios que propone, mientras escribes, el agente, lo que va con tu mensaje y **avanzados**. En
-estos últimos están los del agente que ya elige su nivel (Rápido, Equilibrado o A fondo): no hace falta tocarlos.
+Los del agente que ya elige su nivel (Rápido, Equilibrado o A fondo) están aparte, en **avanzado**: no hace falta tocarlos. En VS Code
+todos los nombres empiezan por `patogramer.`, y Sí y No son `true` y `false`.
 
-| Ajuste | Por defecto | Qué hace |
-|---|---|---|
-| `patogramer.serverUrl` | `http://localhost:8080` | Dirección del servidor de Patolink |
-| `patogramer.demoMode` | `false` | Modo demo, sin servidor ni modelo |
-| `patogramer.model` | `strong` | Qué modelo responde, si el servidor tiene dos: `strong` (el potente) o `fast` (el rápido) |
-| `patogramer.proposalMode` | `review` | `review` (revisar en el archivo), `auto` (escribir al momento) o `diff` (solo listar) |
-| `patogramer.language` | `auto` | Idioma del panel: `auto`, `en` o `es` |
-| `patogramer.systemNotices` | `true` | Avisar con una notificación del sistema cuando el agente acaba o te necesita y estás en otra ventana |
-| `patogramer.firstSteps` | `true` | Enseñar los tres primeros pasos a quien acaba de instalarla |
-| `patogramer.functionButtons` | `cursor` | Botones encima de las funciones: `cursor`, `all` u `off` |
-| `patogramer.failureHelp` | `panel` | Qué ofrecer cuando falla un comando en el terminal: `panel`, `notice` u `off` |
-| `patogramer.rememberSignIn` | `true` | Recordar la sesión entre reinicios (cifrada) |
-| `patogramer.saveAfterApply` | `false` | Guardar los archivos al quedarte con un cambio |
-| `patogramer.sendProblems` | `true` | Enviar los errores y avisos de los archivos |
-| `patogramer.hideSecrets` | `true` | Cambiar las contraseñas y claves escritas en el código antes de enviarlo |
-| `patogramer.includeRelatedFiles` | `true` | Enviar los archivos relacionados (hasta 4) |
-| `patogramer.exploreProject` | `true` | Dejar que el modelo busque y lea en el proyecto por su cuenta |
-| `patogramer.agentPermissions` | `ask` | `ask` (el agente pide permiso) o `auto` (sin preguntar) |
-| `patogramer.agentPlan` | `true` | El agente enseña su plan y espera tu sí. Solo con `ask` |
-| `patogramer.agentReview` | `true` | El agente revisa sus propios cambios y arregla lo que encuentra |
-| `patogramer.agentTestFirst` | `true` | Un fallo se arregla con un test que falla sin el arreglo y pasa con él |
-| `patogramer.agentRelatedTests` | `true` | Mientras trabaja lanza solo los tests de lo que ha cambiado, y todos al final |
-| `patogramer.agentHelpers` | `false` | En cambios grandes, varios ayudantes pueden escribir a la vez |
-| `patogramer.agentContainer` | vacío | La imagen del contenedor donde el agente ejecuta sus comandos. Vacío: en tu PC |
-| `patogramer.agentContainerNetwork` | `false` | Si tienen red allí |
-| `patogramer.agentMixModels` | `true` | Con dos modelos, cada uno hace lo que se le da mejor |
-| `patogramer.agentModel` | `strong` | Qué modelo trabaja para el agente, si el servidor tiene dos |
-| `patogramer.agentsAtOnce` | `1` | Cuántas tareas hace a la vez, de 1 a 4; las demás esperan |
-| `patogramer.completions` | `false` | Sugerir código en gris mientras escribes |
-| `patogramer.completionsContext` | `true` | Para sugerir código, enviar también trozos de otros archivos y tus últimas ediciones |
-| `patogramer.completionsOffFor` | `[]` | Lenguajes sin sugerencias mientras escribes |
-| `patogramer.nextEdits` | `true` | Enseñar en qué otro sitio del archivo debería cambiar algo |
-| `patogramer.riskFirst` | `true` | En una propuesta, primero los archivos delicados y al final los triviales |
-| `patogramer.learnCorrections` | `true` | Ofrecer apuntar como regla lo que siempre corriges |
-| `patogramer.agentMaxRounds` | `60` | Pasos como máximo en una tarea del agente |
-| `patogramer.agentMaxTokens` | `2000000` | Tokens como máximo en una tarea del agente |
-| `patogramer.mcpServers` | `{}` | Servidores MCP que puede usar el agente |
-| `patogramer.includeProjectGuide` | `true` | Enviar la guía del proyecto, si la hay |
-| `patogramer.databaseSchemaCommand` | *(vacío)* | El comando que escribe las tablas de la base de datos, como `sqlite3 app.db .schema`; sin contraseñas |
-| `patogramer.checkCommand` | *(vacío)* | Comando de comprobación; vacío = se deduce |
-| `patogramer.checkAfterApply` | `false` | Comprobar solo al terminar una ronda |
+| Ajuste | En VS Code | Por defecto | Qué hace |
+|---|---|---|---|
+| **Dirección del servidor** | `serverUrl` | `http://localhost:8080` | Dirección del servidor de Patolink |
+| **Modo demo** | `demoMode` | No | Modo demo, sin servidor ni modelo |
+| **Modelo** | `model` | `strong` | Qué modelo responde, si el servidor tiene dos: `strong` (el potente) o `fast` (el rápido) |
+| **Recordar el inicio de sesión** | `rememberSignIn` | Sí | Recordar la sesión entre reinicios (cifrada) |
+| **Cambios propuestos** | `proposalMode` | `review` | `review` (revisar en el archivo) o `auto` (escribir al momento). Solo para el chat |
+| **Guardar después de aplicar** | `saveAfterApply` | No | Guardar los archivos al quedarte con un cambio |
+| **Enviar la lista de errores** | `sendProblems` | Sí | Enviar los errores y avisos de los archivos |
+| **Ocultar contraseñas y claves** | `hideSecrets` | Sí | Cambiar las contraseñas y claves escritas en el código antes de enviarlo |
+| **Incluir archivos relacionados** | `includeRelatedFiles` | Sí | Enviar los archivos relacionados (hasta 4) |
+| **Dejar que el modelo explore el proyecto** | `exploreProject` | Sí | Dejar que el modelo busque y lea en el proyecto por su cuenta |
+| **Enviar la guía del proyecto** | `includeProjectGuide` | Sí | Enviar la guía del proyecto, si la hay |
+| **Agente: permisos** | `agentPermissions` | `ask` | `ask` (el agente pide permiso) o `auto` (sin preguntar). También decide qué se hace con sus cambios |
+| **Agente: enseñar antes el plan** | `agentPlan` | Sí | El agente enseña su plan y espera tu sí. Solo con `ask` |
+| **Agente: revisar sus propios cambios** | `agentReview` | Sí | El agente revisa sus propios cambios y arregla lo que encuentra |
+| **Agente: primero el test** | `agentTestFirst` | Sí | Un fallo se arregla con un test que falla sin el arreglo y pasa con él |
+| **Agente: primero los tests afectados** | `agentRelatedTests` | Sí | Mientras trabaja lanza solo los tests de lo que ha cambiado, y todos al final |
+| **Agente: ayudantes que escriben** | `agentHelpers` | No | En cambios grandes, varios ayudantes pueden escribir a la vez |
+| **Agente: contenedor** | `agentContainer` | *(vacío)* | La imagen del contenedor donde el agente ejecuta sus comandos. Vacío: en tu PC |
+| **Agente: red en el contenedor** | `agentContainerNetwork` | No | Si tienen red allí |
+| **Agente: cada modelo lo suyo** | `agentMixModels` | Sí | Con dos modelos, cada uno hace lo que se le da mejor |
+| **Agente: modelo** | `agentModel` | `strong` | Qué modelo trabaja para el agente, si el servidor tiene dos |
+| **Agente: tareas a la vez** | `agentsAtOnce` | `1` | Cuántas tareas hace a la vez, de 1 a 4; las demás esperan |
+| **Sugerir código al escribir** | `completions` | No | Sugerir código en gris mientras escribes |
+| **Sugerencias: mirar otros archivos** | `completionsContext` | Sí | Para sugerir código, enviar también trozos de otros archivos y tus últimas ediciones |
+| **Sugerencias: no en** | `completionsOffFor` | *(vacío)* | Dónde no hay sugerencias mientras escribes: lenguajes en VS Code, extensiones como `.md .txt` en Visual Studio |
+| **Sugerir la siguiente edición** | `nextEdits` | Sí | Enseñar en qué otro sitio del archivo debería cambiar algo |
+| **Primero los archivos delicados** | `riskFirst` | Sí | En una propuesta, primero los archivos delicados y al final los triviales |
+| **Aprender de tus correcciones** | `learnCorrections` | Sí | Ofrecer apuntar como regla lo que siempre corriges |
+| **Agente: máximo de pasos** | `agentMaxRounds` | `60` | Pasos como máximo en una tarea del agente |
+| **Agente: máximo de tokens** | `agentMaxTokens` | `2000000` | Tokens como máximo en una tarea del agente |
+| **Agente: servidores MCP** | `mcpServers` | *(vacío)* | Servidores MCP que puede usar el agente |
+| **Comando del esquema de la base de datos** | `databaseSchemaCommand` | *(vacío)* | El comando que escribe las tablas de la base de datos, como `sqlite3 app.db .schema`; sin contraseñas |
+| **Comando de comprobación** | `checkCommand` | *(vacío)* | Comando de comprobación; vacío = se deduce |
+| **Comprobar después de aplicar** | `checkAfterApply` | No | Comprobar solo al terminar una ronda |
+| **Idioma** | `language` | `auto` | Idioma del panel: `auto`, `en` o `es` |
+| **Avisos del sistema** | `systemNotices` | Sí | Avisar con una notificación del sistema cuando el agente acaba o te necesita y estás en otra ventana |
+| **Primeros pasos** | `firstSteps` | Sí | Enseñar los tres primeros pasos a quien acaba de instalarla |
+| **Botones encima de las funciones** | `functionButtons` | `cursor` | Botones encima de las funciones: `cursor`, `all` u `off` |
+| **Cuando falla la compilación** | `failureHelp` | `panel` | Qué ofrecer cuando falla la compilación, o un comando del terminal en VS Code: `panel`, `notice` u `off` |
 
-**Colores:** se cambian en `workbench.colorCustomizations` con `patogramer.addedLineBackground`,
+En VS Code, los ajustes del agente y `patogramer.completions` solo se leen de tus ajustes de usuario: un repositorio no puede cambiarlos.
+
+Dónde guarda cada cosa Visual Studio:
+
+| Qué | Dónde |
+|---|---|
+| Los ajustes | `%APPDATA%\Patogramer\settings.json` |
+| Las conversaciones, por solución | `%LOCALAPPDATA%\Patogramer\history` |
+| Tu sesión, cifrada para tu usuario de Windows | `%LOCALAPPDATA%\Patogramer` |
+
+### Los colores
+
+**En Visual Studio:** en **Herramientas → Opciones → Entorno → Fuentes y colores**, los elementos **Patogramer: added
+lines** (añadidas), **Patogramer: removed lines** (quitadas) y **Patogramer: changed lines** (cambiadas). El
+primer plano es el de la barra y las marcas; el fondo, el de las líneas.
+
+**En VS Code:** en `workbench.colorCustomizations`, con `patogramer.addedLineBackground`,
 `patogramer.deletedLineBackground` y `patogramer.modifiedLineBackground` (fondos),
 `patogramer.modifiedTextBackground` (las palabras que cambian dentro de una línea), y
 `patogramer.addedLineMarker`, `patogramer.deletedLineMarker` y `patogramer.modifiedLineMarker` (barra
-izquierda y marcas). Por ejemplo:
+izquierda y marcas). Para todos los temas, o solo para uno:
 
 ```json
 "workbench.colorCustomizations": {
-  "patogramer.addedLineBackground": "#2ea04370"
-}
-```
-
-Los ajustes del agente y `patogramer.completions` solo se leen de tus ajustes de usuario: un repositorio no puede cambiarlos.
-
-## 18. Accesibilidad y temas
-
-**Temas.** Los colores se han medido en los 19 temas que trae VS Code (Dark Modern, Light Modern, Alto
-contraste oscuro y claro, Monokai, Solarized, Abyss, Kimbie, Quiet Light, Red, Tomorrow Night Blue…) y se
-han comprobado con capturas reales:
-
-- el color de cada línea se distingue siempre del fondo del editor;
-- el texto sobre el color mantiene un contraste de 4,5:1 o más en todos los temas salvo Abyss y Solarized
-  Dark, cuyo propio texto ya tiene poco contraste (5,6:1 y 4,7:1 sin colores); ahí baja a unos 3,5:1;
-- el color **nunca es la única pista**: cada cambio lleva su marca en el margen (**+**, **−**, **~**), las
-  líneas que se quitan van **tachadas** y encima de cada cambio se dice qué es («~1 línea cambiada»).
-
-Si en tu tema se ven demasiado fuertes o flojos, cámbialos solo para ese tema:
-
-```json
-"workbench.colorCustomizations": {
+  "patogramer.addedLineBackground": "#2ea04370",
   "[Abyss]": { "patogramer.modifiedLineBackground": "#d2992228" }
 }
 ```
 
+## 17. Accesibilidad y temas
+
+**El color nunca es la única pista.** Cada cambio lleva su marca en el margen (**+**, **−**, **~**), las líneas que se quitan van
+**tachadas** y encima de cada cambio se dice qué es («~1 línea cambiada»). Si en tu tema los colores se ven demasiado fuertes o
+flojos, cámbialos (ver [Los colores](#los-colores)).
+
+**Temas.** En Visual Studio, el panel, los diálogos y el cuadro del editor usan los colores de su tema y cambian con él. En VS Code, los
+colores se han medido en los 19 temas que trae (Dark Modern, Light Modern, Alto contraste oscuro y claro, Monokai, Solarized, Abyss,
+Kimbie, Quiet Light, Red, Tomorrow Night Blue…) y se han comprobado con capturas reales:
+
+- el color de cada línea se distingue siempre del fondo del editor;
+- el texto sobre el color mantiene un contraste de 4,5:1 o más en todos los temas salvo Abyss y Solarized
+  Dark, cuyo propio texto ya tiene poco contraste (5,6:1 y 4,7:1 sin colores); ahí baja a unos 3,5:1.
+
 **Lector de pantalla.** Los colores y el texto «antes: …» no se leen en voz alta, así que:
 
-- **Alt+]** y **Alt+[** dicen a qué cambio vas y qué es: «Cambio 2 de 4. ~1 línea cambiada: ahora
+- **Alt+]** y **Alt+[** dicen en la barra de estado a qué cambio vas y qué es: «Cambio 2 de 4. ~1 línea cambiada: ahora
   `int Sides = 4;`; antes `int Sides = 3;`. Alt+Y te lo quedas, Alt+N lo descartas».
 - **Alt+Y** y **Alt+N** confirman lo hecho y cuántos cambios quedan.
-- Estos avisos salen en la barra de estado, y además como notificación (que el lector lee) cuando VS Code
-  está en modo lector de pantalla (`editor.accessibilitySupport` en `on`; VS Code lo propone al detectar
-  uno).
+- En VS Code, estos avisos salen además como notificación (que el lector lee) cuando está en modo lector de pantalla
+  (`editor.accessibilitySupport` en `on`; VS Code lo propone al detectar uno).
 - En el panel, los interruptores dicen si están activados, la lista de @ se maneja con el teclado y el
   medidor de tamaño y los mensajes de estado se anuncian.
 
 **Alto contraste y menos movimiento.** En los temas de alto contraste el panel usa bordes en vez de
-fondos suaves, y marca con un contorno lo que está activado. Si en Windows tienes activado *Mostrar
-animaciones* en desactivado (o *reducir movimiento* en tu sistema), el panel no anima nada.
+fondos suaves, y marca con un contorno lo que está activado. Si tu sistema pide menos movimiento, o en Windows están desactivadas
+las animaciones, el panel no anima nada.
 
-## 19. Seguridad y privacidad
+**Probado hasta ahora en Visual Studio:** la versión 3.4, en Visual Studio 2022 17.13 con el tema oscuro y en modo demo: el panel, los primeros pasos, los
+botones encima de las funciones, quedarse con cambios y descartarlos, una tarea entera del Agente, una compilación que falla, el
+resumen de la semana y los ajustes. El resto tiene pruebas automáticas, y no se ha probado a mano dentro de Visual Studio.
 
-- En tu PC **no hay credenciales de los modelos**: solo tu sesión, cifrada en el almacén seguro del sistema.
+## 18. Seguridad y privacidad
+
+- En tu PC **no hay credenciales de los modelos**: solo tu sesión o el token de la API, cifrados en el almacén seguro del sistema (VS Code) o para tu usuario de Windows (Visual Studio).
 - Lo que envías va a **tu servidor de Patolink** y de ahí a su modelo (el de Palantir o uno local). No se envía nada a otros
   servicios, salvo las páginas web y herramientas MCP que permitas al agente.
 - Los archivos que pueden tener secretos (`.env*`, `*secret*`, claves, certificados,
@@ -915,7 +967,7 @@ animaciones* en desactivado (o *reducir movimiento* en tu sistema), el panel no 
 - **Las contraseñas y claves escritas dentro del código** se cambian por algo como `HIDDEN_SECRET_1a2b3c_00001` antes de enviar
   nada, y se devuelven a su sitio en los cambios que propone. En las respuestas del chat ves lo que las sustituye. Encuentra
   las habituales: tipos de clave conocidos, cadenas de conexión y lo que se asigna a un nombre como `password` o `apiKey`. Es
-  una **ayuda, no una garantía**. `patogramer.hideSecrets` lo apaga.
+  una **ayuda, no una garantía**. **Ocultar contraseñas y claves** lo apaga.
 - Con **explorar el proyecto**, lo mismo vale para lo que el modelo busca y lee por su cuenta: esos archivos no los
   ve. Todo lo que consulta sale en el chat.
 - El **Agente** ejecuta comandos en tu PC, con tu usuario, o [en un contenedor](#ejecutar-sus-comandos-en-un-contenedor). Con *Pedir permiso* no lanza ninguno sin tu sí. Con *Sin
@@ -928,22 +980,28 @@ animaciones* en desactivado (o *reducir movimiento* en tu sistema), el panel no 
 - Nunca se escribe fuera del repositorio, dentro de `.git` ni a través de enlaces simbólicos.
 - Con un servidor que no sea de este mismo PC, solo se acepta `https://`.
 
-## 20. Problemas frecuentes
+## 19. Problemas frecuentes
 
 **«El servidor está ocupado: esperando tu turno».** Otros han pedido antes que tú, o ya tienes varias peticiones a la vez. Sigue
 solo; también puedes cancelarlo.
 
-**«No conectado» o «No se puede llegar al servidor».** Revisa `patogramer.serverUrl`, que el servidor esté
+**«No conectado» o «No se puede llegar al servidor».** Revisa la **Dirección del servidor**, que el servidor esté
 en marcha y que uses `https://` si no está en tu PC. Pulsa **¿Qué falla?** y lo mira por ti (ver
 [Comprobar la conexión](#comprobar-la-conexión)).
+
+**«El token de la API falta o no es correcto».** Pulsa **Guardar el token de la API…** y pega el que te dé tu
+equipo. Si ya lo habías puesto, lo habrán cambiado en el servidor.
+
+**«The request does not fit in the model's context».** Quita archivos del contexto o selecciona solo el fragmento
+que importa: los modelos propios suelen admitir menos texto.
 
 **Me pide iniciar sesión otra vez.** La sesión caducó o se revocó. Pulsa **Iniciar sesión con tu cuenta de
 empresa**. En VS Code remoto (SSH, WSL, contenedores), VS Code trae el navegador de vuelta por el mismo puerto de tu
 PC. Si no puede, te da un **código** para escribirlo en la página de tu empresa, si la empresa permite iniciar sesión así.
 
-**No veo los colores.** Comprueba que encima del texto pone **Yo decido**. Con el
+**No veo los colores.** Comprueba que encima del texto pone **Yo decido**. En VS Code, con el
 autoguardado activado, los archivos sensibles se abren como diff (el panel lo dice). Si los colores son flojos para tu tema,
-cámbialos (ver [Accesibilidad y temas](#18-accesibilidad-y-temas)).
+cámbialos (ver [Accesibilidad y temas](#17-accesibilidad-y-temas)).
 
 **Las respuestas no aparecen poco a poco.** Tu servidor es anterior y no lo admite; la respuesta llega
 entera al final. Pide que lo actualicen.
@@ -952,22 +1010,28 @@ entera al final. Pide que lo actualicen.
 contexto. Pide que bajen `PATOLINK_GUIDE_CHARS` en el servidor; lo ya leído no se pierde.
 
 **El agente dice «Sin probar».** No ha encontrado tests ni compilación, o dijiste que no a lanzarlos. Pon el comando en
-`patogramer.checkCommand`.
+**Comando de comprobación**.
 
 **Los tests pasan en mi proyecto y fallan con el agente.** Suele faltar en la copia algo que Git ignora: un `.env`, un
 archivo generado. Dile en el mensaje cómo generarlo.
 
 **«Este servidor no ofrece el modo agente».** Es una versión antigua o está apagado (`PATOLINK_AGENT`).
 
-**No aparece el chip del terminal.** Necesita la integración del terminal con la shell (VS Code 1.93+,
+**No aparece el chip del terminal (VS Code).** Necesita la integración del terminal con la shell (VS Code 1.93+,
 activa por defecto en PowerShell, bash y zsh). Abre un terminal nuevo tras instalar la extensión.
 
-**«No hay tests ni compilación que lanzar».** Pon el comando en `patogramer.checkCommand`.
+**El panel dice que necesita WebView2 (Visual Studio).** Es el componente de Microsoft Edge que dibuja el panel; Windows 11 lo
+trae. Instálalo desde [la página de WebView2](https://developer.microsoft.com/microsoft-edge/webview2) y vuelve a abrir el panel.
 
-**Ctrl+I abre Copilot y no Patogramer.** Copilot lo usa cuando está instalado. Usa clic derecho →
+**«No hay tests ni compilación que lanzar».** Pon el comando en **Comando de comprobación**.
+
+**Ctrl+I abre Copilot y no Patogramer (VS Code).** Copilot lo usa cuando está instalado. Usa clic derecho →
 Patogramer → Preguntar aquí, o asígnale otro atajo.
 
-**Al arrastrar un archivo no pasa nada.** Mantén pulsada Mayús al soltarlo sobre la caja de mensaje.
+**Alt+I o Alt+Y no hacen nada (Visual Studio).** Otra extensión puede usar esos atajos. Usa los botones o el clic derecho, o
+asígnales otra combinación en **Opciones → Entorno → Teclado**.
+
+**Al arrastrar un archivo no pasa nada (VS Code).** Mantén pulsada Mayús al soltarlo sobre la caja de mensaje.
 
 **Guardé con cambios sin decidir.** En el aviso que sale, elige **Quedármelo todo y guardar** o **Descartar
 todo y guardar**. Si ya lo cerraste, decide los cambios y vuelve a guardar.

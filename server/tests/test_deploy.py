@@ -57,7 +57,7 @@ class FakeGitHub:
 def services(tmp_path, monkeypatch):
     """The Patolink API and the GitHub stand-in, on real ports in a background loop."""
     settings = dataclasses.replace(
-        Settings(mode="demo", data_dir=tmp_path / "data", translate_to=("en",)), api_token=TOKEN
+        Settings(mode="demo", data_dir=tmp_path / "data"), api_token=TOKEN
     )
     github = FakeGitHub()
     gh_app = web.Application()
@@ -237,22 +237,15 @@ def test_compose_services_are_hardened_and_only_caddy_is_exposed():
     assert [name for name, s in services.items() if "ports" in s] == ["caddy"]
     api = services["patolink"]
     assert api["read_only"] is True and api["cap_drop"] == ["ALL"]
-    # The data folder has the same path inside and outside: the sandbox mounts job folders by path.
     host, inside = api["volumes"][0].split(":")
     assert host == inside == api["environment"]["PATOLINK_DATA_DIR"]
     runner = services["runner"]
     assert runner["profiles"] == ["runner"]
-    assert not any("docker.sock" in v for v in runner.get("volumes", [])), "workflows must not control Docker"
+    assert "docker.sock" not in str(services), "nothing here may control Docker"
     assert runner["env_file"] == "config/runner.env", "the runner must not receive the Palantir credentials"
     for service in ("patolink", "runner"):
         build = services[service]["build"]
         assert (DEPLOY / build["context"] / build["dockerfile"]).is_file()
-
-
-def test_sandbox_override_matches_the_sandbox_image():
-    override = load("compose.sandbox.yaml")["services"]
-    assert override["patolink"]["environment"]["PATOLINK_SANDBOX_IMAGE"] == override["sandbox-image"]["image"]
-    assert (DEPLOY / override["sandbox-image"]["build"]["context"] / override["sandbox-image"]["build"]["dockerfile"]).is_file()
 
 
 def test_teams_has_a_door_of_its_own_that_only_lets_its_messages_through():

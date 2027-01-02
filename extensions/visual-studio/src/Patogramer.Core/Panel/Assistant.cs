@@ -38,7 +38,7 @@ public sealed class Assistant
 
     private static int? Shown(int tokens) => tokens > 0 ? tokens : null;
 
-    /// <summary>Answers a question; with a server that streams, the answer appears as it is written.</summary>
+    /// <summary>Answers a question: the answer appears as it is written.</summary>
     public async Task AnswerAsync(IPatolinkApi client, ChatTask task, Question question)
     {
         var context = question.Context;
@@ -46,15 +46,6 @@ public sealed class Assistant
         {
             Project = context.Root.Length > 0 ? await Git.ProjectNameAsync(context.Root) : null,
         };
-        if (!host.Connection.Streams)
-        {
-            var whole = await client.AskAsync(request, task.Ct);
-            var answer = Entry.Assistant("answer", whole.Answer);
-            answer.Tokens = Shown(whole.Tokens);
-            task.Reply(answer);
-            Used(task, whole.Tokens);
-            return;
-        }
         var entry = Entry.Assistant("answer", "");
         entry.Streaming = true;
         task.Reply(entry);
@@ -181,7 +172,7 @@ public sealed class Assistant
     {
         if (host.Connection.Info is not { } info || !info.Can("agent"))
         {
-            throw new InvalidOperationException(T("This server does not offer the agent mode: it is an old version, or it is switched off there."));
+            throw new InvalidOperationException(T("This server does not offer the agent mode: it is switched off there."));
         }
         var earlier = Proposals.Of(task.Thread) is { } live && Workspace.SamePath(root, live.Root) ? live : null;
         var undecided = earlier?.Undecided.Select(c => new WantedFile(c.Path, c.After) { Bytes = c.Document?.After }).ToList();
@@ -211,7 +202,7 @@ public sealed class Assistant
             result.Summary,
             result.Changes.Select(c => new Change(c.Path, c.Content is null ? "delete" : existing.Contains(c.Path) ? "modify" : "create", c.Content ?? "", "")).ToList(),
             result.Tokens) { Documents = result.Documents };
-        var how = host.Settings.AgentPermissions == "auto" && result.Sound ? "auto" : host.Settings.ProposalMode == "diff" ? "diff" : "review";
+        var how = host.Settings.AgentPermissions == "auto" && result.Sound ? "auto" : "review"; // never ProposalMode: that is of the chat
         await Proposals.PresentAsync(task, new NewProposal(new ProposalConversation("edit", result.Files, null, active), text, proposal, root, active, [], how));
     }
 

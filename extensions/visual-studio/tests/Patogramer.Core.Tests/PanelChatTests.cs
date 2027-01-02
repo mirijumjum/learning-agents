@@ -137,7 +137,7 @@ public sealed class PanelChatTests : PanelTests
     {
         Directory.Delete(temp.Full(".git"));
         await temp.CommitAsync();
-        server.Features = ["ask_stream", "tools"];
+        server.Features = ["tools"];
         server.Reply = request => request.Steps is { Count: > 0 }
             ? new AskResponse(request.Steps[0].Results[0].Text, 2)
             : new AskResponse("Let me see", 1, [Call("1", "read_file", new { path = "README.md" })]);
@@ -159,7 +159,7 @@ public sealed class PanelChatTests : PanelTests
     {
         ide.Active = null;
         ide.WorkspaceFolder = project ? temp.Path : null;
-        server.Features = ["ask_stream", "tools"];
+        server.Features = ["tools"];
         server.Reply = _ => new AskResponse("A list", 1);
         await Send(new { type = "explore", value = project });
         await Send(new { type = "mode", mode = "ask" });
@@ -180,7 +180,6 @@ public sealed class PanelChatTests : PanelTests
     {
         Directory.Delete(temp.Full(".git"));
         await temp.CommitAsync();
-        server.Features = ["ask_stream", "project_guide"];
         await Send(new { type = "learnProject" });
         Assert.Contains("Read the whole repository?", ide.Asked);
         Assert.True(State()["guide"]!.Value<bool>("exists"));
@@ -350,7 +349,6 @@ public sealed class PanelChatTests : PanelTests
     [Fact]
     public async Task Rates_an_answer_and_takes_it_back()
     {
-        server.Features = ["ask_stream", "feedback"];
         await Send(new { type = "send", text = "What is it?" });
         var history = (JArray)State()["history"]!;
         var id = history[1].Value<string>("id");

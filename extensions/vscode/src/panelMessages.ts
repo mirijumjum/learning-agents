@@ -2,7 +2,6 @@
 import * as vscode from "vscode";
 import type { Controller } from "./controller";
 import { t } from "./core/i18n";
-import { openAtLine } from "./editorOps";
 import type { ModeId } from "./host";
 
 export type PanelMessage = { type: string; [key: string]: unknown };
@@ -60,7 +59,6 @@ const ACTIONS: Record<string, (c: Controller, m: PanelMessage) => unknown> = {
   resend: (c, m) => c.messenger.resend(text(m.id), text(m.text)),
   cancel: (c) => c.tasks.cancel(),
   pickFiles: (c) => c.context.pickFiles(),
-  addOpenFiles: (c) => c.context.addOpenFiles(),
   removeFile: (c, m) => c.context.removeFile(text(m.path)),
   addMention: (c, m) => c.context.addFiles([vscode.Uri.file(text(m.full))]),
   dropFiles: (c, m) => c.context.addFiles((Array.isArray(m.uris) ? m.uris : []).map((uri) => text(uri).trim()).filter(Boolean).map(droppedUri)),
@@ -97,10 +95,6 @@ const ACTIONS: Record<string, (c: Controller, m: PanelMessage) => unknown> = {
   finding: (c, m) => c.shortcuts.openFinding(text(m.id), Number(m.index)),
   fixFindings: (c, m) => c.shortcuts.fixFindings(text(m.id), m.index === undefined ? undefined : Number(m.index)),
   openLink: (c, m) => c.openLink(text(m.id), text(m.text)),
-  openFile: (c, m) => {
-    const { root } = c.context;
-    return root && c.guard(() => openAtLine(root, text(m.path), 1));
-  },
   copy: async (c, m) => {
     const entry = c.history.find(text(m.id));
     if (entry?.role === "assistant" && (entry.kind === "answer" || entry.kind === "agent")) {

@@ -26,12 +26,12 @@ const PANEL_SETTINGS: Record<string, string> = {
 export class Preferences {
   constructor(private readonly controller: Controller) {}
 
-  /** The developer decides every block in the file ("review"), they are accepted at once ("auto"), or only the diff. */
+  /** The developer decides every block in the file ("review"), or they are accepted at once ("auto"). */
   async setProposalMode(mode: string): Promise<void> {
     await vscode.workspace.getConfiguration("patogramer").update("proposalMode", proposalMode(mode), vscode.ConfigurationTarget.Global);
     this.controller.tasks.say(proposalMode(mode) === "auto"
       ? t("The changes are written at once (Ctrl+Z undoes them). Sensitive files wait for you.")
-      : proposalMode(mode) === "review" ? t("You decide on every change, in the file.") : t("Changes will only be shown as a diff."));
+      : t("You decide on every change, in the file."));
     this.controller.notify();
   }
 

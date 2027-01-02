@@ -101,7 +101,7 @@ internal sealed class LineColors
                     }
                     if (number - hunk.Start < changes.Count && shown.Count > 0 && WasText(hunk, changes, number - hunk.Start) is { Length: > 0 } was)
                     {
-                        Was(over, shown[shown.Count - 1], was);
+                        Notes.AddAfter(over, view, shown[shown.Count - 1], was);
                     }
                 }
                 if (number - hunk.Start < changes.Count && changes[number - hunk.Start] is { Old: not null } change)
@@ -147,24 +147,5 @@ internal sealed class LineColors
         Canvas.SetLeft(rectangle, left);
         Canvas.SetTop(rectangle, top);
         layer.AddAdornment(AdornmentPositioningBehavior.OwnerControlled, null, null, rectangle, null);
-    }
-
-    /// <summary>A note after a changed line.</summary>
-    private void Was(IAdornmentLayer layer, ITextViewLine row, string note)
-    {
-        var text = view.FormattedLineSource.DefaultTextProperties;
-        var block = new TextBlock
-        {
-            Text = note,
-            FontFamily = text.Typeface.FontFamily,
-            FontSize = text.FontRenderingEmSize,
-            FontStyle = FontStyles.Italic,
-            Foreground = text.ForegroundBrush,
-            Opacity = 0.65,
-            IsHitTestVisible = false,
-        };
-        Canvas.SetLeft(block, row.TextRight + 24);
-        Canvas.SetTop(block, row.TextTop);
-        layer.AddAdornment(AdornmentPositioningBehavior.OwnerControlled, null, null, block, null);
     }
 }

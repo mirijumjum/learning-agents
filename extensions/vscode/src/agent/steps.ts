@@ -40,12 +40,10 @@ export class AgentSteps {
       run: (call, limit) => this.call(call, limit),
       verify: async () => (await this.check()) ?? this.prove(),
       news: () => progress.news(),
-      ...(info.features?.includes("agent_summary") && {
-        summarize: (steps) => {
-          progress.did(t("Summing up what it has done, to make room"));
-          return client.summarize({ question: start.question, steps, project }, signal);
-        },
-      }),
+      summarize: (steps) => {
+        progress.did(t("Summing up what it has done, to make room"));
+        return client.summarize({ question: start.question, steps, project }, signal);
+      },
       review: () => this.review(),
       names: Object.keys(this.box.tools).filter((name) => !external.has(name)),
       limit: info.tool_chars ?? 60_000, maxRounds: options.agentMaxRounds, maxTokens: options.agentMaxTokens, signal,

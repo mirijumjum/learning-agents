@@ -31,7 +31,7 @@ quedan en el servidor. En español y en inglés.
 - **Avisa si te necesita** cuando estás en otra ventana, y si algo falla con la conexión, dice qué es y cómo arreglarlo.
 - **Pruébala sin servidor** en modo demo: pulsa **Probar el modo demo** en el panel.
 
-**Manual de usuario:** `docs/manual.es.md`.
+**Manual de usuario:** `extensions/docs/manual.es.md`, en el repositorio.
 
 ## Empezar
 
@@ -74,7 +74,7 @@ carpeta:
 | `src/correctionWatch.ts`, `src/core/corrections.ts`, `risk.ts`, `estimate.ts`, `relatedTests.ts` | Lo que el desarrollador siempre corrige, el orden de los cambios, lo que suele gastar una tarea y qué tests lanzar primero |
 | `src/tasks.ts`, `assistant.ts`, `proposals.ts`, `pages.ts` | Lo que se está ejecutando en cada chat, lo que se pide a los modelos, los cambios propuestos, y las páginas del equipo y del gasto |
 | `src/inlinePreview.ts`, `src/inlineChat.ts` | Los cambios dentro del archivo y Ctrl+I |
-| `src/connection.ts`, `contextFiles.ts`, `conversations.ts`, `rounds.ts`, `projectCheck.ts`, `projectGuide.ts`, `projectTools.ts`, `gitWriter.ts`, `jobs.ts` | Una responsabilidad cada uno |
+| `src/connection.ts`, `contextFiles.ts`, `conversations.ts`, `rounds.ts`, `projectCheck.ts`, `projectGuide.ts`, `projectTools.ts`, `gitWriter.ts` | Una responsabilidad cada uno |
 | `src/agent.ts`, `src/agent/` | El modo Agente: lo que le pide el panel, y cada tarea por partes (cómo empieza, sus pasos, sus comprobaciones, sus ayudantes, su resultado) |
 | `src/core/agentLoop.ts`, `agentTools.ts`, `workCopy.ts`, `permissions.ts`, `mcp.ts` | De qué está hecho el agente: el bucle, sus herramientas, la copia aparte, los permisos y los servidores MCP |
 | `src/core/apps.ts`, `sharedWork.ts`, `modelParts.ts`, `encoding.ts` | Lo que arranca el agente, sus ayudantes que escriben, qué modelo hace qué y la codificación antigua de Windows |

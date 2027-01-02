@@ -9,8 +9,8 @@ from collections.abc import AsyncIterator
 
 from patolink.agents import TIERS, ClientFactory, Meter, make_agent, run_agent, stream_agent
 from patolink.config import Settings
-from patolink.errors import causes_of
-from patolink.files import AssistError
+from patolink.errors import AssistError
+from patolink.failures import causes_of
 from patolink.tools.steps import MAX_CALLS_PER_STEP, Call, ToolUse
 
 log = logging.getLogger("patolink")

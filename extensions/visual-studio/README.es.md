@@ -28,7 +28,7 @@ mismo panel, los mismos modos y los cambios dentro del archivo, en colores. En e
 - **Avisa si te necesita** cuando estás en otra ventana, y si algo falla con la conexión, dice qué es y cómo arreglarlo.
 - **Pruébala sin servidor** en modo demo: pulsa **Probar el modo demo** en el panel.
 
-**Manual de usuario:** `docs/manual.es.md`.
+**Manual de usuario:** `extensions/docs/manual.es.md`, en el repositorio.
 
 ## Desarrollar
 

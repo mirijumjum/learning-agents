@@ -96,19 +96,18 @@ export class ProjectGuide {
       throw new Error(t("Open a folder or a file of the repository first."));
     }
     const client = await this.host.ensureConnected();
-    if (!this.connection.info?.features?.includes("project_guide")) {
-      throw new Error(t("This server cannot read whole repositories yet: ask for it to be updated."));
-    }
     if (this.demo && loadIndex(root)?.demo === false) {
       throw new Error(t("This repository already has a real guide: the demo does not replace it."));
     }
     const demo = this.demo;
-    const speed = speedOf(this.connection.info.mode);
-    const measuredKey = [client.baseUrl, this.connection.info.mode, this.connection.who?.models.fast ?? ""].join("|");
+    const { info, who } = this.connection;
+    const mode = info?.mode ?? "";
+    const speed = speedOf(mode);
+    const measuredKey = [client.baseUrl, mode, who?.models.fast ?? ""].join("|");
     this.reading = true;
     this.host.notify();
     try {
-      const readLimit = Math.min(this.connection.info.guide_chars ?? DEFAULT_READ_CHARS, MAX_CONTEXT_CHARS);
+      const readLimit = Math.min(info?.guide_chars ?? DEFAULT_READ_CHARS, MAX_CONTEXT_CHARS);
       const plan = await this.withProgress(t("Looking at the repository…"), (_report, signal) => planReading(root, { readLimit, demo }, signal));
       if (!plan.files) {
         throw new Error(t("There are no text files to read in {0}.", root));

@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from patolink.agents import ClientFactory, Meter, ask_agent, make_agent
 from patolink.assist import check_repo_path
 from patolink.config import Settings
-from patolink.files import AssistError
+from patolink.errors import AssistError
 from patolink.fill import FillModel, Snippet
 
 MAX_CODE_CHARS = 12_000  # of each side of the cursor

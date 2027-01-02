@@ -14,7 +14,7 @@ public sealed class NextEdits(Controller host)
     private string lastAsked = "";
 
     /// <summary>It is worth asking when the developer stops typing in this file.</summary>
-    public bool Ready(string path) => host.Settings.NextEdits && host.Typing.ClientFor(path, "next_edit") is not null && host.Previews.HunksOf(path).Count == 0;
+    public bool Ready(string path) => host.Settings.NextEdits && host.Typing.ClientFor(path) is not null && host.Previews.HunksOf(path).Count == 0;
 
     /// <param name="caret">Its line, from 0.</param>
     public async Task<NextPlace?> AskAsync(string path, string text, int caret, CancellationToken ct)

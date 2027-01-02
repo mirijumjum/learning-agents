@@ -8,7 +8,7 @@ from patolink.assist.models import Review, Summary
 from patolink.assist.prompts import question_prompt, review_prompt, summary_prompt
 from patolink.assist.requests import parse_files, parse_text, rules_of
 from patolink.config import Settings
-from patolink.files import AssistError
+from patolink.errors import AssistError
 from patolink.tools import parse_steps
 
 

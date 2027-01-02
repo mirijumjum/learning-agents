@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Backup: tasks, settings and Caddy's certificate authority (without it, the PCs would need a new
+# Backup: data, settings and Caddy's certificate authority (without it, the PCs would need a new
 # certificate). It contains secrets: it is saved with permissions 600.
 #   sudo ./scripts/backup.sh [folder]     (by default /var/backups/patolink; keeps the last 14)
 source "$(dirname "$0")/common.sh"
@@ -12,7 +12,7 @@ trap 'rm -rf "$work"' EXIT
 umask 077
 mkdir -p "$target"
 
-step "Tasks"
+step "Data"
 tar -czf "$work/data.tgz" -C "$(data_dir)" .
 
 step "Settings"

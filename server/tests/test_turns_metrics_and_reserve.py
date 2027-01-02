@@ -17,8 +17,7 @@ from patolink.assist.prompts import propose_prompt
 from patolink.auth import Caller
 from patolink.backends import create_client_factory
 from patolink.config import ConfigError, LocalSettings, ModelNames, Settings, SignInSettings
-from patolink.files import FileProtocolError
-from patolink.jobs import JobStore
+from patolink.errors import BadAnswer
 from patolink.metrics import Metrics
 from patolink.server import create_app
 from patolink.turns import Turns
@@ -40,7 +39,7 @@ def test_an_edit_changes_only_its_lines():
 
 def test_several_edits_are_looked_for_in_the_file_as_it_was():
     answer = edit(("def sub(a, b):", "def minus(a, b):"), ("def add(a, b):", "def sub(a, b):\n    # adds"), ("", ""))
-    with pytest.raises(FileProtocolError, match="empty"):
+    with pytest.raises(BadAnswer, match="empty"):
         parse_proposal(answer, [FILE])
     change, = parse_proposal(edit(("def sub(a, b):", "def minus(a, b):"), ("def add(a, b):", "def sub(a, b):\n    # adds")), [FILE]).changes
     assert change.content == "def sub(a, b):\n    # adds\n    return a - b\n\n\ndef minus(a, b):\n    return a - b\n"
@@ -61,7 +60,7 @@ def test_an_edit_can_remove_lines_and_forgives_spaces_at_the_end():
     ("=== EDIT: src/calc.py ===\nreturn 0\n=== END EDIT ===", "must be pairs"),
 ])
 def test_an_edit_that_is_not_clear_changes_nothing(answer, reason):
-    with pytest.raises(FileProtocolError, match=reason):
+    with pytest.raises(BadAnswer, match=reason):
         parse_proposal(answer, [FILE])
 
 
@@ -238,7 +237,7 @@ def test_the_status_says_the_same_for_people(tmp_path):
 
     status, features = with_model(tmp_path, scenario)
     assert "status" in features
-    assert (status["running"], status["waiting"], status["jobs"]) == (0, 0, 0)
+    assert (status["running"], status["waiting"]) == (0, 0)
     kind, = status["kinds"]
     assert (kind["kind"], kind["ok"], kind["failed"]) == ("ask", 1, 1) and kind["seconds"] >= 0
     assert {m["model"]: (m["ok"], m["failed"], m["reserve"]) for m in status["models"]} == {"usual": (0, 1, 1), "reserve": (1, 0, 0)}
@@ -304,19 +303,3 @@ def test_the_format_of_the_metrics():
     text = metrics.text({"patolink_waiting": 2})
     assert 'patolink_wait_seconds_bucket{kind="a\\"b",le="0.5"} 1\n' in text
     assert 'le="5"} 2\n' in text and 'le="+Inf"} 3\n' in text and "patolink_waiting 2\n" in text
-
-
-# --- Old tasks ----------------------------------------------------------------------
-def test_old_finished_tasks_are_deleted(tmp_path):
-    def job(letter, status, days):
-        when = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat(timespec="seconds")
-        return {"id": letter * 32, "status": status, "created": when, "finished": when if status == "done" else None, "user": "u", "prompt": "p" * 999, "languages": []}
-
-    store = JobStore(tmp_path)
-    for item in (job("a", "done", 100), job("b", "done", 10), job("c", "queued", 100)):
-        store.save(item)
-    assert store.delete_older(90) == 1
-    assert [j["id"][0] for j in store.all()] == ["c", "b"] or [j["id"][0] for j in store.all()] == ["b", "c"]
-    assert not store.path("a" * 32).exists()
-    again = JobStore(tmp_path).all()
-    assert [j["id"][0] for j in again] == ["c", "b"] and len(again[0]["prompt"]) == 300

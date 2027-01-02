@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 
 from patolink.documents.data import MAX_ROWS, Table, clean_text, decoded, read_csv, read_excel
 from patolink.documents.text import Text, plain, read_pdf, read_word
-from patolink.files import AssistError
+from patolink.errors import AssistError
 
 MAX_FILES = 5
 KINDS = ".csv, .tsv, .xlsx, .pdf, .docx, .txt or .md"

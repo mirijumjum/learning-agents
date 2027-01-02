@@ -1,7 +1,6 @@
-"""Demo mode: an offline scripted model that always builds the same tiny adder, whatever you ask.
+"""Demo mode: an offline scripted model, that always answers the same.
 
-It exists to check the installation, the server and the workflow without a model or a key.
-The first version of the code has a deliberate bug so the fix loop can be seen.
+It exists to check the installation, the server and the extensions without a model or a key.
 """
 
 from __future__ import annotations
@@ -13,64 +12,6 @@ from agent_framework import BaseChatClient, ChatResponse, ChatResponseUpdate, Co
 
 from patolink.agents import ClientFactory
 from patolink.config import Settings
-
-_TASK = """\
-TASK: Command line adder (demo)
-
-REQUIREMENTS
-REQ-1: Add two numbers.
-
-ACCEPTANCE CRITERIA
-AC-1: Given 2 and 3, when added, then the result is 5
-AC-2: Given the arguments 2 3, when the program runs, then it prints 5
-
-INTERFACE CONTRACT
-app.core.add(a: int, b: int) -> int ; python -m app A B"""
-
-_CORE = '''\
-def add(a: int, b: int) -> int:
-    """Return a + b."""
-    return a {op} b
-'''
-
-_MAIN = """\
-import sys
-
-from app.core import add
-
-
-def main(argv: list[str] | None = None) -> int:
-    a, b = (int(x) for x in (sys.argv[1:] if argv is None else argv))
-    print(add(a, b))
-    return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())
-"""
-
-_TESTS = {
-    "unit_tester": (
-        "tests/unit/test_core.py",
-        "from app.core import add\n\n\ndef test_ac1_adds():\n    assert add(2, 3) == 5\n",
-    ),
-    "integration_tester": (
-        "tests/integration/test_main.py",
-        "from app.__main__ import main\n\n\ndef test_ac2_entry_point(capsys):\n"
-        '    assert main(["2", "3"]) == 0\n    assert capsys.readouterr().out == "5\\n"\n',
-    ),
-    "e2e_tester": (
-        "tests/e2e/test_cli.py",
-        "import subprocess\nimport sys\n\n\ndef test_ac2_cli():\n"
-        '    run = subprocess.run([sys.executable, "-m", "app", "2", "3"], capture_output=True, text=True, timeout=30)\n'
-        '    assert run.stdout.strip() == "5"\n',
-    ),
-}
-
-
-def _block(path: str, body: str) -> str:
-    return f"=== FILE: {path} ===\n{body}=== END FILE ===\n"
-
 
 def question_of(prompt: str) -> str:
     """The first line of what the developer asks: it goes at the end (patolink.assist)."""
@@ -142,24 +83,6 @@ class DemoClient(BaseChatClient):
             return Content.from_function_call("demo-1", "search_code", arguments={"query": word})
         return None
 
-    def _answer(self, prompt: str) -> str:
-        if self.role.startswith(("assist_", "teams_")):
-            return self._assist(prompt)
-        if self.role == "analyst":
-            return _TASK
-        if self.role == "coder":
-            op = "+" if "The verification failed" in prompt else "-"
-            return (
-                _block("app/__init__.py", "")
-                + _block("app/core.py", _CORE.format(op=op))
-                + _block("app/__main__.py", _MAIN)
-            )
-        if self.role in _TESTS:
-            return _block(*_TESTS[self.role])
-        if self.role == "translator":
-            return prompt.split("\n", 1)[0] + "\n\n(demo translation)"
-        return f"# Demo {self.role}\n\nUsage: `python -m app 2 3`"
-
     @staticmethod
     def _next_edit(prompt: str) -> str:
         """If the latest edit changed one word for another, the next line that still has the old one."""
@@ -187,7 +110,7 @@ class DemoClient(BaseChatClient):
         section = {"heading": "Demo", "text": ["No model was used."], "table": table, **chart}
         return json.dumps({"format": wanted.group(1) if wanted else "xlsx", "language": "en", "title": "Demo document", "sections": [section]})
 
-    def _assist(self, prompt: str) -> str:
+    def _answer(self, prompt: str) -> str:
         if self.role == "assist_ask":
             return f"Demo answer{' of the fast model' if self.tier == 'fast' else ''} to: " + question_of(prompt)
         if self.role == "assist_complete":

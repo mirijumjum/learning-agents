@@ -28,13 +28,13 @@ public interface IPatolinkApi : IDisposable
 
     Task<AskResponse> AskAsync(AskRequest request, CancellationToken ct);
 
-    /// <summary>Like AskAsync, calling <paramref name="onText"/> with each piece as it arrives (servers with "ask_stream").</summary>
+    /// <summary>Like AskAsync, calling <paramref name="onText"/> with each piece as it arrives.</summary>
     Task<AskResponse> AskStreamAsync(AskRequest request, Action<string> onText, CancellationToken ct);
 
     /// <summary>One turn of the agent mode: what it says, or what it wants to do (servers with "agent").</summary>
     Task<AskResponse> AgentStreamAsync(AgentRequest request, Action<string> onText, CancellationToken ct);
 
-    /// <summary>Sums up what the agent has done, when it no longer fits (servers with "agent_summary").</summary>
+    /// <summary>Sums up what the agent has done, when it no longer fits.</summary>
     Task<Summary> SummarizeAsync(SummaryRequest request, CancellationToken ct);
 
     /// <param name="onText">Gets all the model has written so far, each time there is more, if the server can tell.</param>
@@ -42,16 +42,16 @@ public interface IPatolinkApi : IDisposable
 
     Task<Review> ReviewAsync(ReviewRequest request, CancellationToken ct);
 
-    /// <summary>Writes a part of the project guide (servers with "project_guide").</summary>
+    /// <summary>Writes a part of the project guide.</summary>
     Task<GuidePart> WriteGuideAsync(GuideRequest request, CancellationToken ct);
 
-    /// <summary>The tokens used between two days (2026-01-31): one's own, or everybody's for the managers (servers with "usage").</summary>
+    /// <summary>The tokens used between two days (2026-01-31): one's own, or everybody's for the managers.</summary>
     Task<UsageReport> UsageAsync(string from, string to, bool everybody, CancellationToken ct);
 
-    /// <summary>The week that ends on a day, for the managers (servers with "summary").</summary>
+    /// <summary>The week that ends on a day, for the managers.</summary>
     Task<WeekSummary> WeekSummaryAsync(string to, CancellationToken ct);
 
-    /// <summary>How the server is doing, for the managers (servers with "status").</summary>
+    /// <summary>How the server is doing, for the managers.</summary>
     Task<ServerStatus> StatusAsync(CancellationToken ct);
 
     /// <summary>The local model in use (servers with "model_settings").</summary>
@@ -63,19 +63,19 @@ public interface IPatolinkApi : IDisposable
     /// <summary>Uses another model from now on.</summary>
     Task<ModelSettings> SaveModelAsync(string url, string strong, string fast, CancellationToken ct);
 
-    /// <summary>The tokens a month of somebody, or of everybody (null) (servers with "limits"). Null tokens take the limit away.</summary>
+    /// <summary>The tokens a month of somebody, or of everybody (null). Null tokens take the limit away.</summary>
     Task SetLimitAsync(string? user, long? tokens, CancellationToken ct);
 
-    /// <summary>Says whether an answer was good (servers with "feedback").</summary>
+    /// <summary>Says whether an answer was good.</summary>
     Task RateAsync(Rating rating, CancellationToken ct);
 
     /// <summary>What goes at the cursor (servers with "complete").</summary>
     Task<Completion> CompleteAsync(CompleteRequest request, CancellationToken ct);
 
-    /// <summary>What else to change after some edits (servers with "next_edit").</summary>
+    /// <summary>What else to change after some edits.</summary>
     Task<NextEdit> NextEditAsync(NextEditRequest request, CancellationToken ct);
 
-    /// <summary>The rules and commands of the team (servers with "team").</summary>
+    /// <summary>The rules and commands of the team.</summary>
     Task<TeamItems> TeamAsync(CancellationToken ct);
 
     /// <summary>Adds one (<paramref name="isNew"/>: there must be none with that name) or changes it.</summary>

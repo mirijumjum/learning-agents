@@ -160,7 +160,7 @@ public sealed class ClientSettings
 
     public bool CompletionsOffIn(string path) => CompletionsOffList().Contains(Path.GetExtension(path).ToLowerInvariant());
 
-    public static string CleanMode(string? mode) => mode is "auto" or "diff" ? mode : "review";
+    public static string CleanMode(string? mode) => mode == "auto" ? "auto" : "review";
 
     public static string CleanAutonomy(string? value) => value == "auto" ? "auto" : "ask";
 

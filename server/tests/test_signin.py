@@ -154,21 +154,6 @@ def test_services_keep_using_the_api_token(tmp_path):
     assert (status, me["user"], me["auth"]) == (200, "service", "service")
 
 
-def test_each_developer_only_sees_their_own_jobs(tmp_path):
-    async def scenario(client, identity):
-        ana, luis, service = ({"Authorization": f"Bearer {t}"} for t in (
-            identity.token(), identity.token("luis@company.com"), API_TOKEN))
-        job = await (await client.post("/v1/jobs", json={"prompt": "add"}, headers=ana)).json()
-        seen = [(await client.get(f"/v1/jobs/{job['id']}", headers=who)).status for who in (ana, luis, service)]
-        listed = await (await client.get("/v1/jobs", headers=luis)).json()
-        record = (tmp_path / "jobs" / job["id"] / "job.json").read_text(encoding="utf-8")
-        return seen, listed["jobs"], record
-
-    seen, listed, record = run(tmp_path, scenario)
-    assert seen == [200, 404, 200] and listed == []
-    assert json.loads(record)["user"] == "ana@company.com" and "Bearer" not in record and "eyJ" not in record
-
-
 def test_an_unreachable_identity_service_is_not_a_wrong_sign_in(tmp_path):
     async def scenario():
         sign_in = SignInSettings(issuer="http://127.0.0.1:9", client_id=CLIENT_ID, email_domains=("company.com",))

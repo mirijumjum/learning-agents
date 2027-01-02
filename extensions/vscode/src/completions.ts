@@ -28,7 +28,7 @@ export class Completions implements vscode.InlineCompletionItemProvider, vscode.
   async provideInlineCompletionItems(document: vscode.TextDocument, position: vscode.Position, context: vscode.InlineCompletionContext, token: vscode.CancellationToken): Promise<vscode.InlineCompletionItem[]> {
     const asked = context.triggerKind === vscode.InlineCompletionTriggerKind.Invoke;
     const text = document.getText();
-    const client = this.help.clientFor(document, "complete", asked);
+    const client = this.help.clientFor(document, asked);
     if (!client || text.length > MAX_FILE_BYTES) {
       return [];
     }

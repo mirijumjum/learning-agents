@@ -14,8 +14,8 @@ export function usagePage(s, p) {
       p.manager ? el("label", {}, t("Whose"), el("select", { onchange: (e) => ask({ everybody: e.target.value === "all" }) },
         el("option", { value: "all", selected: p.everybody }, t("Everybody's")), el("option", { value: "own", selected: !p.everybody }, t("Mine")))) : null)),
     report && report.allowance ? keep("usage allowance", report.allowance, () => allowanceBar(report.allowance)) : null,
-    report && p.limits && report.users ? keep("usage limits", [report.limit, report.limits], () => limitForm("", t("Limit of each person in a month"), report.limit, t("Whoever reaches it cannot use Patogramer until the first of the next month. You can give each person another one, below."))) : null,
-    report ? keep("usage report", [report, s.modes, p.limits], () => el("div", {},
+    report && p.manager && report.users ? keep("usage limits", [report.limit, report.limits], () => limitForm("", t("Limit of each person in a month"), report.limit, t("Whoever reaches it cannot use Patogramer until the first of the next month. You can give each person another one, below."))) : null,
+    report ? keep("usage report", [report, s.modes, p.manager], () => el("div", {},
       el("p", { class: "total" }, el("strong", {}, tokensOf(report.tokens) || t("{0} tokens", 0)), " · ", messages(report.messages)),
       report.kinds.length ? kindBars(s, report) : el("p", { class: "muted" }, t("Nothing was used in these days.")),
       report.ratings ? ratingBars(s, report.ratings) : null,
@@ -24,8 +24,8 @@ export function usagePage(s, p) {
         el("ul", { class: "findings" }, report.users.map((u) => el("li", {}, el("details", {},
           el("summary", {}, el("span", { class: "person" }, el("strong", { title: u.user }, u.user), el("span", { class: "counts" }, tokensOf(u.tokens) || t("{0} tokens", 0))),
             el("div", { class: "muted small-text" }, [u.kinds.length ? t("Mostly {0} ({1})", modeName(s, u.kinds[0].kind), share(u.kinds[0].tokens, u.tokens)) : "", messages(u.messages), t("last on {0}", u.last)].filter(Boolean).join(" · "))),
-          kindBars(s, u), p.limits ? personLimit(report, u.user) : null)))),
-        p.limits ? otherLimits(report) : null) : null)) : null,
+          kindBars(s, u), p.manager ? personLimit(report, u.user) : null)))),
+        p.manager ? otherLimits(report) : null) : null)) : null,
   ];
 }
 

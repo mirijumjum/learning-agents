@@ -5,7 +5,7 @@ from test_signin import API_TOKEN, run
 from test_usage_and_team import ASK, people
 
 from patolink.completion import clean_completion
-from patolink.files import AssistError
+from patolink.errors import AssistError
 from patolink.usage import EVERYBODY, UsageLog, parse_limit
 
 CODE = {"path": "src/a.py", "before": "def add(a, b):\n    ", "after": "\n"}
@@ -67,19 +67,18 @@ def test_a_manager_limits_the_month_of_everybody_and_of_one_person(tmp_path):
         first = [await limit(None, 5, ana), await limit(None, -1), await limit(None, 5), await limit("Luis@company.com", 0)]
         asked = [await ask(ana), await ask(ana), await ask(luis), await ask(luis)]
         stream = (await ana.call("POST", "/v1/assist/ask/stream", ASK))[0]
-        job = (await ana.call("POST", "/v1/jobs", {"prompt": "x"}))[0]
         service = await client.post("/v1/assist/ask", json=ASK, headers={"Authorization": f"Bearer {API_TOKEN}"})
         service = [service.status, (await client.post("/v1/assist/ask", json=ASK, headers=service.request_info.headers)).status]
         mine = (await ana.call("GET", "/v1/usage"))[1]["allowance"]
         me = (await ana.call("GET", "/v1/whoami"))[1]["allowance"]
         team = (await boss.call("GET", "/v1/usage/team"))[1]
         more = [await limit("ana@company.com", 10**9), await ask(ana), await limit("ana@company.com", None), await ask(ana)]
-        return first, asked, stream, job, service, mine, me, team, more
+        return first, asked, stream, service, mine, me, team, more
 
-    first, asked, stream, job, service, mine, me, team, more = run(tmp_path, scenario, managers=("boss@company.com",))
+    first, asked, stream, service, mine, me, team, more = run(tmp_path, scenario, managers=("boss@company.com",))
     assert first == [403, 400, 200, 200]
     assert asked == [200, 429, 200, 200]  # Luis has none
-    assert (stream, job) == (429, 429)
+    assert stream == 429
     assert service == [200, 200]  # everybody's limit is for people
     assert mine == me and mine["tokens"] == 5 <= mine["used"]
     assert team["limit"] == 5

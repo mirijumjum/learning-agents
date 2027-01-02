@@ -28,7 +28,7 @@ public sealed class OptionsPage : DialogPage
     [TypeConverter(typeof(ModelConverter))]
     public string Model { get; set; } = "";
 
-    [TSection("Changes"), TName("Proposed changes"), TText("review: show them inside the file and keep or discard each one. auto: accept everything at once (Ctrl+Z undoes it). diff: only list them.")]
+    [TSection("Changes"), TName("Proposed changes"), TText("What to do with the changes the chat proposes (those of the agent follow its permissions). review: show them inside the file and keep or discard each one. auto: accept everything at once (Ctrl+Z undoes it).")]
     [TypeConverter(typeof(ModeConverter))]
     public string ProposalMode { get; set; } = "";
 
@@ -204,7 +204,7 @@ public sealed class OptionsPage : DialogPage
         public override StandardValuesCollection GetStandardValues(ITypeDescriptorContext context) => new(values);
     }
 
-    private sealed class ModeConverter() : Choices("review", "auto", "diff");
+    private sealed class ModeConverter() : Choices("review", "auto");
 
     private sealed class AutonomyConverter() : Choices("ask", "auto");
 

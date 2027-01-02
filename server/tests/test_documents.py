@@ -25,7 +25,7 @@ from patolink.documents.parsing import parse_document
 from patolink.documents.reading import parse_files
 from patolink.documents.text import Text, describe_texts
 from patolink.documents.writing import write_column, write_number
-from patolink.files import AssistError, FileProtocolError
+from patolink.errors import AssistError, BadAnswer
 from patolink.server import create_app
 
 SALES = """Fecha;Región;Importe;CP
@@ -148,13 +148,13 @@ def test_it_groups_by_month_filters_and_chooses():
     ],
 )
 def test_what_cannot_be_done_is_explained_to_the_model(table, more, why):
-    with pytest.raises(FileProtocolError, match=why):
+    with pytest.raises(BadAnswer, match=why):
         table_of(table, **more)
 
 
 @pytest.mark.parametrize("text", ["no", "{", "[]", '{"title": "x"}', '{"title": "x", "sections": [1]}', answer(format="doc"), answer({"table": {"columns": ["a"], "rows": [["x"]]}, "chart": 3})])
 def test_an_answer_that_is_not_a_document(text):
-    with pytest.raises(FileProtocolError):
+    with pytest.raises(BadAnswer):
         parse_document(text, None, [])
 
 

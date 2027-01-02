@@ -43,7 +43,12 @@ public sealed class Pages(Controller host)
 
     private bool IsManager => host.Connection.Who?.Manager == true;
 
-    private bool Has(string page) => host.Connection.Info?.Can(page == SuggestionsPage ? "complete" : page) == true && (page is not (SummaryPage or StatusPage) || IsManager);
+    private bool Has(string page) => page switch
+    {
+        SuggestionsPage => host.Typing.Available,
+        SummaryPage or StatusPage => IsManager,
+        _ => host.Connection.Info is not null,
+    };
 
     /// <summary>Another server or another person: nothing of the one before is kept.</summary>
     public void Reset()
@@ -340,7 +345,7 @@ public sealed class Pages(Controller host)
     public object? View() => open switch
     {
         TeamPage => new { id = open, loading, error, items, project },
-        UsagePage => new { id = open, loading, error, from = range.From, to = range.To, manager = IsManager, everybody = everybody && IsManager, limits = IsManager && Has("limits"), report },
+        UsagePage => new { id = open, loading, error, from = range.From, to = range.To, manager = IsManager, everybody = everybody && IsManager, report },
         SummaryPage => new { id = open, loading, error, weeksAgo, week },
         StatusPage => new { id = open, loading, error, report = status },
         ConnectionPage => new { id = open, loading, error, server = host.Settings.ServerUrl, choosesModel = ChoosesModel, model, found, saved },

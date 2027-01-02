@@ -17,10 +17,10 @@ Foundry** or **one that runs on your own machines**. You ask about your code or 
 
 | Folder | What it is | Manual |
 |---|---|---|
-| [`extensions/vscode`](extensions/vscode) | Patogramer, the VS Code extension | [Read](extensions/vscode/docs/manual.en.md) · [PDF](docs/pdf/Patogramer-VSCode.en.pdf) |
-| [`extensions/visual-studio`](extensions/visual-studio) | The Visual Studio extension | [Read](extensions/visual-studio/docs/manual.en.md) · [PDF](docs/pdf/Patogramer-VisualStudio.en.pdf) |
-| [`server`](server) | The server with the agents, and its deployment with Docker and GitHub Actions | [Read](server/docs/manual.en.md) · [PDF](docs/pdf/Patolink-Server.en.pdf) |
-| [`docs/palantir-foundry`](docs/palantir-foundry) | What Palantir Foundry is and how to prepare it | [Read](docs/palantir-foundry/manual.en.md) · [PDF](docs/pdf/Palantir-Foundry.en.pdf) |
+| [`extensions/vscode`](extensions/vscode) | Patogramer, the VS Code extension | [Read](extensions/docs/manual.en.md) |
+| [`extensions/visual-studio`](extensions/visual-studio) | The Visual Studio extension | [Read](extensions/docs/manual.en.md) |
+| [`server`](server) | The server with the agents, and its deployment with Docker and GitHub Actions | [Read](server/docs/manual.en.md) |
+| [`docs/palantir-foundry`](docs/palantir-foundry) | What Palantir Foundry is and how to prepare it | [Read](docs/palantir-foundry/manual.en.md) |
 
 `dev.ps1`, in the root folder, prepares, tests and builds everything.
 

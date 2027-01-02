@@ -15,14 +15,13 @@ machines**. This manual is for whoever installs and looks after it.
 4. [Who can use it: the company sign-in](#4-who-can-use-it-the-company-sign-in)
 5. [GitHub Actions: reviews and pull requests](#5-github-actions-reviews-and-pull-requests)
 6. [Settings reference](#6-settings-reference)
-7. [Full tasks and the sandbox](#7-full-tasks-and-the-sandbox)
-8. [Command line and other clients](#8-command-line-and-other-clients)
-9. [HTTP API](#9-http-api)
-10. [Day-to-day operation](#10-day-to-day-operation)
-11. [Security](#11-security)
-12. [Troubleshooting](#12-troubleshooting)
-13. [What has been tested](#13-what-has-been-tested)
-14. [The bot of Microsoft Teams](#14-the-bot-of-microsoft-teams)
+7. [Command line and other clients](#7-command-line-and-other-clients)
+8. [HTTP API](#8-http-api)
+9. [Day-to-day operation](#9-day-to-day-operation)
+10. [Security](#10-security)
+11. [Troubleshooting](#11-troubleshooting)
+12. [What has been tested](#12-what-has-been-tested)
+13. [The bot of Microsoft Teams](#13-the-bot-of-microsoft-teams)
 
 ---
 
@@ -44,11 +43,8 @@ machines**. This manual is for whoever installs and looks after it.
 | `palantir` | Palantir Foundry's, always with the server's one set of credentials | Address, models and credentials |
 | `local` | Yours: vLLM, LM Studio, llama.cpp, Ollama or any server with the OpenAI API | Its address and the model's name |
 
-There are two kinds of work:
-
-- **Assistant requests** (ask, propose, review): answered within the same call. They write nothing to the
-  server's disk.
-- **Full tasks**: queued, run one at a time, and leave a downloadable result (see [section 7](#7-full-tasks-and-the-sandbox)).
+Every request (ask, propose, review, a step of the agent) is answered within the same call. The server writes none of it to its
+disk: it only keeps the usage and the team's rules.
 
 ## 2. Try it on your PC
 
@@ -381,13 +377,13 @@ On a server they go in `config/patolink.env`; on your PC, in `server/.env`. Afte
 | `PATOLINK_PALANTIR_URL` | | `https://<company>.palantirfoundry.com` |
 | `PATOLINK_PALANTIR_API` | `openai` | `openai` for GPT models, `anthropic` for Claude |
 | `PATOLINK_PALANTIR_MODEL_STRONG` | | RID of the model for code, tests and reviews |
-| `PATOLINK_PALANTIR_MODEL_FAST` | the strong one | RID of the model for documentation and translations |
+| `PATOLINK_PALANTIR_MODEL_FAST` | the strong one | RID of the model for what is simple: reading a repository, suggesting code |
 | `PATOLINK_PALANTIR_MODEL_RESERVE` | | RID of another model of Foundry, of the same family, that answers while one of the others fails |
 | `PATOLINK_PALANTIR_CLIENT_ID`, `PATOLINK_PALANTIR_CLIENT_SECRET` | | Credentials of the service application. The token is requested and renewed by itself |
 | `PATOLINK_PALANTIR_TOKEN` | | A fixed token, instead of the two above. If it is set, it is the one used |
 | `PATOLINK_LOCAL_URL` | `http://127.0.0.1:8000/v1` | Address of the model server, up to `/v1` (added if it is missing) |
 | `PATOLINK_LOCAL_MODEL_STRONG` | | Name of the model for code, tests and reviews |
-| `PATOLINK_LOCAL_MODEL_FAST` | the strong one | Name of the model for documentation and translations |
+| `PATOLINK_LOCAL_MODEL_FAST` | the strong one | Name of the model for what is simple: reading a repository, suggesting code |
 | `PATOLINK_LOCAL_MODEL_RESERVE` | | Name of another model of yours, that answers while one of the others fails |
 | `PATOLINK_LOCAL_RESERVE_URL`, `PATOLINK_LOCAL_RESERVE_API_KEY` | the ones of `PATOLINK_LOCAL_URL` | Where the reserve model is, if it is in another model server, and its key |
 | `PATOLINK_LOCAL_API_KEY` | | Only if the model server asks for one |
@@ -411,10 +407,9 @@ On a server they go in `config/patolink.env`; on your PC, in `server/.env`. Afte
 | `PATOLINK_ENABLED` | `true` | `false` rejects new work without stopping the server |
 | `PATOLINK_API_TOKEN` | | Token for the runner and the command line; 24 characters or more. `install.sh` generates it |
 | `PATOLINK_HOST`, `PATOLINK_PORT` | `127.0.0.1`, `8080` | Listening address. Docker sets its own |
-| `PATOLINK_DATA_DIR` | `workspace/patolink` | Folder of the full tasks, the usage (`usage.db`) and the team's rules (`team.json`). In Docker, `PATOLINK_DATA` in `.env` |
+| `PATOLINK_DATA_DIR` | `workspace/patolink` | Folder of the usage (`usage.db`) and the team's rules (`team.json`). In Docker, `PATOLINK_DATA` in `.env` |
 | `PATOLINK_ASSIST_CONCURRENCY` | `4` | Assistant requests at the same time. With a local model, no more than it can take |
 | `PATOLINK_ASSIST_PER_PERSON` | `0` | How many of those may be of the same person; the others wait. `0`: all but one. It needs the company sign-in |
-| `PATOLINK_KEEP_JOBS_DAYS` | `90` | Days the finished full tasks are kept. After them they are deleted for good. `0`: for ever |
 | `PATOLINK_MAX_REQUEST_BYTES` | `4000000` | Largest request |
 | `PATOLINK_MAX_CONTEXT_CHARS` | `400000` | Characters of all the files in a request |
 | `PATOLINK_TOOLS` | `true` | Let the model ask to look at the developer's project (their editor does it, never the server) |
@@ -433,53 +428,16 @@ On a server they go in `config/patolink.env`; on your PC, in `server/.env`. Afte
 | `PATOLINK_DOCUMENTS_COLORS` | | The company's colors: first the one of the headings, and then up to six for the charts. For example, `#1F3A5F,#257DE0,#F47230`. The missing ones are Patolink's |
 | `PATOLINK_DOCX_TEMPLATE` | | A `.docx` of the company, for the look of the Word files: its styles, header, footer and page. Its text is not copied, and the logo has to be in it. In Docker, leave it in the data folder, like the logo |
 | `PATOLINK_PPTX_TEMPLATE` | | A `.pptx` of the company, for the look of the presentations. Its slides are not copied, and the logo has to be in it. In Docker, leave it in the data folder |
-| `PATOLINK_TEAMS_SEARCH` | `false` | Let the bot of Teams search SharePoint and OneDrive, with the permissions of who asks ([section 14](#14-the-bot-of-microsoft-teams)) |
-| `PATOLINK_TEAMS_APP_ID`, `PATOLINK_TEAMS_TENANT_ID` | | The application of the bot of Teams and the company's tenant ([section 14](#14-the-bot-of-microsoft-teams)). Empty: there is no bot |
+| `PATOLINK_TEAMS_SEARCH` | `false` | Let the bot of Teams search SharePoint and OneDrive, with the permissions of who asks ([section 13](#13-the-bot-of-microsoft-teams)) |
+| `PATOLINK_TEAMS_APP_ID`, `PATOLINK_TEAMS_TENANT_ID` | | The application of the bot of Teams and the company's tenant ([section 13](#13-the-bot-of-microsoft-teams)). Empty: there is no bot |
 | `PATOLINK_TEAMS_CERTIFICATE`, `PATOLINK_TEAMS_LINK_URL` | Docker sets them | The `teams.pem` of the bot and the address of this server on the PCs, for the links |
 | `PATOLINK_GUIDE_CHARS` | `60000`, or less if the context of the local model is small | Characters of code read at a time when reading a whole repository, and what each message may bring when looking at the project (four times more with Palantir). It has to fit in the model's context: `16000` for one of 8k tokens, `60000` for one of 32k |
 | `PATOLINK_MAX_OUTPUT_TOKENS` | `16000`, or a quarter of the context of the local model | Longest model answer |
-| `PATOLINK_MAX_TOKENS_PER_JOB` | `600000` | Token ceiling per request or task |
+| `PATOLINK_MAX_TOKENS_PER_JOB` | `600000` | Token ceiling per request |
 | `PATOLINK_REQUEST_TIMEOUT` | `1800` | Seconds to wait for the model |
 | `HTTPS_PROXY`, `NO_PROXY` | | Corporate proxy |
 
-### Full tasks
-
-| Variable | Default | What it does |
-|---|---|---|
-| `PATOLINK_DOC_LANGUAGE` | `es` | Language of the documentation it writes |
-| `PATOLINK_TRANSLATE_TO` | `en` | Translations, separated by commas: `es en fr de it pt ca eu gl nl pl ja zh` |
-| `PATOLINK_MAX_FIX_ROUNDS` | `2` | Correction rounds when the tests fail |
-| `PATOLINK_SANDBOX` | `off` | `off`, `docker` or `local` (see [section 7](#7-full-tasks-and-the-sandbox)) |
-| `PATOLINK_SANDBOX_IMAGE` | `patolink-sandbox:latest` | Image where the tests run |
-| `PATOLINK_SANDBOX_TIMEOUT` | `180` | Seconds the tests may take |
-
-## 7. Full tasks and the sandbox
-
-A full task creates a **new Python program** from a description: an analyst writes the requirements, a
-programmer writes the code, three testers write unit, integration and end-to-end tests, and two writers
-and a translator write the documentation. The result is a zip:
-
-```text
-task.txt       requirements and acceptance criteria. Read it first, the assumptions above all
-report.txt     status, rounds, tokens used and the tests' output
-project/       code, tests and documentation
-```
-
-| Status | Meaning |
-|---|---|
-| `passed` | The generated tests pass. Review it anyway: a model wrote both the code and the tests |
-| `tests_failed` | The correction rounds ran out |
-| `not_executed` | The sandbox is off: the tests were written but not run |
-
-Running code written by a model is risky, so by default it is not run. With
-`sudo ./scripts/install.sh --with-sandbox` the tests run in throwaway containers with no network, a
-read-only disk and limited memory, processor and time.
-
-> The sandbox gives the API access to Docker, **which amounts to root on the server**. Turn it on only on a
-> dedicated machine. Without it, everything in the extensions keeps working; only the full tasks' tests are
-> not run.
-
-## 8. Command line and other clients
+## 7. Command line and other clients
 
 Installing the server also gives you the `patolink` command:
 
@@ -489,14 +447,10 @@ Installing the server also gives you the `patolink` command:
 | `patolink serve` | Starts the server |
 | `patolink usage` | What each person has used, from this server's data. `--from`, `--to` and `--csv` |
 | `patolink measure` | Gives the agent sample tasks and says how many it solves. See below |
-| `patolink run "<task>"` | Runs a full task on this PC, with no server |
-| `patolink submit "<task>" --wait` | Sends it to a server, waits and downloads the result |
 | `patolink document "<request>"` | Asks a server for an Excel, Word, PDF or PowerPoint file. See below |
-| `patolink teams certificate`, `patolink teams package` | Prepare the bot of Teams ([section 14](#14-the-bot-of-microsoft-teams)) |
-| `patolink status <id>` | Shows a task |
-| `patolink fetch <id>` | Downloads a finished task |
+| `patolink teams certificate`, `patolink teams package` | Prepare the bot of Teams ([section 13](#13-the-bot-of-microsoft-teams)) |
 
-Before any of them, `--env-file <file>` loads the settings from a file. `submit`, `document`, `status` and `fetch` use
+Before any of them, `--env-file <file>` loads the settings from a file. `document` uses
 `PATOLINK_URL` and `PATOLINK_API_TOKEN`.
 
 **Documents.** Write what you want and add what it needs: data (`.csv`, `.xlsx`) or texts (`.pdf`, `.docx`, `.txt`, `.md`):
@@ -525,16 +479,13 @@ computer**, in a temporary folder and without the server's keys, but with your u
 `src/patolink/measure_tasks`; to add one, make another folder like those. It measures the server's part: helpers that write,
 proofs and applications belong to the extensions and are not used.
 
-With no Python installed: `server/clients/patolink.ps1` does the same as `submit --wait` in PowerShell,
-and `server/clients/patolink.http` has example calls for the Visual Studio HTTP editor.
-
-## 9. HTTP API
+## 8. HTTP API
 
 All routes need `Authorization: Bearer <token>`, except `/healthz`, `/v1/info` and the two of the bot of Teams (`/api/messages`, which checks Microsoft's signature, and the links of `/teams/files/`).
 
 | Route | Send | Returns |
 |---|---|---|
-| `GET /healthz` | | Whether it is running and how many tasks are waiting |
+| `GET /healthz` | | Whether it is running |
 | `GET /v1/status` | | The same as `/v1/metrics`, in JSON and with the last 24 hours, for the page of the managers. Same permissions |
 | `GET /v1/metrics` | | How the server is doing, in the format of Prometheus. Managers and the API token only |
 | `GET /v1/info` | | Which models answer, how to sign in and what it supports |
@@ -553,17 +504,12 @@ All routes need `Authorization: Bearer <token>`, except `/healthz`, `/v1/info` a
 | `POST /v1/documents` | `request`, `format` (`xlsx`, `pdf` or `pptx`; without it, what the request says), `data` | `name`, `media_type`, `content_base64`, `check`, `written`, `tokens`; or only `question`, if something is missing to make it |
 | `POST /v1/feedback` | `kind`, `good` (`true`, `false` or `null`), `before` | Counts a rating, or takes back the one of `before` |
 | `GET /v1/usage?from=…&to=…` | Days like `2026-01-31` | Your tokens, by day and kind of task |
-| `GET /v1/usage/team?from=…&to=…` | The same; `format=csv` for a spreadsheet | Each person's. Managers only |
+| `GET /v1/usage/team?from=…&to=…` | The same | Each person's. Managers only |
 | `GET /v1/usage/summary?to=…` | The last day of the seven; without it, today | The summary of the week. Managers only |
 | `PUT /v1/usage/limits` | `user` (empty: everybody), `tokens` (`0`: no limit; `null`: removes it) | Sets the limit a month. Managers only |
 | `GET /v1/team` | | The rules and commands of the team |
 | `PUT /v1/team/{kind}/{name}` | `text`, `project`, `mode`, `new` | Saves a rule (`rule`) or a command (`command`) |
 | `DELETE /v1/team/{kind}/{name}` | | Deletes it |
-| `POST /v1/jobs` | `prompt`, `languages` | The `id` of the queued task |
-| `GET /v1/jobs` | | Your latest 50 tasks |
-| `GET /v1/jobs/{id}` | | Status, progress and result |
-| `POST /v1/jobs/{id}/cancel` | | Cancels it |
-| `GET /v1/jobs/{id}/artifacts.zip` | | The result |
 
 **Tools.** `ask/stream` and `propose` also take `tools`, the names of the ones the editor can run. If the model wants
 to use them, `calls` comes instead of the answer: `[{"id", "name", "arguments"}]`. The editor runs them on the PC and
@@ -605,11 +551,11 @@ Invoke-RestMethod -Method Post -Uri http://localhost:8080/v1/assist/ask -Content
 | 401 | Sign-in missing, expired or rejected |
 | 403 | The model service does not let the server use that model, or that is only for the managers |
 | 413 | The request is too large, does not fit in the model's context or used up its tokens |
-| 429 | You have used this month's tokens, reached the model service's usage limit, or 20 tasks already waiting |
+| 429 | You have used this month's tokens, or reached the model service's usage limit |
 | 502 | The model or the sign-in service failed or could not be reached, or the answer could not be used |
 | 503 | The agents are switched off, or a setting is missing |
 
-## 10. Day-to-day operation
+## 9. Day-to-day operation
 
 Run these from `server/deploy`:
 
@@ -635,18 +581,17 @@ it does not match the extensions.
 0 2 * * * /opt/patolink/server/deploy/scripts/backup.sh
 ```
 
-The backup contains the tasks, the usage and the team's rules, the settings (secrets included) and Caddy's certificates. Keep it as safe
+The backup contains the usage and the team's rules, the settings (secrets included) and Caddy's certificates. Keep it as safe
 as the server itself.
 
 **Restore.** Extract `patolink-<date>.tar`. Then extract `data.tgz` into the data folder and `config.tgz`
 into `server/deploy`, and run `install.sh`. `caddy-data.tgz` goes into the `patolink_caddy-data` volume;
 without it, Caddy creates a new authority and its certificate has to be installed on the PCs again.
 
-**Restarts.** A running task is lost and marked as failed. Tasks waiting are kept and run
-afterwards.
+**Restarts.** What was being answered is lost: ask again. The agent goes on from where it was.
 
-**Old tasks.** The finished full tasks are deleted for good after 90 days, when the server starts and once a day. Change it
-with `PATOLINK_KEEP_JOBS_DAYS` **before you update** if you want to keep the older ones: `0` keeps them all.
+**From a version with full tasks.** The server no longer does them, nor has their API (`/v1/jobs`) or their sandbox. What they left
+is still in the `jobs` folder, inside the data one: nothing uses it, and you can delete it.
 
 **How it is doing.** `GET /v1/metrics` has, by kind of work, how many requests there were and how they ended, how long they
 took and waited; by model, its calls, failures and time; and what runs and waits now. Prometheus reads it with the API
@@ -658,7 +603,7 @@ request that finds the usual one down, overloaded or without answer goes to the 
 is always of the same mode: a server with a local model **never sends anything to Palantir** because its model is down. An
 answer that was already being written is not repeated: that request fails.
 
-## 11. Security
+## 10. Security
 
 | Risk | Protection |
 |---|---|
@@ -666,7 +611,7 @@ answer that was already being written is not repeated: that request fails.
 | Someone on the network uses the API | HTTPS and the company sign-in, or the API token |
 | Somebody on the Internet reaches the server through the bot of Teams | It comes in by another port, which only takes `/api/messages`. Each message has a signature of Microsoft, checked before reading it |
 | Tokens travelling in the clear | Only Caddy opens ports, and only for HTTPS |
-| A developer sees another's work | Each one lists only their own tasks and usage |
+| A developer sees another's work | Each one sees only their own usage |
 | A model proposes writing where it should not | Paths are checked on the server and again in the extension: nothing outside the repository or in `.git` |
 | Malicious instructions inside the code | On the server the models only return text, which a person reviews. On the PC, the Agent mode works in a copy and asks for permission for each change and command |
 | A developer lets the Agent work without asking | It refuses commands that look risky, but this is **not isolation**: commands run with their user, unless the developer chooses a container for them in the extension. `PATOLINK_AGENT=false` takes the mode away from everybody |
@@ -674,17 +619,16 @@ answer that was already being written is not repeated: that request fails.
 | A web page deceives the Agent, or gets data in the address | Every site needs the developer's yes, who sees the whole address, also in *Without asking*. It is read without credentials and marked as data for the model. `PATOLINK_WEB_PAGES=false` takes it away. It is no barrier against the commands the Agent runs |
 | Someone writes a harmful rule | Rules go into the instructions of the whole team. Each one carries its author's e-mail and anyone can read them; a manager can change or delete it |
 | A workflow reaches Palantir's credentials | The runner receives only the API token and has no access to Docker |
-| Runaway spending | The managers see who uses how much. Token ceiling per request, limited concurrency, shared out among the people, and a queue of 20 tasks |
-| A password written inside the code reaches the model | The extensions replace what looks like one before sending it. It is a help, not a barrier: it does not recognise them all. Full tasks and GitHub Actions do not do it |
+| Runaway spending | The managers see who uses how much. Token ceiling per request, limited concurrency, and shared out among the people |
+| A password written inside the code reaches the model | The extensions replace what looks like one before sending it. It is a help, not a barrier: it does not recognise them all. GitHub Actions does not do it |
 
-The server **refuses to start** if it listens on the network without checking who calls, or with the `local`
-sandbox.
+The server **refuses to start** if it listens on the network without checking who calls.
 
 Keep in mind that in `palantir` mode **the code you send leaves the company's network** towards Foundry, under
 your contract's terms: get the security team's approval before using it with internal code. In `local` mode it
 goes no further than your model server.
 
-## 12. Troubleshooting
+## 11. Troubleshooting
 
 | Symptom | Likely cause and solution |
 |---|---|
@@ -703,13 +647,13 @@ goes no further than your model server.
 | "Install the extra" | Claude models need the `anthropic` extra: `pip install -e ".[anthropic]"` (already in the Docker image) |
 | The workflow stays in *Queued* | The runner is stopped or lacks the `patolink` label: **Settings → Actions → Runners** |
 
-## 13. What has been tested
+## 12. What has been tested
 
 | Piece | Status |
 |---|---|
 | Documents | Automated tests, and sample files opened in Excel, Word and PowerPoint. **Not tried yet with a real model** |
 | The bot of Teams | Automated tests against a stand-in for Microsoft, and the app validated with the official schema. **Not tried yet in a real Teams** |
-| API, sign-in, limits, tasks and the three modes | Automated tests with stand-ins for Palantir, the model server and the identity service |
+| API, sign-in, limits and the three modes | Automated tests with stand-ins for Palantir, the model server and the identity service |
 | Review and pull request from GitHub Actions | Automated tests against the real API and a simulated GitHub |
 | Docker files, workflows and scripts | Checked for consistency and syntax. **Not yet run on a machine with Docker** |
 | A real Palantir, local model and company sign-in | **Not tested yet**: `patolink check` is the first test of your own |
@@ -717,7 +661,7 @@ goes no further than your model server.
 Do the first installation on a test machine and follow [section 3.4](#34-check-it) before opening it to the
 team. To run the tests: `.\dev.ps1 test server`.
 
-## 14. The bot of Microsoft Teams
+## 13. The bot of Microsoft Teams
 
 In the personal chat with the bot, anybody of the company can ask questions or ask for an Excel, a Word, a PDF or a PowerPoint, and send it data
 (`.csv`, `.xlsx`) or texts (`.pdf`, `.docx`, `.txt`, `.md`). Nothing has to be installed on the PC. It uses the same models and limits as the extensions, and the usage is counted to the same person.

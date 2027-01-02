@@ -9,10 +9,9 @@ from pathlib import Path
 
 from patolink.config.backends import FillSettings, LocalSettings, ModelNames, PalantirSettings
 from patolink.config.company import SignInSettings, TeamsSettings
-from patolink.config.env import LOOPBACK_HOSTS, ConfigError, Env, is_secure_url, old_names, parse_languages
+from patolink.config.env import LOOPBACK_HOSTS, ConfigError, Env, is_secure_url, old_names
 
 MODES = ("demo", "local", "palantir")
-SANDBOX_MODES = ("off", "local", "docker")
 MIN_API_TOKEN_CHARS = 24
 MIN_GUIDE_CHARS = 4_000
 CHARS_PER_TOKEN = 2  # of code, prudently: what does not fit is lost without a warning in some model servers
@@ -75,16 +74,8 @@ class Settings:
     max_output_tokens: int = 16_000
     fits_guide: bool = False  # nobody has set guide_chars: it is worked out from the context of a local model
     fits_output: bool = False  # the same, of max_output_tokens
-    max_tokens_per_job: int = 600_000
+    max_tokens_per_job: int = 600_000  # of one request
     request_timeout_seconds: int = 1800
-    # Full tasks
-    keep_jobs_days: int = 90  # finished tasks are deleted after this; 0 keeps them for ever
-    max_fix_rounds: int = 2
-    doc_language: str = "es"
-    translate_to: tuple[str, ...] = ("en",)
-    sandbox: str = "off"
-    sandbox_image: str = "patolink-sandbox:latest"
-    sandbox_timeout_seconds: int = 180
 
     @classmethod
     def from_env(cls, values: Mapping[str, str] | None = None) -> Settings:
@@ -94,7 +85,6 @@ class Settings:
         for old, new in RETIRED_VARIABLES.items():
             if env.is_set(old):
                 raise ConfigError(f"{old} is no longer used. Use {new} instead.")
-        translate_to = values.get("PATOLINK_TRANSLATE_TO")  # present but empty means "no translations"
         local = LocalSettings.from_env(env)
         return cls(
             mode=env.choice("PATOLINK_MODE", cls.mode, MODES),
@@ -132,13 +122,6 @@ class Settings:
             fits_output=not env.is_set("PATOLINK_MAX_OUTPUT_TOKENS"),
             max_tokens_per_job=env.number("PATOLINK_MAX_TOKENS_PER_JOB", cls.max_tokens_per_job),
             request_timeout_seconds=env.number("PATOLINK_REQUEST_TIMEOUT", cls.request_timeout_seconds),
-            keep_jobs_days=env.number("PATOLINK_KEEP_JOBS_DAYS", cls.keep_jobs_days),
-            max_fix_rounds=env.number("PATOLINK_MAX_FIX_ROUNDS", cls.max_fix_rounds),
-            doc_language=parse_languages(env.text("PATOLINK_DOC_LANGUAGE", cls.doc_language))[0],
-            translate_to=cls.translate_to if translate_to is None else parse_languages(translate_to),
-            sandbox=env.choice("PATOLINK_SANDBOX", cls.sandbox, SANDBOX_MODES),
-            sandbox_image=env.text("PATOLINK_SANDBOX_IMAGE", cls.sandbox_image),
-            sandbox_timeout_seconds=env.number("PATOLINK_SANDBOX_TIMEOUT", cls.sandbox_timeout_seconds),
         )
 
     @property
@@ -199,8 +182,6 @@ class Settings:
     def _check_limits(self) -> None:
         if self.guide_chars < MIN_GUIDE_CHARS:
             raise ConfigError(f"PATOLINK_GUIDE_CHARS must be {MIN_GUIDE_CHARS} or more.")
-        if self.keep_jobs_days < 0:
-            raise ConfigError("PATOLINK_KEEP_JOBS_DAYS must be 0 (for ever) or more.")
         if self.assist_per_person_or_auto < 0:
             raise ConfigError("PATOLINK_ASSIST_PER_PERSON must be 0 (all but one) or more.")
 
@@ -215,5 +196,3 @@ class Settings:
             )
         if not self.sign_in.enabled and not self.api_token:
             raise ConfigError("Beyond this machine, set up the company sign-in or PATOLINK_API_TOKEN.")
-        if self.sandbox == "local":
-            raise ConfigError("PATOLINK_SANDBOX=local runs generated code unprotected: use 'docker' or 'off'.")

@@ -17,7 +17,7 @@ from patolink.assist import clean_text
 from patolink.auth import Caller
 from patolink.config import Settings, TeamsSettings
 from patolink.documents.reading import MAX_FILES, Files, parse_files
-from patolink.files import AssistError
+from patolink.errors import AssistError, Refused
 from patolink.teams import search
 from patolink.teams.connector import TeamsUnavailable
 from patolink.teams.memory import Conversation, Downloads, ReadyFile
@@ -37,10 +37,6 @@ CAN_SEARCH = (
     "YOU CAN SEARCH the documents of the company (SharePoint and OneDrive) that this person can open. If the answer is probably there, and not in what "
     "you have, answer only one line: SEARCH: and the few words that such a document would have.\n\n"
 )
-
-
-class Refused(Exception):
-    """This person cannot use the models now. The message is for them."""
 
 
 class Say(Protocol):

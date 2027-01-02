@@ -24,7 +24,7 @@ public sealed class PanelAgentTests : PanelTests
     {
         Directory.Delete(temp.Full(".git"));
         await temp.CommitAsync();
-        server.Features = ["ask_stream", "agent"];
+        server.Features = ["agent"];
         (settings.AgentPermissions, settings.ProposalMode) = ("auto", "review");
     }
 
@@ -53,7 +53,7 @@ public sealed class PanelAgentTests : PanelTests
     {
         Directory.Delete(temp.Full(".git"));
         await temp.CommitAsync();
-        settings.AgentPermissions = "ask";
+        (settings.AgentPermissions, settings.AgentPlan) = ("ask", false);
         server.Features = ["agent"];
         server.Work = request => (request.Steps?.Count ?? 0) == 0
             ? new AskResponse("", 1, [Call("1", "run_command", new { command = "powershell -NoProfile -Command \"[IO.File]::WriteAllBytes('report.docx', [byte[]](80, 75, 0, 13, 10, 255))\"", reason = "x" })])
@@ -102,8 +102,8 @@ public sealed class PanelAgentTests : PanelTests
     {
         Directory.Delete(temp.Full(".git"));
         await temp.CommitAsync();
-        settings.CheckCommand = "findstr /c:\"a + b\" src\\Calc.cs";
-        server.Features = ["ask_stream", "tools", "agent"];
+        (settings.CheckCommand, settings.AgentPlan) = ("findstr /c:\"a + b\" src\\Calc.cs", false);
+        server.Features = ["tools", "agent"];
         server.Work = request => (request.Steps?.Count ?? 0) switch
         {
             0 => new AskResponse("", 1, [Call("1", "update_plan", new { steps = new[] { new { text = "Fix", status = "doing" } } }), Call("2", "edit_file", new { path = "src/Calc.cs", old_text = "a - b", new_text = "a * b" })]),
@@ -178,7 +178,7 @@ public sealed class PanelAgentTests : PanelTests
     {
         Directory.Delete(temp.Full(".git"));
         await temp.CommitAsync();
-        server.Features = ["agent", "agent_plan"];
+        server.Features = ["agent"];
         server.Work = request => (request.Steps?.Count ?? 0) switch
         {
             0 => new AskResponse("", 1, [Call("1", "write_file", new { path = "New.cs", content = "n\n" })]),
@@ -273,7 +273,7 @@ public sealed class PanelAgentTests : PanelTests
     public async Task The_tasks_of_the_agent_wait_their_turn()
     {
         await AgentReadyAsync();
-        settings.AgentPermissions = "ask";
+        (settings.AgentPermissions, settings.AgentPlan) = ("ask", false);
         ide.InFront = false;
         server.Work = Writes("New.cs");
         await Send(new { type = "tab", tab = "agent" });
@@ -363,7 +363,7 @@ public sealed class PanelAgentTests : PanelTests
     {
         await AgentReadyAsync();
         settings.AgentHelpers = true;
-        server.Features = [.. server.Features, "model_choice", "agent_summary"];
+        server.Features = [.. server.Features, "model_choice"];
         server.Findings = [];
         var models = new List<string>();
         server.Work = request =>

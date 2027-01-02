@@ -36,8 +36,6 @@ public sealed class Connection(Controller host)
 
     public bool Demo => Client is DemoClient;
 
-    public bool Streams => Info?.Can("ask_stream") == true;
-
     /// <summary>Somebody can already ask something.</summary>
     public bool IsReady => Client is not null && (Demo || Who is not null);
 

@@ -6,7 +6,7 @@ import { checkContainer, containerText } from "../core/container";
 import { t } from "../core/i18n";
 import { externalTools, McpServer } from "../core/mcp";
 import { modelFor } from "../core/modelParts";
-import type { ServerInfo } from "../core/models";
+import { can, type ServerInfo } from "../core/models";
 import { Autonomy, Permissions } from "../core/permissions";
 import type { FileStore, SavedRun } from "../core/savedRuns";
 import { CancelledError, PatolinkApi } from "../core/serverClient";
@@ -101,7 +101,7 @@ export class AgentRun {
     const { agentPermissions: autonomy, checkCommand, agentContainer: container, agentMixModels, agentModel } = options;
     const parts = checkCommand ? [{ folder: "", command: checkCommand }] : findChecks(copy.folder, WINDOWS && !container);
     const check = joinChecks(parts);
-    const chooses = info.features?.includes("model_choice");
+    const chooses = can(info, "model_choice");
     return {
       client, info, root, project: await projectName(root), guide, check, parts, container, task,
       environment: environmentText(check, autonomy, container && containerText(container, copy.folder, WINDOWS, copy.linked.length > 0)),
@@ -113,10 +113,10 @@ export class AgentRun {
 
   private toolOptions(copy: WorkCopy, { check, parts, container, permissions: { autonomy } }: Job): AgentToolsOptions {
     const { info, start, options, progress, task } = this;
-    const asksPlan = options.agentPlan && autonomy === "ask" && !start.approved && info.features?.includes("agent_plan");
+    const asksPlan = options.agentPlan && autonomy === "ask" && !start.approved;
     return {
       check, ...checksIn(copy, parts, options.agentRelatedTests), proves: options.agentTestFirst, changed: start.proposed.length > 0, container,
-      screenshots: info.features?.includes("screenshots"),
+      screenshots: can(info, "screenshots"),
       onPlan: (plan) => progress.setPlan(plan),
       onOutput: (command, output) => progress.show({ live: output === undefined ? undefined : { command, output } }),
       ...(asksPlan && {

@@ -18,11 +18,11 @@ from patolink.agents import ClientFactory, Meter
 from patolink.api.common import LINES, LineResponse, cannot_use, read_json, refusal
 from patolink.auth import CALLER, Caller, json_error
 from patolink.config import Settings
-from patolink.errors import describe_failure
+from patolink.errors import Refused
+from patolink.failures import describe_failure
 from patolink.fill import create_fill_model
 from patolink.metrics import Metrics
 from patolink.team import TeamLibrary
-from patolink.teams.answering import Refused
 from patolink.turns import Turns
 from patolink.usage import ACTIVITIES, UsageLog
 

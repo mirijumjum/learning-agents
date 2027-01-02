@@ -28,7 +28,7 @@ same modes, and the changes inside the file, in colors. In English and Spanish.
 - **It tells you when it needs you** and you are in another window, and if the connection fails, it says why and how to fix it.
 - **Try it without a server** in demo mode: click **Try demo mode** in the panel.
 
-**User manual:** `docs/manual.en.md`.
+**User manual:** `extensions/docs/manual.en.md`, in the repository.
 
 ## Develop
 

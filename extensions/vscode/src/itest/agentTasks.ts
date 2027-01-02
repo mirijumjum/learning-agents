@@ -229,7 +229,7 @@ export async function agentTasks(suite: Suite): Promise<void> {
     await controller.conversations.newConversation();
     await controller.preferences.setAgentPermissions("ask");
     const features = controller.connection.info!.features!;
-    const added = ["model_choice", "agent_summary"].filter((name) => !features.includes(name));
+    const added = ["model_choice"].filter((name) => !features.includes(name));
     features.push(...added);
     fs.writeFileSync(path.join(folder, "src", "sum.js"), "exports.sum = (a, b) => a - b;\n");
     const client = await controller.ensureConnected() as any; // eslint-disable-line @typescript-eslint/no-explicit-any

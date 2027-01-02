@@ -16,7 +16,7 @@ import type { Job } from "./job";
 
 const MAX_HELPERS = 4;
 const HELPERS_AT_ONCE = 2;
-/** More than this is not read well by a reviewer, and may not fit in the model. */
+/** More than this is not read well by a reviewer, and may not fit in the model. The same in Visual Studio. */
 const MAX_REVIEW_CHARS = 200_000;
 
 /** The tools of a helper that writes. */

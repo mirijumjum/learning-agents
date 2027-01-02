@@ -6,14 +6,13 @@ import { t } from "./i18n.js";
 export const CHANGE_MODES = ["edit", "tests", "fix", "refactor", "document"];
 
 /** Who decides on the changes, in words. */
-export const decides = (mode) => ({ review: t("I decide"), auto: t("Apply at once"), diff: t("Only the diff") })[mode] || "";
+export const decides = (mode) => ({ review: t("I decide"), auto: t("Apply at once") })[mode] || "";
 
 /** Who decides on the changes: you, block by block, or nobody (they are written at once). */
 export function acceptChoice(s) {
   const titles = {
     review: t("The changes appear in the file in green, red and yellow, and you keep or discard each one"),
     auto: t("The changes are written into the files at once (Ctrl+Z undoes them). Sensitive files wait for you"),
-    diff: t("The changes are only listed, to check their diff (setting patogramer.proposalMode)"),
   };
   const option = (value, label) => el("option", { value, selected: s.proposalMode === value, title: titles[value] }, label);
   return el("select", {
@@ -24,8 +23,7 @@ export function acceptChoice(s) {
     onchange: (e) => post("proposalMode", { value: e.target.value }),
   },
   option("review", decides("review")),
-  option("auto", decides("auto")),
-  s.proposalMode === "diff" ? option("diff", decides("diff")) : null);
+  option("auto", decides("auto")));
 }
 
 /** Which model answers, if the server has two. */

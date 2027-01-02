@@ -15,7 +15,7 @@ from patolink.assist.prompts import JUST_ANSWER, NOTHING_NEW, SAME_CODE
 from patolink.assist.streaming import ThinkFilter
 from patolink.backends import create_client_factory
 from patolink.config import Settings
-from patolink.files import AssistError, FileProtocolError
+from patolink.errors import AssistError, BadAnswer
 from patolink.server import create_app
 
 CS = "namespace Demo;\n\npublic static class Calc\n{\n    public static int Add(int a, int b) => a - b;\n}\n"
@@ -66,7 +66,7 @@ def test_proposal_modifies_creates_deletes_and_skips_unchanged():
     ],
 )
 def test_unusable_proposals_are_rejected(answer):
-    with pytest.raises(FileProtocolError):
+    with pytest.raises(BadAnswer):
         parse_proposal(answer, [SourceFile("b.cs", "y\n")])
 
 
@@ -133,7 +133,7 @@ def test_review_findings_are_parsed():
 
 # --- The assistant through the HTTP API  ------------------
 def settings(tmp_path, **changes) -> Settings:
-    return dataclasses.replace(Settings(mode="demo", data_dir=tmp_path, translate_to=("en",)), **changes)
+    return dataclasses.replace(Settings(mode="demo", data_dir=tmp_path), **changes)
 
 
 async def call(app, method, path, body=None):

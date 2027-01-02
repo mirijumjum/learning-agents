@@ -9,6 +9,7 @@ import { Conversations } from "./conversations";
 import { FirstSteps, FirstStepsRecord } from "./core/firstSteps";
 import { ChatHistory, Entry } from "./core/history";
 import { getLanguage, t } from "./core/i18n";
+import { can } from "./core/models";
 import { notesFile } from "./core/notes";
 import { ratedKind } from "./core/ratings";
 import { newVersion } from "./core/releases";
@@ -297,7 +298,7 @@ export class Controller implements Host, vscode.Disposable {
 
   /** The server can pass on what the model wants to look at, and the developer lets it. */
   get explores(): boolean {
-    return this.explore && this.connection.streams && Boolean(this.connection.info?.features?.includes("tools"));
+    return this.explore && can(this.connection.info, "tools");
   }
 
   // --- The project check -------------------------------------------------------------------------

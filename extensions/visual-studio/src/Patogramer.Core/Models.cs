@@ -29,12 +29,12 @@ public sealed record SignInInfo(string Issuer, string AuthorizeUrl, string Token
 /// <param name="Mode">Which models answer: "demo", "local" or "palantir".</param>
 /// <param name="Auth">How to identify yourself: "company" (sign-in), "token" (API token) or "none".</param>
 /// <param name="SignIn">Present when developers sign in with their company account.</param>
-/// <param name="Features">Optional abilities, such as "ask_stream" (answers sent as they are written).</param>
-/// <param name="GuideChars">Characters of code to send at a time for the project guide (servers with "project_guide").</param>
+/// <param name="Features">What not every server does: agent, complete, model_choice, model_settings, screenshots, tools.</param>
+/// <param name="GuideChars">Characters of code to send at a time for the project guide.</param>
 /// <param name="ToolChars">Characters the results of the tools may add up to in a message (servers with "tools").</param>
 /// <param name="McpAllowed">The MCP servers the company allows: the beginning of a command or an address, or "*" (servers with "agent").</param>
 public sealed record ServerInfo(
-    string Name, string Version, string Mode, string Auth, bool Enabled, IReadOnlyList<string>? Kinds = null, SignInInfo? SignIn = null,
+    string Name, string Version, string Mode, string Auth, bool Enabled, SignInInfo? SignIn = null,
     IReadOnlyList<string>? Features = null, int? GuideChars = null, int? ToolChars = null, IReadOnlyList<string>? McpAllowed = null,
     string? ModelState = null)
 {
@@ -68,7 +68,7 @@ public sealed record Release(string Version, IReadOnlyDictionary<string, IReadOn
 /// <param name="Url">Where the company has them to download; may be empty.</param>
 public sealed record Releases(Release? VisualStudio = null, string? Url = null);
 
-/// <summary>What somebody thinks of an answer: it is only counted, by kind of work (servers with "feedback").</summary>
+/// <summary>What somebody thinks of an answer: it is only counted, by kind of work.</summary>
 /// <param name="Kind">What was asked for: "ask", "agent", "review"...</param>
 /// <param name="Good">Null takes back what they said.</param>
 /// <param name="Before">What they had said until now.</param>
@@ -148,7 +148,7 @@ public sealed record AgentRequest(
     string Question, IReadOnlyList<SourceFile> Files, Selection? Selection, string? Guide, string Environment, IReadOnlyList<ExternalTool> External)
     : AskRequest(Question, Files, Selection, Guide);
 
-/// <summary>Asks to sum up the first steps of a task, that no longer fit (servers with "agent_summary").</summary>
+/// <summary>Asks to sum up the first steps of a task, that no longer fit.</summary>
 public sealed record SummaryRequest(string Question, IReadOnlyList<ToolStep> Steps) : ModelRequest;
 
 public sealed record Summary(string Text, int Tokens);
@@ -210,7 +210,7 @@ public sealed record UsageReport(
 
 public sealed record WeekTotals(int Messages, long Tokens, int People);
 
-/// <summary>A week next to the one before, for the managers (servers with "summary").</summary>
+/// <summary>A week next to the one before, for the managers.</summary>
 /// <param name="Near">Who has used most of their limit of this month.</param>
 public sealed record WeekSummary(
     string From, string To, int Messages, long Tokens, int People, IReadOnlyList<KindUsage> Kinds, WeekTotals Before,
@@ -224,11 +224,11 @@ public sealed record ModelStatus(string Model, int Ok, int Failed, double Second
 
 public sealed record HourStatus(string Hour, int Ok, int Failed);
 
-/// <summary>How the server is doing since it started, for the managers (servers with "status").</summary>
-/// <param name="Running">Right now: being answered. <paramref name="Waiting"/>: waiting for a turn. <paramref name="Jobs"/>: full tasks in the queue.</param>
+/// <summary>How the server is doing since it started, for the managers.</summary>
+/// <param name="Running">Right now: being answered. <paramref name="Waiting"/>: waiting for a turn.</param>
 /// <param name="Hours">The last 24, the oldest first.</param>
 public sealed record ServerStatus(
-    string Since, int Running, int Waiting, int Jobs, IReadOnlyList<KindStatus> Kinds, IReadOnlyList<ModelStatus> Models, IReadOnlyList<HourStatus> Hours);
+    string Since, int Running, int Waiting, IReadOnlyList<KindStatus> Kinds, IReadOnlyList<ModelStatus> Models, IReadOnlyList<HourStatus> Hours);
 
 /// <summary>Asks for the text at the cursor (servers with "complete").</summary>
 /// <param name="Context">Code of other files that may help; <paramref name="Edits"/>, what the developer has just changed. Older servers ignore them.</param>
@@ -238,15 +238,10 @@ public sealed record Snippet(string Path, string Text);
 
 public sealed record RecentEdit(string Path, string Before, string After);
 
-/// <summary>Asks what else to change after some edits (servers with "next_edit"). <paramref name="Line"/> is that of the caret, from 0.</summary>
+/// <summary>Asks what else to change after some edits. <paramref name="Line"/> is that of the caret, from 0.</summary>
 public sealed record NextEditRequest(string Path, string Text, int Line, IReadOnlyList<RecentEdit> Edits);
 
 /// <summary>Lines [Line, Line + Old.Count) become <paramref name="New"/>. Without <paramref name="Old"/> there is nothing to suggest.</summary>
 public sealed record NextEdit(int Line, IReadOnlyList<string>? Old, IReadOnlyList<string>? New, int Tokens);
 
 public sealed record Completion(string Text, int Tokens);
-
-public static class Kinds
-{
-    public static readonly string[] All = ["edit", "tests", "fix", "refactor", "document"];
-}

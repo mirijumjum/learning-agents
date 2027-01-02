@@ -28,7 +28,6 @@ describe("against a Patolink server", { skip: server ? false : "PATOLINK_TEST_SE
   it("connects and knows who we are", async () => {
     const info = await client.info();
     assert.equal(info.name, "Patolink");
-    assert.ok(info.kinds.includes("tests"));
     const who = await client.whoami();
     assert.ok(["demo", "local", "palantir"].includes(who.mode));
     assert.match(who.user, info.sign_in ? /@/ : /^service$/);
@@ -109,7 +108,7 @@ describe("against a Patolink server", { skip: server ? false : "PATOLINK_TEST_SE
 
   it("writes the parts of the project guide and takes it with a question", async () => {
     const info = await client.info();
-    assert.ok(info.features?.includes("project_guide") && info.guide_chars! > 0);
+    assert.ok(info.guide_chars! > 0);
     const files = [{ path: "src/Calc.cs", content: CS }];
     const area = await client.writeGuide({ part: "area", name: "src", files });
     const overview = await client.writeGuide({ part: "overview", name: "demo", files: [{ path: "NOTES.md", content: area.text }] });

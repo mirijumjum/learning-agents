@@ -44,8 +44,8 @@ public sealed class TypingHelp : IDisposable
 
     /// <summary>Who to ask about a file, or null if nothing should be suggested there now.</summary>
     /// <param name="asked">The developer asked for it, instead of just typing.</param>
-    public IPatolinkApi? ClientFor(string path, string feature, bool asked = false) =>
-        On && host.Connection.Info!.Can(feature) && (asked || (DateTime.UtcNow >= restUntil && Log.Paused() is null && !host.Settings.CompletionsOffIn(path)))
+    public IPatolinkApi? ClientFor(string path, bool asked = false) =>
+        On && (asked || (DateTime.UtcNow >= restUntil && Log.Paused() is null && !host.Settings.CompletionsOffIn(path)))
             && !Workspace.MayHoldSecrets(NameOf(path)) ? host.Connection.Client : null;
 
     /// <summary>The path that is sent.</summary>
@@ -172,7 +172,6 @@ public sealed class TypingHelp : IDisposable
     {
         on = host.Settings.Completions,
         next = host.Settings.NextEdits,
-        nextAvailable = host.Connection.Info?.Can("next_edit") == true,
         context = host.Settings.CompletionsContext,
         pausedUntil = Log.Paused() is { } until ? new DateTimeOffset(until).ToUnixTimeMilliseconds() : (long?)null,
         language = host.Ide.Active is { } active ? Path.GetExtension(active.Path).ToLowerInvariant() : "",

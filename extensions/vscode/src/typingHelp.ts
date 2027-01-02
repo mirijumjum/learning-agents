@@ -6,7 +6,7 @@ import * as vscode from "vscode";
 import type { Connection } from "./connection";
 import { decode } from "./core/encoding";
 import { t } from "./core/i18n";
-import type { CompleteRequest, SourceFile } from "./core/models";
+import { can, type CompleteRequest, type SourceFile } from "./core/models";
 import { RecentEdits } from "./core/recentEdits";
 import { restAfter } from "./core/rest";
 import { ApiError, PatolinkApi } from "./core/serverClient";
@@ -83,11 +83,11 @@ export class TypingHelp implements vscode.Disposable {
   }
 
   /** Who to ask about a document, or undefined if nothing should be suggested there now. */
-  clientFor(document: vscode.TextDocument, feature: "complete" | "next_edit", asked = false): PatolinkApi | undefined {
+  clientFor(document: vscode.TextDocument, asked = false): PatolinkApi | undefined {
     const { client, info, who } = this.connection;
     const { completions, completionsOffFor } = settings();
     const name = this.nameOf(document);
-    const may = completions && who && info?.features?.includes(feature) && (asked || (Date.now() >= this.restUntil && this.log.paused() === undefined && !completionsOffFor.includes(document.languageId)))
+    const may = completions && who && can(info, "complete") && (asked || (Date.now() >= this.restUntil && this.log.paused() === undefined && !completionsOffFor.includes(document.languageId)))
       && !/^([a-z]:|\/)/i.test(name) && !mayHoldSecrets(name);
     return may ? client : undefined;
   }
@@ -177,7 +177,7 @@ export class TypingHelp implements vscode.Disposable {
     const { completions, completionsContext, completionsOffFor, nextEdits } = settings();
     const document = vscode.window.activeTextEditor?.document;
     return {
-      on: completions, next: nextEdits, nextAvailable: Boolean(this.connection.info?.features?.includes("next_edit")), context: completionsContext,
+      on: completions, next: nextEdits, context: completionsContext,
       pausedUntil: this.log.paused(), language: document?.uri.scheme === "file" ? document.languageId : "", off: completionsOffFor, week: this.log.week(),
     };
   }
@@ -185,7 +185,7 @@ export class TypingHelp implements vscode.Disposable {
   /** The icon at the bottom, only if the server can; and the file that is open now. */
   refresh(): void {
     this.look();
-    if (!this.connection.info?.features?.includes("complete")) {
+    if (!can(this.connection.info, "complete")) {
       this.statusItem.hide();
       return;
     }

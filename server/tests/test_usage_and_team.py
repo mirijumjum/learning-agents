@@ -13,7 +13,7 @@ from patolink import assist
 from patolink.assist.prompts import propose_prompt, review_prompt, task_prompt
 from patolink.assist.requests import rules_of
 from patolink.config import ConfigError, Settings, SignInSettings
-from patolink.files import AssistError
+from patolink.errors import AssistError
 from patolink.team import TeamLibrary
 from patolink.usage import EVERYBODY, UsageLog, as_csv, parse_range
 
@@ -51,7 +51,6 @@ def test_each_one_sees_their_usage_and_the_manager_everybodys(tmp_path):
             "ana": await ana.call("GET", "/v1/usage"),
             "refused": await ana.call("GET", "/v1/usage/team"),
             "team": await boss.call("GET", "/v1/usage/team"),
-            "csv": await boss.call("GET", "/v1/usage/team?format=csv"),
             "whoami": [(await who.call("GET", "/v1/whoami"))[1]["manager"] for who in (ana, boss)],
         }
 
@@ -65,7 +64,6 @@ def test_each_one_sees_their_usage_and_the_manager_everybodys(tmp_path):
     assert users["ana@company.com"]["tokens"] == mine["tokens"] > 0
     assert users["luis@company.com"]["kinds"][0]["kind"] == "agent"
     assert users["luis@company.com"]["messages"] == 1  # one task, however many requests it takes
-    assert '"ana@company.com",tests,1,' in got["csv"][1]
     assert got["whoami"] == [False, True]
 
 

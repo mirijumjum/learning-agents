@@ -7,16 +7,14 @@ from aiohttp import web
 from patolink.api.assistant import AssistApi
 from patolink.auth import CALLER, is_manager, json_error
 from patolink.config import Settings
-from patolink.jobs import JobQueue
 from patolink.metrics import CONTENT_TYPE, Metrics
 
 
 class MetricsApi:
-    def __init__(self, settings: Settings, metrics: Metrics, assistant: AssistApi, queue: JobQueue) -> None:
+    def __init__(self, settings: Settings, metrics: Metrics, assistant: AssistApi) -> None:
         self.settings = settings
         self.metrics = metrics
         self.assistant = assistant
-        self.queue = queue
 
     def routes(self) -> list[web.RouteDef]:
         return [web.get("/v1/metrics", self.show), web.get("/v1/status", self.status)]
@@ -29,11 +27,11 @@ class MetricsApi:
 
     async def status(self, request: web.Request) -> web.Response:
         turns = self.assistant.turns
-        return self._refusal(request) or web.json_response({"running": turns.running, "waiting": turns.waiting, "jobs": len(self.queue), **self.metrics.summary()})
+        return self._refusal(request) or web.json_response({"running": turns.running, "waiting": turns.waiting, **self.metrics.summary()})
 
     async def show(self, request: web.Request) -> web.Response:
         if refused := self._refusal(request):
             return refused
         turns = self.assistant.turns
-        now = {"patolink_running": turns.running, "patolink_waiting": turns.waiting, "patolink_jobs_queued": len(self.queue)}
+        now = {"patolink_running": turns.running, "patolink_waiting": turns.waiting}
         return web.Response(body=self.metrics.text(now).encode("utf-8"), headers={"Content-Type": CONTENT_TYPE})

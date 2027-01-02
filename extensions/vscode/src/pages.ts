@@ -6,7 +6,7 @@ import type { Connection } from "./connection";
 import type { ContextFiles } from "./contextFiles";
 import type { DiagnosisStep } from "./core/diagnosis";
 import { t } from "./core/i18n";
-import type { ModelSettings, ServerStatus, TeamItem, UsageReport, WeekSummary } from "./core/models";
+import { can, type ModelSettings, type ServerStatus, type TeamItem, type UsageReport, type WeekSummary } from "./core/models";
 import { cleanName, commandsFor, expandCommand } from "./core/team";
 import { dayRange, thisMonth, usageCsv, weekEnd } from "./core/usage";
 import { projectName } from "./core/workspace";
@@ -14,7 +14,6 @@ import { Host, describe, settings } from "./host";
 
 type PageId = "team" | "usage" | "summary" | "status" | "suggestions" | "connection" | "diagnosis";
 const PAGES: readonly string[] = ["team", "usage", "summary", "status", "suggestions", "connection"] satisfies PageId[]; // "diagnosis" opens with diagnose()
-const FOR_MANAGERS: readonly PageId[] = ["summary", "status"];
 
 /** What others may have changed on the server is read again after this. */
 const FRESH_MS = 60_000;
@@ -45,8 +44,20 @@ export class Pages {
 
   constructor(private readonly host: Host, private readonly connection: Connection, private readonly context: ContextFiles) {}
 
-  private has(feature: PageId): boolean {
-    return feature === "diagnosis" || feature === "connection" || Boolean(this.connection.info?.features?.includes(feature === "suggestions" ? "complete" : feature)) && (!FOR_MANAGERS.includes(feature) || this.isManager);
+  private has(page: PageId): boolean {
+    const { info } = this.connection;
+    switch (page) {
+      case "connection":
+      case "diagnosis":
+        return true;
+      case "suggestions":
+        return can(info, "complete");
+      case "summary":
+      case "status":
+        return this.isManager;
+      default:
+        return info !== undefined;
+    }
   }
 
   private get isManager(): boolean {
@@ -245,7 +256,7 @@ export class Pages {
 
   /** The model can be changed from here: the server is of this computer alone. */
   private get choosesModel(): boolean {
-    return Boolean(this.connection.info?.features?.includes("model_settings"));
+    return can(this.connection.info, "model_settings");
   }
 
   private async readModel(): Promise<void> {
@@ -307,7 +318,7 @@ export class Pages {
       pages: { team: this.has("team"), usage: this.has("usage"), summary: this.has("summary"), status: this.has("status") },
       commands: commandsFor(this.items, this.project).map(({ name, text, mode }) => ({ name, mode, hint: text.split("\n")[0].slice(0, 120) })),
       page: this.open === "team" ? { ...page, items: this.items, project: this.project }
-        : this.open === "usage" ? { ...page, ...this.range, manager: this.isManager, everybody: this.everybody && this.isManager, limits: this.isManager && Boolean(this.connection.info?.features?.includes("limits")), report: this.report }
+        : this.open === "usage" ? { ...page, ...this.range, manager: this.isManager, everybody: this.everybody && this.isManager, report: this.report }
         : this.open === "summary" ? { ...page, weeksAgo: this.weeksAgo, week: this.week }
         : this.open === "status" ? { ...page, report: this.status }
         : this.open === "connection" ? { ...page, server: settings().serverUrl, choosesModel: this.choosesModel, model: this.model, found: this.found, saved: this.saved }

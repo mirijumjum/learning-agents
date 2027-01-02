@@ -17,16 +17,13 @@ public sealed class Preferences(Controller host)
 
     public void ToggleDemo() => SetDemo(!Settings.DemoMode);
 
-    /// <summary>Review every block in the file, accept everything at once, or only the diff.</summary>
+    /// <summary>Review every block in the file, or accept everything at once.</summary>
     public void SetProposalMode(string value)
     {
         Settings.ProposalMode = ClientSettings.CleanMode(value);
-        host.Tasks.Say(Settings.ProposalMode switch
-        {
-            "auto" => T("The changes are written at once (Ctrl+Z undoes them). Sensitive files wait for you."),
-            "review" => T("You decide on every change, in the file."),
-            _ => T("Changes will only be shown as a diff."),
-        });
+        host.Tasks.Say(Settings.ProposalMode == "auto"
+            ? T("The changes are written at once (Ctrl+Z undoes them). Sensitive files wait for you.")
+            : T("You decide on every change, in the file."));
         Settings.Save();
     }
 

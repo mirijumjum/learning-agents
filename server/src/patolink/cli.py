@@ -1,28 +1,23 @@
-"""Command line: run the agents here, start the server, or send work to a server."""
+"""Command line: start the server, check and measure it, or ask it for a document."""
 
 from __future__ import annotations
 
 import argparse
 import asyncio
 import base64
-import dataclasses
-import io
 import json
 import logging
 import os
 import sys
-import time
 import urllib.error
 import urllib.request
-import uuid
-import zipfile
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 
 from dotenv import load_dotenv
 
-from patolink.config import ConfigError, Settings, adopt_old_names, parse_languages
+from patolink.config import ConfigError, Settings, adopt_old_names
 
 
 class ApiError(RuntimeError):
@@ -50,56 +45,6 @@ def _prompt(args: argparse.Namespace) -> str:
     if args.prompt:
         return args.prompt
     raise ConfigError("Give a prompt or --file.")
-
-
-def _run_here(args: argparse.Namespace) -> int:
-    from patolink.backends import create_client_factory
-    from patolink.model_link import with_saved_model
-    from patolink.workflow import run_job
-
-    settings = with_saved_model(Settings.from_env())
-    if args.languages is not None:
-        settings = dataclasses.replace(settings, translate_to=parse_languages(args.languages))
-    job_dir = Path(args.out) if args.out else settings.data_dir / "local" / uuid.uuid4().hex[:8]
-    result = asyncio.run(run_job(_prompt(args), settings, create_client_factory(settings), job_dir, print))
-    print(f"\n{(job_dir / 'report.txt').read_text(encoding='utf-8')}\nFiles in {job_dir.resolve()}")
-    return 1 if result.status == "tests_failed" else 0
-
-
-def _submit(args: argparse.Namespace) -> int:
-    body: dict = {"prompt": _prompt(args)}
-    if args.languages is not None:
-        body["languages"] = list(parse_languages(args.languages))
-    job_id = json.loads(_request(args.url, "/v1/jobs", body))["id"]
-    print(f"Job {job_id} queued on {args.url}")
-    if not args.wait:
-        return 0
-
-    seen = 0
-    deadline = time.monotonic() + args.timeout
-    while True:
-        job = json.loads(_request(args.url, f"/v1/jobs/{job_id}"))
-        for line in job["progress"][seen:]:
-            print(line)
-        seen = len(job["progress"])
-        if job["status"] in ("done", "error"):
-            break
-        if time.monotonic() > deadline:
-            raise ApiError(f"Still {job['status']} after {args.timeout}s. Later: patolink fetch {job_id}")
-        time.sleep(args.poll)
-
-    _download(args.url, job_id, Path(args.out or f"patolink-{job_id[:8]}"))
-    if job["status"] == "error":
-        print(f"The job failed: {job['error']}", file=sys.stderr)
-        return 1
-    print(json.dumps(job["result"], indent=2))
-    return 1 if job["result"]["status"] == "tests_failed" else 0
-
-
-def _download(url: str, job_id: str, out: Path) -> None:
-    archive = zipfile.ZipFile(io.BytesIO(_request(url, f"/v1/jobs/{job_id}/artifacts.zip")))
-    archive.extractall(out)  # zipfile strips absolute paths and ".." components
-    print(f"Files in {out.resolve()}")
 
 
 def _document(args: argparse.Namespace) -> int:
@@ -195,26 +140,11 @@ def _check(args: argparse.Namespace) -> int:
     return 0 if asyncio.run(check(Settings.from_env())) else 1
 
 
-def _status(args: argparse.Namespace) -> int:
-    print(_request(args.url, f"/v1/jobs/{args.job_id}").decode())
-    return 0
-
-
-def _fetch(args: argparse.Namespace) -> int:
-    _download(args.url, args.job_id, Path(args.out or f"patolink-{args.job_id[:8]}"))
-    return 0
-
-
 # --- The arguments ----------------------------------------------------------------
 def _parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="patolink", description="Prompt -> task, code, tests and docs.")
+    parser = argparse.ArgumentParser(prog="patolink", description="The server of the Patogramer extensions.")
     parser.add_argument("--env-file", help="load settings from this file")
     commands = parser.add_subparsers(dest="command", required=True)
-    work = argparse.ArgumentParser(add_help=False)
-    work.add_argument("prompt", nargs="?")
-    work.add_argument("--file", help="read the prompt from a text file")
-    work.add_argument("--languages", help="translations, e.g. en,fr,de")
-    work.add_argument("--out", help="output folder")
     remote = argparse.ArgumentParser(add_help=False)
     remote.add_argument("--url", help="server address (or PATOLINK_URL)")
 
@@ -223,21 +153,12 @@ def _parser() -> argparse.ArgumentParser:
         command.set_defaults(action=action)
         return command
 
-    add("run", _run_here, "run the agents on this machine", work)
     add("serve", _serve, "start the HTTP server")
     add("check", _check, "try the settings: the sign-in service and the models")
     _measure_arguments(add("measure", _measure, "how many sample tasks the agent solves with this model, in how long and with how many tokens"))
     _usage_arguments(add("usage", _usage, "what each person has used, from this server's data"))
-    submit = add("submit", _submit, "send a task to the server", work, remote)
-    submit.add_argument("--wait", action="store_true", help="wait and download the result")
-    submit.add_argument("--timeout", type=int, default=7200)
-    submit.add_argument("--poll", type=float, default=5)
     _document_arguments(add("document", _document, "ask the server for an Excel, Word, PDF or PowerPoint file", remote))
     _teams_arguments(add("teams", _teams, "prepare the bot of Microsoft Teams: its certificate or its app"))
-    add("status", _status, "show a job", remote).add_argument("job_id")
-    fetch = add("fetch", _fetch, "download the files of a job", remote)
-    fetch.add_argument("job_id")
-    fetch.add_argument("--out")
     return parser
 
 

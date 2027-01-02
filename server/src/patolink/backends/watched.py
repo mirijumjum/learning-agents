@@ -13,7 +13,7 @@ from dataclasses import dataclass
 
 from agent_framework import BaseChatClient, ChatResponse, ChatResponseUpdate, ResponseStream, SupportsChatGetResponse
 
-from patolink.errors import TIMEOUTS, UNREACHABLE, causes_of
+from patolink.failures import TIMEOUTS, UNREACHABLE, causes_of
 from patolink.metrics import Metrics
 
 log = logging.getLogger("patolink")

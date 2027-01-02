@@ -50,7 +50,6 @@ internal static class PanelMessages
         ["resend"] = (c, m) => c.Messenger.ResendAsync(Id(m), Text(m, "text")),
         ["cancel"] = Do((c, _) => c.Tasks.Cancel()),
         ["pickFiles"] = (c, _) => c.Context.PickAsync(),
-        ["addOpenFiles"] = Do((c, _) => c.Context.Add(c.Ide.OpenFiles())),
         ["removeFile"] = Do((c, m) => c.Context.Remove(Text(m, "path"))),
         ["addMention"] = (c, m) => c.Context.AddAsync([Text(m, "full")]),
         ["dropFiles"] = (c, m) => c.Context.AddAsync(DroppedPaths(m["uris"] as JArray).ToList()),
@@ -73,7 +72,6 @@ internal static class PanelMessages
         ["finding"] = (c, m) => c.Shortcuts.OpenFindingAsync(Id(m), m.Value<int?>("index") ?? -1),
         ["fixFindings"] = (c, m) => c.Shortcuts.FixFindingsAsync(Id(m), m.Value<int?>("index")),
         ["openLink"] = (c, m) => c.GuardAsync(() => c.Links.OpenAsync(Id(m), Text(m, "text"))),
-        ["openFile"] = (c, m) => c.Context.Root is { } root ? c.GuardAsync(() => c.Ide.ShowAsync(Workspace.ToFull(root, Text(m, "path")), 0, focus: true)) : Task.CompletedTask,
         ["copy"] = Do((c, m) =>
         {
             if (c.History.Find(Id(m)) is { Kind: "answer" or "agent", Text: { } text })

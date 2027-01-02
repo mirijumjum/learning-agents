@@ -193,9 +193,9 @@ public class WireTests
     [Fact]
     public async Task Speaks_the_servers_snake_case()
     {
-        var info = await Client("""{"name":"Patolink","version":"1","mode":"palantir","auth":"company","enabled":true,"kinds":["edit"],"features":["ask_stream"],"mcp_allowed":["npx "],"tool_chars":9,"sign_in":{"issuer":"u","authorize_url":"a","token_url":"t","client_id":"c","scopes":"s","redirect_uri":"r"}}""").InfoAsync(default);
+        var info = await Client("""{"name":"Patolink","version":"1","mode":"palantir","auth":"company","enabled":true,"features":["tools"],"mcp_allowed":["npx "],"tool_chars":9,"sign_in":{"issuer":"u","authorize_url":"a","token_url":"t","client_id":"c","scopes":"s","redirect_uri":"r"}}""").InfoAsync(default);
         Assert.Equal(new SignInInfo("u", "a", "t", "c", "s", "r"), info.SignIn);
-        Assert.Equal(("palantir", true, false, 9), (info.Mode, info.Can("ask_stream"), info.Can("agent"), info.ToolChars));
+        Assert.Equal(("palantir", true, false, 9), (info.Mode, info.Can("tools"), info.Can("agent"), info.ToolChars));
         Assert.Equal(["npx "], info.McpAllowed!);
         var sent = new List<string>();
         await Client("""{"answer":"x","tokens":3}""", sent: sent).AskAsync(new AskRequest("q", [new SourceFile("a", "b")], new Selection("a", "b", 1, 2)), default);

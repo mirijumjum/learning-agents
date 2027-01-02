@@ -29,7 +29,7 @@ public sealed class LiveProposal(ProposalConversation conversation, string root,
 }
 
 /// <param name="Active">The file the developer had open.</param>
-/// <param name="How">review, auto or diff (see ClientSettings.ProposalMode).</param>
+/// <param name="How">review or auto (see ClientSettings.ProposalMode).</param>
 /// <param name="Tokens">Shown in the message; the agent has them in its own.</param>
 public sealed record NewProposal(
     ProposalConversation Conversation, string Instruction, Proposal Proposal, string Root, string? Active, IReadOnlyList<string> Looked, string How, int? Tokens = null);
@@ -209,7 +209,7 @@ public sealed class LiveProposals : IDisposable
         return null;
     }
 
-    /// <summary>Makes a proposal the live one of its chat, and shows it: in the files, written at once or only listed.</summary>
+    /// <summary>Makes a proposal the live one of its chat, and shows it: in the files, or written at once.</summary>
     public async Task PresentAsync(ChatTask task, NewProposal what)
     {
         if (task.History != host.History)
@@ -260,7 +260,7 @@ public sealed class LiveProposals : IDisposable
         }
         else
         {
-            await InOrderAsync(() => ShowNewAsync(task, one, what.How == "auto" ? what with { How = "review" } : what));
+            await InOrderAsync(() => ShowNewAsync(task, one, what));
         }
     }
 
@@ -284,28 +284,25 @@ public sealed class LiveProposals : IDisposable
     private async Task ShowNewAsync(ChatTask task, LiveProposal one, NewProposal what)
     {
         var visible = 0;
-        if (what.How == "review")
+        // Go to the open file's change, else to one of this round; those still undecided from before come last.
+        int Rank(PendingChange c) => c.Path == what.Active ? 0 : what.Proposal.Changes.Any(p => Workspace.SamePath(p.Path, c.Path)) ? 1 : 2;
+        var sorted = one.Changes.OrderBy(Rank).ToList();
+        if (!IsOpen(one.Thread))
         {
-            // Go to the open file's change, else to one of this round; those still undecided from before come last.
-            int Rank(PendingChange c) => c.Path == what.Active ? 0 : what.Proposal.Changes.Any(p => Workspace.SamePath(p.Path, c.Path)) ? 1 : 2;
-            var sorted = one.Changes.OrderBy(Rank).ToList();
-            if (!IsOpen(one.Thread))
+            one.Hidden = sorted; // in the files when its chat is opened
+            task.Say(T("{0} file(s) with changes to decide.", one.Changes.Count));
+            return;
+        }
+        foreach (var pending in sorted)
+        {
+            if (await ShowQuietlyAsync(one, pending, reveal: visible == 0))
             {
-                one.Hidden = sorted; // in the files when its chat is opened
-                task.Say(T("{0} file(s) with changes to decide.", one.Changes.Count));
-                return;
+                visible++;
             }
-            foreach (var pending in sorted)
-            {
-                if (await ShowQuietlyAsync(one, pending, reveal: visible == 0))
-                {
-                    visible++;
-                }
-            }
-            if (visible == 0 && one.Undecided.FirstOrDefault(c => c.Document is null) is { } first)
-            {
-                await ShowDiffAsync(first.Id); // nothing can go in the files (deleted ones): still show something
-            }
+        }
+        if (visible == 0 && one.Undecided.FirstOrDefault(c => c.Document is null) is { } first)
+        {
+            await ShowDiffAsync(first.Id); // nothing can go in the files (deleted ones): still show something
         }
         if (one.Changes.All(c => c.Document is not null))
         {

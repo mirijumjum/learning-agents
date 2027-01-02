@@ -5,8 +5,8 @@ namespace Patogramer.Core;
 /// <summary>Others that work for the agent: those that look for answers, those that write a part, and the one that reviews.</summary>
 internal sealed class AgentHelpers(Controller host, AgentJob job)
 {
-    /// <summary>A longer diff is not reviewed.</summary>
-    private const int MaxReviewChars = 300_000;
+    /// <summary>A longer diff is not read well by a reviewer, and may not fit in the model. The same in VS Code.</summary>
+    private const int MaxReviewChars = 200_000;
 
     private const int MaxHelpers = 4;
     private const int HelpersAtOnce = 2;

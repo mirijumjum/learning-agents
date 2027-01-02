@@ -11,7 +11,7 @@ from patolink.assist.prompts import JUST_ANSWER, KINDS, NOTHING_NEW, SAME_CODE, 
 from patolink.assist.requests import parse_files, parse_guide, parse_history, parse_selection, parse_text, rules_of
 from patolink.assist.streaming import written
 from patolink.config import Settings
-from patolink.files import AssistError, FileProtocolError
+from patolink.errors import AssistError, BadAnswer
 from patolink.tools import ToolAgent, parse_tool_use
 
 
@@ -44,7 +44,7 @@ class _Proposer:
         """With one retry that says the reason: models sometimes cut a block or echo a forbidden path."""
         try:
             return await self.ask(prompt)
-        except FileProtocolError as exc:
+        except BadAnswer as exc:
             return await self.ask(f"{prompt}\n\nYour previous answer could not be used: {exc}\nAnswer again in the exact format.")
 
     async def different(self, prompt: str) -> Proposal:
@@ -61,7 +61,7 @@ class _Proposer:
             return proposal
         try:
             again = await self.ask(f"{prompt}\n\nWith your previous answer the code does not compile: {error}\nAnswer again, whole and in the exact format.")
-        except FileProtocolError:
+        except BadAnswer:
             again = proposal
         if again.changes:
             proposal = again

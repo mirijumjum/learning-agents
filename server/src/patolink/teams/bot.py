@@ -21,12 +21,12 @@ from aiohttp import web
 from patolink.auth import Caller, json_error
 from patolink.config import Settings
 from patolink.documents.reading import MAX_FILES, Files, parse_files
-from patolink.errors import describe_failure
-from patolink.files import AssistError
+from patolink.errors import AssistError, Refused
+from patolink.failures import describe_failure
 from patolink.signin import SignInUnavailable
 from patolink.teams import search
 from patolink.teams.activity import is_personal, read_activity, tenant_of
-from patolink.teams.answering import FILES, LINK_MINUTES, Answer, Refused, Services, as_item
+from patolink.teams.answering import FILES, LINK_MINUTES, Answer, Services, as_item
 from patolink.teams.connector import FILE_INFO, Connector, IncomingTokens, NotFromTeams, TeamsUnavailable, check_service
 from patolink.teams.memory import Conversation, Downloads, Shelf
 from patolink.teams.texts import texts_for

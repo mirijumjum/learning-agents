@@ -8,7 +8,7 @@ import type { Connection } from "./connection";
 import type { ContextFiles, ReadContext } from "./contextFiles";
 import type { Entry } from "./core/history";
 import { t } from "./core/i18n";
-import type { About, Proposal, SourceFile, ToolCall } from "./core/models";
+import { type About, can, type Proposal, type SourceFile, type ToolCall } from "./core/models";
 import { ProposalConversation } from "./core/proposal";
 import { proposalSoFar } from "./core/proposalText";
 import type { SavedRun } from "./core/savedRuns";
@@ -66,16 +66,10 @@ export class Assistant {
     task.say(this.host.isDemo ? "" : t("{0} tokens.", tokens));
   }
 
-  /** Answers a question; with a server that streams, the answer appears as it is written. */
+  /** Answers a question: the answer appears as it is written. */
   async answer(client: PatolinkApi, task: Task, { full, context, guide }: Request): Promise<void> {
     const about: About = context.root ? { project: await projectName(context.root) } : {};
     const request = { question: full, files: context.files, selection: context.selection, guide, ...about };
-    if (!this.connection.streams) {
-      const { answer, tokens } = await client.ask(request, task.signal);
-      task.reply({ role: "assistant", kind: "answer", text: answer, tokens });
-      this.used(task, tokens);
-      return;
-    }
     const { history } = this.host;
     const entry = task.reply({ role: "assistant", kind: "answer", text: "", streaming: true });
     const looked: string[] = [];
@@ -164,8 +158,8 @@ export class Assistant {
   /** Lets the agent do a task in a copy of the project, and shows what it changed as a proposal. */
   async work(client: PatolinkApi, task: Task, what: Request | GoOn): Promise<void> {
     const { info } = this.connection;
-    if (!info?.features?.includes("agent")) {
-      throw new Error(t("This server does not offer the agent mode: it is an old version, or it is switched off there."));
+    if (!info || !can(info, "agent")) {
+      throw new Error(t("This server does not offer the agent mode: it is switched off there."));
     }
     const saved = "resume" in what ? what.resume : undefined;
     const root = "resume" in what ? what.resume.root : what.context.root;
@@ -200,8 +194,7 @@ export class Assistant {
       summary: result.summary, tokens: result.tokens, documents: result.documents,
       changes: result.changes.map(({ path: name, content }) => ({ path: name, action: content === undefined ? "delete" : existing.has(name) ? "modify" : "create", content: content ?? "", diff: "" })),
     };
-    const { agentPermissions, proposalMode: asked } = settings();
-    const mode = agentPermissions === "auto" && result.sound ? "auto" : asked === "diff" ? "diff" : "review";
+    const mode = settings().agentPermissions === "auto" && result.sound ? "auto" : "review"; // never proposalMode: that is of the chat
     await this.proposals.present(task, { conversation: new ProposalConversation("edit", result.files, undefined, active), instruction: text, proposal, root, active, looked: [], mode });
   }
 

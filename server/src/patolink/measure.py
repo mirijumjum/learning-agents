@@ -32,9 +32,8 @@ from pathlib import Path
 from patolink import assist
 from patolink.agents import ClientFactory
 from patolink.config import ConfigError, Settings
-from patolink.errors import describe_failure
-from patolink.files import AssistError
-from patolink.sandbox import SAFE_ENV
+from patolink.errors import AssistError
+from patolink.failures import describe_failure
 from patolink.tools import Call
 
 log = logging.getLogger("patolink")
@@ -42,6 +41,8 @@ log = logging.getLogger("patolink")
 MAX_ROUNDS = 30
 MAX_RESULT_CHARS = 12_000
 CHECK_SECONDS = 60
+# Enough to start Python on Linux and Windows; API keys and tokens are NOT passed on.
+SAFE_ENV = ("PATH", "SYSTEMROOT", "TEMP", "TMP", "HOME", "LANG")
 ENVIRONMENT = (
     "System: Python, only with its standard library.\nrun_check runs: python -m unittest discover\n"
     "Nobody is watching: decide by yourself, and say in the final answer what you assumed."

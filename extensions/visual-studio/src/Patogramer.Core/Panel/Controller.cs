@@ -344,7 +344,7 @@ public sealed class Controller : IDisposable
     }
 
     /// <summary>The server can pass on what the model wants to look at.</summary>
-    public bool CanExplore => Connection.Streams && Connection.Info?.Can("tools") == true;
+    public bool CanExplore => Connection.Info?.Can("tools") == true;
 
     /// <summary>...and the developer lets it.</summary>
     public bool Explores => Explore && CanExplore;

@@ -12,9 +12,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from patolink.agents import ClientFactory, Meter, ask_agent, make_agent
-from patolink.assist import SourceFile, parse_files, parse_text, render_files
+from patolink.assist import SourceFile, clean_answer, parse_files, parse_text, render_files
 from patolink.config import Settings
-from patolink.files import AssistError, FileProtocolError, clean_answer
+from patolink.errors import AssistError, BadAnswer
 
 # part -> the role that writes it
 PARTS = {"area": "assist_guide_area", "overview": "assist_guide_overview"}
@@ -41,5 +41,5 @@ async def write_part(settings: Settings, factory: ClientFactory, body: dict, met
     agent = make_agent(settings, factory, PARTS[part])
     text = clean_answer(await ask_agent(agent, guide_prompt(part, name, files), meter))
     if not text:
-        raise FileProtocolError("it is empty.")
+        raise BadAnswer("it is empty.")
     return GuidePart(text, meter.used)

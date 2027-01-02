@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 from patolink.documents.data import clean_text
-from patolink.files import FileProtocolError
+from patolink.errors import BadAnswer
 
 MAX_PARAGRAPH = 1_500
 
 
 def as_object(value: object, name: str) -> dict:
     if not isinstance(value, dict):
-        raise FileProtocolError(f"every {name} must be an object.")
+        raise BadAnswer(f"every {name} must be an object.")
     return value
 
 
@@ -19,7 +19,7 @@ def text_of(raw: dict, name: str) -> str:
     if value is None:
         return ""
     if not isinstance(value, (str, int, float)):
-        raise FileProtocolError(f"'{name}' must be text.")
+        raise BadAnswer(f"'{name}' must be text.")
     return clean_text(str(value)).strip()
 
 
@@ -28,10 +28,10 @@ def texts_of(raw: dict, name: str) -> list[str]:
     if isinstance(value, str):
         value = value.split("\n")
     if not isinstance(value, list) or not all(isinstance(item, (str, int, float)) for item in value):
-        raise FileProtocolError(f"'{name}' must be a list of texts.")
+        raise BadAnswer(f"'{name}' must be a list of texts.")
     texts = [text for item in value if (text := " ".join(clean_text(str(item)).split()))]
     if any(len(text) > MAX_PARAGRAPH for text in texts):
-        raise FileProtocolError(f"a text of '{name}' is longer than {MAX_PARAGRAPH} characters: divide it.")
+        raise BadAnswer(f"a text of '{name}' is longer than {MAX_PARAGRAPH} characters: divide it.")
     return texts
 
 
@@ -40,7 +40,7 @@ def find_column(columns: list[str], name: object) -> int:
     for index, column in enumerate(columns):
         if column.lower() == wanted:
             return index
-    raise FileProtocolError(f"there is no column {name!r}. The columns are: {', '.join(columns)}.")
+    raise BadAnswer(f"there is no column {name!r}. The columns are: {', '.join(columns)}.")
 
 
 def names_of(raw: dict, name: str) -> list:
@@ -49,5 +49,5 @@ def names_of(raw: dict, name: str) -> list:
         return []
     value = value if isinstance(value, list) else [value]
     if not all(isinstance(item, (str, int, float)) for item in value):
-        raise FileProtocolError(f"'{name}' must be a list of columns.")
+        raise BadAnswer(f"'{name}' must be a list of columns.")
     return value

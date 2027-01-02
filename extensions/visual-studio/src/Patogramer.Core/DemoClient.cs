@@ -50,7 +50,7 @@ public sealed class DemoClient(int delayMs = 600, int stepMs = 1500) : IPatolink
 
     public Task<ServerInfo> InfoAsync(CancellationToken ct) =>
         Task.FromResult(new ServerInfo(
-            "Patolink", "demo", "demo", "demo", true, Kinds.All, Features: ["ask_stream", "project_guide", "tools", "agent", "agent_plan", "usage", "limits", "summary", "team", "complete", "next_edit", "model_choice", "feedback", "status"], McpAllowed: ["*"]));
+            "Patolink", "demo", "demo", "demo", true, Features: ["tools", "agent", "complete", "model_choice"], McpAllowed: ["*"]));
 
     public Task<WhoAmI> WhoAmIAsync(CancellationToken ct) => Task.FromResult(new WhoAmI(T("demo"), "demo", "demo", null, Manager: true));
 
@@ -315,7 +315,7 @@ public sealed class DemoClient(int delayMs = 600, int stepMs = 1500) : IPatolink
             return new HourStatus(hour.ToString("o", CultureInfo.InvariantCulture), work ? 20 + (hour.Hour * 7 % 25) : hour.Hour % 3, hour.ToLocalTime().Hour == 11 ? 6 : 0);
         }).ToList();
         return Task.FromResult(new ServerStatus(
-            now.AddDays(-3).ToString("o", CultureInfo.InvariantCulture), 2, 0, 0,
+            now.AddDays(-3).ToString("o", CultureInfo.InvariantCulture), 2, 0,
             [new KindStatus("agent", 640, 9, 14.2, 0.4), new KindStatus("ask", 310, 3, 6.1, 0.1), new KindStatus("edit", 95, 2, 21, 0.2)], [new ModelStatus("demo", 1045, 14, 11.8, 3)], hours));
     }
 

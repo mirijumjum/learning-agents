@@ -11,7 +11,7 @@ from agent_framework import Content, FunctionTool, Message
 from dataclasses import dataclass, field
 
 from patolink.config import Settings
-from patolink.files import AssistError
+from patolink.errors import AssistError
 from patolink.tools.catalog import ACTING, READING
 
 log = logging.getLogger("patolink")

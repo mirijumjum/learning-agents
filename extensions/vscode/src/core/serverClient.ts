@@ -31,7 +31,7 @@ export interface PatolinkApi {
   info(signal?: AbortSignal): Promise<ServerInfo>;
   whoami(signal?: AbortSignal): Promise<WhoAmI>;
   ask(request: AskRequest, signal?: AbortSignal): Promise<AskResponse>;
-  /** Like ask, calling `onText` with each piece of the answer as it arrives (servers with "ask_stream"). */
+  /** Like ask, calling `onText` with each piece of the answer as it arrives. */
   askStream(request: AskRequest, onText: (piece: string) => void, signal?: AbortSignal): Promise<AskResponse>;
   /** One turn of the agent mode: what it says, or what it wants to do (servers with "agent"). */
   agentStream(request: AgentRequest, onText: (piece: string) => void, signal?: AbortSignal): Promise<AskResponse>;
@@ -39,13 +39,13 @@ export interface PatolinkApi {
   /** `onText` gets all the model has written so far, each time there is more, if the server can tell. */
   propose(request: ProposeRequest, signal?: AbortSignal, onText?: (written: string) => void): Promise<Proposal>;
   review(request: ReviewRequest, signal?: AbortSignal): Promise<Review>;
-  /** Writes a part of the project guide (servers with "project_guide"). */
+  /** Writes a part of the project guide. */
   writeGuide(request: GuideRequest, signal?: AbortSignal): Promise<GuidePart>;
-  /** The tokens used between two days (2026-01-31): one's own, or everybody's for the managers (servers with "usage"). */
+  /** The tokens used between two days (2026-01-31): one's own, or everybody's for the managers. */
   usage(from: string, to: string, everybody: boolean, signal?: AbortSignal): Promise<UsageReport>;
-  /** The week that ends on a day, for the managers (servers with "summary"). */
+  /** The week that ends on a day, for the managers. */
   weekSummary(to: string): Promise<WeekSummary>;
-  /** How the server is doing, for the managers (servers with "status"). */
+  /** How the server is doing, for the managers. */
   serverStatus(): Promise<ServerStatus>;
   /** The local model in use (servers with "model_settings"). */
   modelSettings(): Promise<ModelSettings>;
@@ -53,15 +53,15 @@ export interface PatolinkApi {
   findModels(url: string): Promise<{ url: string; models: string[] }>;
   /** Uses another model from now on. */
   saveModel(url: string, strong: string, fast: string): Promise<ModelSettings>;
-  /** The tokens a month of somebody, or of everybody without `user` (servers with "limits"). Null takes the limit away. */
+  /** The tokens a month of somebody, or of everybody without `user`. Null takes the limit away. */
   setLimit(user: string | undefined, tokens: number | null): Promise<unknown>;
-  /** Says whether an answer was good (servers with "feedback"). */
+  /** Says whether an answer was good. */
   rate(rating: Rating): Promise<unknown>;
   /** What goes at the cursor (servers with "complete"). */
   complete(request: CompleteRequest, signal?: AbortSignal): Promise<Completion>;
-  /** What else to change after some edits (servers with "next_edit"). */
+  /** What else to change after some edits. */
   nextEdit(request: NextEditRequest, signal?: AbortSignal): Promise<NextEdit>;
-  /** The rules and commands of the team (servers with "team"). */
+  /** The rules and commands of the team. */
   team(signal?: AbortSignal): Promise<{ items: TeamItem[] }>;
   /** Adds one (`isNew`: there must be none with that name) or changes it. */
   saveTeamItem(item: Pick<TeamItem, "kind" | "name" | "text" | "project" | "mode">, isNew: boolean): Promise<unknown>;

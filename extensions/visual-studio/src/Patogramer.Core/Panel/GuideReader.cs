@@ -69,16 +69,13 @@ public sealed class GuideReader(Controller host)
         }
         var root = host.Context.AnyRoot ?? throw new InvalidOperationException(T("Open a folder or a file of the repository first."));
         var client = await Connection.EnsureAsync();
-        if (Connection.Info?.Can("project_guide") != true)
-        {
-            throw new InvalidOperationException(T("This server cannot read whole repositories yet: ask for it to be updated."));
-        }
         var demo = Demo;
         if (demo && ProjectGuide.LoadIndex(root)?.Demo == false)
         {
             throw new InvalidOperationException(T("This repository already has a real guide: the demo does not replace it."));
         }
-        var mode = Connection.Info.Mode;
+        var info = Connection.Info!; // it has just connected
+        var mode = info.Mode;
         var speed = ReadSpeed.Of(mode);
         var fast = "";
         Connection.Who?.Models?.TryGetValue("fast", out fast);
@@ -87,7 +84,7 @@ public sealed class GuideReader(Controller host)
         host.Notify();
         try
         {
-            var limit = Math.Min(Connection.Info.GuideChars ?? DefaultReadChars, Workspace.MaxContextChars);
+            var limit = Math.Min(info.GuideChars ?? DefaultReadChars, Workspace.MaxContextChars);
             GuidePlan? looked = null;
             await host.Ide.WithProgressAsync(T("Looking at the repository…"), async (_, ct) => looked = await ProjectGuide.PlanAsync(root, limit, demo, ct));
             var plan = looked!;

@@ -4,6 +4,7 @@ import { duration } from "./core/duration";
 import { levelOf } from "./core/effort";
 import { Thread } from "./core/history";
 import { getLanguage } from "./core/i18n";
+import { can } from "./core/models";
 import { AGENT_MODES, MODES, modeText, QUICK_MODES, settings } from "./host";
 
 /** Everything that is on screen. */
@@ -13,7 +14,7 @@ export class PanelState {
   view() {
     const now = settings();
     const { agentPermissions, agentPlan, agentReview, agentTestFirst, agentHelpers, agentMixModels, agentModel, agentMaxTokens, completions, model, firstSteps, proposalMode: decides } = now;
-    const features = this.controller.connection.info?.features ?? [];
+    const { info } = this.controller.connection;
     const { current, chats } = this.controller.history;
     return {
       language: getLanguage(),
@@ -25,22 +26,22 @@ export class PanelState {
       mode: this.controller.tabs.mode,
       proposalMode: decides,
       agentPermissions,
-      agentPlan: { available: features.includes("agent_plan"), on: agentPlan },
+      agentPlan,
       agentReview,
       agentTestFirst,
       agentHelpers,
       agentMixModels,
       agentModel,
-      agentLevel: levelOf(now, [...(this.controller.connection.choosesModel ? [] : ["agentModel", "agentMixModels"] as const), ...(agentPermissions === "auto" || !features.includes("agent_plan") ? ["agentPlan"] as const : [])]),
+      agentLevel: levelOf(now, [...(this.controller.connection.choosesModel ? [] : ["agentModel", "agentMixModels"] as const), ...(agentPermissions === "auto" ? ["agentPlan"] as const : [])]),
       agentEstimate: this.estimateView(),
       lesson: this.controller.corrections.lesson,
       moment: this.controller.halfWay.moment,
       typing: this.controller.typing.view(),
       listens: this.controller.agent.listens(current.id),
       agentMaxTokens,
-      completions: { available: features.includes("complete"), on: completions },
+      completions: { available: can(info, "complete"), on: completions },
       model: { available: this.controller.connection.choosesModel, chosen: model, names: this.controller.connection.who?.models ?? {} },
-      rates: features.includes("feedback"),
+      rates: info !== undefined,
       update: this.controller.newVersion(),
       firstSteps: firstSteps ? this.controller.firstSteps.view(this.controller.connection.ready) : undefined,
       connection: this.controller.connection.view(),
@@ -51,7 +52,7 @@ export class PanelState {
       focus: this.controller.conversations.takeFocus(),
       check: this.controller.check.command() ?? "",
       guide: this.controller.guide.view(),
-      explore: { available: this.controller.connection.streams && features.includes("tools"), on: this.controller.explore },
+      explore: { available: can(info, "tools"), on: this.controller.explore },
       history: this.historyView(),
       resume: this.controller.messenger.stoppedRun() !== undefined,
       waiting: current.waiting && { id: current.id, paused: this.controller.queue.isPaused(current.id) },

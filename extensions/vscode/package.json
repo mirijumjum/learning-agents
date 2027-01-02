@@ -590,15 +590,13 @@
             "type": "string",
             "enum": [
               "review",
-              "auto",
-              "diff"
+              "auto"
             ],
             "default": "review",
-            "description": "%config.proposalMode%",
+            "markdownDescription": "%config.proposalMode%",
             "enumDescriptions": [
               "%config.proposalMode.review%",
-              "%config.proposalMode.auto%",
-              "%config.proposalMode.diff%"
+              "%config.proposalMode.auto%"
             ],
             "order": 1
           },
@@ -707,7 +705,7 @@
             ],
             "default": "ask",
             "scope": "application",
-            "description": "%config.agentPermissions%",
+            "markdownDescription": "%config.agentPermissions%",
             "enumDescriptions": [
               "%config.agentPermissions.ask%",
               "%config.agentPermissions.auto%"

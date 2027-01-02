@@ -3,21 +3,18 @@
 #
 #   sudo ./scripts/install.sh                     the API and HTTPS
 #   sudo ./scripts/install.sh --with-runner       also the GitHub Actions runner
-#   sudo ./scripts/install.sh --with-sandbox      also run the tests of full tasks
 #   sudo ./scripts/install.sh --with-teams        also the bot of Microsoft Teams
 #
 # Run it again after changing the settings: it only creates what is missing and loses nothing.
 source "$(dirname "$0")/common.sh"
 
 with_runner=false
-with_sandbox=false
 with_teams=false
 for arg in "$@"; do
     case $arg in
         --with-runner) with_runner=true ;;
-        --with-sandbox) with_sandbox=true ;;
         --with-teams) with_teams=true ;;
-        -h | --help) sed -n '2,9p' "$0"; exit 0 ;;
+        -h | --help) sed -n '2,8p' "$0"; exit 0 ;;
         *) die "Unknown option: $arg" ;;
     esac
 done
@@ -44,12 +41,14 @@ fi
 # The runner gets only the API token, never the rest of config/patolink.env.
 set_var config/runner.env PATOLINK_API_TOKEN "$(get_var config/patolink.env PATOLINK_API_TOKEN)"
 
+drop_compose_file compose.sandbox.yaml # of earlier versions
+
 step "Data folder"
 data=$(data_dir)
 mkdir -p "$data"
 chown 10001:10001 "$data"
 chmod 750 "$data"
-echo "$data (owner uid 10001, the user of the API and the sandbox)"
+echo "$data (owner uid 10001, the user of the API)"
 
 if $with_runner; then
     step "GitHub Actions runner"
@@ -60,14 +59,6 @@ if $with_runner; then
     fi
     profiles=$(get_var .env COMPOSE_PROFILES)
     [[ ,$profiles, == *,runner,* ]] || set_var .env COMPOSE_PROFILES "${profiles:+$profiles,}runner"
-fi
-
-if $with_sandbox; then
-    step "Docker sandbox"
-    echo "WARNING: the API will have access to the Docker socket (the same as root). See compose.sandbox.yaml."
-    set_var .env DOCKER_GID "$(getent group docker | cut -d: -f3)"
-    add_compose_file compose.sandbox.yaml
-    docker compose --profile build build sandbox-image
 fi
 
 if $with_teams; then

@@ -6,7 +6,7 @@ public sealed class PanelSuggestionTests : PanelTests
     [Fact]
     public async Task Suggests_code_only_if_it_is_on_and_remembers_the_answers()
     {
-        server.Features = ["ask_stream", "complete"];
+        server.Features = ["complete"];
         await Send(new { type = "connect" });
         Panel.Completions.Pause = TimeSpan.Zero;
         Task<string> At(string text) => Panel.Completions.SuggestAsync(calc, text, text.Length, false, default);
@@ -29,7 +29,7 @@ public sealed class PanelSuggestionTests : PanelTests
     [Fact]
     public async Task Tells_the_model_about_the_project_and_suggests_the_next_edit()
     {
-        server.Features = ["ask_stream", "complete", "next_edit"];
+        server.Features = ["complete"];
         settings.Completions = true;
         await Send(new { type = "connect" });
         Panel.Completions.Pause = TimeSpan.Zero;
@@ -65,12 +65,12 @@ public sealed class PanelSuggestionTests : PanelTests
     [Fact]
     public async Task Suggestions_are_paused_or_off_in_a_language_from_their_page()
     {
-        server.Features = ["ask_stream", "complete", "next_edit"];
+        server.Features = ["complete"];
         await Send(new { type = "connect" });
         await Send(new { type = "setting", name = "completions", value = true });
         await Send(new { type = "page", page = "suggestions" });
         Assert.Equal("suggestions", State()["page"]!.Value<string>("id"));
-        bool Asks() => Panel.Typing.ClientFor(calc, "complete") is not null;
+        bool Asks() => Panel.Typing.ClientFor(calc) is not null;
         Assert.True(Asks());
         await Send(new { type = "pauseSuggestions", value = true });
         Assert.False(Asks());
@@ -79,7 +79,7 @@ public sealed class PanelSuggestionTests : PanelTests
         Assert.Equal(".cs", State()["typing"]!.Value<string>("language"));
         await Send(new { type = "suggestIn", language = ".cs", value = false });
         Assert.False(Asks());
-        Assert.NotNull(Panel.Typing.ClientFor(calc, "complete", asked: true));
+        Assert.NotNull(Panel.Typing.ClientFor(calc, asked: true));
         await Send(new { type = "suggestIn", language = ".cs", value = true });
         Assert.True(Asks());
         await Send(new { type = "setting", name = "nextEdits", value = false });

@@ -27,12 +27,13 @@ export async function suggestions(suite: Suite): Promise<void> {
     const file = path.join(folder, "src", "next.ts");
     fs.writeFileSync(file, "f(price);\nconst other = 1;\ng(price);\n");
     const editor = await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(file));
-    const type = () => editor.edit((edit) => edit.replace(new vscode.Range(0, 2, 0, 7), "cost"));
+    const rename = (from: string, to: string) => editor.edit((edit) => edit.replace(new vscode.Range(0, 2, 0, 2 + from.length), to));
+    const type = () => rename("price", "cost");
     try {
       await type();
       await new Promise((resolve) => setTimeout(resolve, 1200));
       assert.equal(nextEdits.current, undefined, "nothing while it is off");
-      await vscode.commands.executeCommand("undo");
+      await rename("cost", "price"); // the command "undo" does nothing if the window has no focus
       await controller.handle({ type: "setting", name: "completions", value: true });
       editor.selection = new vscode.Selection(0, 2, 0, 2);
       await type();
@@ -46,12 +47,12 @@ export async function suggestions(suite: Suite): Promise<void> {
 
       await controller.handle({ type: "pauseSuggestions", value: true });
       assert.ok(state().typing.pausedUntil);
-      assert.equal(controller.typing.clientFor(editor.document, "complete"), undefined);
+      assert.equal(controller.typing.clientFor(editor.document), undefined);
       await controller.handle({ type: "pauseSuggestions", value: false });
-      assert.ok(controller.typing.clientFor(editor.document, "complete"));
+      assert.ok(controller.typing.clientFor(editor.document));
       await controller.handle({ type: "suggestIn", language: "typescript", value: false });
       assert.deepEqual(state().typing.off, ["typescript"]);
-      assert.equal(controller.typing.clientFor(editor.document, "complete"), undefined);
+      assert.equal(controller.typing.clientFor(editor.document), undefined);
       await controller.handle({ type: "suggestIn", language: "typescript", value: true });
       await vscode.commands.executeCommand("patogramer.suggestions");
       assert.equal(state().page.id, "suggestions");

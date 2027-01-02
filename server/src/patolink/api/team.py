@@ -10,7 +10,7 @@ from aiohttp import web
 from patolink.api.common import read_json
 from patolink.auth import CALLER, is_manager, json_error
 from patolink.config import Settings
-from patolink.files import AssistError
+from patolink.errors import AssistError
 from patolink.team import NotYours, TeamLibrary
 
 log = logging.getLogger("patolink")

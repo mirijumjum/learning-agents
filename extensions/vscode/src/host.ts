@@ -60,10 +60,11 @@ export function explainText(): string {
   return t("Explain what this code does, step by step, and point out possible problems.");
 }
 
-export type ProposalMode = "review" | "auto" | "diff";
+/** What is done with the changes the chat proposes. Those of the agent follow its permissions. */
+export type ProposalMode = "review" | "auto";
 
 export function proposalMode(value: string | undefined): ProposalMode {
-  return value === "auto" || value === "diff" ? value : "review";
+  return value === "auto" ? "auto" : "review";
 }
 
 /** The agent asks for permission unless it was told not to. */
@@ -92,7 +93,6 @@ export function settings() {
     serverUrl: config.get<string>("serverUrl", "http://localhost:8080"),
     demo: config.get<boolean>("demoMode", false),
     remember: config.get<boolean>("rememberSignIn", true),
-    languages: config.get<string>("languages", "en").split(/[\s,;]+/).filter(Boolean),
     saveAfterApply: config.get<boolean>("saveAfterApply", false),
     proposalMode: proposalMode(config.get<string>("proposalMode", "review")),
     sendProblems: config.get<boolean>("sendProblems", true),

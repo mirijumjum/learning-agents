@@ -23,13 +23,11 @@ export interface ServerInfo {
   /** How to identify yourself: "company" (sign-in), "token" (API token) or "none". */
   auth: string;
   enabled: boolean;
-  kinds: string[];
-  languages?: string[];
   /** Present when developers sign in with their company account. */
   sign_in?: SignInInfo;
-  /** Optional abilities, such as "ask_stream" (answers sent as they are written). */
+  /** What not every server does. Ask with `can`. */
   features?: string[];
-  /** Characters of code to send at a time for the project guide (servers with "project_guide"). */
+  /** Characters of code to send at a time for the project guide. */
   guide_chars?: number;
   /** Characters the results of the tools may add up to in a message (servers with "tools"). */
   tool_chars?: number;
@@ -37,6 +35,13 @@ export interface ServerInfo {
   mcp_allowed?: string[];
   /** Of a local model: "ok", "down", "missing" (its server does not have it) or "" (not known). */
   model_state?: string;
+}
+
+/** What depends on the server: how it is set up, or its model. */
+type Feature = "agent" | "complete" | "model_choice" | "model_settings" | "screenshots" | "tools";
+
+export function can(info: ServerInfo | undefined, feature: Feature): boolean {
+  return Boolean(info?.features?.includes(feature));
 }
 
 /** The local model of a server of this computer (servers with "model_settings"). */
@@ -133,7 +138,7 @@ export interface About {
   model?: ModelTier;
 }
 
-/** What somebody thinks of an answer: it is only counted, by kind of work (servers with "feedback"). */
+/** What somebody thinks of an answer: it is only counted, by kind of work. */
 export interface Rating {
   /** What was asked for: "ask", "agent", "review"... */
   kind: string;
@@ -159,7 +164,7 @@ export interface AgentRequest extends AskRequest {
   external: ExternalTool[];
 }
 
-/** Asks to sum up the first steps of a task, that no longer fit (servers with "agent_summary"). */
+/** Asks to sum up the first steps of a task, that no longer fit. */
 export interface SummaryRequest extends About {
   question: string;
   steps: ToolStep[];
@@ -260,7 +265,7 @@ interface Usage {
 }
 
 /** The tokens used between two days. */
-/** A week next to the one before, for the managers (servers with "summary"). */
+/** A week next to the one before, for the managers. */
 export interface WeekSummary {
   from: string;
   to: string;
@@ -279,13 +284,12 @@ interface Ended {
   failed: number;
 }
 
-/** How the server is doing since it started, for the managers (servers with "status"). */
+/** How the server is doing since it started, for the managers. */
 export interface ServerStatus {
   since: string;
-  /** Right now: being answered, waiting for a turn, and full tasks in the queue. */
+  /** Right now: being answered, and waiting for a turn. */
   running: number;
   waiting: number;
-  jobs: number;
   /** Seconds on average; `waited`, of them, waiting for a turn. */
   kinds: Array<{ kind: string; seconds: number; waited: number } & Ended>;
   /** `reserve`: how many times the reserve model answered instead of it. */
@@ -329,7 +333,7 @@ export interface RecentEdit {
   after: string;
 }
 
-/** Asks what else to change after some edits (servers with "next_edit"). `line` is that of the cursor, from 0. */
+/** Asks what else to change after some edits. `line` is that of the cursor, from 0. */
 export interface NextEditRequest {
   path: string;
   text: string;
@@ -349,5 +353,3 @@ export interface Completion {
   text: string;
   tokens: number;
 }
-
-export const KINDS = ["edit", "tests", "fix", "refactor", "document"] as const;

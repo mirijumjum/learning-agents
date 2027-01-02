@@ -79,7 +79,7 @@ describe("server client", () => {
     let auth: unknown = "unset";
     const client = new ServerClient("http://localhost:1", async () => "t", (async (_u: string, init: RequestInit) => {
       auth = (init.headers as Record<string, string>).Authorization;
-      return json({ name: "Patolink", version: "1", auth: "user", enabled: true, kinds: [] });
+      return json({ name: "Patolink", version: "1", auth: "user", enabled: true });
     }) as typeof fetch);
     await client.info();
     assert.equal(auth, undefined);

@@ -42,7 +42,6 @@ public sealed class PanelPagesTests : PanelTests
     [Fact]
     public async Task The_team_shares_rules_and_commands()
     {
-        server.Features = ["ask_stream", "team"];
         await Send(new { type = "connect" });
         await Send(new { type = "page", page = "team" });
         Assert.Equal("team", State()["page"]!.Value<string>("id"));
@@ -65,7 +64,6 @@ public sealed class PanelPagesTests : PanelTests
     [Fact]
     public async Task Only_a_manager_sees_what_everybody_uses()
     {
-        server.Features = ["ask_stream", "usage"];
         await Send(new { type = "connect" });
         await Send(new { type = "page", page = "usage" });
         Assert.False(server.Everybody);
@@ -85,13 +83,12 @@ public sealed class PanelPagesTests : PanelTests
     [Fact]
     public async Task Counts_what_is_used_of_the_limit_and_a_manager_sets_it()
     {
-        server.Features = ["ask_stream", "usage", "limits"];
         server.Who = () => new WhoAmI("boss", "company", "palantir", null, Manager: true, Allowance: new Allowance(100, 10));
         await Send(new { type = "connect" });
         await Send(new { type = "send", text = "Hello" });
         Assert.Equal(17, State()["connection"]!["allowance"]!.Value<long>("used"));
         await Send(new { type = "page", page = "usage" });
-        Assert.True(State()["page"]!.Value<bool>("limits"));
+        Assert.True(State()["page"]!.Value<bool>("manager"));
         await Send(new { type = "setLimit", user = "ana", tokens = 5000 });
         await Send(new { type = "setLimit", user = "", tokens = (long?)null });
         Assert.Equal([("ana", 5000L), (null, null)], server.Limits);
@@ -100,7 +97,6 @@ public sealed class PanelPagesTests : PanelTests
     [Fact]
     public async Task Only_managers_see_the_summary_of_the_week()
     {
-        server.Features = ["ask_stream", "usage", "summary"];
         await Send(new { type = "connect" });
         Assert.False(State()["pages"]!.Value<bool>("summary"));
         server.Who = () => new WhoAmI("boss", "company", "palantir", null, Manager: true);
@@ -115,7 +111,6 @@ public sealed class PanelPagesTests : PanelTests
     [Fact]
     public async Task Only_managers_see_how_the_server_is_doing()
     {
-        server.Features = ["ask_stream", "status"];
         await Send(new { type = "connect" });
         Assert.False(State()["pages"]!.Value<bool>("status"));
         server.Who = () => new WhoAmI("boss", "company", "palantir", null, Manager: true);
@@ -227,7 +222,7 @@ public sealed class PanelPagesTests : PanelTests
     [Fact]
     public async Task Chooses_the_model_and_tells_of_a_new_version()
     {
-        server.Features = ["ask_stream", "model_choice"];
+        server.Features = ["model_choice"];
         server.Who = () => new WhoAmI("ana", "token", "local", new Dictionary<string, string> { ["strong"] = "big", ["fast"] = "small" }, Extensions: new Releases(
             new Release("99.0.0", new Dictionary<string, IReadOnlyList<string>> { ["en"] = ["Ducks"] }), "https://example.com/"));
         Panel.Version = "3.3.0";

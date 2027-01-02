@@ -1,4 +1,4 @@
-"""Builds the PDF of every manual from its Markdown, which is the only source.
+"""Builds the PDF of every manual from its Markdown, which is the only source. They stay in this folder, out of Git.
 
     python docs/pdf/build.py              all of them
     python docs/pdf/build.py Server.es    only the ones whose name contains "Server.es"
@@ -13,7 +13,6 @@ import re
 import sys
 from pathlib import Path
 
-from reportlab import rl_config
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle
@@ -25,13 +24,10 @@ from reportlab.platypus import (BaseDocTemplate, Frame, Image, PageBreak, PageTe
                                 Table, TableStyle)
 from reportlab.platypus.tableofcontents import TableOfContents
 
-rl_config.invariant = 1  # the same text always gives the same file, so git only sees real changes
-
 ROOT = Path(__file__).resolve().parents[2]
 OUT = Path(__file__).resolve().parent
 MANUALS = {
-    "Patogramer-VSCode": "extensions/vscode/docs",
-    "Patogramer-VisualStudio": "extensions/visual-studio/docs",
+    "Patogramer": "extensions/docs",
     "Patolink-Server": "server/docs",
     "Palantir-Foundry": "docs/palantir-foundry",
 }

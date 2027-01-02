@@ -18,7 +18,7 @@ import { noticeCommand } from "../core/systemNotice";
 const cases = <T>(name: string) => JSON.parse(fs.readFileSync(path.join(__dirname, "..", "..", "..", "shared-tests", name), "utf8")) as T[];
 
 type Answers = Record<string, [number, unknown]>;
-const INFO = { name: "Patolink", version: "9", mode: "local", auth: "token", enabled: true, kinds: [] };
+const INFO = { name: "Patolink", version: "9", mode: "local", auth: "token", enabled: true };
 
 /** Diagnoses a server that answers this. */
 async function diagnosis(answers: Answers, signedIn = true): Promise<Record<string, string>> {

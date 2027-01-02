@@ -64,7 +64,6 @@ def test_secrets_are_not_printed():
     ({"mode": "local", "api_token": "t" * 32}, "company account"),
     ({"mode": "demo"}, "PATOLINK_API_TOKEN"),
     ({"mode": "local", "sign_in": SIGN_IN, "api_token": "short"}, "24 characters"),
-    ({"mode": "local", "sign_in": SIGN_IN, "sandbox": "local"}, "SANDBOX"),
     ({"sign_in": dataclasses.replace(SIGN_IN, issuer="http://login.example.com")}, "https"),
     ({"sign_in": dataclasses.replace(SIGN_IN, client_id="")}, "CLIENT_ID"),
     ({"sign_in": dataclasses.replace(SIGN_IN, email_domains=())}, "EMAIL_DOMAINS"),

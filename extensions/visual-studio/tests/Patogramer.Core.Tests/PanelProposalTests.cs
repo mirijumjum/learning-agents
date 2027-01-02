@@ -150,10 +150,10 @@ public sealed class PanelProposalTests : PanelTests
     [Fact]
     public async Task Warns_when_the_file_changed_and_refuses_paths_outside()
     {
-        settings.ProposalMode = "diff";
         server.Propose = _ => new Proposal("", [new Change("src/Calc.cs", "modify", Better, ""), new Change("../evil.cs", "create", "x", "")], 5);
         await ProposeAsync();
-        ide.Open[calc] += "// mine\r\n";
+        ide.Close(calc); // no longer previewed in the file: it is written whole
+        ide.Open[calc] = File.ReadAllText(calc) + "// mine\r\n";
         var changes = State()["proposal"]!["changes"]!;
         await Send(new { type = "apply", id = changes[0]!.Value<string>("id") });
         Assert.False(File.Exists(Path.Combine(temp.Path, "..", "evil.cs")));

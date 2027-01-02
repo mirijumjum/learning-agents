@@ -82,7 +82,7 @@ public sealed class ScriptedServer : IPatolinkApi
         Task.FromResult(Model = Model with { Url = url, Strong = strong, Fast = fast });
 
     public Task<ServerStatus> StatusAsync(CancellationToken ct) =>
-        Task.FromResult(new ServerStatus("2026-01-02T03:04:05+00:00", 1, 0, 0, [new("ask", 4, 1, 2.5, 0)], [new("big", 5, 0, 2, 1)], []));
+        Task.FromResult(new ServerStatus("2026-01-02T03:04:05+00:00", 1, 0, [new("ask", 4, 1, 2.5, 0)], [new("big", 5, 0, 2, 1)], []));
 
     public Task<TeamItems> TeamAsync(CancellationToken ct) => Task.FromResult(new TeamItems(Items.ToList()));
 
@@ -108,7 +108,7 @@ public sealed class ScriptedServer : IPatolinkApi
 
     public bool Wait { get; set; }
 
-    public string[] Features { get; set; } = ["ask_stream"];
+    public string[] Features { get; set; } = [];
 
     public List<AgentRequest> Worked { get; } = [];
 
@@ -137,7 +137,7 @@ public sealed class ScriptedServer : IPatolinkApi
 
     public string BaseUrl => "http://test/";
 
-    public Task<ServerInfo> InfoAsync(CancellationToken ct) => Down is { } down ? throw down : Task.FromResult(new ServerInfo("Patolink", "1", "local", "token", true, Kinds.All, Features: Features, ModelState: ModelState));
+    public Task<ServerInfo> InfoAsync(CancellationToken ct) => Down is { } down ? throw down : Task.FromResult(new ServerInfo("Patolink", "1", "local", "token", true, Features: Features, ModelState: ModelState));
 
     /// <summary>What goes wrong when it is asked whether it is there.</summary>
     public Exception? Down { get; set; }

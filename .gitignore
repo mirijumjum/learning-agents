@@ -23,5 +23,6 @@ obj/
 .vs/
 *.user
 
-# Built extensions
+# Built extensions, and the manuals in PDF (dev.ps1 pdf)
 *.vsix
+/docs/pdf/*.pdf

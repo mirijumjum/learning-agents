@@ -21,7 +21,7 @@ from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 
 from patolink.config import ConfigError, TeamsSettings, is_secure_url
-from patolink.files import AssistError
+from patolink.errors import AssistError
 from patolink.signin import SignInUnavailable, get_json
 
 ISSUER = "https://api.botframework.com"
@@ -196,15 +196,21 @@ class Connector:
         if not is_secure_url(address) or not (parts.hostname or "").lower().endswith(self._settings.file_hosts):
             raise AssistError("The file is not where Teams keeps them.")
         headers = {"Authorization": f"Bearer {await self.token(f'{parts.scheme}://{parts.netloc}/.default')}"}
-        data = bytearray()
-        try:
-            async with httpx.AsyncClient(timeout=60) as client, client.stream("GET", address, headers=headers) as response:
-                if response.status_code != 200:
-                    raise TeamsUnavailable(f"SharePoint did not give the file (HTTP {response.status_code}).")
-                async for piece in response.aiter_bytes():
-                    data += piece
-                    if len(data) > limit:
-                        raise AssistError(f"The file is larger than {limit // 1_000_000} MB.")
-        except httpx.HTTPError as exc:
-            raise TeamsUnavailable(f"SharePoint cannot be reached ({type(exc).__name__}).") from exc
-        return bytes(data)
+        async with httpx.AsyncClient(timeout=60) as client:
+            return await read_file(client, address, limit, headers)
+
+
+async def read_file(client: httpx.AsyncClient, address: str, limit: int, headers: dict[str, str] | None = None) -> bytes:
+    """A file of SharePoint, that is not read beyond `limit`."""
+    data = bytearray()
+    try:
+        async with client.stream("GET", address, headers=headers) as response:
+            if response.status_code != 200:
+                raise TeamsUnavailable(f"SharePoint did not give the file (HTTP {response.status_code}).")
+            async for piece in response.aiter_bytes():
+                data += piece
+                if len(data) > limit:
+                    raise AssistError(f"The file is larger than {limit // 1_000_000} MB.")
+    except httpx.HTTPError as exc:
+        raise TeamsUnavailable(f"SharePoint cannot be reached ({type(exc).__name__}).") from exc
+    return bytes(data)

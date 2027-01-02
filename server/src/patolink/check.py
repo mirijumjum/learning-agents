@@ -8,16 +8,16 @@ from collections.abc import Callable
 from patolink.agents import Meter, ask_agent, make_agent
 from patolink.assist import ask_prompt, clean_text
 from patolink.config import Settings
-from patolink.errors import describe_failure
-from patolink.model_link import ModelLink
+from patolink.failures import describe_failure
 from patolink.fill import create_fill_model
+from patolink.model_link import ModelLink
 from patolink.signin import CompanySignIn, SignInUnavailable
 from patolink.teams.connector import Connector, TeamsUnavailable
 from patolink.tools import READING, Call, Step, ToolAgent, ToolUse
 
 SLOW_SECONDS = 1.5  # for code suggested while typing
 # One role per tier, so both models are tried.
-SAMPLE_ROLES = {"strong": "assist_ask", "fast": "translator"}
+SAMPLE_ROLES = {"strong": "assist_ask", "fast": "assist_guide_area"}
 
 # A question that can only be answered with a tool, and what the tool finds.
 TOOL = "read_file"

@@ -12,14 +12,13 @@ if $pull; then
     git pull --ff-only
 fi
 
+drop_compose_file compose.sandbox.yaml # of earlier versions
+
 step "Backup before updating"
 "$(dirname "$0")/backup.sh"
 
 step "Images"
 docker compose build --pull
-if [[ $(get_var .env COMPOSE_FILE) == *compose.sandbox.yaml* ]]; then
-    docker compose --profile build build --pull sandbox-image
-fi
 
 step "Check the settings"
 docker compose run --rm --no-deps patolink check || die "Not restarted: the version that was running goes on. Fix config/patolink.env and run it again."

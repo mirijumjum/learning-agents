@@ -65,7 +65,6 @@ public class ServerEndToEndTests
         using var client = new ServerClient(Url, (_, _) => Task.FromResult<string?>(Environment.GetEnvironmentVariable("PATOLINK_API_TOKEN")));
         var info = await client.InfoAsync(default);
         Assert.Equal("Patolink", info.Name);
-        Assert.Contains("tests", info.Kinds!);
 
         var file = new SourceFile("src/Calc.cs", "class Calc\r\n{\r\n}\r\n");
         var answer = await client.AskAsync(new AskRequest("What is Calc?", [file], null), default);
@@ -109,7 +108,6 @@ public class ServerEndToEndTests
 
         var step = new ToolStep("Looking", [new ToolCall("1", "list_files", [])], [new CallResult("1", "a.cs")]);
         Assert.NotEmpty((await client.SummarizeAsync(new SummaryRequest("Fix it", [step]), default)).Text);
-        Assert.True(info.Can("agent_summary"));
 
         client.ChosenModel = () => "fast";
         Assert.StartsWith("Demo answer of the fast model", (await client.AskAsync(new AskRequest("What is Calc?", [file]), default)).Answer);

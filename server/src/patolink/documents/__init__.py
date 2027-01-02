@@ -13,7 +13,7 @@ import unicodedata
 from dataclasses import dataclass, field
 
 from patolink.agents import ClientFactory, Meter, ask_agent, make_agent, parse_tier
-from patolink.assist import parse_text
+from patolink.assist import clean_answer, parse_text
 from patolink.config import Settings
 from patolink.documents import excel, pdf, slides, word
 from patolink.documents.content import FORMATS, Document, Question
@@ -23,7 +23,7 @@ from patolink.documents.parsing import parse_document
 from patolink.documents.reading import Files, parse_files
 from patolink.documents.style import brand_of
 from patolink.documents.text import describe_texts
-from patolink.files import AssistError, FileProtocolError, clean_answer
+from patolink.errors import AssistError, BadAnswer
 
 ATTEMPTS = 3
 MAX_PREVIOUS = 60_000
@@ -79,7 +79,7 @@ async def make(settings: Settings, factory: ClientFactory, body: dict, meter: Me
             break
         except Question as question:
             return Made(question=str(question), tokens=meter.used)
-        except FileProtocolError as exc:
+        except BadAnswer as exc:
             if attempt == ATTEMPTS:
                 raise
             prompt = f"{first}\n\nYOUR PREVIOUS ANSWER could not be used: {exc}\nAnswer again with the whole JSON object."

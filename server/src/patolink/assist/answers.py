@@ -9,7 +9,7 @@ import warnings
 
 from patolink.assist.models import Change, Finding, Proposal, Review, SourceFile
 from patolink.assist.requests import check_repo_path
-from patolink.files import AssistError, FileProtocolError
+from patolink.errors import AssistError, BadAnswer
 
 # What a proposal is made of. What is inside a block is code, even if it looks like another block.
 _BLOCK = re.compile(
@@ -22,12 +22,20 @@ _OPENING = re.compile(r"^=== (?:FILE|EDIT):", re.MULTILINE)
 _EDIT = re.compile(r"^=== OLD ===[ \t]*\n(.*?)^=== NEW ===[ \t]*\n(.*?)(?=^=== OLD ===[ \t]*$|\Z)", re.DOTALL | re.MULTILINE)
 _THINK = re.compile(r"<think>.*?</think>", re.DOTALL)
 _FENCE = re.compile(r"\A\s*```[\w+#.-]*[ \t]*\n(.*?)\n?```\s*\Z", re.DOTALL)
+_WHOLE_FENCE = re.compile(r"\A```[\w+-]*[ \t]*\n(.*?)\n?```\s*\Z", re.DOTALL)
 _FINDING = re.compile(r"^FINDING: *(.+?):(\d+) *\| *(error|warning|info) *\| *(.+?) *$", re.MULTILINE | re.IGNORECASE)
 
 
 def clean_text(answer: str) -> str:
     """The answer without the model's reasoning."""
     return _THINK.sub("", answer).strip()
+
+
+def clean_answer(answer: str) -> str:
+    """The same, and without the code fence that wraps it all, if there is one."""
+    text = clean_text(answer.replace("\r\n", "\n"))
+    fenced = _WHOLE_FENCE.match(text)
+    return fenced.group(1).strip() if fenced else text
 
 
 def _clean_body(body: str) -> str:
@@ -57,22 +65,22 @@ def apply_edits(path: str, content: str, edits: list[tuple[str, str]]) -> str:
     """The file with some of its lines replaced: (the lines as they are, as they should be).
 
     They are all looked for in the file as it was, and each one has to be in one place only. A wrong quote raises
-    FileProtocolError instead of changing something else.
+    BadAnswer instead of changing something else.
     """
     lines = content.split("\n")
     found: list[tuple[int, int, list[str]]] = []
     for old, new in edits:
         wanted = old.split("\n")
         if not old.strip():
-            raise FileProtocolError(f"An OLD part of {path!r} is empty: quote the lines next to the change.")
+            raise BadAnswer(f"An OLD part of {path!r} is empty: quote the lines next to the change.")
         places = _find_lines(lines, wanted)
         if len(places) != 1:
             problem = "is not in the file" if not places else f"is in {len(places)} places of the file: quote more lines around it"
-            raise FileProtocolError(f"This OLD part of {path!r} {problem}:\n{old[:300]}")
+            raise BadAnswer(f"This OLD part of {path!r} {problem}:\n{old[:300]}")
         found.append((places[0], places[0] + len(wanted), new.split("\n") if new else []))
     found.sort(key=lambda edit: edit[0])
     if any(end > start for (_, end, _), (start, _, _) in zip(found, found[1:])):
-        raise FileProtocolError(f"Two edits of {path!r} change the same lines: join them.")
+        raise BadAnswer(f"Two edits of {path!r} change the same lines: join them.")
     for start, end, new_lines in reversed(found):
         lines[start:end] = new_lines
     return "\n".join(lines)
@@ -81,7 +89,7 @@ def apply_edits(path: str, content: str, edits: list[tuple[str, str]]) -> str:
 def _parse_edits(path: str, body: str) -> list[tuple[str, str]]:
     edits = _EDIT.findall(body)
     if not edits or _EDIT.sub("", body).strip():
-        raise FileProtocolError(f"The edits of {path!r} must be pairs of '=== OLD ===' and '=== NEW ==='.")
+        raise BadAnswer(f"The edits of {path!r} must be pairs of '=== OLD ===' and '=== NEW ==='.")
     return [(old.removesuffix("\n"), new.removesuffix("\n")) for old, new in edits]
 
 
@@ -95,7 +103,7 @@ def _written_files(blocks: list[re.Match[str]], originals: dict[str, SourceFile]
         try:
             path = check_repo_path((block["file"] or block["edit"]).strip().strip("`"))
         except AssistError as exc:
-            raise FileProtocolError(str(exc)) from exc
+            raise BadAnswer(str(exc)) from exc
         _, edits, whole = written.setdefault(path.lower(), (path, [], []))
         if block["edit"]:
             edits += [edit for edit in _parse_edits(path, block["body_edit"]) if edit not in edits]
@@ -105,9 +113,9 @@ def _written_files(blocks: list[re.Match[str]], originals: dict[str, SourceFile]
     for path, edits, whole in written.values():
         original = originals.get(path.lower())
         if len(whole) > 1:
-            raise FileProtocolError(f"File {path!r} appears twice in the answer.")
+            raise BadAnswer(f"File {path!r} appears twice in the answer.")
         if not whole and original is None:
-            raise FileProtocolError(f"Cannot edit {path!r}: it is not one of the files you received.")
+            raise BadAnswer(f"Cannot edit {path!r}: it is not one of the files you received.")
         files.append((path, whole[0] if whole else apply_edits(path, original.content, edits)))
     return files
 
@@ -117,7 +125,7 @@ def _deleted_files(paths: list[str], originals: dict[str, SourceFile]) -> list[S
     for path in paths:
         original = originals.get(path.strip().strip("`").replace("\\", "/").lower())
         if original is None:
-            raise FileProtocolError(f"Cannot delete {path!r}: it is not one of the files you received.")
+            raise BadAnswer(f"Cannot delete {path!r}: it is not one of the files you received.")
         if original not in deleted:
             deleted.append(original)
     return deleted
@@ -128,7 +136,7 @@ def parse_proposal(answer: str, files: list[SourceFile]) -> Proposal:
     blocks = list(_BLOCK.finditer(answer))
     outside = _BLOCK.sub("", answer)
     if _OPENING.search(outside) or any(_OPENING.search(block["body"] or block["body_edit"] or "") for block in blocks):
-        raise FileProtocolError("A file block is not closed with '=== END FILE ===' or '=== END EDIT ===' (the answer may be cut off).")
+        raise BadAnswer("A file block is not closed with '=== END FILE ===' or '=== END EDIT ===' (the answer may be cut off).")
     summary = answer[: blocks[0].start()] if blocks else answer
     summary = re.sub(r"^SUMMARY:\s*", "", summary.strip(), flags=re.IGNORECASE).strip()
 
@@ -147,7 +155,7 @@ def parse_proposal(answer: str, files: list[SourceFile]) -> Proposal:
         if original.path.lower() not in kept:
             changes.append(Change(original.path, "delete", "", unified_diff(original.path, original.content, "")))
     if not changes and not summary:
-        raise FileProtocolError("The answer has neither a summary nor file blocks.")
+        raise BadAnswer("The answer has neither a summary nor file blocks.")
     return Proposal(summary or "(no summary)", changes, same=bool(blocks) and not changes)
 
 

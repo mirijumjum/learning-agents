@@ -245,7 +245,7 @@ export class Proposals implements vscode.Disposable {
     } else if (mode === "auto" && !unresolved.length) {
       await this.writeAtOnce(task, live);
     } else {
-      await this.inOrder(() => this.showNew(task, live, proposal, active, mode === "auto" ? "review" : mode));
+      await this.inOrder(() => this.showNew(task, live, proposal, active));
     }
   }
 
@@ -266,29 +266,27 @@ export class Proposals implements vscode.Disposable {
     this.roundDecided(live);
   }
 
-  private async showNew(task: Task, live: Live, proposal: Proposal, active: string | undefined, mode: ProposalMode): Promise<void> {
+  private async showNew(task: Task, live: Live, proposal: Proposal, active: string | undefined): Promise<void> {
     const { changes } = live.conversation;
     let visible = 0;
-    if (mode === "review") {
-      // Go to the open file's change, else to one of this round; those still undecided from before come last.
-      const now = new Set(proposal.changes.map((c) => c.path.toLowerCase()));
-      const rank = (c: PendingChange) => (c.path === active ? 0 : now.has(c.path.toLowerCase()) ? 1 : 2);
-      const sorted = [...changes].sort((x, y) => rank(x) - rank(y));
-      if (!this.isOpen(live.thread)) {
-        live.hidden = sorted; // in the files when its chat is opened
-        task.say(t("{0} file(s) with changes to decide.", changes.length));
-        return;
+    // Go to the open file's change, else to one of this round; those still undecided from before come last.
+    const now = new Set(proposal.changes.map((c) => c.path.toLowerCase()));
+    const rank = (c: PendingChange) => (c.path === active ? 0 : now.has(c.path.toLowerCase()) ? 1 : 2);
+    const sorted = [...changes].sort((x, y) => rank(x) - rank(y));
+    if (!this.isOpen(live.thread)) {
+      live.hidden = sorted; // in the files when its chat is opened
+      task.say(t("{0} file(s) with changes to decide.", changes.length));
+      return;
+    }
+    for (const change of sorted) {
+      if (await this.showQuietly(live, change, visible === 0)) {
+        visible++;
       }
-      for (const change of sorted) {
-        if (await this.showQuietly(live, change, visible === 0)) {
-          visible++;
-        }
-      }
-      const first = changes.find((c) => isPending(c) && !c.document);
-      if (!visible && first) {
-        // Nothing can go in the files (deleted files, or sensitive ones with auto save): still show something.
-        await this.host.guard(() => showDiff(live.root, first, this.content, true));
-      }
+    }
+    const first = changes.find((c) => isPending(c) && !c.document);
+    if (!visible && first) {
+      // Nothing can go in the files (deleted files, or sensitive ones with auto save): still show something.
+      await this.host.guard(() => showDiff(live.root, first, this.content, true));
     }
     if (changes.every((c) => c.document)) {
       task.say(t("{0} file(s) to decide: open them from here, and keep or discard each one.", changes.length));
