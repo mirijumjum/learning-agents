@@ -43,5 +43,5 @@ empresa y GitHub.
 | `src/patolink/check.py` | `patolink check`: prueba los ajustes de verdad |
 | `src/patolink/measure.py`, `measure_tasks/` | `patolink measure`: cuántas tareas de ejemplo resuelve el agente, y con cuánto tiempo y tokens |
 | `src/patolink/instructions/` | Las instrucciones de cada agente. Su comportamiento se cambia aquí, sin tocar código |
-| `deploy/` | Docker, HTTPS, el runner de GitHub Actions y sus workflows |
+| `deploy/` | Los servicios de systemd, HTTPS, el runner de GitHub Actions y sus workflows |
 | `tests/` | Tests automáticos |

@@ -1,10 +1,20 @@
-# The door of Microsoft Teams (compose.teams.yaml): the messages of the bot, and nothing else.
-# Caddy asks Let's Encrypt for the certificate by itself, through port 443. Teams does not take one of our own authority.
+# The door of Microsoft Teams (patolink-teams.service): the messages of the bot, and nothing else.
+# Microsoft's cloud has to reach it, so this is the only part of the server on the Internet. IT opens port 443 of the
+# public address towards PATOLINK_TEAMS_PORT of this server, and never towards its port 443, which is the one of the PCs.
+# Caddy asks Let's Encrypt for the certificate by itself, through that port. Teams does not take one of our own authority.
 {
+	admin off
+	https_port {$PATOLINK_TEAMS_PORT}
 	auto_https disable_redirects
 }
 
 {$PATOLINK_TEAMS_DOMAIN} {
+	tls {
+		issuer acme {
+			# It would need port 80, which is not open to the Internet.
+			disable_http_challenge
+		}
+	}
 	@bot {
 		method POST
 		path /api/messages
@@ -13,7 +23,7 @@
 		request_body {
 			max_size 1MB
 		}
-		reverse_proxy patolink:8080
+		reverse_proxy 127.0.0.1:{$PATOLINK_PORT}
 	}
 	handle {
 		respond 404

@@ -19,10 +19,10 @@ step "Settings"
 tar -czf "$work/config.tgz" .env config/patolink.env config/runner.env $([[ ! -f config/teams.pem ]] || echo config/teams.pem)
 
 step "Caddy certificates"
-if docker compose ps --status running --services | grep -qx caddy; then
-    docker compose exec -T caddy tar -czf - -C /data . > "$work/caddy-data.tgz"
+if [[ -d /var/lib/patolink-caddy ]]; then
+    tar -czf "$work/caddy-data.tgz" -C /var/lib/patolink-caddy .
 else
-    echo "Caddy is not running: skipped."
+    echo "Caddy has not started yet: skipped."
 fi
 
 archive="$target/patolink-$stamp.tar"

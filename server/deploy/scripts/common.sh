@@ -31,27 +31,28 @@ set_var() {
     rm -f "$tmp"
 }
 
-# add_compose_file FILE: uses it as well, whatever others there are.
-add_compose_file() {
-    local files
-    files=$(get_var .env COMPOSE_FILE)
-    files=${files:-compose.yaml}
-    [[ :$files: == *:$1:* ]] || files="$files:$1"
-    set_var .env COMPOSE_FILE "$files"
-}
-
-# drop_compose_file FILE: no longer uses it. Compose does not start if one of them is missing.
-drop_compose_file() {
-    local files
-    files=:$(get_var .env COMPOSE_FILE):
-    [[ $files == *:$1:* ]] || return 0
-    files=${files/:$1:/:}
-    files=${files#:}
-    set_var .env COMPOSE_FILE "${files%:}"
+# env_var KEY DEFAULT: a value of .env.
+env_var() {
+    local value
+    value=$(get_var .env "$1")
+    echo "${value:-$2}"
 }
 
 data_dir() {
-    local dir
-    dir=$(get_var .env PATOLINK_DATA)
-    echo "${dir:-/var/lib/patolink}"
+    env_var PATOLINK_DATA /var/lib/patolink
+}
+
+# installed NAME: whether that service was installed, now or another time.
+installed() {
+    [[ -f /etc/systemd/system/$1.service ]]
+}
+
+# wait_api PORT: until the API answers, for a minute.
+wait_api() {
+    local i
+    for ((i = 0; i < 60; i++)); do
+        curl -fsS --noproxy '*' --max-time 5 "http://127.0.0.1:$1/healthz" > /dev/null 2>&1 && return 0
+        sleep 1
+    done
+    return 1
 }

@@ -1,0 +1,26 @@
+# The door of Microsoft Teams, only with install.sh --with-teams. It is another Caddy, with a user of its own, because it
+# is on the Internet: it must not be able to read the certificate authority of the PCs (config/Caddyfile.teams).
+[Unit]
+Description=Patolink: the door of Microsoft Teams
+Wants=network-online.target
+After=network-online.target patolink.service
+
+[Service]
+DynamicUser=yes
+EnvironmentFile=/etc/patolink/server.env
+StateDirectory=patolink-teams
+StateDirectoryMode=0700
+Environment=XDG_DATA_HOME=/var/lib/patolink-teams XDG_CONFIG_HOME=/var/lib/patolink-teams/config
+ExecStart=/usr/bin/caddy run --config /etc/patolink/Caddyfile.teams --adapter caddyfile
+Restart=always
+RestartSec=5
+
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+
+[Install]
+WantedBy=multi-user.target

@@ -90,7 +90,7 @@ def test_another_model_is_chosen_from_the_ide_and_lasts(tmp_path):
 def test_only_on_a_server_of_this_computer(tmp_path):
     settings = local(tmp_path)
     assert can_change(settings) and can_change(Settings())
-    for shared in ({"api_token": "x" * 30}, {"host": "0.0.0.0"}, {"mode": "palantir"}):
+    for shared in ({"api_token": "x" * 30}, {"host": "0.0.0.0"}, {"behind_proxy": True}, {"mode": "palantir"}):
         assert not can_change(dataclasses.replace(settings, **shared))
 
     async def refused(client, url):

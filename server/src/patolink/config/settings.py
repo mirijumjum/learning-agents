@@ -51,6 +51,7 @@ class Settings:
     # Where it listens and keeps its data
     host: str = "127.0.0.1"
     port: int = 8080
+    behind_proxy: bool = False  # Caddy brings the network to this address: it is not only for this machine
     data_dir: Path = Path("workspace/patolink")
     enabled: bool = True
     extensions_url: str = ""  # where the developers download the extensions, for the notice of a new version
@@ -98,6 +99,7 @@ class Settings:
             api_token=env.text("PATOLINK_API_TOKEN"),
             host=env.text("PATOLINK_HOST", cls.host),
             port=env.number("PATOLINK_PORT", cls.port),
+            behind_proxy=env.flag("PATOLINK_BEHIND_PROXY", cls.behind_proxy),
             data_dir=Path(env.text("PATOLINK_DATA_DIR") or default_data_dir()),
             enabled=env.flag("PATOLINK_ENABLED", cls.enabled),
             extensions_url=env.text("PATOLINK_EXTENSIONS_URL"),
@@ -154,7 +156,7 @@ class Settings:
 
     @property
     def listens_only_here(self) -> bool:
-        return self.host in LOOPBACK_HOSTS
+        return self.host in LOOPBACK_HOSTS and not self.behind_proxy
 
     def check_server(self) -> None:
         """Refuse to start half configured, or to expose an unsafe server to the network."""

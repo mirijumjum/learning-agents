@@ -20,7 +20,7 @@ decides con qué te quedas.
 |---|---|---|
 | [`extensions/vscode`](extensions/vscode) | Patogramer, la extensión de VS Code | [Leer](extensions/docs/manual.es.md) |
 | [`extensions/visual-studio`](extensions/visual-studio) | La extensión de Visual Studio | [Leer](extensions/docs/manual.es.md) |
-| [`server`](server) | El servidor con los agentes y su despliegue con Docker y GitHub Actions | [Leer](server/docs/manual.es.md) |
+| [`server`](server) | El servidor con los agentes y su despliegue en Linux y GitHub Actions | [Leer](server/docs/manual.es.md) |
 | [`docs/palantir-foundry`](docs/palantir-foundry) | Qué es Palantir Foundry y cómo prepararlo | [Leer](docs/palantir-foundry/manual.es.md) |
 
 `dev.ps1`, en la carpeta raíz, prepara, prueba y genera todo.
@@ -109,5 +109,5 @@ GitHub ejecuta los mismos tests en cada push ([`tests.yml`](.github/workflows/te
 ## Estado
 
 Las tres piezas tienen tests automáticos y funcionan juntas en modo demo. **Aún sin probar:** un Palantir
-real, un modelo local real, un inicio de sesión de empresa real, el despliegue con Docker en un servidor de verdad y la extensión dentro de Visual Studio. Cada
+real, un modelo local real, un inicio de sesión de empresa real, el despliegue en un servidor de verdad y la extensión dentro de Visual Studio. Cada
 manual dice qué está comprobado.

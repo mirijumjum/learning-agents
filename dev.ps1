@@ -164,7 +164,7 @@ switch ($Command) {
         Show-Tool "VS Code (code)" (Test-Tool "code") "extensions/vscode: install and test"
         Show-Tool ".NET SDK 8+" (Test-DotNet) "extensions/visual-studio"
         Show-Tool "Visual Studio 17.9+" ([bool](Get-MSBuild)) "extensions/visual-studio: build and use"
-        Show-Tool "Docker" (Test-Tool "docker") "only on the machine that hosts the server"
+        Show-Tool "Docker" (Test-Tool "docker") "optional: the commands of the agent in a container"
     }
     "setup" {
         Step "server" (Test-Python) "Python 3.10 or later" {

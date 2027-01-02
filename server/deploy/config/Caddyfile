@@ -1,13 +1,20 @@
-# HTTPS on the local network for {$PATOLINK_DOMAIN} (set in .env).
+# HTTPS on the local network for {$PATOLINK_DOMAIN} (set in .env). install.sh copies this file to /etc/patolink:
+# after changing it, run install.sh again.
 # "tls internal" creates its own certificate authority: install its root certificate on the PCs
-#   docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt ./patolink-ca.crt
-# or replace it with a certificate of the company's authority:
-#   tls /etc/caddy/certs/patolink.crt /etc/caddy/certs/patolink.key   (and mount the folder in compose.yaml)
+#   /var/lib/patolink-caddy/caddy/pki/authorities/local/root.crt
+# or replace it with a certificate of the company's authority, in files that the user "caddy" can read:
+#   tls /etc/caddy/certs/patolink.crt /etc/caddy/certs/patolink.key
+{
+	# Otherwise any program of this machine, such as the workflows of the runner, could change these settings.
+	admin off
+	skip_install_trust
+}
+
 {$PATOLINK_DOMAIN} {
 	tls internal
 
 	# Large proposals take minutes: the proxy must wait for them.
-	reverse_proxy patolink:8080 {
+	reverse_proxy 127.0.0.1:{$PATOLINK_PORT} {
 		transport http {
 			read_timeout 15m
 			write_timeout 15m

@@ -1,10 +1,9 @@
 """server/deploy: patolink-action against the real API (demo mode) and a stand-in for GitHub,
-plus checks of the compose files and workflows."""
+plus checks of the services, the scripts and the workflows."""
 
 import asyncio
 import dataclasses
 import importlib.util
-import json
 import re
 import socket
 import subprocess
@@ -223,39 +222,75 @@ def test_new_lines_of_a_diff():
     assert action.new_lines(diff) == {"f": {1, 2, 3, 4}}
 
 
-# --- Files that cannot run here (no Docker on the build machine): checked for consistency ---------
-def load(name: str) -> dict:
-    """The file with ${VAR:-default} replaced by its default, as compose does when VAR is unset."""
-    text = re.sub(r"\$\{(\w+):-([^}]*)\}", r"\2", (DEPLOY / name).read_text(encoding="utf-8"))
-    return yaml.safe_load(text)
+# --- Files that cannot run here (they need a Linux with systemd): checked for consistency ---------
+def unit(name: str) -> dict[str, list[str]]:
+    """The settings of a service of systemd. A name can be there several times."""
+    found: dict[str, list[str]] = {}
+    for line in (DEPLOY / "systemd" / f"{name}.service").read_text(encoding="utf-8").splitlines():
+        if "=" in line and not line.startswith("#"):
+            key, value = line.split("=", 1)
+            found.setdefault(key, []).append(value)
+    return found
 
 
-def test_compose_services_are_hardened_and_only_caddy_is_exposed():
-    compose = load("compose.yaml")
-    services = compose["services"]
-    assert set(services) == {"patolink", "caddy", "runner"}
-    assert [name for name, s in services.items() if "ports" in s] == ["caddy"]
-    api = services["patolink"]
-    assert api["read_only"] is True and api["cap_drop"] == ["ALL"]
-    host, inside = api["volumes"][0].split(":")
-    assert host == inside == api["environment"]["PATOLINK_DATA_DIR"]
-    runner = services["runner"]
-    assert runner["profiles"] == ["runner"]
-    assert "docker.sock" not in str(services), "nothing here may control Docker"
-    assert runner["env_file"] == "config/runner.env", "the runner must not receive the Palantir credentials"
-    for service in ("patolink", "runner"):
-        build = services[service]["build"]
-        assert (DEPLOY / build["context"] / build["dockerfile"]).is_file()
+def script(name: str) -> str:
+    return (DEPLOY / "scripts" / name).read_text(encoding="utf-8")
+
+
+SERVICES = ("patolink", "patolink-caddy", "patolink-teams", "patolink-runner")
+
+
+def test_services_are_hardened_and_none_is_root():
+    assert {path.stem for path in (DEPLOY / "systemd").iterdir()} == set(SERVICES)
+    for name in SERVICES:
+        service = unit(name)
+        assert service.get("DynamicUser") == ["yes"] or service["User"][0] != "root"
+        assert service["NoNewPrivileges"] == ["yes"] and service["ProtectSystem"] == ["strict"] and service["ProtectHome"] == ["yes"]
+        assert service["CapabilityBoundingSet"] == (["CAP_NET_BIND_SERVICE"] if name == "patolink-caddy" else [""])
+        assert service["Restart"] == ["always"] and service["WantedBy"] == ["multi-user.target"]
+    users = [unit(name).get("User", ["dynamic"])[0] for name in SERVICES]
+    assert len(set(users)) == len(users), "each one with its own user"
+
+
+def test_the_api_only_listens_on_this_machine_but_knows_it_is_on_the_network():
+    install = script("install.sh")
+    assert 'echo "PATOLINK_HOST=127.0.0.1"' in install and 'echo "PATOLINK_BEHIND_PROXY=true"' in install
+    assert unit("patolink")["EnvironmentFile"] == ["@DEPLOY@/config/patolink.env", "/etc/patolink/server.env"], "the last one wins"
+    exposed = {"PATOLINK_HOST": "127.0.0.1", "PATOLINK_BEHIND_PROXY": "true"}
+    for mode in ("palantir", "local"):
+        with pytest.raises(ConfigError, match="company account"):
+            Settings.from_env({**exposed, "PATOLINK_MODE": mode, "PATOLINK_API_TOKEN": TOKEN}).check_server()
+    with pytest.raises(ConfigError, match="PATOLINK_API_TOKEN"):
+        Settings.from_env(exposed).check_server()
+    Settings.from_env({**exposed, "PATOLINK_API_TOKEN": TOKEN}).check_server()
+
+
+def test_the_runner_cannot_see_the_credentials():
+    runner = unit("patolink-runner")
+    assert "EnvironmentFile" not in runner
+    hidden = runner["InaccessiblePaths"][0].split()
+    assert {"-@DEPLOY@/config", "-@DATA@", "-/etc/patolink", "-/var/lib/patolink-caddy", "-/var/backups"} <= set(hidden)
+    written = re.search(r"runner_env=\$\(printf '([^']*)'", script("install.sh"))
+    assert written and written[1] == r"PATOLINK_URL=%s\nPATOLINK_API_TOKEN=%s"
+    assert "--token" not in script("install.sh"), "the arguments of a program can be seen by any user"
 
 
 def test_teams_has_a_door_of_its_own_that_only_lets_its_messages_through():
-    services = load("compose.teams.yaml")["services"]
-    assert services["teams-gateway"]["ports"] == ["8443:443"], "never the port of the PCs"
-    assert "ports" not in services["patolink"]
     caddy = (DEPLOY / "config" / "Caddyfile.teams").read_text(encoding="utf-8")
+    assert "https_port {$PATOLINK_TEAMS_PORT}" in caddy, "never the port of the PCs"
+    assert template(".env.example")["PATOLINK_TEAMS_PORT"] == "8443"
     assert caddy.count("reverse_proxy") == 1 and "path /api/messages" in caddy and "respond 404" in caddy
     ignored = (DEPLOY / ".gitignore").read_text(encoding="utf-8")
     assert "config/teams.pem" in ignored
+
+
+@pytest.mark.parametrize("name", ["Caddyfile", "Caddyfile.teams"])
+def test_nobody_can_change_caddy_from_this_machine(name):
+    caddy = (DEPLOY / "config" / name).read_text(encoding="utf-8")
+    assert "admin off" in caddy, "the workflows of the runner reach 127.0.0.1"
+    given = set(re.findall(r'echo "(PATOLINK_\w+)=', script("install.sh")))
+    used = {variable for line in caddy.splitlines() if not line.startswith("#") for variable in re.findall(r"\{\$(\w+)\}", line)}
+    assert used and used <= given
 
 
 def template(name: str) -> dict[str, str]:
@@ -273,13 +308,13 @@ def test_the_settings_template_only_needs_its_blanks_filled(changes, reason):
     for name in values:
         Settings.from_env({name: values[name]})  # each value is valid, and no retired name is used
     filled = {
-        **values, "PATOLINK_HOST": "0.0.0.0",
+        **values, "PATOLINK_HOST": "127.0.0.1", "PATOLINK_BEHIND_PROXY": "true",
         "PATOLINK_PALANTIR_URL": "https://company.palantirfoundry.com", "PATOLINK_PALANTIR_MODEL_STRONG": "ri.x",
         "PATOLINK_PALANTIR_CLIENT_ID": "id", "PATOLINK_PALANTIR_CLIENT_SECRET": "secret",
         "PATOLINK_LOCAL_MODEL_STRONG": "qwen", "PATOLINK_SIGNIN_ISSUER": "https://login.example.com",
         "PATOLINK_SIGNIN_CLIENT_ID": "app", "PATOLINK_SIGNIN_EMAIL_DOMAINS": "company.com", **changes,
     }
-    assert set(filled) - {"PATOLINK_HOST", "PATOLINK_MODE"} <= set(values), "every setting to fill in is in the template"
+    assert set(filled) - {"PATOLINK_HOST", "PATOLINK_BEHIND_PROXY", "PATOLINK_MODE"} <= set(values), "every setting to fill in is in the template"
     settings = Settings.from_env(filled)
     if reason:
         with pytest.raises(ConfigError, match=reason):
@@ -312,11 +347,3 @@ def test_workflows_run_on_the_server_and_never_interpolate_inputs(name):
 def test_review_workflow_skips_forks():
     workflow = yaml.safe_load((DEPLOY / "github" / "workflows" / "patolink-review.yml").read_text(encoding="utf-8"))
     assert "head.repo.full_name == github.repository" in workflow["jobs"]["review"]["if"]
-
-
-def test_runner_env_reaches_jobs_only_with_the_api_settings():
-    entrypoint = (DEPLOY / "images" / "runner-entrypoint.sh").read_text(encoding="utf-8")
-    assert "unset RUNNER_TOKEN" in entrypoint
-    written = [line for line in entrypoint.splitlines() if "> .env" in line]
-    assert len(written) == 1 and "PATOLINK_URL" in written[0] and "PATOLINK_API_TOKEN" in written[0]
-    assert json.dumps(load("compose.yaml")["services"]["runner"]["environment"]) == '{"PATOLINK_URL": "http://patolink:8080"}'

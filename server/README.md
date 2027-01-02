@@ -43,5 +43,5 @@ company sign-in and GitHub.
 | `src/patolink/check.py` | `patolink check`: tries the settings for real |
 | `src/patolink/measure.py`, `measure_tasks/` | `patolink measure`: how many sample tasks the agent solves, with what time and tokens |
 | `src/patolink/instructions/` | Each agent's instructions. Change their behaviour here, with no code |
-| `deploy/` | Docker, HTTPS, the GitHub Actions runner and its workflows |
+| `deploy/` | The services of systemd, HTTPS, the GitHub Actions runner and its workflows |
 | `tests/` | Automated tests |

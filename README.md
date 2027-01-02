@@ -19,7 +19,7 @@ Foundry** or **one that runs on your own machines**. You ask about your code or 
 |---|---|---|
 | [`extensions/vscode`](extensions/vscode) | Patogramer, the VS Code extension | [Read](extensions/docs/manual.en.md) |
 | [`extensions/visual-studio`](extensions/visual-studio) | The Visual Studio extension | [Read](extensions/docs/manual.en.md) |
-| [`server`](server) | The server with the agents, and its deployment with Docker and GitHub Actions | [Read](server/docs/manual.en.md) |
+| [`server`](server) | The server with the agents, and its deployment on Linux and GitHub Actions | [Read](server/docs/manual.en.md) |
 | [`docs/palantir-foundry`](docs/palantir-foundry) | What Palantir Foundry is and how to prepare it | [Read](docs/palantir-foundry/manual.en.md) |
 
 `dev.ps1`, in the root folder, prepares, tests and builds everything.
@@ -108,5 +108,5 @@ GitHub runs the same tests on every push ([`tests.yml`](.github/workflows/tests.
 ## Status
 
 The three pieces have automated tests and work together in demo mode. **Not yet tested:** a real Palantir,
-a real local model, a real company sign-in, the Docker deployment on a real server, and the extension inside Visual Studio. Each manual says
+a real local model, a real company sign-in, the deployment on a real server, and the extension inside Visual Studio. Each manual says
 what is confirmed.

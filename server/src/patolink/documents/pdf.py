@@ -39,7 +39,7 @@ MAX_CELL = 300
 WIDE = 7  # a table with more columns turns the page
 MARGIN = 2 * cm
 CHART_DPI = 200
-# Regular and bold: the ones of the Docker image, Windows and macOS.
+# Regular and bold: the ones of Linux (fonts-dejavu-core), Windows and macOS.
 FONTS = (
     ("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"),
     ("C:/Windows/Fonts/segoeui.ttf", "C:/Windows/Fonts/segoeuib.ttf"),

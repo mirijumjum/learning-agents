@@ -1,0 +1,39 @@
+# The agents' API (server/src/patolink). Only this machine reaches it: the network comes in through Caddy.
+# install.sh fills in @DEPLOY@ (server/deploy) and @DATA@ (the data folder), and leaves it in /etc/systemd/system.
+[Unit]
+Description=Patolink: the API of the agents
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=patolink
+Group=patolink
+# systemd reads them as root: the service gets the values, and cannot open the files.
+EnvironmentFile=@DEPLOY@/config/patolink.env
+# After the other one, because the last one wins: where it listens is not up to the settings.
+EnvironmentFile=/etc/patolink/server.env
+Environment=HOME=/tmp PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/patolink-server/current/bin/patolink serve
+Restart=always
+RestartSec=5
+
+# It only writes its data.
+ProtectSystem=strict
+ReadWritePaths=@DATA@
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectProc=invisible
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,36 @@
+# Self-hosted GitHub Actions runner, only with install.sh --with-runner. It executes the workflows of the repository on
+# this machine: with a user of its own, without sudo, and without seeing the settings, the data nor the certificates.
+# Of Patolink it has only the address and the token of the API (the file .env of its folder).
+[Unit]
+Description=Patolink: GitHub Actions runner
+Wants=network-online.target
+After=network-online.target patolink.service
+
+[Service]
+User=patolink-runner
+Group=patolink-runner
+WorkingDirectory=/var/lib/patolink-runner/actions-runner
+Environment=HOME=/var/lib/patolink-runner
+ExecStart=/var/lib/patolink-runner/actions-runner/run.sh
+Restart=always
+RestartSec=15
+# A job that is running has time to end.
+KillMode=mixed
+TimeoutStopSec=5min
+
+ProtectSystem=strict
+ReadWritePaths=/var/lib/patolink-runner
+InaccessiblePaths=-@DEPLOY@/config -@DATA@ -/etc/patolink -/var/lib/patolink-caddy -/var/lib/private -/var/backups
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectProc=invisible
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+
+[Install]
+WantedBy=multi-user.target

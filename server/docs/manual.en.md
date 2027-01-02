@@ -31,9 +31,11 @@ machines**. This manual is for whoever installs and looks after it.
 
 | Piece | What it does | Network |
 |---|---|---|
-| `patolink` | The API with the agents | No open ports; goes out only to the model and to the company sign-in |
+| `patolink` | The API with the agents | Only reachable from the server itself; goes out only to the model and to the company sign-in |
 | `caddy` | HTTPS for the developers' PCs | The only one with open ports: 443, and 80, which redirects to 443 |
-| `runner` | Self-hosted GitHub Actions runner. Optional | Goes out to GitHub; reaches the API over the internal network |
+| `runner` | Self-hosted GitHub Actions runner. Optional | Goes out to GitHub; reaches the API inside the server |
+
+Each piece is a service of systemd, with a user of its own.
 
 `PATOLINK_MODE` decides which models answer:
 
@@ -66,7 +68,7 @@ are always the same, so it proves the installation works, not the quality. In th
 
 1. Copy `server/deploy/config/patolink.env.example` to `server/.env`.
 2. Set `PATOLINK_MODE` to `palantir` or `local` and fill in its section. For a local model on this same PC,
-   change the address to `http://127.0.0.1:11434/v1` (`host.docker.internal` only exists inside Docker).
+   change the address to `http://127.0.0.1:11434/v1` (the template has the port of vLLM).
 3. Try the settings from the `server` folder: `.\.venv\Scripts\patolink --env-file .env check`.
 4. Run `.\dev.ps1 serve` again: it uses `server/.env` when it exists.
 
@@ -105,11 +107,11 @@ python -m venv .venv
 | Requirement | Detail |
 |---|---|
 | Machine | 4 cores, 16 GB of memory and 100 GB of disk are plenty with Palantir. With a local model, the memory and the GPU that model needs |
-| System | Ubuntu 22.04 or 24.04, or Debian 12 |
-| Software | Git, `openssl`, Docker Engine and the `docker compose` plugin |
+| System | Ubuntu 22.04 or 24.04, or Debian 12, with systemd |
+| Software | Git and [Caddy](https://caddyserver.com/docs/install#debian-ubuntu-raspbian), from its package. `install.sh` installs the rest: Python, `openssl`, `curl` and the font of the PDFs |
 | Incoming network | Port 443 from the developers' network |
-| Outgoing network | HTTPS to the company sign-in and, in `palantir` mode, to `<company>.palantirfoundry.com`. To build the images: Docker Hub, PyPI and, with the runner, `ghcr.io` and the Ubuntu repositories |
-| Outgoing network, runner only | `github.com`, `api.github.com`, `*.actions.githubusercontent.com` |
+| Outgoing network | HTTPS to the company sign-in and, in `palantir` mode, to `<company>.palantirfoundry.com`. To install it: PyPI and the repositories of Ubuntu or Debian |
+| Outgoing network, runner only | `github.com`, `api.github.com`, `*.actions.githubusercontent.com` and, to install it, `*.githubusercontent.com` |
 | Name | An entry in the internal DNS, for example `patolink.lan` |
 | Company sign-in | An application registered in your identity service ([section 4](#4-who-can-use-it-the-company-sign-in)) |
 | Models | Palantir's credentials and model RIDs, or a model server running |
@@ -123,7 +125,7 @@ sudo ./scripts/install.sh
 ```
 
 The first run creates the settings files, generates the API token, prepares the data folder
-(`/var/lib/patolink`), builds the images and starts everything **in demo mode**. That way you check the network
+(`/var/lib/patolink`), installs the program in `/opt/patolink-server` and starts everything **in demo mode**. That way you check the network
 and the certificates before touching any credentials.
 
 Then choose the models and turn on the sign-in:
@@ -157,30 +159,30 @@ try, a fixed token in `PATOLINK_PALANTIR_TOKEN` can replace the client id and se
 
 #### With a local model
 
-**vLLM** is recommended, on a Linux machine with a GPU (on Windows, inside WSL), with Docker and the *NVIDIA
-Container Toolkit*:
+**vLLM** is recommended, on a Linux machine with an NVIDIA GPU and its driver (on Windows, inside WSL):
 
 ```bash
-docker run -d --name vllm --restart unless-stopped --gpus all --ipc=host -p 8000:8000 \
-  -v ~/.cache/huggingface:/root/.cache/huggingface \
-  vllm/vllm-openai:latest \
-  --model Qwen/Qwen3-8B --served-model-name coder --max-model-len 32768 \
+python3 -m venv ~/vllm
+~/vllm/bin/pip install vllm
+~/vllm/bin/vllm serve Qwen/Qwen3-8B --host 127.0.0.1 --port 8000 \
+  --served-model-name coder --max-model-len 32768 \
   --reasoning-parser qwen3 --enable-auto-tool-choice --tool-call-parser hermes \
   --api-key <long-key>
 ```
 
-The model is an example: choose one that fits in the GPU's memory. In Patolink:
+The model is an example: choose one that fits in the GPU's memory. This way it stops when the terminal is closed: to leave it
+running, make it a service of systemd with that same command. In Patolink:
 
 ```ini
 PATOLINK_MODE=local
-PATOLINK_LOCAL_URL=http://host.docker.internal:8000/v1
+PATOLINK_LOCAL_URL=http://127.0.0.1:8000/v1
 PATOLINK_LOCAL_MODEL_STRONG=coder
 PATOLINK_LOCAL_API_KEY=<long-key>
 PATOLINK_MAX_OUTPUT_TOKENS=8000
 ```
 
-`host.docker.internal` is the server itself, seen from the container. A model on another machine uses that
-machine's address.
+`127.0.0.1` is the server itself. If the model is on another machine, use that machine's address here, and in vLLM
+`--host 0.0.0.0`. llama.cpp uses port 8080, like Patolink: change one of them (`PATOLINK_PORT`, in `.env`).
 
 - **Context.** `--max-model-len` is the room shared by what is sent and the answer. With 32768 tokens,
   `PATOLINK_MAX_OUTPUT_TOKENS=8000` and `PATOLINK_GUIDE_CHARS=60000` are right. If you set neither, both are worked out from the context when the model server says it (vLLM, or Ollama once the model is loaded). The Agent mode benefits from more.
@@ -194,8 +196,8 @@ machine's address.
   on a private network. Do not open port 8000 to the rest: the key only protects the `/v1` paths.
 
 LM Studio, llama.cpp (with `--jinja` for the tools) and Ollama work too. With Ollama, the address ends in `:11434/v1`,
-and you have to make it listen beyond `127.0.0.1` (`OLLAMA_HOST=0.0.0.0`), raise its context
-(`OLLAMA_CONTEXT_LENGTH`) and block its port in the firewall, because it has no password.
+and you have to raise its context (`OLLAMA_CONTEXT_LENGTH`). If it is on another machine, it also has to listen beyond
+`127.0.0.1` (`OLLAMA_HOST=0.0.0.0`), with its port open in the firewall only for this server, because it has no password.
 
 #### A model of its own to complete code
 
@@ -203,16 +205,14 @@ The code suggested while typing needs answers in less than a second. A small mod
 that chats, and it works in every mode, also with Palantir:
 
 ```bash
-docker run -d --name vllm-fill --restart unless-stopped --gpus all --ipc=host -p 8001:8000 \
-  -v ~/.cache/huggingface:/root/.cache/huggingface \
-  vllm/vllm-openai:latest \
-  --model Qwen/Qwen2.5-Coder-1.5B --served-model-name qwen-fill --max-model-len 8192 \
+~/vllm/bin/vllm serve Qwen/Qwen2.5-Coder-1.5B --host 127.0.0.1 --port 8001 \
+  --served-model-name qwen-fill --max-model-len 8192 \
   --gpu-memory-utilization 0.2 --api-key <another-key>
 ```
 
 ```ini
 PATOLINK_COMPLETION_MODEL=qwen-fill
-PATOLINK_COMPLETION_URL=http://host.docker.internal:8001/v1
+PATOLINK_COMPLETION_URL=http://127.0.0.1:8001/v1
 PATOLINK_COMPLETION_API_KEY=<another-key>
 ```
 
@@ -223,15 +223,19 @@ PATOLINK_COMPLETION_API_KEY=<another-key>
 - The **next edit** is still suggested by the `fast` model, because it is not filling a gap.
 
 **If you already had the server with the name DevFactory:** the settings `DEVFACTORY_*` are still read as `PATOLINK_*`, with a notice when it starts;
-if both are there, the new one counts. On a server with Docker, what has to be moved by hand is `config/devfactory.env` to `config/patolink.env`, the
+if both are there, the new one counts. On a server, what has to be moved by hand is `config/devfactory.env` to `config/patolink.env`, the
 variables `DEVFACTORY_*` in `.env` and the folder `/var/lib/devfactory`. In the metrics, `devfactory_` is now `patolink_`.
+
+**If you installed a version with Docker:** make a backup with its `backup.sh` and stop it with `docker compose down` **before** updating the code. The settings
+and the data folder are still good, but `PATOLINK_LOCAL_URL` and `PATOLINK_COMPLETION_URL` now use `127.0.0.1` instead of `host.docker.internal`.
+So that the PCs keep their certificate, extract `caddy-data.tgz` as [section 9](#9-day-to-day-operation) says. The runner is registered again, with another token.
 
 ### 3.3 The certificate on the PCs
 
 Caddy creates its own certificate authority, and each PC has to trust it. On the server:
 
 ```bash
-sudo docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt ./patolink-ca.crt
+sudo install -m 644 /var/lib/patolink-caddy/caddy/pki/authorities/local/root.crt ./patolink-ca.crt
 ```
 
 Copy the file to each PC and, in PowerShell:
@@ -340,12 +344,15 @@ use the server and see everybody's tasks: do not hand it out to the developers.
 
 Optional. The runner goes out to GitHub to collect work, so no port has to be opened to the Internet.
 
-> Use it only with **private** repositories. A self-hosted runner executes whatever the workflows say.
+> Use it only with **private** repositories. A self-hosted runner executes whatever the workflows say. Here it does so with a user of its own, without `sudo`
+> and without seeing the settings nor the data, but on the same machine and with its network. If anybody you do not fully trust can
+> change the workflows, put the runner on another machine.
 
 1. On GitHub: **Settings → Actions → Runners → New self-hosted runner**, and copy the registration token.
    It lasts one hour.
 2. In `config/runner.env`, set `RUNNER_URL` (the repository or the organization) and `RUNNER_TOKEN`.
 3. Run `sudo ./scripts/install.sh --with-runner`. Afterwards you can delete `RUNNER_TOKEN`.
+   It installs the latest version of GitHub's runner, or `RUNNER_VERSION`.
 4. Copy the workflows you want from `server/deploy/github/workflows/` to `.github/workflows/` in your
    repository.
 
@@ -406,8 +413,9 @@ On a server they go in `config/patolink.env`; on your PC, in `server/.env`. Afte
 |---|---|---|
 | `PATOLINK_ENABLED` | `true` | `false` rejects new work without stopping the server |
 | `PATOLINK_API_TOKEN` | | Token for the runner and the command line; 24 characters or more. `install.sh` generates it |
-| `PATOLINK_HOST`, `PATOLINK_PORT` | `127.0.0.1`, `8080` | Listening address. Docker sets its own |
-| `PATOLINK_DATA_DIR` | `workspace/patolink` | Folder of the usage (`usage.db`) and the team's rules (`team.json`). In Docker, `PATOLINK_DATA` in `.env` |
+| `PATOLINK_HOST`, `PATOLINK_PORT` | `127.0.0.1`, `8080` | Listening address. On a server `install.sh` sets them: the port is `PATOLINK_PORT` in `.env` |
+| `PATOLINK_BEHIND_PROXY` | `false` | `true` if another program, such as Caddy, brings the network to that address: the server then asks everybody to sign in, even if it listens on `127.0.0.1`. `install.sh` sets it |
+| `PATOLINK_DATA_DIR` | `workspace/patolink` | Folder of the usage (`usage.db`) and the team's rules (`team.json`). On a server, `PATOLINK_DATA` in `.env` |
 | `PATOLINK_ASSIST_CONCURRENCY` | `4` | Assistant requests at the same time. With a local model, no more than it can take |
 | `PATOLINK_ASSIST_PER_PERSON` | `0` | How many of those may be of the same person; the others wait. `0`: all but one. It needs the company sign-in |
 | `PATOLINK_MAX_REQUEST_BYTES` | `4000000` | Largest request |
@@ -426,11 +434,11 @@ On a server they go in `config/patolink.env`; on your PC, in `server/.env`. Afte
 | `PATOLINK_DOCUMENTS` | `true` | Make Excel, Word, PDF and PowerPoint files when somebody asks for them |
 | `PATOLINK_DOCUMENTS_LOGO` | | The company's logo, a PNG or JPEG file of up to 2 MB: in the first page of the Word and PDF files, and in the cover of the presentations. Excel files do not have it |
 | `PATOLINK_DOCUMENTS_COLORS` | | The company's colors: first the one of the headings, and then up to six for the charts. For example, `#1F3A5F,#257DE0,#F47230`. The missing ones are Patolink's |
-| `PATOLINK_DOCX_TEMPLATE` | | A `.docx` of the company, for the look of the Word files: its styles, header, footer and page. Its text is not copied, and the logo has to be in it. In Docker, leave it in the data folder, like the logo |
-| `PATOLINK_PPTX_TEMPLATE` | | A `.pptx` of the company, for the look of the presentations. Its slides are not copied, and the logo has to be in it. In Docker, leave it in the data folder |
+| `PATOLINK_DOCX_TEMPLATE` | | A `.docx` of the company, for the look of the Word files: its styles, header, footer and page. Its text is not copied, and the logo has to be in it. On a server, leave it in the data folder, like the logo |
+| `PATOLINK_PPTX_TEMPLATE` | | A `.pptx` of the company, for the look of the presentations. Its slides are not copied, and the logo has to be in it. On a server, leave it in the data folder |
 | `PATOLINK_TEAMS_SEARCH` | `false` | Let the bot of Teams search SharePoint and OneDrive, with the permissions of who asks ([section 13](#13-the-bot-of-microsoft-teams)) |
 | `PATOLINK_TEAMS_APP_ID`, `PATOLINK_TEAMS_TENANT_ID` | | The application of the bot of Teams and the company's tenant ([section 13](#13-the-bot-of-microsoft-teams)). Empty: there is no bot |
-| `PATOLINK_TEAMS_CERTIFICATE`, `PATOLINK_TEAMS_LINK_URL` | Docker sets them | The `teams.pem` of the bot and the address of this server on the PCs, for the links |
+| `PATOLINK_TEAMS_CERTIFICATE`, `PATOLINK_TEAMS_LINK_URL` | `install.sh` sets them | The `teams.pem` of the bot and the address of this server on the PCs, for the links |
 | `PATOLINK_GUIDE_CHARS` | `60000`, or less if the context of the local model is small | Characters of code read at a time when reading a whole repository, and what each message may bring when looking at the project (four times more with Palantir). It has to fit in the model's context: `16000` for one of 8k tokens, `60000` for one of 32k |
 | `PATOLINK_MAX_OUTPUT_TOKENS` | `16000`, or a quarter of the context of the local model | Longest model answer |
 | `PATOLINK_MAX_TOKENS_PER_JOB` | `600000` | Token ceiling per request |
@@ -562,13 +570,12 @@ Run these from `server/deploy`:
 | Task | Command |
 |---|---|
 | Status | `sudo ./scripts/status.sh` |
-| Logs | `sudo docker compose logs -f patolink` (or `caddy`, `runner`) |
-| Update | `sudo ./scripts/update.sh`: makes a backup, downloads the code, rebuilds and restarts |
+| Logs | `sudo journalctl -u patolink -f` (or `patolink-caddy`, `patolink-runner`, `patolink-teams`) |
+| Update | `sudo ./scripts/update.sh`: makes a backup, downloads the code, installs it and restarts. The previous version stays in `/opt/patolink-server/releases` |
 | Back up | `sudo ./scripts/backup.sh`: leaves it in `/var/backups/patolink` and keeps the latest 14 |
-| Try the settings | `sudo docker compose run --rm --no-deps patolink check` |
-| Apply new settings | `sudo ./scripts/install.sh` |
-| Emergency stop | `sudo docker compose stop patolink` |
-| Reject new work only | `PATOLINK_ENABLED=false` and `sudo docker compose up -d` |
+| Try the settings and apply them | `sudo ./scripts/install.sh`: if the check fails, it restarts nothing |
+| Emergency stop | `sudo systemctl stop patolink` |
+| Reject new work only | `PATOLINK_ENABLED=false` and `sudo systemctl restart patolink` |
 
 **A new version of the extensions.** The server carries the version of each one and what is new in it
 (`src/patolink/releases.json`), and the editor of whoever has an older one shows a notice. So, after updating the server, leave
@@ -585,8 +592,8 @@ The backup contains the usage and the team's rules, the settings (secrets includ
 as the server itself.
 
 **Restore.** Extract `patolink-<date>.tar`. Then extract `data.tgz` into the data folder and `config.tgz`
-into `server/deploy`, and run `install.sh`. `caddy-data.tgz` goes into the `patolink_caddy-data` volume;
-without it, Caddy creates a new authority and its certificate has to be installed on the PCs again.
+into `server/deploy`, and run `install.sh`. Then extract `caddy-data.tgz` into `/var/lib/patolink-caddy`, give it to its user with
+`sudo chown -R caddy:caddy /var/lib/patolink-caddy` and run `sudo systemctl restart patolink-caddy`; without it, Caddy creates a new authority and its certificate has to be installed on the PCs again.
 
 **Restarts.** What was being answered is lost: ask again. The agent goes on from where it was.
 
@@ -610,7 +617,7 @@ answer that was already being written is not repeated: that request fails.
 | Someone steals Palantir's credentials | They are in one file of the server with 600 permissions. They never reach the PCs, GitHub, the logs or the answers |
 | Someone on the network uses the API | HTTPS and the company sign-in, or the API token |
 | Somebody on the Internet reaches the server through the bot of Teams | It comes in by another port, which only takes `/api/messages`. Each message has a signature of Microsoft, checked before reading it |
-| Tokens travelling in the clear | Only Caddy opens ports, and only for HTTPS |
+| Tokens travelling in the clear | Only Caddy opens ports to the network, and only for HTTPS |
 | A developer sees another's work | Each one sees only their own usage |
 | A model proposes writing where it should not | Paths are checked on the server and again in the extension: nothing outside the repository or in `.git` |
 | Malicious instructions inside the code | On the server the models only return text, which a person reviews. On the PC, the Agent mode works in a copy and asks for permission for each change and command |
@@ -618,11 +625,11 @@ answer that was already being written is not repeated: that request fails.
 | The Agent sends data to outside programs | It warns and asks before using each tool, except in *Without asking*. `PATOLINK_MCP_ALLOWED` limits the MCP servers. The extension checks it: it is a rule for developers, not a barrier |
 | A web page deceives the Agent, or gets data in the address | Every site needs the developer's yes, who sees the whole address, also in *Without asking*. It is read without credentials and marked as data for the model. `PATOLINK_WEB_PAGES=false` takes it away. It is no barrier against the commands the Agent runs |
 | Someone writes a harmful rule | Rules go into the instructions of the whole team. Each one carries its author's e-mail and anyone can read them; a manager can change or delete it |
-| A workflow reaches Palantir's credentials | The runner receives only the API token and has no access to Docker |
+| A workflow reaches Palantir's credentials | The runner receives only the API token. Its user has no `sudo`, and systemd hides the settings, the data and the certificates from it |
 | Runaway spending | The managers see who uses how much. Token ceiling per request, limited concurrency, and shared out among the people |
 | A password written inside the code reaches the model | The extensions replace what looks like one before sending it. It is a help, not a barrier: it does not recognise them all. GitHub Actions does not do it |
 
-The server **refuses to start** if it listens on the network without checking who calls.
+The server **refuses to start** if it listens on the network without checking who calls, also through Caddy.
 
 Keep in mind that in `palantir` mode **the code you send leaves the company's network** towards Foundry, under
 your contract's terms: get the security team's approval before using it with internal code. In `local` mode it
@@ -641,10 +648,10 @@ goes no further than your model server.
 | "… is not a company account" | The e-mail's domain is not in `PATOLINK_SIGNIN_EMAIL_DOMAINS` |
 | "The sign-in service sent no ID token" | `openid` is missing in `PATOLINK_SIGNIN_SCOPES` |
 | 403 | Palantir's service application has no access to that model |
-| The model service cannot be reached | `palantir`: check the firewall or set `HTTPS_PROXY`. `local`: check that it is running and listens beyond `127.0.0.1` ([section 3.2](#32-first-installation)) |
+| The model service cannot be reached | `palantir`: check the firewall or set `HTTPS_PROXY`. `local`: check that it is running and, if it is on another machine, that it listens beyond `127.0.0.1` ([section 3.2](#32-first-installation)) |
 | 413 "does not fit in the model's context" | Send fewer files, lower `PATOLINK_MAX_OUTPUT_TOKENS` or raise `--max-model-len` in vLLM |
 | 502 "The model's answer could not be used" | The answer was cut off. Send fewer files or raise `PATOLINK_MAX_OUTPUT_TOKENS` |
-| "Install the extra" | Claude models need the `anthropic` extra: `pip install -e ".[anthropic]"` (already in the Docker image) |
+| "Install the extra" | Claude models need the `anthropic` extra: `pip install -e ".[anthropic]"` (`install.sh` already installs it) |
 | The workflow stays in *Queued* | The runner is stopped or lacks the `patolink` label: **Settings → Actions → Runners** |
 
 ## 12. What has been tested
@@ -655,7 +662,7 @@ goes no further than your model server.
 | The bot of Teams | Automated tests against a stand-in for Microsoft, and the app validated with the official schema. **Not tried yet in a real Teams** |
 | API, sign-in, limits and the three modes | Automated tests with stand-ins for Palantir, the model server and the identity service |
 | Review and pull request from GitHub Actions | Automated tests against the real API and a simulated GitHub |
-| Docker files, workflows and scripts | Checked for consistency and syntax. **Not yet run on a machine with Docker** |
+| Services, workflows and scripts | Checked for consistency and syntax, and the scripts rehearsed with the system commands simulated. **Not yet run on a real Linux** |
 | A real Palantir, local model and company sign-in | **Not tested yet**: `patolink check` is the first test of your own |
 
 Do the first installation on a test machine and follow [section 3.4](#34-check-it) before opening it to the
@@ -709,5 +716,5 @@ it only says to write to it in private.
 > **Before 1 March 2027** the app has to be published again. From that day, Microsoft asks for a permission to read files (`File.ReadSelected.User`)
 > that Teams does not take until 15 January. Repeat step 6 from that date with a higher version, `--app-version 1.1.0`: the permission is added by itself.
 
-**If it does not answer:** look at `docker compose logs patolink`. If nothing appears when you write to it, the messages do not arrive: check the network and
-the messaging endpoint. `rejected a request` means that the id of the application is not the same. `docker compose logs teams-gateway` says if the public certificate failed.
+**If it does not answer:** look at `journalctl -u patolink`. If nothing appears when you write to it, the messages do not arrive: check the network and
+the messaging endpoint. `rejected a request` means that the id of the application is not the same. `journalctl -u patolink-teams` says if the public certificate failed.
