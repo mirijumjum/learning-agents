@@ -1,6 +1,7 @@
 src/**
 out/test/**
 out/itest/**
+out/cli/**
 **/*.map
 tsconfig.json
 .gitignore

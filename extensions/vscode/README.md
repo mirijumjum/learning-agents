@@ -37,6 +37,31 @@ A coding assistant inside VS Code that works with your company's Patolink server
 3. Click **Connect** and then **Sign in with your company account**.
 4. Open a file, type what you want and press Enter.
 
+## In the terminal
+
+The same assistant as a command, with two modes: `chat` answers about the project of the folder you are in and changes
+nothing; `code` does a task in a copy, asks before each command, and shows the changes before applying them.
+It needs Node.js 20.3+ and Git. Once, from this folder:
+
+```powershell
+npm run compile
+```
+
+```powershell
+npm link
+```
+
+Then, in any project:
+
+```powershell
+patogramer --url https://patolink.lan
+```
+
+- `/chat` and `/code` change the mode, `/new` starts another conversation, `/exit` leaves and Ctrl+C stops what is running.
+- `patogramer chat "..."` and `patogramer code "..."` do one thing and end. `--demo` tries it with no server.
+- The address can be in `PATOLINK_URL` (`http://127.0.0.1:8080` if there is none) and the API token in `PATOLINK_API_TOKEN`. With
+  company accounts it opens the browser each time it starts: the sign-in is not saved.
+
 ## Develop
 
 From the repository's root folder:
@@ -70,6 +95,7 @@ To debug, open `extensions/vscode` in VS Code and press F5. Two more test suites
 | `src/tasks.ts`, `assistant.ts`, `proposals.ts`, `pages.ts` | What is running in each chat, what is asked of the models, the proposed changes, and the team and usage pages |
 | `src/inlinePreview.ts`, `src/inlineChat.ts` | Changes inside the file, and Ctrl+I |
 | `src/connection.ts`, `contextFiles.ts`, `conversations.ts`, `rounds.ts`, `projectCheck.ts`, `projectGuide.ts`, `projectTools.ts`, `gitWriter.ts` | One responsibility each |
+| `src/cli/` | The command for the terminal, over `src/core/` |
 | `src/agent.ts`, `src/agent/` | Agent mode: what the panel asks of it, and each task in parts (how it starts, its steps, its checks, its helpers, its result) |
 | `src/core/agentLoop.ts`, `agentTools.ts`, `workCopy.ts`, `permissions.ts`, `mcp.ts` | What the agent is made of: the loop, its tools, the separate copy, the permissions and the MCP servers |
 | `src/core/apps.ts`, `sharedWork.ts`, `modelParts.ts`, `encoding.ts` | What the agent starts, its helpers that write, which model does what, and the old encoding of Windows |
